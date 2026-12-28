@@ -234,9 +234,12 @@ pub(super) fn sample_asked(
     };
     let at = source.is_none().then_some(pipeline.as_path());
     // Said as the server says a link. Rows that are a link are the command's to refuse.
-    let store = found.folder.join("store");
-    if !store.is_symlink() {
-        no_link_in(&store, &argument)?;
+    // `store` is where a sample of an earlier release keeps them.
+    for name in ["data", "store"] {
+        let rows = found.folder.join(name);
+        if !rows.is_symlink() {
+            no_link_in(&rows, &argument)?;
+        }
     }
     let held = samples::open(&found.folder, at).map_err(refused)?;
     if source.is_some() {

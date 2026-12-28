@@ -95,6 +95,10 @@ pub struct RunManifest {
     /// Per-output publication warnings collected during retry paths. In memory only.
     #[serde(skip)]
     pub publication_warnings: Vec<String>,
+    /// The address of each stream's table, by stream key. In memory only: the run result reports
+    /// it.
+    #[serde(skip)]
+    pub table_folders: BTreeMap<String, String>,
     /// What each stream's `partition_retry` did in this run, by stream key. In memory only: the
     /// run result reports it, and no stored manifest carries it.
     #[serde(skip)]
@@ -295,6 +299,7 @@ pub fn read_run_manifest_with_history(
             run_progress: None,
             idle: None,
             publication_warnings: Vec::new(),
+            table_folders: Default::default(),
             partition_retries: Default::default(),
             repair_stop: None,
             step_failure: None,
@@ -453,6 +458,7 @@ pub fn read_run_manifest_with_history(
             run_progress: record.run_progress,
             idle: None,
             publication_warnings: Vec::new(),
+            table_folders: Default::default(),
             partition_retries: Default::default(),
             repair_stop: None,
             step_failure: None,
@@ -526,6 +532,7 @@ pub fn read_run_manifest_with_history(
             run_progress: None,
             idle: None,
             publication_warnings: Vec::new(),
+            table_folders: Default::default(),
             partition_retries: Default::default(),
             repair_stop: None,
             step_failure: record.step_failure,
@@ -1078,6 +1085,7 @@ pub fn read_idle_manifest(
             ..IdleRun::default()
         }),
         publication_warnings: Vec::new(),
+        table_folders: Default::default(),
         partition_retries: Default::default(),
         repair_stop: None,
         step_failure: None,

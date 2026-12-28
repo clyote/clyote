@@ -838,7 +838,7 @@ fn corrupted_object_is_detected_and_nothing_is_reported_exported() {
     let object_ref = &pointer.streams[r#"[null,"alpha"]"#].objects[0];
     let object_file = fixture
         .store_dir()
-        .join("objects")
+        .join("_clyote/objects")
         .join(clyote_core::digest::sha256_hex(&object_ref.path));
     let mut raw = fs::read(&object_file).unwrap();
     let last = raw.len() - 1;
@@ -929,8 +929,10 @@ fn into_a_sample(fixture: &Fixture, read_at: DateTime<Utc>) -> PathBuf {
         keep_days: 7,
     };
     let writing = samples::begin(&place, &Key::Pipeline(fixture.pipeline_path())).unwrap();
-    fs::remove_dir(writing.store()).unwrap();
-    fs::rename(fixture.store_dir(), writing.store()).unwrap();
+    for entry in fs::read_dir(fixture.store_dir()).unwrap() {
+        let entry = entry.unwrap();
+        fs::rename(entry.path(), writing.store().join(entry.file_name())).unwrap();
+    }
     let derived = fs::read_to_string(fixture.pipeline_path())
         .unwrap()
         .replace(

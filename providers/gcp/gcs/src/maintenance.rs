@@ -22,13 +22,18 @@
 use crate::GcsObjectStore;
 use crate::files_gc::FileGarbageCollection;
 use crate::files_gc::{FilesGcOptions, FilesTarget, PathColumnReader};
-use crate::flat_parts::{FlatPartsTarget, prune_flat_parts_counted, publish_flat_parts};
+use crate::flat_parts::{
+    FlatPartsTarget, FlatStream, PublishedObjectPort, files_folder, has_record,
+    prune_flat_parts_counted, publish_flat_parts,
+};
 use chrono::{DateTime, Utc};
 use clyote_core::commit::{
     CollectOptions, CommitError, HistoryReadContext, HistoryReadDiagnostic, HistoryReadFailure,
     ListingFailure, collect_run_index_counted, safe_commit_error,
 };
+use clyote_core::commit::{ObjectRef, StagedListing};
 use clyote_core::execution::CancellationPort;
+use clyote_core::raw_names::MarkerOp;
 use clyote_gcs_client::StorageClient;
 use std::time::{Duration, Instant};
 
@@ -560,7 +565,25 @@ fn collect_files<C: StorageClient>(
         cancellation: options.cancellation,
         read_paths: files.read_paths,
     };
-    match control.collect_file_garbage_counted(files.target, now, &collect) {
+    // Beside the tables, where a publication record puts them in a folder of their own.
+    let names = files
+        .target
+        .file_streams
+        .iter()
+        .map(|stream| (stream.key.clone(), stream.dir.clone()))
+        .collect();
+    let folder = files_folder(
+        control,
+        files.target.pipeline_id,
+        &names,
+        files.target.raw_path,
+        INDEX_CALL,
+    );
+    let target = FilesTarget {
+        raw_path: &folder,
+        ..files.target
+    };
+    match control.collect_file_garbage_counted(target, now, &collect) {
         // Nothing was deleted: the rows name files that are not the ones listed.
         Ok(garbage) if garbage.unmatched => CollectorReport {
             ran: true,
@@ -586,6 +609,107 @@ fn collect_files<C: StorageClient>(
     }
 }
 
+/// The data store of a publication, within what is left of the pass.
+struct Timed<'a, 'b, D> {
+    data: &'a mut D,
+    budget: &'a Budget<'b>,
+}
+
+impl<D> Timed<'_, '_, D> {
+    fn left(&self, timeout: Duration) -> Result<Duration, CommitError> {
+        let left = self.budget.available().ok_or(CommitError::StoreFailure)?;
+        Ok(left.min(timeout))
+    }
+}
+
+impl<D: PublishedObjectPort> PublishedObjectPort for Timed<'_, '_, D> {
+    fn copy_create_only(
+        &mut self,
+        source: &ObjectRef,
+        name: &str,
+        timeout: Duration,
+    ) -> Result<Option<u64>, CommitError> {
+        let timeout = self.left(timeout)?;
+        self.data.copy_create_only(source, name, timeout)
+    }
+
+    fn holds_exactly(
+        &mut self,
+        name: &str,
+        bytes: u64,
+        sha256: &str,
+        timeout: Duration,
+    ) -> Result<bool, CommitError> {
+        let timeout = self.left(timeout)?;
+        self.data.holds_exactly(name, bytes, sha256, timeout)
+    }
+
+    fn list_published(
+        &mut self,
+        prefix: &str,
+        max_objects: usize,
+        timeout: Duration,
+    ) -> Result<Vec<StagedListing>, CommitError> {
+        let timeout = self.left(timeout)?;
+        self.data.list_published(prefix, max_objects, timeout)
+    }
+
+    fn delete_published(
+        &mut self,
+        name: &str,
+        generation: u64,
+        timeout: Duration,
+    ) -> Result<bool, CommitError> {
+        let timeout = self.left(timeout)?;
+        self.data.delete_published(name, generation, timeout)
+    }
+
+    fn read_published(
+        &mut self,
+        name: &str,
+        generation: u64,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<Option<Vec<u8>>, CommitError> {
+        let timeout = self.left(timeout)?;
+        self.data
+            .read_published(name, generation, max_bytes, timeout)
+    }
+
+    fn put_create_only(
+        &mut self,
+        name: &str,
+        bytes: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<u64, CommitError> {
+        let timeout = self.left(timeout)?;
+        self.data.put_create_only(name, bytes, timeout)
+    }
+
+    fn marker(
+        &mut self,
+        name: &str,
+        op: MarkerOp<'_>,
+        timeout: Duration,
+    ) -> Result<Option<Vec<u8>>, CommitError> {
+        let timeout = self.left(timeout)?;
+        self.data.marker(name, op, timeout)
+    }
+}
+
+/// The streams of `flat` that have a publication record.
+fn placed_streams<C: StorageClient>(
+    control: &mut GcsObjectStore<C>,
+    flat: FlatPartsTarget<'_>,
+    timeout: Duration,
+) -> Vec<FlatStream> {
+    flat.streams
+        .iter()
+        .filter(|stream| has_record(control, flat.pipeline_id, stream, timeout))
+        .cloned()
+        .collect()
+}
+
 fn collect_flat_parts<C: StorageClient>(
     control: &mut GcsObjectStore<C>,
     data: &mut GcsObjectStore<C>,
@@ -598,9 +722,21 @@ fn collect_flat_parts<C: StorageClient>(
         ..CollectorReport::default()
     };
     // What a crashed run left pending is finished first, as the next run would, so the current
-    // list the prune keeps is the one the pointer names.
-    let publications = match publish_flat_parts(control, data, flat, remaining.min(FLAT_PARTS_CALL))
-    {
+    // list the prune keeps is the one the pointer names. A stream no run has placed is left to
+    // the run, which claims its folder.
+    let placed = placed_streams(control, flat, remaining.min(FLAT_PARTS_CALL));
+    let flat = FlatPartsTarget {
+        streams: &placed,
+        ..flat
+    };
+    // The copies end by the pass's budget too, and when it is told to stop.
+    let mut timed_data = Timed { data, budget };
+    let publications = match publish_flat_parts(
+        control,
+        &mut timed_data,
+        flat,
+        remaining.min(FLAT_PARTS_CALL),
+    ) {
         Ok(publications) => publications,
         Err(error) => return CollectorReport::failed_with(&error, 0),
     };

@@ -790,7 +790,7 @@ fn pointer_token(bytes: &[u8]) -> Option<String> {
 #[cfg(feature = "localfs")]
 fn local_values(store: &Path) -> Vec<u64> {
     let mut values = Vec::new();
-    let Ok(entries) = std::fs::read_dir(store.join("objects")) else {
+    let Ok(entries) = std::fs::read_dir(store.join("_clyote/objects")) else {
         return values;
     };
     for entry in entries {
@@ -808,7 +808,7 @@ fn local_values(store: &Path) -> Vec<u64> {
 #[cfg(feature = "localfs")]
 fn local_token(store: &Path) -> Option<String> {
     let marker = b"pipelines/grpc-feed/commit-pointer.json";
-    for entry in std::fs::read_dir(store.join("objects")).ok()? {
+    for entry in std::fs::read_dir(store.join("_clyote/objects")).ok()? {
         let bytes = std::fs::read(entry.ok()?.path()).ok()?;
         if let Some(at) = bytes
             .windows(marker.len())

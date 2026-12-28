@@ -254,11 +254,32 @@ fn run_documents(args: &[String], adjust: impl FnOnce(&mut Command)) -> Output {
 }
 
 /// The files of one readable folder, by name, without the one that names its owner.
+/// A published file's name in the `part-<number>` form, which these tests compare numbers and
+/// folders by; the start and the run a name carries are asserted on their own.
+fn by_number(path: &str) -> String {
+    let (folder, file) = path.rsplit_once('/').map_or(("", path), |(a, b)| (a, b));
+    let split = file
+        .rsplit_once('.')
+        .and_then(|(stem, extension)| Some((stem.rsplit_once('-')?, extension)));
+    match split {
+        Some(((start, number), extension))
+            if start.as_bytes().get(8) == Some(&b'T')
+                && start.as_bytes().get(15) == Some(&b'Z') =>
+        {
+            let number: u64 = number.parse().unwrap();
+            let slash = if folder.is_empty() { "" } else { "/" };
+            format!("{folder}{slash}part-{number:08}.{extension}")
+        }
+        _ => path.to_owned(),
+    }
+}
+
 fn table_files(folder: &Path) -> Vec<String> {
     let mut names = std::fs::read_dir(folder)
         .unwrap_or_else(|error| panic!("{}: {error}", folder.display()))
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .filter(|name| name != ".owner.json")
+        .map(|name| by_number(&name))
         .collect::<Vec<_>>();
     names.sort();
     names
@@ -278,9 +299,9 @@ fn a_destination_without_a_path_writes_control_and_data_in_the_project() {
         .expect("the Pipeline is in pipelines/")
         .canonicalize()
         .unwrap();
-    assert!(project.join("control/local-test/objects").is_dir());
+    assert!(project.join("_clyote/control/local-test/objects").is_dir());
     assert_eq!(
-        table_files(&project.join("data/local-test/items")),
+        table_files(&project.join("data/raw/source/items")),
         ["part-00000000.parquet"],
         "{}",
         rendered(&output)
@@ -294,7 +315,7 @@ fn a_table_folder_that_cannot_be_written_is_named_by_check_and_by_the_run() {
     use std::os::unix::fs::PermissionsExt;
     let workspace = Workspace::new("locked");
     let root = workspace.0.join("root");
-    let table = root.join("data/local-test/items");
+    let table = root.join("data/raw/source/items");
     let api = Api::start(vec![row(1, "a", "2026-01-02T00:00:00Z")]);
     let configured = |command: &mut Command| {
         command.env("CLYOTE_CONFIG_DIR", &root);
@@ -323,7 +344,7 @@ fn a_table_folder_that_cannot_be_written_is_named_by_check_and_by_the_run() {
     let ran = run_documents(&documents, configured);
     mode(0o755);
     if locked {
-        let named = "data/local-test/items: no permission.";
+        let named = "data/raw/source/items: no permission.";
         for output in [&checked, &ran] {
             assert!(!output.status.success(), "{}", rendered(output));
             assert!(rendered(output).contains(named), "{}", rendered(output));
@@ -338,7 +359,7 @@ fn a_table_folder_that_cannot_be_written_is_named_by_check_and_by_the_run() {
 fn a_table_follows_the_commit_and_the_next_run_repairs_it() {
     let workspace = Workspace::new("crash");
     let root = workspace.0.join("root");
-    let table = root.join("data/local-test/items");
+    let table = root.join("data/raw/source/items");
     let api = Api::start(vec![row(1, "a", "2026-01-02T00:00:00Z")]);
     let configured = |command: &mut Command| {
         command.env("CLYOTE_CONFIG_DIR", &root);
@@ -349,7 +370,7 @@ fn a_table_follows_the_commit_and_the_next_run_repairs_it() {
         command.env("CLYOTE_TEST_ABORT_AT", "before_flat_parts");
     });
     assert!(!output.status.success(), "{}", rendered(&output));
-    assert!(root.join("control/local-test/objects").is_dir());
+    assert!(root.join("_clyote/control/local-test/objects").is_dir());
     assert!(table_files(&table).is_empty(), "{}", rendered(&output));
 
     succeeded(&run_documents(&documents, configured));
@@ -400,9 +421,9 @@ fn the_folders_of_the_configuration_root_are_for_their_owner_alone() {
     succeeded(&output);
     for folder in [
         ".clyote",
-        ".clyote/control/local-test",
+        ".clyote/_clyote/control/local-test",
         ".clyote/data",
-        ".clyote/data/local-test/items",
+        ".clyote/data/raw/source/items",
     ] {
         let mode = std::fs::metadata(home.join(folder))
             .unwrap_or_else(|error| panic!("{folder}: {error}: {}", rendered(&output)))
@@ -539,7 +560,7 @@ fn destination_check_creates_the_directory_and_refuses_one_it_cannot_use() {
     };
     let output = run(&store);
     assert!(output.status.success(), "{}", rendered(&output));
-    assert!(store.join("objects").is_dir());
+    assert!(store.join("_clyote/objects").is_dir());
     // A path below a file cannot be a directory.
     let file = workspace.write("file", "x");
     let output = run(&file.join("store"));
@@ -563,7 +584,11 @@ struct Api {
 
 impl Api {
     fn start(rows: Vec<Value>) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        Self::listen("127.0.0.1:0", rows)
+    }
+
+    fn listen(address: &str, rows: Vec<Value>) -> Self {
+        let listener = TcpListener::bind(address).unwrap();
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
         let rows = Arc::new(Mutex::new(rows));
@@ -723,6 +748,53 @@ fn transform_run(workspace: &Workspace, binary: &Path, key: &str) -> Output {
 }
 
 /// The JSON result printed on stdout, after asserting the run succeeded.
+/// A store that 0.1.2 wrote: `tests/golden/store-012`, captured from the published release at this
+/// folder and this address, which its records name.
+#[cfg(unix)]
+#[test]
+fn a_pipeline_of_0_1_2_goes_on_from_its_cursor_in_the_store_it_has() {
+    fn copy(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy(&entry.path(), &target);
+            } else {
+                std::fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+    let project = Path::new("/tmp/clyote-golden-012/project");
+    let _ = std::fs::remove_dir_all(project);
+    copy(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/store-012"),
+        project,
+    );
+    let api = Api::listen(
+        "127.0.0.1:18412",
+        vec![
+            row(1, "a", "2026-01-02T00:00:00Z"),
+            row(2, "b", "2026-01-03T00:00:00Z"),
+            row(3, "c", "2026-01-04T00:00:00Z"),
+        ],
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["run", "--json", "--pipeline"])
+        .arg(project.join("pipelines/golden.yaml"))
+        .output()
+        .unwrap();
+    succeeded(&output);
+    // It asked for what follows the cursor 0.1.2 saved: it did not start over.
+    let requests = api.requests.lock().unwrap().clone();
+    assert!(requests[0].contains("since=2026-01-03"), "{requests:?}");
+    // The store is where it was, and the whole table is now plain files inside it.
+    let table = project.join("pipelines/store/data/raw/items-api/items");
+    let files = table_files(&table);
+    assert!(!files.is_empty(), "{files:?}");
+    let _ = std::fs::remove_dir_all("/tmp/clyote-golden-012");
+}
+
 fn succeeded(output: &Output) -> Value {
     assert_eq!(output.status.code(), Some(0), "{}", rendered(output));
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -852,7 +924,7 @@ fn raw_then_derived_on_a_laptop_with_no_cloud_account() {
             "{output}"
         );
     }
-    assert!(workspace.raw().join("objects").is_dir());
+    assert!(workspace.raw().join("_clyote/objects").is_dir());
     let requests = api.request_count();
     assert_eq!(requests, 1);
 
@@ -1458,9 +1530,11 @@ mod over_the_limits {
         }
 
         fn store(&self) -> LocalObjectStore {
-            LocalObjectStore::open_existing_writable(self.root().join("control").join(PIPELINE))
-                .expect("open the store")
-                .expect("a store")
+            LocalObjectStore::open_existing_writable(
+                self.root().join("_clyote/control").join(PIPELINE),
+            )
+            .expect("open the store")
+            .expect("a store")
         }
 
         /// The files of the committed view.
@@ -1475,7 +1549,7 @@ mod over_the_limits {
         /// The rows of the committed view, by key.
         fn rows(&self) -> Vec<(i64, String)> {
             let rows = view_rows(
-                &self.root().join("control").join(PIPELINE),
+                &self.root().join("_clyote/control").join(PIPELINE),
                 PIPELINE,
                 "items",
                 DestinationFormat::Parquet,
@@ -1485,11 +1559,16 @@ mod over_the_limits {
 
         /// The rows of the files in the folder a person reads.
         fn folder_rows(&self) -> Vec<(i64, String)> {
-            let folder = self.root().join("data").join(PIPELINE).join("items");
-            let rows: Vec<Value> = table_files(&folder)
-                .iter()
-                .flat_map(|name| {
-                    let bytes = std::fs::read(folder.join(name)).unwrap();
+            let folder = self.root().join("data/raw/source/items");
+            let rows: Vec<Value> = std::fs::read_dir(&folder)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .filter(|path| {
+                    path.extension()
+                        .is_some_and(|extension| extension == "parquet")
+                })
+                .flat_map(|path| {
+                    let bytes = std::fs::read(path).unwrap();
                     clyote_formats::decode_parquet_records(&bytes, 64 << 20, 1_000_000).unwrap()
                 })
                 .collect();

@@ -158,6 +158,15 @@ fn the_rows_of_a_sample_stay_in_its_area() {
         "{:?}",
         kept.keys()
     );
+    // The rows lie where a run would put them, below the sample's own folder.
+    assert!(
+        kept.keys().any(|path| {
+            let text = path.display().to_string();
+            text.contains("/data/raw/inbox/orders/") && text.ends_with(".parquet")
+        }),
+        "{:?}",
+        kept.keys()
+    );
 
     let output = project.run(&["run", "orders", "--sample"]);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
@@ -171,6 +180,7 @@ fn the_rows_of_a_sample_stay_in_its_area() {
         "{printed}"
     );
     assert!(!printed.contains("clyote export"), "{printed}");
+    assert!(printed.contains("/data, until "), "{printed}");
 }
 
 #[test]

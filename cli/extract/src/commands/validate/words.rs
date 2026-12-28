@@ -393,7 +393,8 @@ fn no_manifest(places: &Places, id: &str, json: bool) -> u8 {
 fn project_word(file: &Path, json: bool) -> Result<u8, u8> {
     // A serve project is a file: a config location holds none.
     let places = Places::local();
-    if !places.project.join(file).is_file()
+    if !file.is_file()
+        && !places.project.join(file).is_file()
         && let Some(name) = file.to_str()
     {
         let word = if places.pipelines().contains_key(name) {
@@ -418,7 +419,7 @@ fn project_word(file: &Path, json: bool) -> Result<u8, u8> {
 
 /// `clyote validate`: every pipeline with what it names and every manifest under `manifests/`.
 fn bundle(json: bool) -> u8 {
-    let places = Places::of_process();
+    let places = Places::of_process().one();
     let mut pipelines = places.pipelines();
     let mut manifests = places.manifests();
     if pipelines.is_empty() && manifests.is_empty() {

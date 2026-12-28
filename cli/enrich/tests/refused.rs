@@ -134,7 +134,7 @@ fn committed(destination: &Path) -> Vec<u8> {
     let pointer = clyote_core::commit::pointer_path(&format!("{PIPELINE}--{TABLE}"));
     std::fs::read(
         destination
-            .join("objects")
+            .join("_clyote/objects")
             .join(clyote_core::digest::sha256_hex(&pointer)),
     )
     .expect("the pointer of the table")

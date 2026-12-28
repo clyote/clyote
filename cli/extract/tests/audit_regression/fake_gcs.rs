@@ -5,7 +5,10 @@
 //! `ifGenerationMatch`, downloads of an exact generation, listing and deletion. Only the latest
 //! generation of an object is kept. The wire helpers are the ones of the memory benchmark's
 //! fake. The gRPC surface (`google.storage.v2.Storage`), which the `flat_parts` layout needs
-//! for its rewrite, is not served: scenarios on that layout are not in this battery.
+//! for its rewrite, is not served: scenarios on that layout are not in this battery. A run
+//! publishes its tables as plain files without being asked, so the fake refuses the records of
+//! that publication (403) and the publication is pending at once, with nothing written and no
+//! wait for a call that cannot be answered.
 //!
 //! A rule matches a request by method and object name and injects one fault:
 //!   `Status`             answer the code without applying the write
@@ -243,6 +246,12 @@ impl State {
             }
             ("GET", ["storage", "v1", "b", bucket, "o"]) => {
                 self.list(&percent_decode(bucket), call)
+            }
+            // The publication cannot copy here (see the header): refused at its record.
+            ("GET", ["storage", "v1", "b", _, "o", object])
+                if percent_decode(object).contains("/flat-parts/") =>
+            {
+                error(403, "the fake serves no publication")
             }
             ("GET", ["storage", "v1", "b", bucket, "o", object]) => self.download(
                 &percent_decode(bucket),

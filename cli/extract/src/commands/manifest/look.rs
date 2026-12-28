@@ -131,7 +131,7 @@ fn look(api: &Api, id: &str, yaml: &str, report: bool) -> Result<Looked, Vec<Pro
         return Ok(looked);
     }
     // A read says only the code of a secret with no value: this names its variable.
-    let unset = crate::commands::needed::to_probe(&json!({ "secrets": secrets }))
+    let unset = crate::commands::needed::unset_of(&json!({ "secrets": secrets }))
         .map(|failure| failure.to_string().trim_end().to_owned());
     let scratch = Scratch::new(id, yaml.as_bytes()).map_err(unstaged)?;
     scratch

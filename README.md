@@ -74,11 +74,11 @@ Load the issues and pull requests of a GitHub repository. Public ones need no ac
 ```sh
 mkdir -p target/quickstart && cd target/quickstart
 
-# 1. Create a pipeline. The published GitHub manifest is downloaded into the project.
+# 1. Create a pipeline in this folder. The published GitHub manifest is downloaded into it.
 clyote create pipeline github-issues --source github \
   --source-value owner=rust-lang --source-value 'repositories=["log"]' \
   --stream issues:incremental --write-mode append_deduped \
-  --destination local --destination-value format=parquet --yes
+  --destination local --destination-value format=parquet --dir . --yes
 
 # 2. Read one page. Nothing is written.
 clyote sample github-issues
@@ -93,7 +93,7 @@ Step 2 shows the first rows and step 3 what it loaded:
   issues: 755 records, 8 pages, 7 s
 Run 5a24622a: succeeded
   ✓ issues       755 rows
-  ✓ Finished     in 7.6 s. Destination: local data/github-issues
+  ✓ Finished     in 7.6 s. Destination: local data/raw/github
 
   Next: clyote export github-issues --max-records 10
 ```
@@ -106,7 +106,7 @@ clyote query github-issues "SELECT number, title FROM issues
   ORDER BY comments DESC LIMIT 5"
 ```
 
-Each row also keeps its whole record as JSON. The rows are plain Parquet files in `data/github-issues/issues/`, which [any tool reads](docs/reference/destinations/local.md#where-the-files-are); the state and the run history are in `control/github-issues/`, and `clyote export --out DIR` writes the rows anywhere else. Without a token GitHub answers 60 requests an hour, and this load takes 8. When a command stops, it says why and what to do next, and `clyote explain <code>` says more.
+Each row also keeps its whole record as JSON. The rows are plain Parquet files in `data/raw/github/issues/` (a folder for each source), which [any tool reads](docs/reference/destinations/local.md#where-the-files-are); the state and the run history are in `_clyote/control/github-issues/`, and `clyote export --out DIR` writes the rows anywhere else. Without a token GitHub answers 60 requests an hour, and this load takes 8. When a command stops, it says why and what to do next, and `clyote explain <code>` says more.
 
 Clyote reads eight kinds of sources: HTTP APIs, PostgreSQL, MySQL, SQL Server, BigQuery, DuckDB, files and Google Sheets. For many APIs there is a manifest ready to use by its name after `--source`, such as `github`, `stripe` or `salesforce`: [ready sources](https://clyote.com/docs/reference/ready-sources/) says what each one reads, and `clyote list manifests` prints them. These manifests are not inside the program: they are published in [clyote-sources](https://github.com/clyote/clyote-sources), and `clyote create pipeline <name> --source <id>` brings the one you name into your project, checked by size and SHA-256. Most are experimental, which means not proven against the live service, above all the signing in: for `github`, what is not proven is reading with a token. For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.
 

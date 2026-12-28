@@ -29,6 +29,7 @@ enum ResetCommand {
 }
 
 pub(crate) fn run(args: ResetArgs, json: bool) -> ExitCode {
+    clyote_runtime::pipeline_arg::say_project_above();
     const COMMAND: &str = "reset state";
     let ResetCommand::State { name, mut args } = args.command;
     let taken = Takes::Stream(&mut args.given);

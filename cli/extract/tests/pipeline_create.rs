@@ -1546,7 +1546,14 @@ fn a_pipeline_without_a_destination_validates_and_discovers_and_is_refused_by_wr
             .expect("run clyote")
     };
     let workspace = Workspace::new();
-    let created = workspace.create(&["sample", "--source", "pokeapi", "--yes"]);
+    let created = workspace.create(&[
+        "sample",
+        "--source",
+        "pokeapi",
+        "--destination",
+        "none",
+        "--yes",
+    ]);
     success(&created);
     let path = workspace.repo().join("pipelines/sample/pipeline.yaml");
     let text = std::fs::read_to_string(&path).unwrap();
@@ -1862,9 +1869,7 @@ fn a_project_keeps_its_own_files_and_its_gitignore_only_gains_lines() {
 #[cfg(unix)]
 struct AtTheKey {
     child: std::process::Child,
-    said: std::process::ChildStderr,
     keyboard: std::fs::File,
-    terminal: std::os::fd::OwnedFd,
 }
 
 #[cfg(unix)]
@@ -1873,7 +1878,7 @@ impl AtTheKey {
         use nix::sys::signal::{Signal, kill};
         use std::process::Stdio;
         let terminal = nix::pty::openpty(None, None).unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        let child = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(["create", "pipeline", "--dir"])
             .arg(workspace.repo())
             .args([
@@ -1891,28 +1896,29 @@ impl AtTheKey {
                 "--destination-value",
                 "format=jsonl",
             ])
+            // A job is asked nothing: these tests are a person at a terminal.
+            .env_remove("CI")
             .stdin(Stdio::from(terminal.slave.try_clone().unwrap()))
             .stdout(Stdio::null())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::from(terminal.slave.try_clone().unwrap()))
             .spawn()
             .unwrap();
+        // The child alone holds the terminal, so that reading ends when it does.
+        drop(terminal.slave);
         // A command that asks something else would wait for an answer that never comes.
         let pid = nix::unistd::Pid::from_raw(i32::try_from(child.id()).unwrap());
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(60));
             let _ = kill(pid, Signal::SIGKILL);
         });
-        let said = child.stderr.take().unwrap();
         let mut at = Self {
             child,
-            said,
             keyboard: std::fs::File::from(terminal.master),
-            terminal: terminal.slave,
         };
         // The variable that holds the key is asked first: the one offered is taken.
         at.read_until("[env:SHOP_API_TOKEN]: ");
         std::io::Write::write_all(&mut at.keyboard, b"\n").unwrap();
-        at.read_until("not shown as you type");
+        at.read_until("Paste it here (it is not shown):");
         at
     }
 
@@ -1922,9 +1928,8 @@ impl AtTheKey {
         let mut said = Vec::new();
         let mut byte = [0];
         while !String::from_utf8_lossy(&said).contains(words) {
-            assert_eq!(
-                self.said.read(&mut byte).unwrap(),
-                1,
+            assert!(
+                matches!(self.keyboard.read(&mut byte), Ok(1)),
                 "{}",
                 String::from_utf8_lossy(&said)
             );
@@ -1934,7 +1939,8 @@ impl AtTheKey {
     }
 
     fn flags(&self) -> nix::sys::termios::LocalFlags {
-        nix::sys::termios::tcgetattr(&self.terminal)
+        // The master answers with the settings of the terminal.
+        nix::sys::termios::tcgetattr(&self.keyboard)
             .unwrap()
             .local_flags
     }
@@ -1973,11 +1979,17 @@ fn the_lines_pasted_after_a_key_are_thrown_away_and_said() {
         .write_all(b"sk_first\nsecond-line-of-the-paste\n")
         .unwrap();
     let said = at.read_until("the rest thrown away.");
-    let written = at.read_until("which Git ignores.");
+    let asked = at.read_until("for next time? [y/N] ");
     assert!(
-        !format!("{said}{written}").contains("second-line"),
-        "{said}{written}"
+        !format!("{said}{asked}").contains("second-line"),
+        "{said}{asked}"
     );
+    // Nothing is written before the yes.
+    assert!(!workspace.repo().join(".env").exists());
+    at.keyboard.write_all(b"y\n").unwrap();
+    let written = at.read_until("Saved in ");
+    assert!(!written.contains("sk_first"), "{written}");
+    at.read_until(".env.");
     at.child.kill().unwrap();
     at.child.wait().unwrap();
     let env = std::fs::read_to_string(workspace.repo().join(".env")).unwrap();

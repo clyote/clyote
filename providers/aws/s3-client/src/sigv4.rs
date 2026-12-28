@@ -100,6 +100,8 @@ pub fn signing_key(secret_key: &str, date_stamp: &str, region: &str, service: &s
 /// Parameters needed to sign an S3 HTTP request.
 pub struct SigV4Input<'a> {
     pub method: &'a str,
+    /// The path, encoded once here. S3 takes the path as it is before encoding, and its URL carries
+    /// that same encoding; the other services take the path of the URL, so it is encoded twice.
     pub canonical_uri: &'a str,
     pub query_params: &'a [(String, String)],
     pub headers: &'a BTreeMap<String, String>,
@@ -151,6 +153,41 @@ pub fn sign_request(input: &SigV4Input<'_>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The published S3 example `PUT Object` of "Signature Calculations for the Authorization
+    /// Header": the key `test$file.text` is encoded once.
+    #[test]
+    fn aws_s3_put_object_vector_encodes_the_key_once() {
+        let payload = sha256_hex(b"Welcome to Amazon S3.");
+        let mut headers = BTreeMap::new();
+        for (name, value) in [
+            ("date", "Fri, 24 May 2013 00:00:00 GMT"),
+            ("host", "examplebucket.s3.amazonaws.com"),
+            ("x-amz-content-sha256", payload.as_str()),
+            ("x-amz-date", "20130524T000000Z"),
+            ("x-amz-storage-class", "REDUCED_REDUNDANCY"),
+        ] {
+            headers.insert(name.to_owned(), value.to_owned());
+        }
+        let auth = sign_request(&SigV4Input {
+            method: "PUT",
+            canonical_uri: "/test$file.text",
+            query_params: &[],
+            headers: &headers,
+            payload_hash: &payload,
+            amz_date: "20130524T000000Z",
+            region: "us-east-1",
+            service: "s3",
+            access_key_id: "AKIAIOSFODNN7EXAMPLE",
+            secret_access_key: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        });
+        assert!(
+            auth.ends_with(
+                "Signature=98ad721746da40c64f1a55b78f14c238d841ea1380cd77a1b5971af0ece108bd"
+            ),
+            "{auth}"
+        );
+    }
 
     /// Published AWS SigV4 test vector: `get-vanilla-query-order-key-case` (IAM / S3 style).
     #[test]

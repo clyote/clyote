@@ -2,6 +2,76 @@
 
 How to move a deployment to a newer Clyote and how to go back.
 
+## From 0.1.3 to 0.1.4
+
+Your Pipelines keep their state and their cursors, and no Pipeline starts over. What changes is where the rows can
+be read:
+
+- **The committed tables are plain files without being asked**, in `gcs`, `local`, `s3` and `azure_blob`
+  destinations. The first run after the upgrade writes what is committed to `data/`. `layout` can be removed from a
+  document: `flat_parts` says what now happens anyway, and `staging` is read and changes nothing. `table: iceberg`
+  is not published twice.
+- **The store keeps its own copy of the rows** under `_clyote/` (or `control/` for `local`) for now, so the bucket
+  holds them twice.
+- **A new table goes to `data/raw/<source>/<table>/`**, or `data/raw/<source.alias>/<table>/`, the tables of stages to `data/transformed/<source>/<table>/` and `data/enriched/<source>/<table>/`,
+  and the landed files of new tables to `data/raw/<source>/_files/<table>/`. Tables already published
+  stay where they are. A Pipeline that has committed and finds the folder taken takes `data/raw/<pipeline id>/`,
+  or `data/raw/<source>_<pipeline id>/` when that is taken too, and says so. A new Pipeline is refused before it reads the source: give one of the two a `source.alias`.
+- **A new local store lies in `_clyote/`**, beside `data/`: `_clyote/control/<pipeline id>/` in a project, `<path>/_clyote/`
+  for a `path`. A project or a directory you already have keeps its `control/` folder, or the store at the top of its
+  `path`, and goes on from its cursor. 0.1.3 does not read a store that 0.1.4 made.
+- **Records stay out of version control.** A `_clyote/` made by 0.1.4 holds a `.gitignore` with `*`, and so does a
+  `data/` that 0.1.4 makes on this machine. Nothing you have is edited.
+- **A table folder never lies inside another table's folder.** A new Pipeline, or a new table, whose `path` or
+  `raw_path` would bring that about is refused. Streams published before that differ only in letter case keep their
+  folders in a bucket.
+- **The first run asks the bucket whose each folder is.** It is several requests for each table, once: later runs
+  read what was decided.
+- **Landed files of a Pipeline that has committed stay where they are.**
+- **What is not detected.** A Pipeline reads no marker outside its own `prefix`. A `path` that spells out another
+  Pipeline's prefix and its `data/<step>/` folders shares that Pipeline's markers and is refused; one that spells out
+  a prefix and other folders is not, and neither is a table folder nested across two prefixes. Give such Pipelines
+  paths that do not overlap.
+- **New files are named after their run**: `<UTC start>-<run id, eight characters>-<number>.<ext>`. Old `part-`
+  files keep their names. A reader that matches `part-*` finds none of the new ones: match by extension.
+- **Domain events** of a Pipeline that writes `layout: flat_parts` still go out after its rows are in `data/`.
+  Without the key they go out as before, and the run warns when the tables wait.
+- **`s3` and `azure_blob` need more access**: read what was staged; read, write, list and delete under `data/`; list
+  under `raw/`; read and create under `_clyote/owners/`.
+- **A `gcs` identity limited to folders needs more of them** (`<source>` or the `source.alias`): `data/raw/<source>/`,
+  `<prefix>/_clyote/owners/data/raw/<source>/` and `_clyote/control/owners/raw/<source>/`; the same three with
+  `transformed` or `enriched` for a Pipeline with such stages; and with `<pipeline id>` for `<source>` when it takes
+  that folder. Without them a new Pipeline is refused (`raw_folder_claim_unavailable`), and one that has committed
+  keeps its publication pending and says so.
+- **The publication of `gcs` copies over gRPC** (`RewriteObject`). Where only HTTP/1.1 reaches Cloud Storage, a run
+  still commits, waits for the publication up to its time limit and reports it as pending.
+- **Copies cost requests and storage.** The first run copies every committed object of each table once.
+  `table: iceberg` is the only way not to publish.
+- **Who may claim.** The identity reads and creates the markers under `_clyote/owners/` of the delivery bucket. A
+  marker left by a Pipeline that is gone is deleted by hand: the refusal names it.
+- 0.1.3 and older refuse a Pipeline that writes `source.alias`.
+- **There is no way back for the data folder.** After the first run of 0.1.4, 0.1.3 refuses the record of a table
+  that holds new names, and on `s3` and `azure_blob` does not write `data/` at all. To go back with `gcs`, delete
+  the table's folder under `data/` and its record `_clyote/control/pipelines/<id>/flat-parts/<table>.json`; 0.1.3
+  with `layout: flat_parts` then publishes it again. A `local` store names its records by digests, so none can be
+  picked out to delete: there, stay on 0.1.4.
+- **A Pipeline that 0.1.3 wrote with `--dir ~/.clyote` stays where it is**, in `~/.clyote/pipelines/`. It is still
+  found by name and listed; one of the same name in `~/.clyote/config/pipelines/` comes first. New files go to
+  `config/`.
+- **A script that creates a project in an empty directory adds `--dir .`.** Without it, outside a project,
+  `create pipeline` and `create manifest` now write into your own folder, `~/.clyote`
+  ([where `create` writes](../reference/cli.md#where-create-writes)). In a project nothing changes.
+- **A script that relies on `run --all`, `validate` or a command with no name also reaching the Pipelines of
+  `~/.clyote`** names them: inside a project, these now look at that project alone.
+- **A script that wants a Pipeline with no destination adds `--destination none`.** With `--yes` alone,
+  `create pipeline` now writes to `local`.
+- **A command run in a folder below a project works in that project**, where 0.1.3 read the current folder.
+- **A `.env` in the project is now read also when the destination is remote.** A test key left there is used by a
+  run that writes to a shared destination and moves its cursors, where 0.1.3 stopped and asked for `--dotenv`.
+  Look at the `.env` of each folder that runs jobs, and of each image built with `COPY .`. The log of a run that
+  takes a value from the file has the line `From .env: NAME (file)`, or the `clyote_dotenv_used` event. A variable
+  that is set still wins, and `CLYOTE_DOTENV=off` keeps a job from reading the file.
+
 ## From 0.1.2 to 0.1.3
 
 Your Pipelines, manifests, stored state and tables keep working. What a load does is the same: what is new takes
@@ -87,7 +157,7 @@ Your Pipelines, your own manifests, the stored state and the tables keep working
 At a terminal, a command may end with one line on standard error, at most once a day:
 
 ```text
-Clyote 0.1.3 is out (this is 0.1.2): clyote update
+Clyote 0.1.4 is out (this is 0.1.3): clyote update
 ```
 
 or `2 sources of this project have a newer version: clyote update`.

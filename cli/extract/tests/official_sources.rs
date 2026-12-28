@@ -167,7 +167,9 @@ fn create(url: &str, project: &Project, name: &str, source: &str) -> Output {
     done(clyote(
         url,
         project,
-        &["create", "pipeline", name, "--source", source, "--yes"],
+        &[
+            "create", "pipeline", "--dir", ".", name, "--source", source, "--yes",
+        ],
     ))
 }
 
@@ -188,7 +190,9 @@ fn create_pipeline_writes_the_reference_the_versioned_file_and_the_lock() {
     let output = done(clyote(
         &mirror.url(),
         &project,
-        &["--json", "create", "pipeline", "p", "--source", "items"],
+        &[
+            "--json", "create", "pipeline", "--dir", ".", "p", "--source", "items",
+        ],
     ));
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
@@ -454,7 +458,9 @@ fn a_changed_file_is_refused_with_the_way_to_make_it_your_own() {
     let copied = done(clyote(
         &registry::unreachable(),
         &project,
-        &["create", "manifest", "my-items", "--from", NEW],
+        &[
+            "create", "manifest", "--dir", ".", "my-items", "--from", NEW,
+        ],
     ));
     assert_eq!(
         out(&copied).lines().nth(1),
@@ -479,7 +485,15 @@ fn a_copy_of_a_version_the_project_lacks_is_downloaded_into_your_manifest_only()
     done(clyote(
         &mirror.url(),
         &project,
-        &["create", "manifest", "mine", "--from", "official:items"],
+        &[
+            "create",
+            "manifest",
+            "--dir",
+            ".",
+            "mine",
+            "--from",
+            "official:items",
+        ],
     ));
     assert_eq!(
         project.read("manifests/mine/manifest.yaml"),
@@ -493,7 +507,7 @@ fn a_copy_of_a_version_the_project_lacks_is_downloaded_into_your_manifest_only()
     let again = clyote(
         &mirror.url(),
         &project,
-        &["create", "manifest", "mine", "--from", OLD],
+        &["create", "manifest", "--dir", ".", "mine", "--from", OLD],
     );
     refused(&again, "CLY-SOURCE-PULL-REPLACE-REQUIRED");
     for words in [
@@ -506,7 +520,9 @@ fn a_copy_of_a_version_the_project_lacks_is_downloaded_into_your_manifest_only()
         &clyote(
             &mirror.url(),
             &project,
-            &["create", "manifest", "other", "--from", "items"],
+            &[
+                "create", "manifest", "--dir", ".", "other", "--from", "items",
+            ],
         ),
         "CLY-SOURCE-PULL-ARGUMENT-INVALID",
     );
@@ -520,7 +536,15 @@ fn a_copy_with_no_name_keeps_the_id_as_from_registry_does() {
     let copied = done(clyote(
         &mirror.url(),
         &project,
-        &["--json", "create", "manifest", "--from", "official:items"],
+        &[
+            "--json",
+            "create",
+            "manifest",
+            "--dir",
+            ".",
+            "--from",
+            "official:items",
+        ],
     ));
     let report: Value = serde_json::from_str(&out(&copied)).unwrap();
     assert_eq!(report["id"], "items", "{report}");
@@ -532,7 +556,14 @@ fn a_copy_with_no_name_keeps_the_id_as_from_registry_does() {
     let again = done(clyote(
         &mirror.url(),
         &project,
-        &["create", "manifest", "--from-registry", "items"],
+        &[
+            "create",
+            "manifest",
+            "--dir",
+            ".",
+            "--from-registry",
+            "items",
+        ],
     ));
     assert!(
         out(&again).contains("nothing was written"),
@@ -620,6 +651,8 @@ fn a_manifest_of_the_project_called_official_keeps_working_and_no_new_one_takes_
             &[
                 "create",
                 "manifest",
+                "--dir",
+                ".",
                 "official",
                 "--url",
                 "https://api.example.invalid/items",

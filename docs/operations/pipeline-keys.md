@@ -53,10 +53,13 @@ chmod 600 .env
 clyote check orders
 ```
 
+At a terminal, a variable with no value is [asked for](../reference/cli.md#a-key-that-is-missing), and the
+answer can be saved there.
+
 `create pipeline` lists `.env` in the project's `.gitignore`. Only the names the Pipeline references are read, a
-variable that is set wins, and `serve` never reads the file. While the run's state is not on this machine, the
-file is read only with `--dotenv`, so that test keys on a laptop do not move shared cursors by accident. The
-rules are in [secrets from `.env`](../reference/cli.md#secrets-from-env).
+variable that is set wins, and `serve` never reads the file. The file is read also when the run's state is kept
+somewhere others share, and a line on standard error then names the variables taken from it. The rules are in
+[secrets from `.env`](../reference/cli.md#secrets-from-env).
 
 ## In the cloud
 

@@ -1,5 +1,5 @@
 use super::*;
-use clyote_core::execution::HttpResponse;
+use clyote_core::execution::{HttpResponse, HttpStreamResponse};
 use std::collections::VecDeque;
 
 const ACCOUNT: &str = "exampleacct";
@@ -254,16 +254,38 @@ fn a_synchronous_copy_returns_the_destination_generation() {
 }
 
 #[test]
+fn a_copy_with_a_shared_access_signature_authorizes_its_source_too() {
+    let signature = "sv=2023-11-03&sig=example";
+    let mut client = AzureBlobClient::with_http(
+        Scripted::new(vec![answer(
+            202,
+            &[("x-ms-copy-status", "success"), ("etag", ETAG_42)],
+            "",
+        )]),
+        BlobEndpoint::public(ACCOUNT).unwrap(),
+        BlobCredential::SharedAccessSignature(signature.to_owned()),
+    );
+    let copied = client.copy_object_create_only(CONTAINER, "source", 31, "destination", LONG);
+    assert!(matches!(copied, Ok(Some(_))), "{copied:?}");
+    let sent = &client.http.sent[0];
+    assert_eq!(
+        header(sent, "x-ms-copy-source"),
+        Some("https://exampleacct.blob.core.windows.net/cont/source?sv=2023-11-03&sig=example")
+    );
+}
+
+#[test]
 fn a_copy_refused_by_an_existing_destination_is_none_while_the_source_matches() {
     let mut client = fake_client(vec![
         answer(412, &[], CONDITION_NOT_MET),
         answer(200, &[("etag", ETAG_31)], ""),
+        answer(200, &[("etag", ETAG_42), ("content-length", "3")], ""),
     ]);
     assert_eq!(
         client.copy_object_create_only(CONTAINER, "source", 31, "destination", LONG),
         Ok(None)
     );
-    assert_eq!(client.http.sent[1].method, "HEAD");
+    assert_eq!(methods(&client), ["PUT", "HEAD", "HEAD"]);
     assert_eq!(header(&client.http.sent[1], "if-match"), Some(ETAG_31));
 }
 
@@ -561,4 +583,358 @@ fn a_generation_read_returns_the_bytes_of_that_generation_only() {
 #[test]
 fn messages_name_the_client_by_its_location_scheme() {
     assert_eq!(fake_client(vec![]).location_scheme(), "azure-blob://");
+}
+
+/// The URL of the source of the copies of these tests, as the service names it on a destination.
+const SOURCE_URL: &str = "https://exampleacct.blob.core.windows.net/cont/source";
+
+fn methods(client: &AzureBlobClient<Scripted>) -> Vec<&str> {
+    let sent = client.http.sent.iter();
+    sent.map(|sent| sent.method.as_str()).collect()
+}
+
+/// A copy the service accepted and has not finished.
+fn pending() -> Result<HttpResponse, ExecutionError> {
+    answer(
+        202,
+        &[("x-ms-copy-status", "pending"), ("x-ms-copy-id", "copy-1")],
+        "",
+    )
+}
+
+/// The properties of a destination of a copy, with the ETag of generation 42.
+fn destination(
+    status: &str,
+    copy_id: &str,
+    length: &str,
+    source: &str,
+) -> Result<HttpResponse, ExecutionError> {
+    answer(
+        200,
+        &[
+            ("etag", ETAG_42),
+            ("content-length", length),
+            ("x-ms-copy-status", status),
+            ("x-ms-copy-id", copy_id),
+            ("x-ms-copy-source", source),
+        ],
+        "",
+    )
+}
+
+/// What a failed copy of this client leaves.
+fn left_behind(status: &str) -> Result<HttpResponse, ExecutionError> {
+    destination(status, "copy-1", "0", SOURCE_URL)
+}
+
+fn copy<H: HttpPort + Send>(
+    client: &mut AzureBlobClient<H>,
+    timeout: Duration,
+) -> Result<Option<u64>, CommitError> {
+    client.copy_object_create_only(CONTAINER, "source", 31, "destination", timeout)
+}
+
+#[test]
+fn a_copy_that_fails_leaves_no_blob_behind() {
+    let mut client = fake_client(vec![pending(), left_behind("failed"), answer(202, &[], "")]);
+    assert_eq!(copy(&mut client, LONG), Err(CommitError::StoreFailure));
+    // Nothing is left to abort.
+    assert_eq!(methods(&client), ["PUT", "HEAD", "DELETE"]);
+    assert_eq!(header(&client.http.sent[2], "if-match"), Some(ETAG_42));
+    assert!(client.http.sent[2].url.ends_with("/cont/destination"));
+}
+
+#[test]
+fn a_copy_answered_as_failed_leaves_no_blob_behind() {
+    let mut client = fake_client(vec![
+        answer(
+            202,
+            &[("x-ms-copy-status", "failed"), ("x-ms-copy-id", "copy-1")],
+            "",
+        ),
+        left_behind("failed"),
+        answer(202, &[], ""),
+    ]);
+    assert_eq!(copy(&mut client, LONG), Err(CommitError::StoreFailure));
+    assert_eq!(methods(&client), ["PUT", "HEAD", "DELETE"]);
+}
+
+#[test]
+fn a_copy_aborted_at_the_deadline_leaves_no_blob_behind() {
+    let mut client = fake_client(vec![
+        pending(),
+        answer(204, &[], ""),
+        left_behind("aborted"),
+        answer(202, &[], ""),
+    ]);
+    let timeout = Duration::from_millis(50);
+    assert_eq!(copy(&mut client, timeout), Err(CommitError::StoreFailure));
+    assert_eq!(methods(&client), ["PUT", "PUT", "HEAD", "DELETE"]);
+    assert_eq!(header(&client.http.sent[3], "if-match"), Some(ETAG_42));
+}
+
+#[test]
+fn a_poll_that_fails_aborts_the_copy() {
+    for poll in [
+        Err(ExecutionError::Http),
+        answer(503, &[], ""),
+        answer(429, &[], ""),
+    ] {
+        let mut client = fake_client(vec![
+            pending(),
+            poll,
+            answer(204, &[], ""),
+            left_behind("aborted"),
+            answer(202, &[], ""),
+        ]);
+        assert_eq!(copy(&mut client, LONG), Err(CommitError::StoreFailure));
+        assert_eq!(methods(&client), ["PUT", "HEAD", "PUT", "HEAD", "DELETE"]);
+        assert_eq!(
+            header(&client.http.sent[2], "x-ms-copy-action"),
+            Some("abort")
+        );
+    }
+}
+
+#[test]
+fn only_the_empty_blob_of_this_copy_is_removed() {
+    for seen in [
+        destination("failed", "copy-2", "0", SOURCE_URL),
+        destination("failed", "copy-1", "3", SOURCE_URL),
+        destination("success", "copy-1", "0", SOURCE_URL),
+        answer(200, &[("etag", ETAG_42), ("content-length", "0")], ""),
+    ] {
+        let mut client = fake_client(vec![
+            pending(),
+            Err(ExecutionError::Http),
+            answer(409, &[], ""),
+            seen,
+        ]);
+        assert_eq!(copy(&mut client, LONG), Err(CommitError::StoreFailure));
+        assert_eq!(methods(&client), ["PUT", "HEAD", "PUT", "HEAD"]);
+    }
+}
+
+#[test]
+fn a_blob_that_cannot_be_removed_after_a_failed_copy_is_said_once() {
+    let mut client = fake_client(vec![pending(), left_behind("failed"), answer(403, &[], "")]);
+    let (result, events) = clyote_core::object_failure::capture(|| copy(&mut client, LONG));
+    assert_eq!(result, Err(CommitError::StoreFailure));
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0]["step"], "copy_abort");
+    assert_eq!(events[0]["reason"], "forbidden");
+}
+
+#[test]
+fn a_name_held_by_what_a_failed_copy_left_is_freed_and_copied_to() {
+    for status in ["failed", "aborted"] {
+        let mut client = fake_client(vec![
+            answer(412, &[], CONDITION_NOT_MET),
+            answer(200, &[("etag", ETAG_31)], ""),
+            // Left by an earlier try, so its copy ID is not one this client knows.
+            destination(status, "copy-0", "0", SOURCE_URL),
+            answer(202, &[], ""),
+            answer(
+                202,
+                &[("x-ms-copy-status", "success"), ("etag", ETAG_31)],
+                "",
+            ),
+        ]);
+        assert_eq!(copy(&mut client, LONG), Ok(Some(31)), "{status}");
+        assert_eq!(methods(&client), ["PUT", "HEAD", "HEAD", "DELETE", "PUT"]);
+        assert_eq!(header(&client.http.sent[3], "if-match"), Some(ETAG_42));
+        assert_eq!(header(&client.http.sent[4], "if-none-match"), Some("*"));
+    }
+}
+
+#[test]
+fn a_name_held_by_any_other_blob_is_left_as_it_is() {
+    let other = "https://exampleacct.blob.core.windows.net/cont/other";
+    for held in [
+        answer(200, &[("etag", ETAG_42), ("content-length", "0")], ""),
+        destination("failed", "copy-0", "0", other),
+        destination("failed", "copy-0", "3", SOURCE_URL),
+        destination("success", "copy-0", "0", SOURCE_URL),
+    ] {
+        let mut client = fake_client(vec![
+            answer(412, &[], CONDITION_NOT_MET),
+            answer(200, &[("etag", ETAG_31)], ""),
+            held,
+        ]);
+        assert_eq!(copy(&mut client, LONG), Ok(None));
+        assert_eq!(methods(&client), ["PUT", "HEAD", "HEAD"]);
+    }
+}
+
+#[test]
+fn a_copy_still_pending_from_an_earlier_try_is_waited_for() {
+    let mut client = fake_client(vec![
+        answer(412, &[], CONDITION_NOT_MET),
+        answer(200, &[("etag", ETAG_31)], ""),
+        destination("pending", "copy-0", "0", SOURCE_URL),
+        destination("success", "copy-0", "3", SOURCE_URL),
+    ]);
+    assert_eq!(copy(&mut client, LONG), Ok(None));
+    assert_eq!(methods(&client), ["PUT", "HEAD", "HEAD", "HEAD"]);
+}
+
+#[test]
+fn the_source_of_a_left_blob_is_known_without_its_signature_and_however_it_is_encoded() {
+    let mut client = AzureBlobClient::with_http(
+        Scripted::new(vec![
+            answer(412, &[], CONDITION_NOT_MET),
+            answer(200, &[("etag", ETAG_31)], ""),
+            // The service leaves the signature out, and may write `=` as it is.
+            destination(
+                "failed",
+                "copy-0",
+                "0",
+                "https://exampleacct.blob.core.windows.net/cont/day=1/a%20b?sv=2023-11-03",
+            ),
+            answer(202, &[], ""),
+            answer(
+                202,
+                &[("x-ms-copy-status", "success"), ("etag", ETAG_31)],
+                "",
+            ),
+        ]),
+        BlobEndpoint::public(ACCOUNT).unwrap(),
+        BlobCredential::SharedAccessSignature("sv=2023-11-03&sig=example".to_owned()),
+    );
+    assert_eq!(
+        client.copy_object_create_only(CONTAINER, "day=1/a b", 31, "destination", LONG),
+        Ok(Some(31))
+    );
+    assert_eq!(methods(&client), ["PUT", "HEAD", "HEAD", "DELETE", "PUT"]);
+}
+
+#[test]
+fn a_name_gone_after_the_refusal_is_copied_to() {
+    let mut client = fake_client(vec![
+        answer(412, &[], CONDITION_NOT_MET),
+        answer(200, &[("etag", ETAG_31)], ""),
+        answer(404, &[], ""),
+        answer(
+            202,
+            &[("x-ms-copy-status", "success"), ("etag", ETAG_42)],
+            "",
+        ),
+    ]);
+    assert_eq!(copy(&mut client, LONG), Ok(Some(42)));
+}
+
+#[test]
+fn a_name_that_cannot_be_freed_is_a_store_failure() {
+    // The blob changed before its removal.
+    let mut client = fake_client(vec![
+        answer(412, &[], CONDITION_NOT_MET),
+        answer(200, &[("etag", ETAG_31)], ""),
+        left_behind("failed"),
+        answer(412, &[], CONDITION_NOT_MET),
+    ]);
+    assert_eq!(copy(&mut client, LONG), Err(CommitError::StoreFailure));
+    // Freed once and found taken again: the next try goes on from there.
+    let mut client = fake_client(vec![
+        answer(412, &[], CONDITION_NOT_MET),
+        answer(200, &[("etag", ETAG_31)], ""),
+        left_behind("failed"),
+        answer(202, &[], ""),
+        answer(412, &[], CONDITION_NOT_MET),
+        answer(200, &[("etag", ETAG_31)], ""),
+        left_behind("failed"),
+        answer(202, &[], ""),
+    ]);
+    assert_eq!(copy(&mut client, LONG), Err(CommitError::StoreFailure));
+    assert_eq!(client.http.sent.len(), 8);
+}
+
+#[test]
+fn a_refused_copy_the_service_cannot_explain_is_tried_again_and_not_an_invalid_output() {
+    for source in [
+        Err(ExecutionError::Http),
+        answer(429, &[], ""),
+        answer(500, &[], ""),
+        answer(503, &[], ""),
+    ] {
+        let mut client = fake_client(vec![answer(412, &[], CONDITION_NOT_MET), source]);
+        assert_eq!(copy(&mut client, LONG), Err(CommitError::StoreFailure));
+    }
+    for held in [Err(ExecutionError::Http), answer(503, &[], "")] {
+        let mut client = fake_client(vec![
+            answer(412, &[], CONDITION_NOT_MET),
+            answer(200, &[("etag", ETAG_31)], ""),
+            held,
+        ]);
+        assert_eq!(copy(&mut client, LONG), Err(CommitError::StoreFailure));
+    }
+    let mut client = fake_client(vec![
+        answer(412, &[], CONDITION_NOT_MET),
+        answer(404, &[], ""),
+    ]);
+    assert_eq!(
+        copy(&mut client, LONG),
+        Err(CommitError::InvalidPreparedOutput)
+    );
+}
+
+/// A port whose reads of a body are only streams: `length` zero bytes, and `send` fails.
+struct Streaming {
+    length: u64,
+}
+
+impl HttpPort for Streaming {
+    fn send(
+        &mut self,
+        _request: &HttpRequest,
+        _max_bytes: usize,
+        _timeout: Duration,
+    ) -> Result<HttpResponse, ExecutionError> {
+        Err(ExecutionError::Http)
+    }
+
+    fn send_streaming(
+        &mut self,
+        _request: &HttpRequest,
+        _max_bytes: usize,
+        _timeout: Duration,
+    ) -> Result<HttpStreamResponse, ExecutionError> {
+        Ok(HttpStreamResponse {
+            status: 200,
+            headers: BTreeMap::from([("etag".to_owned(), ETAG_42.to_owned())]),
+            body: Box::new(std::io::repeat(0).take(self.length)),
+        })
+    }
+}
+
+#[test]
+fn an_existing_object_is_hashed_as_it_arrives_and_never_held_whole() {
+    let length = 4 * 1024 * 1024;
+    let digest = sha256_hex(vec![0; 4 * 1024 * 1024]);
+    let mut client = AzureBlobClient::with_http(
+        Streaming { length },
+        BlobEndpoint::public(ACCOUNT).unwrap(),
+        BlobCredential::shared_key(ACCOUNT, KEY).unwrap(),
+    );
+    let mut found =
+        |bytes, sha256: &str| client.existing_object(CONTAINER, "object", bytes, sha256, LONG);
+    assert_eq!(found(length, &digest), Ok(Some(42)));
+    assert_eq!(found(length, &sha256_hex(b"abc")), Ok(None));
+    assert_eq!(found(length - 1, &digest), Ok(None));
+    assert_eq!(found(length + 1, &digest), Ok(None));
+}
+
+#[test]
+fn an_error_answer_is_not_read_as_an_object_that_differs() {
+    let sha256 = sha256_hex(b"abc");
+    let mut client = fake_client(vec![
+        answer(404, &[], BLOB_NOT_FOUND),
+        answer(503, &[], "<Error><Code>ServerBusy</Code></Error>"),
+        Err(ExecutionError::HttpResponseBudget { status: 503 }),
+        Err(ExecutionError::HttpResponseBudget { status: 200 }),
+    ]);
+    let mut found = || client.existing_object(CONTAINER, "object", 3, &sha256, LONG);
+    assert_eq!(found(), Ok(None));
+    assert_eq!(found(), Err(CommitError::StoreFailure));
+    assert_eq!(found(), Err(CommitError::StoreFailure));
+    assert_eq!(found(), Ok(None));
 }

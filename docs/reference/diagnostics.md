@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1111 codes in 121 families.
+1112 codes in 121 families.
 
 ## adapter
 
@@ -375,7 +375,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DESTINATION-DATE-PARTITIONING-INVALID` | The date_partitioning setting or its effective output schema is invalid for this destination or stream. | Use a nonempty source_path, a date or date-time source_type, direct layout, run-level publication, immediate compaction, and no full-refresh continuation. |
 | `CLY-DESTINATION-DECIMAL-INVALID` | decimal needs precision from 1 to 38 and scale from 0 to precision, no other keys, and no stream with a schema, write_mode or date_partitioning of its own. | Set decimal precision from 1 to 38 and scale from 0 to the precision, no other keys, and no stream with its own schema, write_mode or date_partitioning. |
 | `CLY-DESTINATION-EMPTY-OVERWRITE-POLICY-INVALID` | reject_empty_overwrite must be a boolean. | Set reject_empty_overwrite to true or false. |
-| `CLY-DESTINATION-EMPTY-PART-INVALID` | empty_part must be a boolean and requires layout flat_parts and format parquet. | Set empty_part to true only with layout flat_parts and format parquet, or remove it. |
+| `CLY-DESTINATION-EMPTY-PART-INVALID` | empty_part must be a boolean and requires format parquet and a table that is not iceberg. | Set empty_part to true only with format parquet and no iceberg table, or remove it. |
 | `CLY-DESTINATION-EVENTS-ATTRIBUTES-INVALID` | The events attributes are not a map of names to row templates, name a ce- or content-type attribute, or number more than 95. | Fix the events attributes. |
 | `CLY-DESTINATION-EVENTS-CONDITION-INVALID` | The events condition is empty, is not a record filter condition, or reads something other than the row. | Fix the events condition. |
 | `CLY-DESTINATION-EVENTS-FIELD-UNKNOWN` | The events block has a field that it does not accept. | Remove the field. |
@@ -409,13 +409,13 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DESTINATION-METADATA-COLLISION` | A source schema property has the name of a metadata column that Clyote reserves in the destination. | Rename the source property that matches a reserved destination metadata column. |
 | `CLY-DESTINATION-OPERATION-UNSUPPORTED` | The destination type does not implement the requested operation in this build. | Select a pipeline whose destination type supports the command; the output names the refused type. |
 | `CLY-DESTINATION-OPTION-UNSUPPORTED` | The requested operation does not support this option of the destination block. | Remove the option the message names from destination.config, or use a destination type that supports it. |
-| `CLY-DESTINATION-PATH-INVALID` | A local destination path has a parent, empty or dot segment, a trailing slash, a backslash or a control character; a leading ./ is allowed. | Use a clean absolute path or a path relative to the destination YAML, such as data/raw. |
+| `CLY-DESTINATION-PATH-INVALID` | The destination path is no clean path: an empty or dot segment or the like; for a bucket, also when written with prefix or raw_path. | Write a clean path: local, absolute or relative to its YAML; bucket, folder names such as warehouse/shop, with no prefix and no raw_path. |
 | `CLY-DESTINATION-PATH-RELATIVE` | A local destination received a relative path without its document directory. | Load the destination through its YAML document so relative paths resolve from that file. |
 | `CLY-DESTINATION-PATH-REQUIRED` | A local destination has no path and none can be derived, since there is no home folder or CLYOTE_CONFIG_DIR, so it names no directory for its data. | Set HOME or CLYOTE_CONFIG_DIR, or set path to the store directory, absolute or relative to the destination YAML. |
 | `CLY-DESTINATION-PAYLOAD-RESERVED` | The destination schema declares _clyote_record_json, a property Clyote reserves for unmapped source fields. | Rename or remove the _clyote_record_json property from the destination schema. |
 | `CLY-DESTINATION-PREFIX-INVALID` | Object prefix must be relative and cannot contain dot-segments or backslashes. | Set the prefix to a relative path with no dot-segments and no backslashes. |
 | `CLY-DESTINATION-PREFIX-RESERVED` | The destination prefix starts with _clyote or a control directory, where Clyote keeps its own records. | Choose a prefix whose first segment is not _clyote, pipelines, runs, commits, outcomes or maintenance. |
-| `CLY-DESTINATION-RAW-PATH-INVALID` | The output raw_path is not one path segment of letters, digits, dots, underscores or hyphens starting with a letter or a digit. | Set output.raw_path to a name such as orders, or remove it to use the pipeline ID. |
+| `CLY-DESTINATION-RAW-PATH-INVALID` | The output raw_path is not one path segment of letters, digits, dots, underscores or hyphens starting with a letter or a digit. | Set output.raw_path to a name such as orders, or remove it to use the source's name. |
 | `CLY-DESTINATION-REGISTRATION-FAILED` | Destination type registration failed at startup. | Check the compiled features and retry. |
 | `CLY-DESTINATION-RESUME-INVALID` | A resume_full_refresh or resume_max_age_seconds setting does not fit the write mode or the selected streams. | Correct the resume setting the message names, and use resume_full_refresh only with full-refresh streams. |
 | `CLY-DESTINATION-SCHEMA-INCOMPATIBLE` | A column type no value of the manifest's schema can have, or, with record_as: json, streams that give a key column types one column cannot hold. | Give the column a type the manifest's schema allows, or remove the schema. Select streams with unlike key types in separate pipelines. |
@@ -720,7 +720,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `output_not_stored` | The merged Parquet output could not be verified in storage. | Check output storage permissions and availability before retrying. |
 | `publication_changed` | The publication changed during compaction. | Retry against the current publication. |
 | `publication_pending` | Flat-parts publication is pending. | Complete publication before retrying compaction. |
-| `published_name_taken` | A flat-parts folder holds a file in the way: a name holds other bytes, or a stream with no publication record finds parts there. | Move the folder of the stream away and run again. Nothing in it is replaced or deleted. |
+| `published_name_taken` | A flat-parts folder holds a file in the way: a name holds other bytes, or a stream with no publication record finds parts there. | Check that no other Pipeline writes there, then move the folder away and run again. Nothing in it is replaced or deleted. |
 | `rows_mismatch` | The merged Parquet output has an unexpected number of rows. | Check the input files and merged output integrity before retrying. |
 | `schema_mismatch` | The Parquet parts have incompatible schemas. | Compact compatible parts after resolving the schema mismatch. |
 | `unreadable_parquet` | A Parquet part could not be read. | Check the input object's integrity and access. |
@@ -1068,7 +1068,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-PIPELINE-BUNDLE-MISSING` | A Pipeline document lives in a folder named pipelines, beside the manifests folder that holds its manifest. | Move the Pipeline file to <bundle>/pipelines/<id>/pipeline.yaml, with its manifest at <bundle>/manifests/<id>/manifest.yaml. |
 | `CLY-PIPELINE-CLIENT-CERTIFICATE-INVALID` | network.client_certificate must be the name of one secrets key, at most 128 bytes. | Set network.client_certificate to the name of one key in secrets, at most 128 bytes. |
 | `CLY-PIPELINE-DESTINATION-MISMATCH` | Selected destination type does not match the type of the destination block. | Select a destination whose type is the type of the destination block, or change the block to match. |
-| `CLY-PIPELINE-DESTINATION-REQUIRED` | The command writes to or reads from a destination, and the Pipeline has no destination block. | Add a `destination` block, or write the Pipeline again with `clyote create pipeline --destination --force`; list streams, sample and check need none. |
+| `CLY-PIPELINE-DESTINATION-REQUIRED` | The command writes to or reads from a destination, and the Pipeline has no destination block. | Add a `destination` block, or write it again: `clyote create pipeline NAME --source ID --destination local --force`; sample and check need none. |
 | `CLY-PIPELINE-FIELD-INVALID` | Configured schema properties must be an object within the property and byte limits. | Declare the schema properties as an object within the property count and byte limits. |
 | `CLY-PIPELINE-ID-INVALID` | Pipeline requires a valid id. | Set the pipeline id to a lowercase identifier of letters, digits, hyphens and underscores. |
 | `CLY-PIPELINE-ID-REQUIRED` | Source execution requires a stable pipeline identity. | Set id in the Pipeline document; a run needs a stable pipeline identity. |
@@ -1077,6 +1077,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-PIPELINE-RAW-NAME-DUPLICATE` | Two selected streams of the pipeline would publish to the same raw folder. | Give one of the streams its own raw_name. |
 | `CLY-PIPELINE-RAW-NAME-INVALID` | A stream's raw_name is not one path segment of letters, digits, dots, underscores or hyphens starting with a letter or a digit. | Set raw_name to a name such as conversations, or remove it to use the stream's name. |
 | `CLY-PIPELINE-SAMPLE-FAILED` | create pipeline could not read a sample of the source it was writing a manifest for, so it wrote no file. | Fix what the message says, usually the URL, the authentication or an unset environment variable, and run it again. |
+| `CLY-PIPELINE-SOURCE-ALIAS-INVALID` | source.alias is not one path segment of letters, digits, dots, underscores or hyphens starting with a letter or a digit. | Set source.alias to a name such as stripe_eu, or remove it to use the source's name. |
 | `CLY-PIPELINE-STREAM-INVALID` | A --stream names no stream of the manifest, an unsupported sync mode, a stream of several namespaces without its namespace, or the same stream twice. | Run `clyote show manifest <id>` for the streams and their sync modes, and name each stream once. |
 | `CLY-PIPELINE-STREAM-POLICY-AMBIGUOUS` | A stream with a write_mode or date_partitioning of its own needs a name unique across source namespaces. | Rename the streams so each stream with its own write_mode or date_partitioning has a name that no other source namespace uses. |
 | `CLY-PIPELINE-STREAM-POLICY-INVALID` | A stream's own write_mode and date_partitioning must be valid settings. | Set the stream's own write_mode and date_partitioning to values the destination supports; the message names the setting. |
@@ -1207,7 +1208,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-QUERY-SQL-INVALID` | The SQL is not one SELECT, does not plan over the tables, or two of its result columns share a name. | Give one SELECT over the tables of the pipeline, with a name of its own for each result column. |
 | `CLY-QUERY-TABLE-AMBIGUOUS` | A table name in the SQL is shared by two tables of the pipeline, such as a stream and a table a stage writes. | Rename the table of the stage in its outputs, so that each name stands for one table. |
 | `CLY-QUERY-TABLE-NOT-COMMITTED` | A table the SQL reads has no committed rows yet. | Run the command the message names, then run the query again. |
-| `CLY-QUERY-TABLE-UNKNOWN` | The SQL reads a table that the pipeline does not have under a name SQL can use. | Name a selected stream or a table a stage writes, in lower case; clyote show pipeline NAME lists them. |
+| `CLY-QUERY-TABLE-UNKNOWN` | The SQL reads a table that the pipeline does not have under a name SQL can use. | Name a selected stream or a table a stage writes, in lower case; `clyote query NAME` with no SELECT lists a Pipeline's tables. |
 | `CLY-QUERY-TIMEOUT` | The query was still running at the deadline of the pipeline. | Make the query smaller, or raise limits.deadline_seconds in the pipeline. |
 
 ## read
@@ -1560,7 +1561,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-STATUS-LIMIT-INVALID` | list runs was given a --limit outside 1 to 100, so it listed nothing. | Pass a --limit from 1 to 100: `clyote list runs PIPELINE --limit 10`. |
-| `CLY-STATUS-RUN-ID-INVALID` | show run was given a run id that is not a UUID, so it looked nothing up. | Pass the id as run prints it: `clyote show run RUN_ID -s FILE`. `clyote list runs` lists the ids. |
+| `CLY-STATUS-RUN-ID-INVALID` | show run was given a run id that is not a UUID, so it looked nothing up. | Pass the id as run prints it: `clyote show run RUN_ID`, with `-s NAME` when there are several pipelines. `clyote list runs` lists the ids. |
 | `CLY-STATUS-RUN-NOT-FOUND` | The destination holds no record of the run for this pipeline, so status exits 1. A run that found nothing new stores no record. | Check the run id and the Pipeline document; a run that reported idle leaves no record to find. |
 | `CLY-STATUS-UNAVAILABLE` | status could not read the state of the run: the destination's control state could not be opened or read, or it is not valid. No detail is printed. | Check access to the destination and its credentials, then run status again. |
 

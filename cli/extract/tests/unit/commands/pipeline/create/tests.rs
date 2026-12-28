@@ -669,6 +669,19 @@ fn a_draft_whose_api_does_not_answer_is_written_only_when_the_person_says_so() {
     assert!(command.contains(&format!("--url {URL}")), "{command}");
     assert!(!command.contains("--source "), "{command}");
     assert!(!text.contains(" run shop"), "{text}");
+    // With the command that writes it again with a destination, over the manifest just written.
+    let load = text
+        .split("To load it, give it a destination:")
+        .nth(1)
+        .expect("the way to a destination is said");
+    for word in [
+        "create pipeline shop --source shop",
+        "--destination local",
+        "--force",
+    ] {
+        assert!(load.contains(word), "{load}");
+    }
+    assert!(!load.contains("--url"), "{load}");
 
     // With `--stream NAME=PATH` the URL is the base, as `create manifest` reads it.
     let bundle = Bundle::new();
@@ -698,7 +711,6 @@ fn a_variable_somebody_named_is_asked_for_and_listed_while_it_is_not_set() {
     const URL: &str = "https://127.0.0.1:1/v1/orders";
     let bundle = Bundle::new();
     let mut script = Script::new(&[
-        ("(or type skip)", &["skip"]),
         ("Write the files without a sample?", &["y"]),
         ("Destination, or none", &["none"]),
     ]);
@@ -716,15 +728,9 @@ fn a_variable_somebody_named_is_asked_for_and_listed_while_it_is_not_set() {
     let done = create(bare(&bundle, &arguments), &mut script, true)
         .map_err(|p| p[0].text())
         .unwrap();
-    assert!(
-        script
-            .asked
-            .iter()
-            .any(|question| question.starts_with("Put UNSET_SHOP_KEY=... in ")),
-        "{:?}",
-        script.asked
-    );
+    // The script types no key.
     let told = script.told.join("\n");
+    assert!(told.contains("shop needs a key: UNSET_SHOP_KEY"), "{told}");
     assert!(
         told.contains("The API was not read, as UNSET_SHOP_KEY is not set."),
         "{told}"
@@ -989,7 +995,7 @@ fn without_a_terminal_the_values_the_destination_suggests_are_taken_and_written(
     // A local destination needs no path: it keeps its folders in the project.
     assert!(!pipeline.contains("path:"), "{pipeline}");
     let ignored = std::fs::read_to_string(bundle.0.join(".gitignore")).unwrap();
-    for line in ["/control/", "/data/"] {
+    for line in ["/_clyote/", "/data/"] {
         assert!(ignored.lines().any(|held| held == line), "{ignored}");
     }
     // A full refresh replaces the rows: appending it would add them all again each run.

@@ -587,6 +587,13 @@ impl ExecutionPlan {
         self.refresh_file_pools();
     }
 
+    /// Land the files beside the tables of `folder`: `<folder>/_files/<table>/`, below `data/`,
+    /// or for one that starts with `/`, a `path` of the destination, below the bucket itself.
+    /// Set once, when the run has claimed that folder.
+    pub fn land_files_beside(&self, folder: &str) {
+        self.file_landing.land_beside(folder);
+    }
+
     /// Say how many workers land each stream's files at once: the partitions the stream reads at
     /// once. The plan's reservation for files grows with it, so a memory limit that cannot hold
     /// every worker's downloads is refused before the run's first request. Called whenever what

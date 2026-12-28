@@ -1,27 +1,26 @@
 //! `.env` of the project folder: where a command finds the value of an `env:NAME` reference
 //! whose variable the process does not have.
 //!
+//! It is read whatever the destination or the place of the run's state. Which names were taken is
+//! kept until the surface says them in one line ([`unsaid`]), so that a `.env` in the folder of a
+//! scheduled job shows in its log.
+//!
 //! Every read of an `env:` reference passes here, so no command can forget the file. A value is
 //! handed to the reference that asked for it and to nothing else: no line enters the process
 //! environment, so none reaches a child, a setting of this program or another reference. A
 //! variable that is set wins, even when it is empty.
 //!
-//! The file is read when the run's state is on this machine. With the state in a place others
-//! share, a laptop's test keys would move the shared cursors, so it is read only when the person
-//! asks (`--dotenv`). `clyote serve` never reads it.
+//! `clyote serve` never reads it, and `CLYOTE_DOTENV=off` keeps every command from it.
 //!
 //! A process that `clyote mcp` starts takes only the names the server was started with
 //! (`--secret-env`): an agent writes both the name and the address a key is sent to.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard, Once, PoisonError};
 
-use serde_json::Value;
-
 use crate::home::Folders;
-use crate::product::binary::CLI;
 use crate::product::env;
 
 /// The file, in the project folder.
@@ -31,6 +30,7 @@ const MAX_FILE_BYTES: u64 = 1 << 20;
 pub const MIN_LISTED_BYTES: usize = 6;
 /// What `CLYOTE_DOTENV` says to a process, and so to the children it starts.
 const NEVER: &str = "off";
+/// The word that asked for the file where it was once left unread: accepted, and changes nothing.
 const ASKED: &str = "always";
 /// Other ways a person writes [`NEVER`].
 const ALSO_NEVER: [&str; 4] = ["0", "false", "no", "never"];
@@ -38,15 +38,18 @@ const ALSO_NEVER: [&str; 4] = ["0", "false", "no", "never"];
 #[derive(Default)]
 struct State {
     folder: Option<PathBuf>,
+    /// A second folder, for the names the first does not hold: see [`pin_for_source`].
+    also: Option<PathBuf>,
     /// The folder was named by the command: a Pipeline loaded from another place keeps it.
     pinned: bool,
-    /// A loaded Pipeline keeps its state outside this machine.
-    shared: bool,
-    asked: bool,
     forbidden: bool,
-    /// What `run` is told to run the Pipeline: its name, or the path of its file.
-    named: Option<String>,
-    read: Option<(PathBuf, BTreeMap<String, String>)>,
+    /// What each file read holds, by its folder.
+    read: BTreeMap<PathBuf, BTreeMap<String, String>>,
+    /// The file each name was found in.
+    found: BTreeMap<String, PathBuf>,
+    /// What was taken from a file, and what of it is still to be said.
+    taken: BTreeSet<(PathBuf, String)>,
+    unsaid: BTreeMap<PathBuf, BTreeSet<String>>,
     /// What a person typed for a variable, kept by this process alone.
     given: BTreeMap<String, String>,
 }
@@ -86,38 +89,17 @@ pub fn file_of(root: &Path) -> PathBuf {
 
 /// Forget what was read: the file may have been written since.
 pub fn reread() {
-    state().read = None;
+    state().read.clear();
 }
 
 /// A Pipeline of the bundle at `root` was read from a file. A Pipeline that the program builds in
 /// memory, such as the one of a stage's output table, never calls this: it has no folder of its own.
-pub(crate) fn pipeline_of(root: Option<&Path>, file: &Path) {
+pub(crate) fn pipeline_of(root: Option<&Path>) {
     let folder = root.map(folder_of_bundle);
     let mut state = state();
-    state.named.get_or_insert_with(|| called(file));
     if !state.pinned {
         state.folder = folder;
     }
-}
-
-/// What a command is given to mean the Pipeline of `file`: its name when it is
-/// `pipelines/<name>/pipeline.yaml`, and the path otherwise.
-fn called(file: &Path) -> String {
-    let folder = file
-        .parent()
-        .filter(|_| file.file_name().is_some_and(|name| name == "pipeline.yaml"));
-    folder
-        .filter(|folder| {
-            folder
-                .parent()
-                .and_then(Path::file_name)
-                .is_some_and(|name| name == "pipelines")
-        })
-        .and_then(Path::file_name)
-        .map_or_else(
-            || file.display().to_string(),
-            |name| name.to_string_lossy().into_owned(),
-        )
 }
 
 /// A manifest was read, with or without a Pipeline: with none yet, its bundle is the project.
@@ -148,29 +130,21 @@ pub fn pin(root: &Path) {
     state.pinned = true;
 }
 
-/// Note the destination of a loaded Pipeline or stage: with its state outside this machine, the
-/// file is read only when the person asked.
-pub(crate) fn destination(connector: &str, control: Option<&Value>) {
-    if !state_is_local(connector, control) {
-        state().shared = true;
-    }
-}
-
-/// Whether the cursors and receipts of this destination are kept on this machine.
-fn state_is_local(connector: &str, control: Option<&Value>) -> bool {
-    match control {
-        Some(control) => control.get("type").and_then(Value::as_str) == Some("local"),
-        None => {
-            matches!(connector, "" | "local" | "devnull")
-                || crate::destinations::runtime(connector)
-                    .is_some_and(|runtime| runtime.state_is_a_local_file())
-        }
-    }
-}
-
-/// The person asked for the file (`--dotenv`).
-pub fn ask() {
-    state().asked = true;
+/// A source is read with no Pipeline by a command in `here`: the `.env` is the one of `here`. With
+/// `own_too`, where there is no project, the one of the configuration directory holds the names
+/// that of `here` does not.
+pub fn pin_for_source(here: &Path, own_too: bool) {
+    let absolute = |root: &Path| std::path::absolute(root).ok();
+    let folder = absolute(here).map(|root| folder_of_bundle(&root));
+    let also = if own_too {
+        absolute(&config_root()).filter(|also| Some(also) != folder.as_ref())
+    } else {
+        None
+    };
+    let mut state = state();
+    state.folder = folder;
+    state.also = also;
+    state.pinned = true;
 }
 
 /// This process serves requests: neither it nor a child reads the file.
@@ -178,53 +152,68 @@ pub fn forbid() {
     state().forbidden = true;
 }
 
-/// What a child process gets in `CLYOTE_DOTENV`, when this process was told something.
+/// What a child process gets in `CLYOTE_DOTENV`, when this process reads no file.
 #[must_use]
 pub fn passed_on() -> Option<&'static str> {
-    let (asked, forbidden) = told(&state());
-    if forbidden {
-        Some(NEVER)
-    } else {
-        asked.then_some(ASKED)
-    }
+    forbidden(&state()).then_some(NEVER)
 }
 
-/// Whether the person asked for the file, and whether it is never read.
-fn told(state: &State) -> (bool, bool) {
-    let inherited = setting_of(&std::env::var(env::DOTENV).unwrap_or_default());
-    (
-        state.asked || inherited == Some(true),
-        state.forbidden || inherited == Some(false),
-    )
+/// Whether the file is never read.
+fn forbidden(state: &State) -> bool {
+    state.forbidden || !reads(&std::env::var(env::DOTENV).unwrap_or_default())
 }
 
-/// What a value of `CLYOTE_DOTENV` asks: `Some(true)` to read the file, `Some(false)` never to,
-/// `None` nothing. The letter case is not told apart. A word that is none of them leaves the file
-/// unread, and is said once: it may have been meant as `off`.
-fn setting_of(value: &str) -> Option<bool> {
+/// Whether a value of `CLYOTE_DOTENV` lets the file be read. The letter case is not told apart.
+/// A word that is none of those known leaves the file unread, and is said once: it may have been
+/// meant as `off`.
+fn reads(value: &str) -> bool {
     static SAID: Once = Once::new();
     let word = value.trim().to_ascii_lowercase();
-    if word.is_empty() {
-        None
-    } else if word == ASKED {
-        Some(true)
-    } else {
-        if word != NEVER && !ALSO_NEVER.contains(&word.as_str()) {
-            SAID.call_once(|| {
-                eprintln!(
-                    "Warning: {} takes `{NEVER}` or `{ASKED}`; it holds another word, so `.env` is not read.",
-                    env::DOTENV
-                );
-            });
-        }
-        Some(false)
+    if word.is_empty() || word == ASKED {
+        return true;
     }
+    if word != NEVER && !ALSO_NEVER.contains(&word.as_str()) {
+        SAID.call_once(|| {
+            eprintln!(
+                "Warning: {} takes `{NEVER}` or `{ASKED}`; it holds another word, so `.env` is not read.",
+                env::DOTENV
+            );
+        });
+    }
+    false
 }
 
 /// The person typed `value` for `variable`: an `env:` reference finds it while this process lives.
-/// Nothing is written, and no child gets it.
+/// Nothing is written. A child of this command gets it only by [`typed_values`].
 pub fn given(variable: &str, value: &str) {
     state().given.insert(variable.to_owned(), value.to_owned());
+}
+
+/// Drop what [`given`] took: the person went back over the question.
+pub fn forget(variable: &str) {
+    state().given.remove(variable);
+}
+
+/// The folder whose `.env` takes a key a person wants kept: that of the folder of one's own for a
+/// source read with no project, else that of the project. `None` where no file is read.
+#[must_use]
+pub fn writes_to() -> Option<PathBuf> {
+    let state = state();
+    if forbidden(&state) {
+        return None;
+    }
+    state.also.clone().or_else(|| state.folder.clone())
+}
+
+/// What a person typed, for the children of the command that was given it: each variable and its
+/// value.
+#[must_use]
+pub fn typed_values() -> Vec<(String, String)> {
+    state()
+        .given
+        .iter()
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect()
 }
 
 /// The value the `.env` of the project holds for `name`, when the file is read at all. A server's
@@ -247,16 +236,53 @@ fn held(name: &str) -> Option<String> {
         return None;
     }
     let mut state = state();
-    let (asked, forbidden) = told(&state);
-    if forbidden || (state.shared && !asked) {
+    if forbidden(&state) {
         return None;
     }
-    let folder = state.folder.clone()?;
-    if state.read.as_ref().is_none_or(|(read, _)| *read != folder) {
-        let values = load(&folder.join(FILE));
-        state.read = Some((folder, values));
+    let folders: Vec<PathBuf> = state.folder.iter().chain(&state.also).cloned().collect();
+    for folder in folders {
+        let file = folder.join(FILE);
+        let value = state
+            .read
+            .entry(folder)
+            .or_insert_with(|| load(&file))
+            .get(name)
+            .cloned();
+        if value.is_some() {
+            state.found.insert(name.to_owned(), file);
+            return value;
+        }
     }
-    state.read.as_ref()?.1.get(name).cloned()
+    None
+}
+
+/// The value of `name` was used, and the process had no such variable: where it came from a file,
+/// that is said once.
+pub(super) fn took(name: &str) {
+    let mut state = state();
+    if state.given.contains_key(name) {
+        return;
+    }
+    let Some(file) = state.found.get(name).cloned() else {
+        return;
+    };
+    if state.taken.insert((file.clone(), name.to_owned())) {
+        state
+            .unsaid
+            .entry(file)
+            .or_default()
+            .insert(name.to_owned());
+    }
+}
+
+/// The names taken from each file since the last call, for the line that says them. No value
+/// leaves this function.
+#[must_use]
+pub fn unsaid() -> Vec<(PathBuf, Vec<String>)> {
+    std::mem::take(&mut state().unsaid)
+        .into_iter()
+        .map(|(file, names)| (file, names.into_iter().collect()))
+        .collect()
 }
 
 /// The names the server that started this process lets it take from the file.
@@ -268,12 +294,6 @@ fn is_listed(listed: &str, name: &str) -> bool {
     listed.split(',').any(|each| each == name)
 }
 
-/// Whether a run of a Pipeline that writes to `connector` leaves the file unread.
-#[must_use]
-pub fn withheld_for(connector: &str) -> bool {
-    !state_is_local(connector, None) && !told(&state()).0
-}
-
 /// What a message about the unset variable of `reference` adds after naming it.
 #[must_use]
 pub fn hint(reference: &str) -> String {
@@ -283,9 +303,6 @@ pub fn hint(reference: &str) -> String {
 /// [`hint`] for the variables of several references, said once when it is the same for all.
 #[must_use]
 pub fn hint_for(references: &[&str]) -> String {
-    if let Some(said) = unread_in_file(references) {
-        return said;
-    }
     let several = references.len() > 1;
     let mut said: Vec<(&str, String)> = Vec::new();
     for reference in references {
@@ -303,67 +320,6 @@ pub fn hint_for(references: &[&str]) -> String {
             .collect::<Vec<_>>()
             .join(" "),
     }
-}
-
-/// What to say when every variable of `references` is in a `.env` that is left unread because the
-/// run's state is not on this machine: the command that reads it. `None` otherwise.
-#[must_use]
-pub fn unread_in_file(references: &[&str]) -> Option<String> {
-    if listed().is_some() {
-        return None;
-    }
-    let mut names: Vec<&str> = references
-        .iter()
-        .map(|reference| reference.strip_prefix("env:").unwrap_or(reference))
-        .collect();
-    names.sort_unstable();
-    names.dedup();
-    // A variable that is set wins over the file, even when it is empty.
-    if names.is_empty() || names.iter().any(|name| std::env::var_os(name).is_some()) {
-        return None;
-    }
-    let state = state();
-    let (asked, forbidden) = told(&state);
-    if forbidden || asked || !state.shared {
-        return None;
-    }
-    let (folder, named) = (state.folder.clone()?, state.named.clone());
-    drop(state);
-    holds_each(&folder, &names).then(|| said_unread(&names, named.as_deref()))
-}
-
-/// Whether `folder/.env` has a value for each of `names`. No value leaves this function.
-fn holds_each(folder: &Path, names: &[&str]) -> bool {
-    let Some(Ok(text)) = text_of(&folder.join(FILE)) else {
-        return false;
-    };
-    let (values, _) = parse(&text);
-    names.iter().all(|name| {
-        values
-            .get(*name)
-            .is_some_and(|value| !value.trim().is_empty())
-    })
-}
-
-/// Whether `folder/.env` holds a value for one of `names` that a run of a Pipeline writing to
-/// `connector` does not read unless asked.
-#[must_use]
-pub fn holds_unread(folder: &Path, names: &[&str], connector: &str) -> bool {
-    withheld_for(connector) && names.iter().any(|name| holds_each(folder, &[*name]))
-}
-
-fn said_unread(names: &[&str], pipeline: Option<&str>) -> String {
-    let (last, before) = names.split_last().expect("a name");
-    let subject = if before.is_empty() {
-        format!("{last} is")
-    } else {
-        format!("{} and {last} are", before.join(", "))
-    };
-    let next = pipeline.map_or_else(
-        || "Run the command again with --dotenv".to_owned(),
-        |pipeline| format!("Run: {CLI} run {pipeline} --dotenv"),
-    );
-    format!("{subject} in `.env`, which is not read for this destination. {next}")
 }
 
 fn hint_of(name: &str, several: bool) -> String {
@@ -390,35 +346,14 @@ fn hint_of(name: &str, several: bool) -> String {
             "`.env` holds {name} with fewer than {MIN_LISTED_BYTES} bytes, which the MCP server does not take, as it could not mask it."
         );
     }
-    let state = state();
-    let (asked, forbidden) = told(&state);
-    if forbidden {
+    if forbidden(&state()) {
         format!("Set {it}, then run the command again.")
-    } else if state.shared && !asked {
-        // Said with or without a file: one written now would not be read either.
-        unread_here(it, listed().is_some())
     } else if empty_line {
         format!(
             "`.env` holds {name} with no value: write the value there, then run the command again."
         )
     } else {
         format!("Set {it}, or write {it} in the project's `.env`, then run the command again.")
-    }
-}
-
-/// What to do where `.env` is not read because the run's state is not on this machine. A command
-/// the MCP server started has no option to pass: the person changes the server's entry.
-fn unread_here(it: &str, of_the_server: bool) -> String {
-    let setting = format!("{}={ASKED}", env::DOTENV);
-    if of_the_server {
-        format!(
-            "Set {it} in the `env` of the MCP server's entry, keep `--secret-env NAME`, then restart the server. `.env` is not read while the run's state is not on this machine: to read it there, set {setting} in that `env` and add `--pass-env {}`.",
-            env::DOTENV
-        )
-    } else {
-        format!(
-            "Set {it}, then run the command again. `.env` is not read while the run's state is not on this machine: to write {it} there instead, pass `--dotenv` or set {setting}."
-        )
     }
 }
 

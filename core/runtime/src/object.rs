@@ -7,9 +7,15 @@ use clyote_core::commit::{CommitControlPort, RunManifest};
 use crate::budget::AfterRunBudget;
 use crate::{log, progress, resources};
 
+mod claim;
+use claim::claim_raw_folders;
+
 /// Run a GCS destination through the core's commit protocol, staging records with the configured
 /// format adapter.
-#[cfg_attr(not(any(feature = "gcs", feature = "localfs")), allow(dead_code))]
+#[cfg_attr(
+    not(any(feature = "gcs", feature = "localfs", feature = "object")),
+    allow(dead_code)
+)]
 #[allow(clippy::too_many_arguments)]
 pub fn run_with_ports(
     loaded: &clyote_core::ValidatedConfiguration,
@@ -180,10 +186,10 @@ pub fn run_staging_parts_prepared(
     destination_pins: &[clyote_core::execution::DestinationSecretPin],
     prepared: Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>,
 ) -> Result<(clyote_core::commit::RunManifest, bool), clyote_core::commit::RunFailure> {
-    #[cfg(any(feature = "gcs", feature = "localfs"))]
+    #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
     let checkpoint_publication =
         crate::flat_parts::destination_checkpoint_publication(loaded, run_id);
-    #[cfg(not(any(feature = "gcs", feature = "localfs")))]
+    #[cfg(not(any(feature = "gcs", feature = "localfs", feature = "object")))]
     let checkpoint_publication = None;
     run_staging_parts_prepared_with_checkpoint_publication(
         loaded,
@@ -225,9 +231,10 @@ pub fn run_staging_parts_prepared_with_checkpoint_publication(
     prepared: Option<Box<dyn clyote_iceberg::IcebergCatalog + Send>>,
     checkpoint_publication: Option<progress::CheckpointPublication>,
 ) -> Result<(clyote_core::commit::RunManifest, bool), clyote_core::commit::RunFailure> {
-    claim_raw_folders(loaded, run_id, control)?;
+    let mut objects = objects;
+    claim_raw_folders(loaded, run_id, control, &mut objects)?;
     // Test only: `CLYOTE_TEST_ABORT_AT=after_upload` stops the process after the first staged upload.
-    #[cfg(any(feature = "gcs", feature = "localfs"))]
+    #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
     let objects = crate::flat_parts::AbortAfterUpload::new(objects);
     clyote_core::commit::run_object_with_destination_pins(
         loaded,
@@ -348,79 +355,6 @@ pub fn run_staging_parts_prepared_with_checkpoint_publication(
         lease_policy,
         destination_pins,
     )
-}
-
-/// Claim the folders the run publishes to (`<raw_path>/<raw_name>/` under `data/` or `raw/`, with
-/// its files under `_files/<raw_name>/` beside them) before any effect, when it publishes there: a destination
-/// with `layout: flat_parts`, or a pipeline that lands files. A folder another pipeline or
-/// stream owns refuses the run.
-fn claim_raw_folders(
-    loaded: &clyote_core::ValidatedConfiguration,
-    run_id: &str,
-    control: &mut impl clyote_core::commit::CommitControlPort,
-) -> Result<(), clyote_core::commit::RunFailure> {
-    #[cfg(any(feature = "gcs", feature = "localfs"))]
-    let flat_parts = crate::flat_parts::declares(loaded);
-    #[cfg(not(any(feature = "gcs", feature = "localfs")))]
-    let flat_parts = false;
-    // The folder of a stage's table is decided and claimed at its first publication: claimed here
-    // under the run's own raw path, it would be made where nothing is published.
-    if (!flat_parts || loaded.table_home.is_some()) && !loaded.plan.lands_files() {
-        return Ok(());
-    }
-    clyote_core::raw_names::claim_raw_folders(
-        control,
-        &loaded.pipeline_id,
-        &loaded.raw_path(),
-        &loaded.raw_names(),
-        std::time::Duration::from_secs(30),
-    )
-    .and_then(|()| claim_local_folders(loaded, flat_parts))
-    .map_err(|refusal| {
-        log::emit(&serde_json::json!({
-            "severity": "ERROR",
-            "message": "clyote_raw_folder_refused",
-            "pipeline_id": loaded.pipeline_id,
-            "run_id": run_id,
-            "raw_path": loaded.raw_path(),
-            "reason": refusal.to_string(),
-        }));
-        let code = match refusal {
-            clyote_core::raw_names::RawFolderClaim::Owned { .. }
-            | clyote_core::raw_names::RawFolderClaim::LetterCase { .. } => {
-                clyote_core::raw_names::RAW_FOLDER_OWNED
-            }
-            clyote_core::raw_names::RawFolderClaim::Unavailable => "raw_folder_claim_unavailable",
-        };
-        clyote_core::sources::failure::note_code("commit", "raw_folders", code);
-        clyote_core::commit::RunFailure::Execution(code)
-    })
-}
-
-/// Claim the readable folders of a local destination too: pipelines that each keep their own
-/// control state meet only in the folders.
-fn claim_local_folders(
-    loaded: &clyote_core::ValidatedConfiguration,
-    flat_parts: bool,
-) -> Result<(), clyote_core::raw_names::RawFolderClaim> {
-    #[cfg(feature = "localfs")]
-    if (flat_parts || crate::flat_parts::data_root(loaded).is_some())
-        && let (Some(base), Some(destination)) = (
-            crate::flat_parts::local_base(loaded),
-            loaded.plan.destination(),
-        )
-    {
-        return clyote_local::claim_data_folders(
-            &base,
-            &destination.prefix,
-            &loaded.pipeline_id,
-            &loaded.raw_path(),
-            &loaded.raw_names(),
-        );
-    }
-    #[cfg(not(feature = "localfs"))]
-    let _ = (loaded, flat_parts);
-    Ok(())
 }
 
 /// The REST catalog of an Iceberg destination, opened before the run with its credential read. A
@@ -598,7 +532,7 @@ pub fn events_prepare_run<C: CommitControlPort>(
 }
 
 /// The reasons the pending events of a publication name, as ` (reason, reason)`; empty when none does.
-#[cfg(any(feature = "gcs", feature = "localfs"))]
+#[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
 fn pending_reasons(events: &[serde_json::Value]) -> String {
     let mut reasons: Vec<&str> = events
         .iter()
@@ -676,8 +610,51 @@ pub fn publish_after_run_within<C: CommitControlPort>(
     events_before: EventsBefore,
     budget: AfterRunBudget,
 ) {
+    after_run(
+        control,
+        loaded,
+        manifest,
+        run_id,
+        events_before,
+        budget,
+        budget,
+    );
+}
+
+/// [`publish_after_run`] whose tables end by `tables`, the run's own deadline: what is left of
+/// them goes to the next run, with what was copied kept.
+pub fn publish_after_run_by<C: CommitControlPort>(
+    control: &mut C,
+    loaded: &clyote_core::ValidatedConfiguration,
+    manifest: &mut RunManifest,
+    run_id: &str,
+    events_before: EventsBefore,
+    tables: AfterRunBudget,
+) {
+    after_run(
+        control,
+        loaded,
+        manifest,
+        run_id,
+        events_before,
+        tables,
+        AfterRunBudget::unbounded(),
+    );
+}
+
+/// The publications after a run: the flat parts within `tables`, the snapshot and the events
+/// within `budget`.
+fn after_run<C: CommitControlPort>(
+    control: &mut C,
+    loaded: &clyote_core::ValidatedConfiguration,
+    manifest: &mut RunManifest,
+    run_id: &str,
+    events_before: EventsBefore,
+    tables: AfterRunBudget,
+    budget: AfterRunBudget,
+) {
     // Without the publications that draw on it, the budget has nothing to bound.
-    let _ = &budget;
+    let _ = (&budget, &tables);
     // Events that ran out of budget are pending: the run says so, as it does for the raw files.
     #[cfg(feature = "events")]
     let events_ran_out = std::cell::Cell::new(false);
@@ -687,9 +664,9 @@ pub fn publish_after_run_within<C: CommitControlPort>(
         manifest,
         run_id,
         events_before,
-        #[cfg(any(feature = "gcs", feature = "localfs"))]
+        #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
         |control, loaded, manifest, run_id| {
-            crate::flat_parts::publish_after_run_within(control, loaded, manifest, run_id, budget)
+            crate::flat_parts::publish_after_run_within(control, loaded, manifest, run_id, tables)
         },
         #[cfg(feature = "iceberg-rest")]
         |control, loaded, manifest, run_id| {
@@ -722,7 +699,7 @@ pub fn publish_after_run_within<C: CommitControlPort>(
 
 /// [`publish_after_run_within`] with a caller-supplied store for the flat parts (for tests): the
 /// same publication path and the same reporting, over a store the test holds.
-#[cfg(any(feature = "gcs", feature = "localfs"))]
+#[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
 pub fn publish_after_run_with_flat_parts_within<
     C: CommitControlPort,
     D: clyote_object_store::flat_parts::PublishedObjectPort,
@@ -785,7 +762,7 @@ pub fn publish_after_run_with_publisher<
         manifest,
         run_id,
         events_before,
-        #[cfg(any(feature = "gcs", feature = "localfs"))]
+        #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
         crate::flat_parts::publish_after_run,
         #[cfg(feature = "iceberg-rest")]
         |control, loaded, manifest, run_id| {
@@ -806,7 +783,10 @@ pub fn publish_after_run_with_publisher<
 
 /// [`publish_after_run`] with a caller-supplied store for the flat parts and a caller-supplied
 /// domain event publisher (for tests).
-#[cfg(all(feature = "events", any(feature = "gcs", feature = "localfs")))]
+#[cfg(all(
+    feature = "events",
+    any(feature = "gcs", feature = "localfs", feature = "object")
+))]
 pub fn publish_after_run_with_flat_parts_and_publisher<
     C: CommitControlPort,
     D: clyote_object_store::flat_parts::PublishedObjectPort,
@@ -865,7 +845,7 @@ pub fn publish_after_run_with_iceberg_objects<
         manifest,
         run_id,
         events_before,
-        #[cfg(any(feature = "gcs", feature = "localfs"))]
+        #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
         crate::flat_parts::publish_after_run,
         |control, loaded, manifest, run_id| {
             crate::iceberg_publication::publish_after_commit_with_objects(
@@ -935,7 +915,7 @@ pub fn publish_after_run_with<
         manifest,
         run_id,
         events_before,
-        #[cfg(any(feature = "gcs", feature = "localfs"))]
+        #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
         crate::flat_parts::publish_after_run,
         |control, loaded, manifest, run_id| {
             crate::iceberg_publication::publish_after_commit_with_objects(
@@ -968,7 +948,7 @@ fn publish_after_run_inner<C: CommitControlPort>(
     manifest: &mut RunManifest,
     run_id: &str,
     events_before: EventsBefore,
-    #[cfg(any(feature = "gcs", feature = "localfs"))]
+    #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
     publish_flat_parts: impl FnOnce(
         &mut C,
         &clyote_core::ValidatedConfiguration,
@@ -991,12 +971,13 @@ fn publish_after_run_inner<C: CommitControlPort>(
     ) -> u64,
 ) {
     // Flat parts first: a reader of the external table sees a commit before its events go out.
-    #[cfg(any(feature = "gcs", feature = "localfs"))]
+    #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
     let raw = publish_flat_parts(control, loaded, manifest, run_id);
-    #[cfg(any(feature = "gcs", feature = "localfs"))]
+    #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
     let raw_pending = {
         let pending = !raw.pending_events.is_empty();
         let reasons = pending_reasons(&raw.pending_events);
+        manifest.table_folders.extend(raw.folders.clone());
         raw.emit_pending_events();
         if pending {
             let next = if reasons.contains(clyote_object_store::flat_parts::NAME_TAKEN) {
@@ -1005,6 +986,12 @@ fn publish_after_run_inner<C: CommitControlPort>(
                     clyote_object_store::flat_parts::NAME_TAKEN,
                     crate::flat_parts::IN_THE_WAY
                 )
+            } else if reasons.contains(clyote_core::raw_names::RAW_FOLDER_OWNED) {
+                format!(
+                    "For {}: {}.",
+                    clyote_core::raw_names::RAW_FOLDER_OWNED,
+                    crate::flat_parts::OWNED_ELSEWHERE
+                )
             } else {
                 "A later successful run can finish publishing the current view.".to_owned()
             };
@@ -1012,11 +999,16 @@ fn publish_after_run_inner<C: CommitControlPort>(
                 .publication_warnings
                 .push(format!("Flat parts publication pending{reasons}. {next}"));
         }
-        pending
+        // Events wait for the tables where the document asks for them. A Pipeline that never
+        // wrote `layout` got them without any, and keeps getting them.
+        pending && crate::flat_parts::spells_flat_parts(loaded)
     };
-    #[cfg(all(any(feature = "gcs", feature = "localfs"), feature = "events"))]
+    #[cfg(all(
+        any(feature = "gcs", feature = "localfs", feature = "object"),
+        feature = "events"
+    ))]
     let flat_parts = crate::flat_parts::declares(loaded);
-    #[cfg(not(any(feature = "gcs", feature = "localfs")))]
+    #[cfg(not(any(feature = "gcs", feature = "localfs", feature = "object")))]
     let raw_pending = false;
     #[cfg(feature = "iceberg-rest")]
     let iceberg_pending =

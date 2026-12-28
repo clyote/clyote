@@ -174,8 +174,9 @@ Events are published only after a run's commit, in this order:
 4. The events of every committed run after the cursor are published, up to and including the newest run that the
    snapshot of step 3 covers, and the cursor moves past the runs that were fully covered. A run that committed after
    that run waits for its own snapshot, so no event goes out before the rows it describes are in the catalog. A
-   destination without an Iceberg table has no snapshot to wait for. With `layout: flat_parts`, its runs are covered
-   once the raw copy that follows each run is complete; a pending raw copy holds the events back.
+   destination without an Iceberg table has no snapshot to wait for. A Pipeline that writes
+   `layout: flat_parts` also waits for its tables: its runs are covered once the copy that follows each run is complete,
+   and a pending copy holds the events back. Without the key the events go out, and the run warns that the tables wait.
 
 A run that fails before its commit has no history entries, so it publishes nothing. A run that failed after some of
 its streams or checkpoints committed has those committed entries in the history. They are published by the next
@@ -185,7 +186,7 @@ history entry, so its publication moves the cursor past it and sends nothing.
 ## What an event announces
 
 An event announces rows that a commit made visible. It does not reference a raw snapshot, and it does not name the
-parts of `data/` that hold those rows. With `layout: flat_parts`, this is what a consumer sees (a stream already published under `raw/` is there, not in `data/`):
+parts of `data/` that hold those rows. This is what a consumer sees (a stream already published under `raw/` is there, not in `data/`):
 
 - The `data/` folder of an `overwrite` stream holds the latest completed view of the stream. It does not hold one
   folder per run.

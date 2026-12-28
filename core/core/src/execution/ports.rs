@@ -1058,6 +1058,18 @@ pub trait ObjectPort {
     /// hashed/truncated into numbers or substituted for control CAS/fencing.
     fn put(&mut self, path: &str, data: Vec<u8>, timeout: Duration) -> Result<u64>;
 
+    /// The owner marker of a data folder, kept beside the tables: do `op` on `path` and give
+    /// what is there afterwards. `None` when nothing is there, and, the default, for a
+    /// destination that keeps no such marker.
+    fn marker(
+        &mut self,
+        _path: &str,
+        _op: crate::raw_names::MarkerOp<'_>,
+        _timeout: Duration,
+    ) -> Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+
     /// Where this destination lands raw files beside its data, when it can hold them.
     fn file_sinks(&self) -> Option<std::sync::Arc<dyn super::FileSinkProvider>> {
         None

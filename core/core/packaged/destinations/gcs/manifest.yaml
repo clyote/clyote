@@ -91,7 +91,7 @@ config_schema:
       type: object
     empty_part:
       default: false
-      description: "With layout: flat_parts and format: parquet, publish a zero-row Parquet part (under dt=1970-01-01/ when date-partitioned) whenever a stream commits an empty view, so external tables always match a file."
+      description: "With format: parquet, publish a zero-row Parquet part (under dt=1970-01-01/ when date-partitioned) whenever a stream commits an empty view, so external tables always match a file."
       type: boolean
     format:
       description: "avro, parquet and orc write typed objects; csv writes RFC 4180 text with a header row, in the same columns; orc writes Apache ORC files, with decimals and times as text; jsonl writes one JSON object per record per line, in the same columns."
@@ -196,12 +196,17 @@ config_schema:
       description: "append_deduped: merge by key while keeping committed objects whose keys did not change by reference instead of rewriting the whole view. Applies to unpartitioned incremental streams with compact_every_runs 1."
       type: boolean
     layout:
-      default: staging
-      description: "staging: committed objects stay where they were staged and only the commit pointer names them. flat_parts: after each commit, the committed objects are also copied to <prefix>/data/<pipeline>/<stream>/[dt=YYYY-MM-DD/]part-<number>.<ext> (the number counts within its dt= folder), which a plain external table can read. A stream already published under raw/ stays there. Not combined with table: iceberg."
+      default: flat_parts
+      description: "Leave it out. After each commit the committed rows are also written as plain files to <prefix>/data/raw/<source>/<table>/, which any tool can read; flat_parts says the same, and staging, the value of an earlier release, is read and no longer changes anything. A table already published under raw/ stays there. Not done for table: iceberg."
       enum:
         - staging
         - flat_parts
       type: string
+    path:
+      type: string
+      minLength: 1
+      maxLength: 1024
+      description: "Where the tables lie in the bucket: <path>/<table>/, exactly as written, with no data/ before it. Relative, with no empty or dot segment and no segment of the hidden area; not with prefix or raw_path. Control records and staged objects stay where they are, and a table already published keeps its folder."
     reject_empty_overwrite:
       default: true
       description: "Refuse overwrite or overwrite_deduped when any selected stream has zero output records; append modes are unchanged."
@@ -218,7 +223,7 @@ config_schema:
       type: integer
     table:
       default: files
-      description: "files writes objects only; iceberg commits Parquet data files as an Iceberg table through a REST catalog."
+      description: "files writes the objects and, after each commit, the tables as files under data/; iceberg commits Parquet data files as an Iceberg table through a REST catalog."
       enum:
         - files
         - iceberg

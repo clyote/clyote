@@ -1091,10 +1091,15 @@ pub fn companion(
         .unwrap_or_default();
     let mut location = Map::new();
     location.insert("pipeline_id".to_owned(), json!(pipeline_id));
-    for key in ["bucket", "path"] {
-        if let Some(value) = origin.get(key) {
-            location.insert(key.to_owned(), value.clone());
-        }
+    // A view names a bucket or a directory: the `path` of a bucket is where its tables are
+    // published, and the committed rows a stage reads are not there.
+    let place = if origin.get("bucket").is_some() {
+        "bucket"
+    } else {
+        "path"
+    };
+    if let Some(value) = origin.get(place) {
+        location.insert(place.to_owned(), value.clone());
     }
     // A bucket is read under the prefix its rows were written with. A directory is its whole
     // store, and an empty prefix is none.

@@ -1,8 +1,8 @@
 //! The cleanup of a stream's published names that no list holds: names below a list's first number, the
 //! names a cut copy may have left, and the copies of a publisher that lost its final write.
 use super::{
-    DAY_KEY, FlatPartsState, FlatPartsTarget, FlatStream, MAX_LISTED_OBJECTS, PublishedObjectPort,
-    SEQUENCE_DIGITS, published_name, read_state,
+    FlatPartsState, FlatPartsTarget, FlatStream, MAX_LISTED_OBJECTS, PublishedObjectPort,
+    published_name, read_state,
 };
 use clyote_core::commit::{CommitControlPort, CommitError};
 use std::collections::BTreeMap;
@@ -31,9 +31,6 @@ pub(super) fn retire_below_first<D: PublishedObjectPort + ?Sized>(
     Ok(retired)
 }
 
-/// Per folder, the numbers `[from, to)` of a range.
-pub(super) type Ranges = BTreeMap<String, (u64, u64)>;
-
 /// The union of two sets of per-folder ranges: one range per folder, from the lowest start to the
 /// highest end.
 pub(super) fn merge_ranges(
@@ -50,50 +47,31 @@ pub(super) fn merge_ranges(
     merged
 }
 
-/// Names probed by one publication. A range left over after this many is kept, so the next
-/// publication goes on, and the stream is pending meanwhile.
-const SWEEP_PROBES: u64 = 1000;
-
-/// Delete the objects a cut copy may have left under the numbers of `owed`, probing each number by
-/// name (one listing call with the number's own prefix) rather than listing the stream. Only a
+/// Delete the objects a cut copy may have left under the numbers of `owed`: one listing of the
+/// stream, since a name holds its run's start and cannot be told from its number alone. Only a
 /// number below the list's first of its folder is touched, so a name of the current list never is.
-/// Each deletion names the generation it probed. Returns the deletions and the ranges not reached.
+/// Each deletion names the generation it listed. Returns how many were deleted.
 pub(super) fn sweep_at_risk<D: PublishedObjectPort + ?Sized>(
     data: &mut D,
     stream_prefix: &str,
     list: &FlatPartsState,
     owed: &BTreeMap<String, (u64, u64)>,
     timeout: Duration,
-) -> Result<(u64, Ranges), CommitError> {
-    let (mut probes, mut deleted, mut left) = (SWEEP_PROBES, 0, BTreeMap::new());
-    for (folder, (from, to)) in owed {
-        let below = list.superseded_below(folder);
-        let day = if folder.is_empty() {
-            String::new()
-        } else {
-            format!("{DAY_KEY}={folder}/")
-        };
-        let mut number = *from;
-        while number < *to && probes > 0 {
-            probes -= 1;
-            if number < below {
-                let prefix = format!("{stream_prefix}{day}part-{number:0SEQUENCE_DIGITS$}.");
-                for listed in data.list_published(&prefix, 4, timeout)? {
-                    if published_name(stream_prefix, &listed.path)
-                        .is_some_and(|name| name.number == number)
-                        && data.delete_published(&listed.path, listed.generation, timeout)?
-                    {
-                        deleted += 1;
-                    }
-                }
-            }
-            number += 1;
-        }
-        if number < *to {
-            left.insert(folder.clone(), (number, *to));
+) -> Result<u64, CommitError> {
+    let mut deleted = 0;
+    for listed in data.list_published(stream_prefix, MAX_LISTED_OBJECTS, timeout)? {
+        let at_risk = published_name(stream_prefix, &listed.path).is_some_and(|name| {
+            let folder = name.folder();
+            name.number < list.superseded_below(&folder)
+                && owed
+                    .get(&folder)
+                    .is_some_and(|(from, to)| (*from..*to).contains(&name.number))
+        });
+        if at_risk && data.delete_published(&listed.path, listed.generation, timeout)? {
+            deleted += 1;
         }
     }
-    Ok((deleted, left))
+    Ok(deleted)
 }
 
 /// A publisher that lost its final write to another one deletes the objects it created when the

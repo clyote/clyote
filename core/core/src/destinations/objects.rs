@@ -31,6 +31,7 @@ pub const OBJECT_DESTINATION_FIELDS: &[&str] = &[
     "table",
     "iceberg",
     crate::raw_names::RAW_PATH_FIELD,
+    crate::raw_names::TABLES_PATH_FIELD,
 ];
 
 /// Neutral object configuration. The `bucket` field is an opaque data
@@ -200,6 +201,41 @@ impl DestinationContract for ObjectDestinationContract {
                 format!("/{}", crate::raw_names::RAW_PATH_FIELD),
                 "raw_path must be 1 to 128 letters, digits, dots, underscores or hyphens, starting with a letter or a digit.",
             ));
+        }
+        // Where `path` is the namespace itself, its own contract checks it.
+        if self.namespace_field != crate::raw_names::TABLES_PATH_FIELD
+            && let Some(value) = destination.get(crate::raw_names::TABLES_PATH_FIELD)
+        {
+            let refused = |message: &'static str| {
+                diagnostic(
+                    "CLY-DESTINATION-PATH-INVALID",
+                    "destination",
+                    format!("/{}", crate::raw_names::TABLES_PATH_FIELD),
+                    message,
+                )
+            };
+            let written = |field: &str| {
+                destination
+                    .get(field)
+                    .and_then(Value::as_str)
+                    .is_some_and(|text| !text.is_empty())
+            };
+            if !value
+                .as_str()
+                .is_some_and(crate::raw_names::valid_tables_path)
+            {
+                errors.push(refused(
+                    "path must be relative, of folder names separated by /, with no empty or dot segment and no segment of the hidden area.",
+                ));
+            } else if written("prefix") {
+                errors.push(refused(
+                    "path and prefix both place the tables: remove prefix.",
+                ));
+            } else if written(crate::raw_names::RAW_PATH_FIELD) {
+                errors.push(refused(
+                    "path and raw_path both place the tables: remove raw_path.",
+                ));
+            }
         }
         if let Some(value) = destination.get("date_partitioning")
             && crate::date_partitioning::DatePartitionPolicy::from_configuration(value).is_err()
@@ -797,6 +833,7 @@ pub fn object_specification(destination_type: &str) -> Value {
                 "resume_full_refresh": {"type":"boolean", "default":false, "description":"Keep each complete page of a full-refresh stream so an interrupted run (a crash, an expired lease, a transient source failure) continues after its last page instead of starting over; the pages of every attempt publish in one commit. One selected unpartitioned stream paginated by a cursor token, with write_mode append or overwrite."},
                 "resume_max_age_seconds": {"type":"integer", "minimum":60, "maximum":604800, "default":3600, "description":"With resume_full_refresh: a saved position older than this restarts the stream from its first page."},
                 "stream_schemas": {"type":"object", "additionalProperties": {"type":"object"}, "description":"A stream's own JSON Schema, by stream name; the other streams use schema."},
+                "path": {"type":"string", "minLength":1, "maxLength":1024, "description":"Where the tables lie in the bucket: <path>/<table>/, exactly as written, with no data/ before it. Relative, with no empty or dot segment and no segment of the hidden area; not with prefix or raw_path. Control records and staged objects stay where they are, and a table already published keeps its folder."},
                 "raw_path": {"type":"string", "minLength":1, "maxLength":128, "pattern":"^[A-Za-z0-9][A-Za-z0-9._-]*$", "description":"The folder below data/ this pipeline publishes under (layout: flat_parts; below raw/ for what is already published there) and, in a bucket, below raw/ for the files it lands (raw/<raw_path>/_files/). Default: the pipeline ID."}
             }
         }

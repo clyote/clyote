@@ -104,6 +104,10 @@ impl EnvSecrets {
         if value.trim().is_empty() || value.len() > MAX_VALUE_BYTES {
             return Err(ExecutionError::Secret);
         }
+        // Said by the surface, as a name alone: see `dotenv::unsaid`.
+        if std::env::var_os(name).is_none() {
+            dotenv::took(name);
+        }
         Ok(SecretValue {
             version: format!("{PREFIX}{name}{RESOLVED_SUFFIX}"),
             value,

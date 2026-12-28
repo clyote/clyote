@@ -602,7 +602,7 @@ fn get_object(kind: StoreKind, endpoint: &str, bucket: &str, name: &str) -> Vec<
 /// and the body. A file that starts with a dot is the leftover of an interrupted write, not an object.
 fn local_objects(root: &str) -> BTreeMap<String, Vec<u8>> {
     let mut objects = BTreeMap::new();
-    let Ok(entries) = fs::read_dir(PathBuf::from(root).join("objects")) else {
+    let Ok(entries) = fs::read_dir(PathBuf::from(root).join("_clyote/objects")) else {
         return objects;
     };
     for entry in entries.flatten() {
@@ -3184,7 +3184,7 @@ mod gcs_emulator_repair_flat_parts_proof {
         for name in list_objects(StoreKind::Gcs, &endpoint, &p.ws.bucket) {
             // The bucket has no prefix, so the published folders are at its root.
             let published = name.starts_with("data/") || name.contains("/data/");
-            if !published || !name.contains("part-") {
+            if !published || !name.ends_with(".parquet") || name.contains("/compacted-") {
                 continue;
             }
             let bytes = get_object(StoreKind::Gcs, &endpoint, &p.ws.bucket, &name);

@@ -352,7 +352,7 @@ impl Local {
     /// The commit pointer and the rows of the stream's committed view.
     fn view(&self) -> (Vec<Row>, Value) {
         let mut objects: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-        if let Ok(entries) = fs::read_dir(self.root().join("objects")) {
+        if let Ok(entries) = fs::read_dir(self.root().join("_clyote/objects")) {
             for entry in entries.flatten() {
                 // The temporary file of a write that did not finish starts with a dot.
                 if entry.file_name().to_string_lossy().starts_with('.') {

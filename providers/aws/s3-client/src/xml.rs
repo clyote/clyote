@@ -2,6 +2,7 @@
 
 use clyote_core::commit::CommitError;
 use clyote_core::execution::ExecutionError;
+use clyote_object_store::xml::decode;
 
 /// Extract the text content of the first `<tag>...</tag>` occurrence.
 pub fn extract_tag(xml: &str, tag: &str) -> Option<String> {
@@ -9,7 +10,7 @@ pub fn extract_tag(xml: &str, tag: &str) -> Option<String> {
     let close = format!("</{tag}>");
     let start = xml.find(&open)? + open.len();
     let end = xml[start..].find(&close)? + start;
-    Some(unescape_xml(&xml[start..end]))
+    Some(decode(&xml[start..end]))
 }
 
 /// Extract all `<tag>...</tag>` blocks from an XML document.
@@ -27,14 +28,6 @@ pub fn extract_all_blocks<'a>(xml: &'a str, tag: &str) -> Vec<&'a str> {
         rest = &after_open[end + close.len()..];
     }
     blocks
-}
-
-fn unescape_xml(s: &str) -> String {
-    s.replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
 }
 
 /// One object entry from `ListObjectsV2`.
@@ -110,5 +103,12 @@ mod tests {
         assert_eq!(items[0].etag, "\"d41d8cd98f00b204e9800998ecf8427e\"");
         assert_eq!(items[0].size, 42);
         assert_eq!(next.as_deref(), Some("tok-123"));
+    }
+
+    #[test]
+    fn a_key_is_decoded_once_and_numeric_references_are_read() {
+        let xml = "<ListBucketResult><Contents><Key>a &amp;lt; b&#13;&#x41;&nope;</Key></Contents></ListBucketResult>";
+        let (items, _) = parse_list_objects_v2(xml).unwrap();
+        assert_eq!(items[0].key, "a &lt; b\rA&nope;");
     }
 }

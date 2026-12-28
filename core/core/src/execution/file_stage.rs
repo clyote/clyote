@@ -172,6 +172,8 @@ pub(crate) struct FileLanding {
     /// readable folders.
     area: &'static str,
     raw_path: String,
+    /// The folder the run claimed for its tables, when the files go beside them.
+    beside: std::sync::OnceLock<String>,
     streams: BTreeMap<usize, StreamFiles>,
     /// How many workers land a stream's files at once: the partitions its run reads at once
     /// (`partitions.concurrency`), each landing the files of its own pages. A stream that is not
@@ -187,6 +189,7 @@ impl FileLanding {
         Self {
             area: RAW_DIRECTORY,
             raw_path: raw_path.to_owned(),
+            beside: std::sync::OnceLock::new(),
             streams,
             pools: BTreeMap::new(),
             downloads: None,
@@ -199,6 +202,27 @@ impl FileLanding {
             area: DATA_DIRECTORY,
             ..Self::new(raw_path, streams)
         }
+    }
+
+    /// As [`Self::new`], landing below `<path>/_files/`, a folder of the bucket itself.
+    pub(crate) fn below_path(path: &str, streams: BTreeMap<usize, StreamFiles>) -> Self {
+        Self {
+            area: "",
+            ..Self::new(path, streams)
+        }
+    }
+
+    pub(super) fn land_beside(&self, folder: &str) {
+        let base = match folder.strip_prefix('/') {
+            Some(path) => path.to_owned(),
+            None => folder
+                .split('/')
+                .map(crate::raw_names::folder_name)
+                .fold(DATA_DIRECTORY.to_owned(), |base, part| {
+                    format!("{base}/{part}")
+                }),
+        };
+        let _ = self.beside.set(base);
     }
 
     /// The source indices of the streams that land files.
@@ -276,11 +300,13 @@ impl FileLanding {
         now: chrono::DateTime<chrono::Utc>,
     ) -> Option<String> {
         let rendered = render_text(&stream.name_template, config, record, now)?;
-        let name = format!(
-            "{}/{}/{FILES_DIRECTORY}/{}/{rendered}",
-            self.area, self.raw_path, stream.stream_name
-        );
-        valid_object_name(&name).then_some(name)
+        let base = match self.beside.get() {
+            Some(base) => base.clone(),
+            None if self.area.is_empty() => self.raw_path.clone(),
+            None => format!("{}/{}", self.area, self.raw_path),
+        };
+        let folder = format!("{base}/{FILES_DIRECTORY}/{}", stream.stream_name);
+        valid_object_name(&folder, &rendered).then(|| format!("{folder}/{rendered}"))
     }
 }
 
@@ -316,14 +342,13 @@ fn render_text(
     }
 }
 
-/// Whether `name` is `/`-separated segments of `[A-Za-z0-9._-]`, none empty, `.` or `..`, within
-/// [`MAX_FILE_NAME_BYTES`] of the rendered part.
-pub(crate) fn valid_object_name(name: &str) -> bool {
-    // `<raw or data>/<raw_path>/_files/<stream>/` comes first; the rest is the rendered name.
-    let rendered = name.splitn(5, '/').nth(4).unwrap_or_default();
+/// Whether the file `rendered` may lie in `folder`: both are `/`-separated segments of
+/// `[A-Za-z0-9._-]`, none empty, `.` or `..`, and the rendered part is within
+/// [`MAX_FILE_NAME_BYTES`], however deep the folder is.
+pub(crate) fn valid_object_name(folder: &str, rendered: &str) -> bool {
     !rendered.is_empty()
         && rendered.len() <= MAX_FILE_NAME_BYTES
-        && name.split('/').all(|segment| {
+        && folder.split('/').chain(rendered.split('/')).all(|segment| {
             !segment.is_empty()
                 && segment != "."
                 && segment != ".."

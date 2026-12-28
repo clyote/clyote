@@ -70,8 +70,8 @@ says how, never what. Every command takes the global `--json`.
 | `clyote reset state pipeline.stream` | Releases the committed state of one stream. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. `clyote reset state pipeline --start-over` starts the whole Pipeline over after its control records moved or were lost. | the state |
 | `clyote update [--dir DIR]` | Only looks for newer versions, of the program and of the published sources the project names ([below](#clyote-update)). | nothing but `update.json` in your cache folder ([the daily line](../operations/upgrading.md#the-daily-line)) |
 
-The project is the directory `--dir` names, default the current directory, with `manifests/` and
-`pipelines/` as its children.
+The project is the directory `--dir` names, with `manifests/` and `pipelines/` as its children. Without
+`--dir` it is the project you are in, else your own folder ([where `create` writes](#where-create-writes)).
 
 A command that loads a Pipeline naming a [published manifest](#published-manifests) the project
 lacks (`validate`, `check`, `sample`, `run`, `show pipeline` and the others) downloads it first into
@@ -80,7 +80,7 @@ and "nothing" above are of a project that holds its sources.
 
 ## Config location
 
-Without a config location, a command reads the project in the folder you are in. `--config-location LOCATION`, or `CLYOTE_CONFIG_LOCATION`, names another place: a project folder, or the version published at a `gs://`, `s3://`, `az://` or `postgres://` address. The option wins over the variable, and the variable over the folder you are in. A command says once, on standard error, where the config came from; `--json` and `--quiet` leave the line out. An address never holds a password. See [Publish a version](../operations/clyote-config-outside-image.md#publish-a-version) for the forms of an address, what is published and the rights each side needs.
+Without a config location, a command reads the project you are in: the folder you are in, or the nearest one above it that holds a Pipeline or a manifest. `--config-location LOCATION`, or `CLYOTE_CONFIG_LOCATION`, names another place: a project folder, or the version published at a `gs://`, `s3://`, `az://` or `postgres://` address. The option wins over the variable, and the variable over the folder you are in. A command says once, on standard error, where the config came from; `--json` and `--quiet` leave the line out. An address never holds a password. See [Publish a version](../operations/clyote-config-outside-image.md#publish-a-version) for the forms of an address, what is published and the rights each side needs.
 
 ```sh
 clyote publish config --to=gs://<bucket>/<folder>
@@ -106,11 +106,18 @@ Anything else is a name. It is looked up at the [config location](#config-locati
 else in the current directory and then under the configuration directory (`$CLYOTE_CONFIG_DIR`, else `~/.clyote`, in its `config/` folder;
 see [Clyote on your machine](../operations/clyote-config-outside-image.md#clyote-on-your-machine)). A name no pipeline has lists the names that exist and exits 64.
 
+When that name is a source's, the refusal says so and prints the commands to type: the one that
+[tries the source](#a-source-with-no-pipeline---source) and the two that load it. The same answer comes
+when the name is typed as a command of its own, or after `manifest`. `--sample` changes nothing here: a name is never taken for a source.
+When the list of published sources cannot be read within 3 seconds, the commands are printed under
+`If <name> is a source:`. Over MCP the refusal names the tools.
+
 The name is that of `pipelines/<name>/pipeline.yaml`, or of `pipelines/<name>.yaml` (`.yml`, `.json`), a Pipeline written as
 one file. The folder wins over the file of its name. A file there that is not a Pipeline (`kind: pipeline`) has no name;
 under the configuration directory every `.yaml`, `.yml` and `.json` file has one.
 
 With no argument and exactly one pipeline, the command uses it and says which; `query` always takes the name.
+With no argument, one place is looked at: the project you are in, or, outside one, the configuration directory.
 
 ### Parts of a pipeline
 
@@ -153,8 +160,8 @@ clyote run --all --yes
 
 `run` runs them one after the other, in the order written, each with its own run ID, report and exit status.
 It stops at the first that does not succeed, exits with that run's code and names the pipelines that did not
-run. `--all` runs every pipeline of the project and of the configuration directory: it asks at a terminal and
-needs `--yes` elsewhere, because it writes; `--plan` asks nothing. `--idempotency-key` names one run and is
+run. `--all` runs every pipeline of one place: the project you are in, or, outside one, the configuration
+directory. It says which on standard error. It asks at a terminal and needs `--yes` elsewhere, because it writes; `--plan` asks nothing. `--idempotency-key` names one run and is
 refused with several pipelines.
 
 With `--json`, standard output holds the report of each pipeline that ran, in order, each as a run of one
@@ -173,7 +180,7 @@ The word after `validate` says what is checked. A value that is a file is checke
 | `clyote validate pipeline [pipeline]` | The Pipeline with the source, destination and stages it names. With no name, the only pipeline. |
 | `clyote validate manifest [manifest]` | The manifest alone, by its id under `manifests/` or its file. With no name, the only manifest. What needs a pipeline's values, such as templates that read `config`, and requests to the source are not checked, and the output says so. |
 | `clyote validate project <file>` | The serve project and every Pipeline it lists. |
-| `clyote validate` | Every pipeline and every manifest of the project and of the configuration directory. A serve project is checked by its file only. |
+| `clyote validate` | Every pipeline and every manifest of the project you are in, or, outside one, of the configuration directory. A serve project is checked by its file only. |
 
 For a Pipeline with [`record_as`](record-as.md) `json` or `flat`, `validate pipeline` adds one line for each stream, such as `orders: record as flat, 5 columns, 2 objects opened`, and `--json` has `record_as`. `show destination <name> --json` shows the values of `record_as` the destination takes.
 
@@ -266,6 +273,28 @@ With an OpenTelemetry endpoint set, every command above except `help`, `completi
 `outcome` and, for a failure, `code`, and one `clyote_command_finished` event; `run`, `serve` and the download of a published manifest
 keep their own, and `export` reports as `clyote ops`. `sample`, `check` and `list streams` also export the `clyote.http.*` request metrics of the requests they send to a source. See [observability](../operations/observability.md#clyote-commands). Without an endpoint nothing starts.
 
+## Where create writes
+
+`create pipeline` and `create manifest` write a project:
+
+1. The one `--dir` names.
+2. Without `--dir`, the project one is in: the current directory when it holds `pipelines/`, or a manifest
+   under `manifests/`; else the nearest directory above it that holds a Pipeline or a manifest. The search
+   stops before the home directory. `run`, `query`, `status` and every other command find the project by
+   the same rule, and a command that writes into a directory above says which.
+3. Without `--dir` and outside a project, your own folder: `config/` of `~/.clyote`, or of `CLYOTE_CONFIG_DIR`.
+   `run`, `status` and every other command that takes a name look there from any directory, so
+   `clyote run orders` then works where you are. The data goes to `~/.clyote/data`, and a key the command asks
+   for goes to `~/.clyote/.env`. No `README.md`, `.gitattributes` or `.gitignore` is written there. The command
+   says so first: `Created in ~/.clyote (no project here). For a project in this folder, add --dir .`
+
+`--dir ~/.clyote` (or the folder `CLYOTE_CONFIG_DIR` names) is that place too, whatever folder you are in:
+the files are in its `config/`.
+
+To start a project in an empty directory, give `--dir .`. `list`, `show`, `remove`, `detect pagination` and
+`infer schema` choose the folder by the same rule. `create stage` writes beside the Pipeline it changes.
+With a [config location](#config-location), `create` is refused as before.
+
 ## clyote create pipeline
 
 A Pipeline connects a source to a destination. At a terminal, this is the whole path:
@@ -285,11 +314,11 @@ data). It writes the files only at the end, so a failure or an interrupt leaves 
 which file is the source and which one connects it.
 
 An API that takes a key is read with it in the same run. When the variable that holds the key is not set,
-the command asks for the key, without showing what is typed, and writes it to the project's `.env`, which
-it adds to `.gitignore` at once; or, on Enter, it waits while you put the line there yourself (`skip`
-writes the manifest without reading the API). Windows has the second way only. A key written this way
-stays in `.env` if a later step fails. Without a terminal, with `--yes` or with `--plan`, nothing is
-asked and the API is not read.
+the command asks for the key as [any command does](#a-key-that-is-missing): it is not shown, and it is
+written to `.env`, which Git ignores, only when you say so. A key saved this way stays in `.env` if a later
+step fails. Enter goes on without it: the manifest is written and the API is not read. On Windows nothing
+is asked: set the variable first. Without a terminal, with `--yes` or with `--plan`, nothing is asked and
+the API is not read.
 
 At a terminal a question shows the values a setting allows and, in brackets, the one the destination
 suggests, which Enter takes. Without a terminal, or with `--yes`, a required value of the destination
@@ -362,7 +391,7 @@ clyote create pipeline billing --from-openapi ./openapi.yaml --stream invoices -
 | `--url URL` | The URL of one list of an API, whose last path part names the stream unless `--stream NAME` does; or its base URL, with `--stream NAME=PATH`. Its manifest is written under the Pipeline's name. |
 | `--auth`, `--auth-header`, `--auth-param`, `--header NAME=VALUE` | With `--url`: as for `create manifest`. |
 | `--records-path FIELD[.FIELD]` | With `--url`: where the records are in a response, when it is not found. |
-| `--destination <id>` | An id `list destinations` shows as available. Without it, without a terminal, the Pipeline has no destination and cannot `run`. |
+| `--destination <id>` | An id `list destinations` shows as available. Without it, where nothing is asked (no terminal, or `--yes`), it is `local`, and the output says so. `none` writes a Pipeline with no destination: it is read, checked and sampled, and cannot `run`. |
 | `--source-value NAME=VALUE`, `--destination-value NAME=VALUE` | A non-secret value. `NAME` is the property name, dotted for a nested property. The text is read as the schema's `type` says, so numbers and booleans keep their type. Repeatable. |
 | `--source-secret NAME=REFERENCE`, `--destination-secret NAME=REFERENCE` | A secret, given only as a reference: `env:NAME` or `projects/<p>/secrets/<s>/versions/<v>`. Repeatable. |
 | `--source-secret-expires NAME=YYYY-MM-DD`, `--destination-secret-expires NAME=YYYY-MM-DD` | The day that secret expires: it is written as a block of `from` and `expires_on`, and commands warn from 14 days before, or from `secrets.expiry_notice_days` of `settings.yaml`. See [when a key expires](../operations/pipeline-keys.md#when-a-key-expires). Repeatable. |
@@ -372,7 +401,7 @@ clyote create pipeline billing --from-openapi ./openapi.yaml --stream invoices -
 | `--cursor NAME=COLUMN[:datetime\|:incrementing]` | Read the database table of the selected stream `NAME` incrementally by `COLUMN`: only new or updated rows. Writes `sync_mode: incremental`, `cursor_field` and, for a date or time column, `cursor_kind: datetime`. The kind is read from the table, as are the `primary_key` and the columns of `output.schema` that `append_deduped` needs; where the table cannot be read, as without a secret, write the kind after the column. Repeatable. See [database cursor columns](sources/README.md#cursor-columns-of-database-sources). |
 | `--write-mode append\|overwrite\|append_deduped\|overwrite_deduped` | `output.write_mode`, checked against the destination manifest's `write_modes`. Default: an incremental stream with a primary key is `append_deduped`, one row for each key, where the destination has it (beside other streams it says so on its own item of `streams` for `local`, `gcs`, `s3` and `azure_blob`; a database or DuckDB takes one write mode, so there every selected stream must be one); `overwrite` when every stream is a full refresh and the destination has it; else `append`. With `--mode incremental`, or `new` at the question, a stream that can only be read in full is not appended: it is written `overwrite` where each stream has its own write mode, and else is left out of the Pipeline, with the command that makes a Pipeline of those left out. The output says which, and warns when a stream with a key is appended. When that `append` comes with streams read in full, whose rows every run would add again, a warning names them and says what to change; with `--json` and over MCP it is in `warnings`. |
 | `--record-as json\|fields\|flat` | [`destination.record_as`](record-as.md): the columns of the table. Default `fields`, which writes no key. It needs `--destination`. At a terminal it is asked after the destination question, or with `--interactive`, for a destination that offers more than one value. `json` writes no schema for a manifest source. |
-| `--dir PATH` | The project directory; defaults to the current directory. No git command is run. |
+| `--dir PATH` | The project directory ([where `create` writes](#where-create-writes) without it). No git command is run. |
 | `--force` | Replace generated files that already exist. A path that holds a link is always refused. |
 | `--interactive` | Ask for every value the flags did not give, optional ones too. Needs a terminal on stdin. Excludes `--yes`. |
 | `--yes` | Never ask. A missing required value is an error. |
@@ -581,7 +610,7 @@ clyote update
 ```
 
 ```text
-Clyote 0.1.3 is out (this is 0.1.2).
+Clyote 0.1.4 is out (this is 0.1.3).
 Update: brew upgrade clyote
 
 Published sources of the project (.):
@@ -595,7 +624,7 @@ Published sources of the project (.):
 - **The program.** The version you run and the newest release. The command to update is the one of the way the program was installed, told from where its file is: `install.sh`, Homebrew, `cargo` or the container image. When that cannot be told, it names the [table of the upgrading page](../operations/upgrading.md#upgrade).
 - **The published sources.** Each Pipeline that names `official:<id>@<version>`, with the newest version this program supports and the line to write. A newer version that needs a newer program says so. A project of 0.1.0 or 0.1.1 whose `manifests/<id>/` is an unchanged published manifest is listed too, with the line that follows the published source. A manifest you wrote, changed or copied is yours and is not listed.
 
-The project is `--dir`, else the [config location](#config-location), else the folder you are in, else the configuration folder.
+The project is `--dir`, else the [config location](#config-location), else the project you are in, else the configuration folder.
 
 The exit code is 0, also when something newer exists. It is 1 when the newest release, or the published sources a Pipeline needs, could not be read; the rest is still printed. `--json` prints one document with `program`, `project`, `sources`, `unreadable`, `unavailable` and `changed`, which is always false. The MCP tool `update` returns the same.
 
@@ -606,7 +635,7 @@ The same look also tells you once a day, after another command, when something n
 ## Manifest helpers
 
 - `clyote create manifest NAME --url https://<host>/ --stream NAME=PATH` writes a native manifest
-  to `manifests/NAME/manifest.yaml` of the project (`--dir`, default the current directory), and reads
+  to `manifests/NAME/manifest.yaml` of the project (`--dir`; [without it](#where-create-writes), as `create pipeline`), and reads
   the API to complete it, as said below. `--stream` is repeatable. Without it, `--url` is the address of
   one list: `--url https://<host>/v1/orders` writes the stream `orders` over the base URL `https://<host>/v1`,
   and says so. A URL with no path is refused then. With neither `--url` nor `--from-openapi` the command
@@ -736,6 +765,8 @@ says so before it reads any option of the stage.
 A sample is a few pages of each stream, taken through the whole Pipeline into a folder of this machine. You ask
 it as you ask loaded data.
 
+A Pipeline that has no destination yet is sampled too.
+
 **A sample is not all the data.** A count or a sum over it is of the sample only. **It holds raw rows** in the
 folder named below, so read [personal data](../operations/personal-data.md#samples) before you sample such data.
 
@@ -800,7 +831,7 @@ that is too old, the command exits 2 with `CLY-SAMPLE-NOT-FOUND` and names the `
 - With no project folder, for `--source` and for a Pipeline read from a bucket or PostgreSQL: `samples/` in
   `~/.clyote`, or in `CLYOTE_CONFIG_DIR`.
 
-The folders are for your account alone, and hold a `.gitignore` of `*`. There is one sample for each Pipeline
+A sample is laid out as a destination is: its records in `_clyote/`, its rows in `data/raw/<source>/<table>/`, and the tables of its stages in `data/transformed/` and `data/enriched/`. The folders are for your account alone, and hold a `.gitignore` of `*`. There is one sample for each Pipeline
 and for each source (two addresses that differ only in their query are two sources), and a new one replaces it. After 7 days it is not read any more, but **it stays on disk until a `run` deletes
 it**: any `run` of the project, or, in your own folder, the next `run --sample` that keeps a sample there.
 `query` and `export` delete nothing. [`sample` of `settings.yaml`](../operations/deployment-contract.md#shared-settings-settingsyaml)
@@ -827,14 +858,14 @@ clyote create pipeline issues --source github
   document, or the URL of one list of an API. A plain id is the manifest of the project when it has one, else
   the published one.
 - `--source-value NAME=VALUE` and `--source-secret NAME=env:VARIABLE` give what the source needs. A secret not
-  given is taken from the variable the manifest suggests, in the environment or the `.env` of the current
-  folder, else asked without showing it; an answer typed there is not written anywhere. `--yes` never asks.
+  given is taken from the variable the manifest suggests, in the environment or a
+  [`.env`](#secrets-from-env), else [asked for](#a-key-that-is-missing). `--yes` never asks.
 - `--stream NAME` names a stream to read, and is needed for a database. `run` takes it several times.
 - `sample --source` keeps no rows. `run --source ID --sample` keeps them, and `query` and `export --source ID
   --sample` read them without the source. No Pipeline or manifest is written; a downloaded manifest is kept in
   `cache/` of `~/.clyote`.
 - A name beside `--source` is refused. `run`, `query` or `export --source` without `--sample` exit 2 with
-  `CLY-SOURCE-NEEDS-PIPELINE`, which names the `create pipeline` command.
+  `CLY-SOURCE-NEEDS-PIPELINE`, which prints the command that takes the sample and the two that load the source.
 - The sample keeps what you gave: the values and the references of the secrets, never a secret. At a terminal,
   `create pipeline --source` offers them again. A URL that holds a password or a key is refused.
 
@@ -910,17 +941,39 @@ directory for a Pipeline kept there, such as `~/.clyote/.env`.
   Nothing is expanded. A line of another shape is ignored, with a warning that gives its number.
 - Only the names the Pipeline references are taken. Nothing enters the environment, and a variable that is
   set wins, even when it is empty. A value of only spaces or line breaks counts as missing.
-- The file is read while the run's state is on this machine: a `local`, `duckdb` or `devnull` destination,
-  none at all, or a `control` block of type `local`. With the state elsewhere, `--dotenv` reads it: a command
-  that misses a variable the file holds says so and prints that `run`, and `create pipeline` prints its next
-  commands with `--dotenv`.
-- `serve` never reads it. `CLYOTE_DOTENV` set to `off` keeps every command from reading it, and set to
-  `always` does what `--dotenv` does, also for `clyote enrich` and `clyote ops`, which have no such
-  option. `0`, `false`, `no` and `never` also mean `off`, in any letter case. Any other word is warned
-  about, and the file is not read.
+- The file is read whatever the destination and wherever the run's state is kept. A source tried with no
+  Pipeline (`--source`) takes the `.env` of the project you are in, else of the current folder and, outside a project, the one of
+  the configuration directory for the names the first does not hold.
+- When a value was taken from the file, one line on standard error names the variables and the file, never a
+  value: `From .env: STRIPE_API_KEY (/srv/shop/.env)`. With `--json` or JSON logs it is the
+  `clyote_dotenv_used` event. `--quiet` leaves it out. A `.env` that a scheduled job or a container finds in its
+  folder shows in its log this way.
+- `serve` never reads it. `CLYOTE_DOTENV` set to `off` keeps every command from reading it; `0`, `false`, `no`
+  and `never` mean the same, in any letter case. `--dotenv` and `CLYOTE_DOTENV=always` are accepted and change
+  nothing. Any other word is warned about, and the file is not read.
 - Only a regular file of text, at most 1 MiB, is read; a pipe, a directory or a file the command cannot
   open is warned about. A file that other users can read is warned about too.
 - A command started by `clyote mcp` takes only the names the server was given with `--secret-env`, from `.env` as from the environment.
+
+### A key that is missing
+
+At a terminal, `run`, `sample`, `check` and the other commands that open a source ask for a variable that
+has no value:
+
+```text
+stripe needs a key: STRIPE_API_KEY
+Paste it here (it is not shown):
+Save it in /srv/shop/.env for next time? [y/N]
+```
+
+- `y` adds the line to that `.env`, the project's, or `~/.clyote/.env` for a source read with no project.
+  A new file has mode 600, no line that is there changes, and the project's `.gitignore` gets `.env`. A link
+  is never written through. Any other answer keeps the key for this command alone. No key is printed, logged
+  or put in an argument.
+- Nothing is asked, and the command names the variable as before, where standard input or standard error is
+  not a terminal, with `--yes`, `--json`, `--quiet`, a named log level or JSON logs, where the variable `CI`
+  is set, under `clyote mcp` and `serve`, and on Windows.
+- A variable that is set and empty is not asked for: it wins over every `.env`.
 
 When a source answers 401 or 403, the message names the secrets the source used and their references,
 never a value. For a manifest that sends no credential, it says that none is registered and how to add one.
@@ -1206,7 +1259,7 @@ clyote query orders --file question.sql
 | Argument | Contract |
 |---|---|
 | `PIPELINE` | Required. The pipeline's name, or the path to its document; also as `-s PIPELINE`. |
-| `SQL` | One `SELECT`, under the SQL rules of a [transform stage](../operations/transform.md): no DDL, no file or network access. |
+| `SQL` | One `SELECT`, under the SQL rules of a [transform stage](../operations/transform.md): no DDL, no file or network access. Without it and without `--file`, the command names the tables there are to ask, gives one example and exits 64. |
 | `--file FILE` | Read the `SELECT` from a file of at most 1 MiB, in place of `SQL`. |
 | `--show N` | The most rows to print (default `50`). Every row is still read and counted. |
 

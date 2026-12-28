@@ -1,8 +1,8 @@
 # Run locally without a cloud account
 
 A `type: local` destination writes on your machine, in your project: the rows of each table as files in
-`data/<pipeline id>/<table>/`, which any tool reads, and its own store (the commit pointer, the lease,
-the run records, the history and the committed objects) in `control/<pipeline id>/`. The commit protocol
+`data/raw/<source>/<table>/`, which any tool reads, and its own store (the commit pointer, the lease,
+the run records, the history and the committed objects) in `_clyote/control/<pipeline id>/` (a project of an earlier release keeps its `control/`). The commit protocol
 is the one a GCS destination uses, so a laptop or a CI job gets the same guarantees with no
 bucket, no credentials and no network beyond the source API. A `transform` stage of the same Pipeline reads
 what is committed and writes its own output tables to the same destination ([Derived](#derived-a-transform-stage-reads-that-directory-and-writes-more-tables)).
@@ -13,7 +13,7 @@ with `--no-default-features` adds it with `--features localfs` (the `local` prof
 
 ## The destination block
 
-A Pipeline holds its destination as a block: `manifest` names the destination type and `config` holds its settings. There is no separate destination document. `clyote create pipeline` writes the block from flags, so the commands below produce the document shown after them. Run them in any directory, with `clyote` on the `PATH` ([Install](install.md)). The project is the folder that holds `manifests/` and `pipelines/`. The Export and Derived sections below use `clyote export` and a `transform` stage, which the same `clyote` holds. The examples load the issues and pull requests of the public repository [rust-lang/log](https://github.com/rust-lang/log), which needs no account and no token.
+A Pipeline holds its destination as a block: `manifest` names the destination type and `config` holds its settings. There is no separate destination document. `clyote create pipeline` writes the block from flags, so the commands below produce the document shown after them. Run them in any directory, with `clyote` on the `PATH` ([Install](install.md)). The project is the folder that holds `manifests/` and `pipelines/`; `--dir .` makes one here ([where `create` writes](../reference/cli.md#where-create-writes)). The Export and Derived sections below use `clyote export` and a `transform` stage, which the same `clyote` holds. The examples load the issues and pull requests of the public repository [rust-lang/log](https://github.com/rust-lang/log), which needs no account and no token.
 
 ```sh
 # 1. A project for this guide, and one Pipeline that reads the published GitHub manifest,
@@ -22,7 +22,7 @@ mkdir -p target/local-guide && cd target/local-guide
 clyote create pipeline github-issues --source github \
   --source-value owner=rust-lang --source-value 'repositories=["log"]' \
   --stream issues:incremental --write-mode append_deduped \
-  --destination local --destination-value format=parquet --yes
+  --destination local --destination-value format=parquet --dir . --yes
 
 # 2. Validate offline: no network, nothing written.
 clyote validate pipeline github-issues
@@ -89,7 +89,7 @@ it does, where it lies and how to delete it.
 The Pipeline above is the whole configuration of the raw run. Any manifest works in its place. The stream `issues` has a cursor, so step 1 selected it as `incremental` with `--stream issues:incremental`. The stream is written with the schema its manifest declares. This command contacts `api.github.com`, which without a token answers 60 requests an hour; this load takes 8:
 
 ```sh
-# 3. Read the issues of rust-lang/log and commit them: the files are in data/github-issues/issues/.
+# 3. Read the issues of rust-lang/log and commit them: the files are in data/raw/github/issues/.
 clyote run github-issues --idempotency-key github-issues-1
 ```
 
@@ -217,7 +217,7 @@ A pipeline name is looked up in the folder the command starts in, and cron start
 0 6 * * * cd "$HOME/loads" && /usr/local/bin/clyote run sales >> clyote.log 2>&1
 ```
 
-Cron passes almost no environment, so a secret set only in your shell is not there. Put it in the project's `.env`, and add `--dotenv` when the command says the file is not read for the destination.
+Cron passes almost no environment, so a secret set only in your shell is not there. Put it in the project's `.env`: the command reads it and says so in its log.
 
 ## Guarantees
 

@@ -286,6 +286,10 @@ fn register_object_stores() -> Result<(), &'static str> {
             clyote_s3::S3_DESTINATION_TYPE,
             std::sync::Arc::new(S3Runtime),
         );
+        clyote_runtime::flat_parts::register_data_store(
+            clyote_s3::S3_DESTINATION_TYPE,
+            s3::data_store,
+        );
     }
     #[cfg(not(feature = "s3"))]
     clyote_core::destinations::register_not_compiled("s3", "s3", None)
@@ -297,6 +301,10 @@ fn register_object_stores() -> Result<(), &'static str> {
         clyote_core::destinations::register_runtime(
             clyote_azure_blob::AZURE_BLOB_DESTINATION_TYPE,
             std::sync::Arc::new(AzureBlobRuntime),
+        );
+        clyote_runtime::flat_parts::register_data_store(
+            clyote_azure_blob::AZURE_BLOB_DESTINATION_TYPE,
+            azure::data_store,
         );
     }
     #[cfg(not(feature = "azure"))]

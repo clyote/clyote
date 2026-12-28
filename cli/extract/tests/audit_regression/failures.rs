@@ -297,7 +297,7 @@ fn kill_at(name: &str, backend: Backend, point: KillPoint) -> (Scenario, Instant
             run.killed_at.unwrap()
         }
         KillPoint::LocalFiles(count) => {
-            let objects = scenario.local_store().join("objects");
+            let objects = scenario.local_store().join("_clyote/objects");
             let names = || -> BTreeSet<String> {
                 std::fs::read_dir(&objects)
                     .unwrap()
@@ -651,20 +651,35 @@ fn the_first_run_reads_only_its_own_pointer_before_it_takes_the_lease() {
         "{}/_clyote/location/fase1-native/place.json",
         scenario.prefix()
     );
-    // Its pointer, the records of the output contract version of its own data and its location
-    // record: nothing of another pipeline, and nothing is there yet.
+    // Its pointer, the records of the output contract version of its own data, its location
+    // record, the records of its published tables and of the folder they are in; and the markers
+    // of the data folder of its source, which say whose it is. Nothing of another pipeline, and
+    // nothing is there yet.
+    let markers = format!("{}/_clyote/control/owners/", scenario.prefix());
+    let beside_tables = format!("{}/_clyote/owners/", scenario.prefix());
     let own = |object: &str| {
-        object.strip_prefix(&control).is_some_and(|rest| {
-            rest.ends_with("/commit-pointer.json") || rest.contains("/output-contract/v")
-        })
+        object.starts_with(&markers)
+            || object.starts_with(&beside_tables)
+            || object.strip_prefix(&control).is_some_and(|rest| {
+                rest.ends_with("/commit-pointer.json")
+                    || rest.contains("/output-contract/v")
+                    || rest.contains("/flat-parts/")
+                    || rest.ends_with("/flat-parts-folder.json")
+            })
     };
     assert!(
         reads
             .iter()
             .any(|(object, _)| own(object) && object.ends_with("/commit-pointer.json"))
-            && reads
-                .iter()
-                .all(|(object, status)| { *status == 404 && (own(object) || *object == location) }),
+            && reads.iter().all(|(object, status)| {
+                // The fake refuses the record of the published tables.
+                let expected = if object.contains("/flat-parts/") {
+                    403
+                } else {
+                    404
+                };
+                *status == expected && (own(object) || *object == location)
+            }),
         "{reads:?}"
     );
     scenario.run_key("p2").assert_succeeded("second run");

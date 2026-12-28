@@ -365,7 +365,7 @@ fn collect_files(
         return Err("files_not_configured");
     }
     let selected = loaded.raw_names().into_keys().collect::<Vec<_>>();
-    let raw_path = loaded.raw_path();
+    let raw_path = clyote_runtime::flat_parts::landed_files_folder(store, loaded);
     let options = clyote_gcs::files_gc::FilesGcOptions {
         min_age: Duration::from_secs(args.min_age_hours * 3600),
         delete: args.delete && removes_files(args.pipeline.as_deref()),
@@ -386,9 +386,15 @@ fn collect_files(
         .collect_file_garbage(target, chrono::Utc::now(), &options)
         .map_err(|error| clyote_runtime::exit::operator_commit_error(&error))?;
     let stopped = if report.unmatched {
+        let below = match raw_path.strip_prefix('/') {
+            Some(path) => path.to_owned(),
+            None if clyote_core::raw_names::split_step(&raw_path).is_some() => {
+                format!("data/{raw_path}")
+            }
+            None => format!("raw/{raw_path}"),
+        };
         let folder = std::path::Path::new(prefix.trim_matches('/'))
-            .join("raw")
-            .join(&raw_path)
+            .join(below)
             .join("_files");
         say_files_unmatched(&folder);
         Some(FILES_NOT_UNDER_PATH)

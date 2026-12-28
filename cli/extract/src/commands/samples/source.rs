@@ -15,6 +15,7 @@ use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::PipelineName;
 use clyote_runtime::result::Process;
 use clyote_runtime::samples::{self as area, Key, Place, Refusal, Remembered};
+use clyote_runtime::{suggest, view};
 
 use super::{Making, take};
 use crate::commands::execute::SampleArgs;
@@ -22,6 +23,7 @@ use crate::commands::manifest::openapi;
 use crate::commands::parallel::usage;
 use crate::commands::pipeline::create::{Alone, SourceAlone, SourceRequest, source_alone};
 use crate::commands::pipeline::print_problems;
+use crate::commands::project_dir;
 use crate::commands::run::RunArgs;
 use crate::commands::source;
 use crate::commands::stages::quoted_text;
@@ -121,15 +123,22 @@ pub(crate) fn needs_pipeline(asked: &str, json: bool) -> ExitCode {
     if let Err(code) = check_address(asked, json) {
         return code;
     }
-    let name = name_of(asked);
-    let asked = quoted_text(asked);
-    Refusal::new(
+    let refusal = Refusal::new(
         area::SOURCE_NEEDS_PIPELINE,
         format!(
-            "A source alone has no Pipeline to run or to read what was loaded. Make one: `{CLI} create pipeline {name} --source {asked}`, or add `--sample` to try the source."
+            "With --source there is no Pipeline, so nothing is loaded.\n{}",
+            suggest::source_steps(&name_of(asked), asked)
         ),
-    )
-    .exit(json)
+    );
+    if json {
+        return refusal.exit(json);
+    }
+    // The commands are the action: the one of the registry would say them a second time.
+    eprintln!(
+        "{}",
+        view::refusal(&format!("{} {}", refusal.code, refusal.message))
+    );
+    ExitCode::from(EXIT_NOT_STARTED)
 }
 
 /// What the sample of the source `asked`, of the project at `project`, was given, and the day it
@@ -148,7 +157,7 @@ pub(crate) fn remembered(asked: &str, project: &Path) -> Option<(String, Remembe
 /// at. `Err` is the exit code of the refusal, already said.
 pub(crate) fn folder_of(asked: &str, json: bool) -> Result<(PathBuf, PathBuf), ExitCode> {
     check_address(asked, json)?;
-    let project = current_folder(json)?;
+    let project = project_dir::of_source(asked, current_folder(json)?);
     let place = area::place_of(None).map_err(|refusal| refusal.exit(json))?;
     let found =
         area::current(&place, &key_of(asked, &project)).map_err(|refusal| refusal.exit(json))?;
@@ -186,7 +195,13 @@ pub(crate) fn folder_of(asked: &str, json: bool) -> Result<(PathBuf, PathBuf), E
     Err(Refusal::new(area::NOT_FOUND, message).exit(json))
 }
 
+/// The project one is in or below, else the folder one is in.
 fn current_folder(json: bool) -> Result<PathBuf, ExitCode> {
+    if let Some(project) = clyote_runtime::pipeline_arg::project_root()
+        && !project.as_os_str().is_empty()
+    {
+        return Ok(project);
+    }
     std::env::current_dir()
         .map_err(|_| Refusal::new(area::UNSAFE, "The current folder cannot be read.").exit(json))
 }
@@ -253,7 +268,7 @@ pub(crate) fn look(name: &PipelineName, mut args: SampleArgs, json: bool) -> Exi
         return code;
     }
     let project = match current_folder(json) {
-        Ok(project) => project,
+        Ok(project) => project_dir::of_source(&asked, project),
         Err(code) => return code,
     };
     // A folder that is never made: the files are held in memory at its paths.
@@ -289,7 +304,7 @@ pub(crate) fn run(name: &PipelineName, mut args: RunArgs, telemetry: &Telemetry)
         return code;
     }
     let project = match current_folder(json) {
-        Ok(project) => project,
+        Ok(project) => project_dir::of_source(&asked, project),
         Err(code) => return code,
     };
     let place = match area::place_of(None) {

@@ -1,0 +1,11 @@
+api_version: clyote/v1
+kind: pipeline
+id: golden-local
+source: {manifest: items-api, network: {insecure_http_hosts: ["127.0.0.1:18412"], allow_hosts: ["127.0.0.1"]}}
+destination: {manifest: local, config: {path: store, format: parquet}}
+output:
+  write_mode: append
+  schema: {type: object, properties: {id: {type: integer}, name: {type: string}, updated_at: {type: string}}}
+streams:
+  - name: items
+    sync_mode: incremental

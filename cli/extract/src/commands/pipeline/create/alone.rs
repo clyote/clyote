@@ -3,9 +3,10 @@
 //! Nothing is written to the current folder, and no `.env` gets a key.
 use super::super::interactive::{Prompter, Stepping, Terminal};
 use super::{
-    Block, CreateArgs, Files, Prepared, Problem, ToFill, ValueDescription, credentials, install,
-    prepare, product_lock,
+    Block, CreateArgs, Files, Prepared, Problem, ToFill, ValueDescription, install, prepare,
+    product_lock,
 };
+use crate::commands::ask_key;
 use crate::commands::samples::source::name_of;
 use clyote_core::official::LOCK_FILE;
 use clyote_core::secrets::EnvSecrets;
@@ -13,7 +14,6 @@ use clyote_runtime::samples::Remembered;
 use serde_json::{Map, Value};
 use std::{
     collections::BTreeMap,
-    io::IsTerminal,
     path::{Path, PathBuf},
 };
 
@@ -87,7 +87,9 @@ impl CreateArgs {
             cursor: Vec::new(),
             write_mode: None,
             record_as: None,
-            dir: alone.project.clone(),
+            given_dir: Some(alone.project.clone()),
+            dir: PathBuf::new(),
+            own: false,
             // Nothing of the project is replaced, as nothing is written to it.
             force: true,
             interactive: false,
@@ -104,7 +106,7 @@ pub(crate) fn source_alone(
     request: &SourceRequest<'_>,
     alone: Alone,
 ) -> Result<SourceAlone, Vec<Problem>> {
-    let terminal = std::io::stdin().is_terminal();
+    let terminal = crate::commands::ask_key::may_question();
     let mut at_terminal = Terminal;
     let mut stepping = Stepping::new(&mut at_terminal);
     let args = CreateArgs::of_source(request, alone.clone());
@@ -202,16 +204,21 @@ fn keep_in_cache(cache: &Path, prepared: &Prepared) -> Result<(), String> {
     install::publish_with_version(cache, &files, Some(version))
 }
 
-/// Asks at a terminal for the value of each secret whose variable holds none. The answer stays
-/// in the memory of this process.
-pub(super) fn ask_secrets(to_fill: &[ToFill], prompter: &mut dyn Prompter) {
+/// Asks at a terminal for the value of each secret of the source `source` whose variable holds
+/// none. The answer is kept in a `.env` only when the person says so.
+pub(super) fn ask_secrets(source: &str, to_fill: &[ToFill], prompter: &mut dyn Prompter) {
+    if !ask_key::allowed() {
+        return;
+    }
     let mut unset: Vec<&str> = Vec::new();
     for value in to_fill {
         if !EnvSecrets::is_set(&value.reference) && !unset.contains(&value.variable()) {
             unset.push(value.variable());
         }
     }
-    credentials::ask_in_memory(&unset, prompter);
+    for variable in unset {
+        ask_key::one(source, variable, prompter);
+    }
 }
 
 /// A relative database file is named from the current folder, not from the folder that does not
@@ -318,5 +325,24 @@ pub(super) fn files_beside(folder: &Path, relative: &Path, files: &mut Files) {
         {
             files.entry(relative).or_insert(bytes);
         }
+    }
+}
+
+/// The look at the API reads the `.env` of the project written to, never that of a scratch one.
+/// A source with no Pipeline reads that of the project one is in, else of the current folder, and
+/// with no project, also that of the folder of one's own.
+pub(super) fn pin_dotenv(alone: bool, dir: &std::path::Path) {
+    match std::env::current_dir().ok().filter(|_| alone) {
+        Some(here) => {
+            let project = clyote_runtime::pipeline_arg::project_root();
+            let outside = project.is_none();
+            clyote_core::secrets::dotenv::pin_for_source(
+                &project
+                    .filter(|project| !project.as_os_str().is_empty())
+                    .unwrap_or(here),
+                outside,
+            );
+        }
+        None => clyote_core::secrets::dotenv::pin(dir),
     }
 }

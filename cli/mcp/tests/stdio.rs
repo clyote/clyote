@@ -374,6 +374,38 @@ fn create_pipeline_applies_the_guard_before_installing_bundle_files() {
     assert_eq!(lines[1]["arguments"]["source_secret"], "[REDACTED]");
 }
 
+/// The command line takes `local` on `--yes`; a call that names no destination gets none, so
+/// that `run` loads nothing, and is told how to set one.
+#[test]
+fn create_pipeline_writes_no_destination_it_was_not_given() {
+    let dir = scenario_dir("create-no-destination");
+    let mut session = Session::start(&dir, &["--allow-effects"], &[]);
+    let created = session.call(
+        "create_pipeline",
+        json!({"name": "pokemon", "source": "pokeapi"}),
+    );
+    assert_eq!(created["isError"], false, "{created}");
+    let file = dir.join("work/pipelines/pokemon/pipeline.yaml");
+    let written = std::fs::read_to_string(&file).unwrap();
+    assert!(!written.contains("destination:"), "{written}");
+    let next = created["structuredContent"]["next"].as_str().unwrap();
+    assert!(next.contains("no destination is set"), "{next}");
+    assert!(next.contains("`destination`: \"local\""), "{next}");
+    let refused = session.call(
+        "run",
+        json!({"pipeline": "pipelines/pokemon/pipeline.yaml", "plan": true}),
+    );
+    assert_eq!(refused["isError"], true, "{refused}");
+    let local = session.call(
+        "create_pipeline",
+        json!({"name": "pokemon", "source": "pokeapi", "destination": "local", "force": true}),
+    );
+    assert_eq!(local["isError"], false, "{local}");
+    let written = std::fs::read_to_string(&file).unwrap();
+    assert!(written.contains("destination:"), "{written}");
+    session.finish();
+}
+
 #[test]
 fn create_pipeline_tool_passes_record_as() {
     let dir = scenario_dir("create-record-as");
@@ -2910,7 +2942,7 @@ fn run_of_a_transform_stage_reads_the_committed_view_of_a_local_pipeline_into_th
         .expect("the transform stage reported the committed table run");
     let key = clyote_core::commit::run_manifest_path("derived-items--item_count", table_run);
     let digest = clyote_core::digest::sha256_hex(&key);
-    let stored = std::fs::read(work.join("pipelines/out/objects").join(digest)).unwrap();
+    let stored = std::fs::read(work.join("pipelines/out/_clyote/objects").join(digest)).unwrap();
     // The local store prefixes each object with a 20-byte header and its logical name.
     assert_eq!(&stored[20..20 + key.len()], key.as_bytes());
     let manifest: Value = serde_json::from_slice(&stored[20 + key.len()..]).unwrap();

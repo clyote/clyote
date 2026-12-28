@@ -208,6 +208,20 @@ pub(crate) fn stage(store: &mut Store, run: &str, part: usize, day: Option<&str>
     }
 }
 
+/// The record a commit leaves of its run, which holds the run's start. One written by the test
+/// before is kept.
+pub(crate) fn record_run(store: &mut Store, pipeline: &str, run: &str) {
+    let record = serde_json::to_vec(&json!({"created_at": "2026-12-01T10:00:00Z"})).unwrap();
+    CommitControlPort::compare_and_swap(
+        store,
+        &format!("commits/{pipeline}/{run}/a.json"),
+        None,
+        record,
+        T,
+    )
+    .unwrap();
+}
+
 /// Commit `objects` as the stream's whole view (`replace`) or appended to it, as run `run`.
 pub(crate) fn commit(store: &mut Store, run: &str, objects: Vec<ObjectRef>, replace: bool) {
     commit_as(store, CONN, KEY, run, objects, replace);
@@ -222,6 +236,7 @@ pub(crate) fn commit_as(
     objects: Vec<ObjectRef>,
     replace: bool,
 ) {
+    record_run(store, pipeline, run);
     let path = pointer_path(pipeline);
     let current = CommitControlPort::read(store, &path, T).unwrap();
     let mut pointer = current
@@ -282,6 +297,26 @@ pub(crate) fn publish(store: &mut Store) -> Result<FlatPartsOutcome, &'static st
     published.remove(0).outcome
 }
 
+/// A published file's name in the `part-<number>` form, which these tests compare numbers and
+/// folders by; the start and the run a name carries are asserted on their own.
+fn by_number(path: &str) -> String {
+    let (folder, file) = path.rsplit_once('/').map_or(("", path), |(a, b)| (a, b));
+    let split = file
+        .rsplit_once('.')
+        .and_then(|(stem, extension)| Some((stem.rsplit_once('-')?, extension)));
+    match split {
+        Some(((start, number), extension))
+            if start.as_bytes().get(8) == Some(&b'T')
+                && start.as_bytes().get(15) == Some(&b'Z') =>
+        {
+            let number: u64 = number.parse().unwrap();
+            let slash = if folder.is_empty() { "" } else { "/" };
+            format!("{folder}{slash}part-{number:08}.{extension}")
+        }
+        _ => path.to_owned(),
+    }
+}
+
 /// The published objects under the raw area, by name, with their bytes.
 pub(crate) fn raw(store: &Store) -> Vec<(String, Vec<u8>)> {
     let fake = store.client().fake();
@@ -293,7 +328,7 @@ pub(crate) fn raw(store: &Store) -> Vec<(String, Vec<u8>)> {
             let name = name
                 .strip_prefix("data/")
                 .or_else(|| name.strip_prefix("raw/"))?;
-            Some((name.to_owned(), object.bytes.clone()))
+            Some((by_number(name), object.bytes.clone()))
         })
         .collect::<Vec<_>>();
     found.sort();
@@ -417,6 +452,27 @@ fn a_publication_cut_short_after_the_commit_is_finished_by_the_next_one_under_th
         Some("r2"),
         T
     ));
+}
+
+#[test]
+fn a_name_carries_the_start_and_the_id_of_the_run_that_wrote_the_rows() {
+    let mut store = store();
+    let run = "1d290a32-7c1e-4a55-9f0e-000000000000";
+    let record = json!({"created_at": "2026-12-27T13:00:50.250Z"});
+    CommitControlPort::compare_and_swap(
+        &mut store,
+        &format!("commits/{CONN}/{run}/a.json"),
+        None,
+        serde_json::to_vec(&record).unwrap(),
+        T,
+    )
+    .unwrap();
+    let objects = vec![stage(&mut store, run, 0, None)];
+    commit(&mut store, run, objects, false);
+    publish(&mut store).unwrap();
+    let expected =
+        format!("{BUCKET}/{PREFIX}/data/{CONN}/items/20261227T130050Z-1d290a32-0000.parquet");
+    assert!(store.client().fake().output.contains_key(&expected));
 }
 
 #[test]
@@ -965,8 +1021,11 @@ fn names_parse_back_to_their_sequence_and_refuse_other_shapes() {
     );
     let staged =
         "pre/_clyote/staging/conn/r/a/stream=items/partition_date=2026-11-20/part-00003.avro";
-    let name = part_name(&prefix, staged, 12).unwrap();
-    assert_eq!(name, "pre/raw/conn/items/dt=2026-11-20/part-00000012.avro");
+    let name = part_name(&prefix, staged, "20261227T130050Z-1d290a32", 12).unwrap();
+    assert_eq!(
+        name,
+        "pre/raw/conn/items/dt=2026-11-20/20261227T130050Z-1d290a32-0012.avro"
+    );
     assert_eq!(published_sequence(&prefix, &name), Some(12));
     assert_eq!(
         published_sequence(&prefix, "pre/raw/conn/items/part-123456789.parquet"),
@@ -981,6 +1040,8 @@ fn names_parse_back_to_their_sequence_and_refuse_other_shapes() {
         "pre/raw/conn/items/part-3f9a2c1d-00000002.parquet",
         "pre/raw/conn/items/part-00000009-00000002.parquet",
         "pre/raw/conn/items/part-1.parquet",
+        "pre/raw/conn/items/20261227T130050Z-1d290a32-1.parquet",
+        "pre/raw/conn/items/2026-12-27-1d290a32-0001.parquet",
         "pre/raw/conn/items/part-00000001.json",
         "pre/raw/conn/items/x/part-00000001.parquet",
         "pre/raw/conn/other/part-00000001.parquet",
@@ -992,16 +1053,22 @@ fn names_parse_back_to_their_sequence_and_refuse_other_shapes() {
         "pre/_clyote/staging/conn/r/a/stream=items/partition_date=26-11-20/part-00000.avro",
     ] {
         assert_eq!(
-            part_name(&prefix, refused, 0),
+            part_name(&prefix, refused, "r", 0),
             Err(CommitError::InvalidPointer)
         );
     }
 }
 
 #[test]
-fn the_layout_is_off_by_default_validated_and_refused_with_iceberg() {
+fn the_tables_are_published_unless_iceberg_holds_them() {
+    crate::register_gcs().unwrap();
     let base = json!({"type":"gcs","bucket":"example-bucket","format":"parquet","write_mode":"append","schema":{"type":"object"}});
-    assert!(!declares_flat_parts(&base));
+    assert!(declares_flat_parts(&base));
+    let mut table = base.clone();
+    table["table"] = json!("iceberg");
+    assert!(!declares_flat_parts(&table));
+    table["layout"] = json!("staging");
+    assert!(!declares_flat_parts(&table));
     assert!(validate_layout(&base).is_empty());
     let codes = |document: &Value| {
         validate_layout(document)
@@ -1015,7 +1082,7 @@ fn the_layout_is_off_by_default_validated_and_refused_with_iceberg() {
     assert!(codes(&flat).is_empty());
     let mut staging = base.clone();
     staging["layout"] = json!("staging");
-    assert!(!declares_flat_parts(&staging));
+    assert!(declares_flat_parts(&staging));
     assert!(codes(&staging).is_empty());
     for value in [json!("flat"), json!(true), json!(null)] {
         let mut wrong = base.clone();
@@ -1053,8 +1120,7 @@ fn the_layout_is_off_by_default_validated_and_refused_with_iceberg() {
     assert!(!declares_empty_part(&empty_false));
     assert!(codes(&empty_false).is_empty());
     for invalid in [
-        json!({"type":"gcs","bucket":"example-bucket","format":"parquet","write_mode":"append","schema":{"type":"object"},"empty_part":true}),
-        json!({"type":"gcs","bucket":"example-bucket","format":"parquet","write_mode":"append","schema":{"type":"object"},"layout":"staging","empty_part":true}),
+        json!({"type":"gcs","bucket":"example-bucket","format":"parquet","write_mode":"append","schema":{"type":"object"},"table":"iceberg","empty_part":true}),
         json!({"type":"gcs","bucket":"example-bucket","format":"avro","write_mode":"append","schema":{"type":"object"},"layout":"flat_parts","empty_part":true}),
         json!({"type":"gcs","bucket":"example-bucket","format":"csv","write_mode":"append","schema":{"type":"object"},"layout":"flat_parts","empty_part":true}),
         json!({"type":"gcs","bucket":"example-bucket","format":"orc","write_mode":"append","schema":{"type":"object"},"layout":"flat_parts","empty_part":true}),
@@ -1268,7 +1334,7 @@ fn published_keys(store: &Store) -> Vec<String> {
         .keys()
         .filter_map(|key| key.strip_prefix(&under))
         .filter(|key| !key.starts_with("_clyote/"))
-        .map(str::to_owned)
+        .map(by_number)
         .collect::<Vec<_>>();
     keys.sort();
     keys
@@ -1297,7 +1363,7 @@ fn a_new_stream_is_published_under_data_and_its_record_says_so() {
     );
     let record = record(&mut store, "items");
     assert_eq!(record["area"], "data");
-    assert_eq!(record["schema_version"], 3);
+    assert_eq!(record["schema_version"], 5);
     assert_eq!(publish(&mut store), Ok(FlatPartsOutcome::AlreadyPublished));
 }
 
@@ -1313,7 +1379,7 @@ fn a_record_without_an_area_is_published_under_raw_and_stays_there() {
     );
     let record = record(&mut store, "items");
     assert_eq!(record.get("area"), None);
-    assert_eq!(record["schema_version"], 2);
+    assert_eq!(record["schema_version"], 4);
 }
 
 #[test]
@@ -1792,7 +1858,7 @@ mod compaction_tests {
         ] {
             ObjectPort::put(&mut store, &object, bytes.to_vec(), T).unwrap();
         }
-        let merged = b"backfill-1|r1-0|r1-1|hashed-2";
+        let merged = b"r1-0|r1-1|backfill-1|hashed-2";
         let done = compact(&mut store, "2026-11-19").unwrap();
         assert_eq!(
             done,
@@ -2212,4 +2278,538 @@ impl PublishedObjectPort for Unlisted<'_> {
     ) -> Result<bool, CommitError> {
         self.inner.delete_published(name, generation, timeout)
     }
+}
+
+// One object, one name for ever.
+
+/// The keys under `data/`, as they are.
+fn data_keys(store: &Store) -> Vec<String> {
+    let under = format!("{BUCKET}/{PREFIX}/data/{CONN}/items/");
+    let fake = store.client().fake();
+    let mut keys = fake
+        .output
+        .keys()
+        .filter_map(|key| key.strip_prefix(&under).map(str::to_owned))
+        .collect::<Vec<_>>();
+    keys.sort();
+    keys
+}
+
+fn rename(store: &Store, from: &str, to: &str) {
+    let under = format!("{BUCKET}/{PREFIX}/data/{CONN}/items/");
+    let mut fake = store.client().fake();
+    let object = fake.output.remove(&format!("{under}{from}")).unwrap();
+    fake.output.insert(format!("{under}{to}"), object);
+}
+
+fn three_committed(store: &mut Store) {
+    let objects = (0..3).map(|part| stage(store, "r1", part, None)).collect();
+    commit(store, "r1", objects, false);
+}
+
+#[test]
+fn a_cut_publication_is_finished_under_the_label_its_record_holds() {
+    let mut store = store();
+    three_committed(&mut store);
+    let _ = publish_cut(&mut store, 2);
+    assert_eq!(data_keys(&store), ["20261201T100000Z-r1-0000.parquet"]);
+    assert_eq!(
+        record(&mut store, "items")["labels"]["r1/a"],
+        "20261201T100000Z-r1"
+    );
+    // The record of the run says another start now: the name is the one recorded.
+    let path = format!("commits/{CONN}/r1/a.json");
+    let generation = CommitControlPort::read(&mut store, &path, T)
+        .unwrap()
+        .unwrap()
+        .generation;
+    let other = serde_json::to_vec(&json!({"created_at": "2027-01-01T00:00:00Z"})).unwrap();
+    CommitControlPort::compare_and_swap(&mut store, &path, Some(generation), other, T).unwrap();
+
+    publish(&mut store).unwrap();
+
+    assert_eq!(
+        data_keys(&store),
+        [
+            "20261201T100000Z-r1-0000.parquet",
+            "20261201T100000Z-r1-0001.parquet",
+            "20261201T100000Z-r1-0002.parquet",
+        ]
+    );
+    assert_eq!(record(&mut store, "items").get("labels"), None);
+}
+
+#[test]
+fn a_half_done_publication_of_an_earlier_release_is_finished_without_a_second_copy() {
+    let mut store = store();
+    three_committed(&mut store);
+    // Cut after two copies, then spelled as 0.1.3 would have left it: `part-` names, no label,
+    // its record version.
+    let _ = publish_cut(&mut store, 3);
+    rename(
+        &store,
+        "20261201T100000Z-r1-0000.parquet",
+        "part-00000000.parquet",
+    );
+    rename(
+        &store,
+        "20261201T100000Z-r1-0001.parquet",
+        "part-00000001.parquet",
+    );
+    let path = state_path(CONN, "items");
+    let stored = CommitControlPort::read(&mut store, &path, T)
+        .unwrap()
+        .unwrap();
+    let mut earlier: Value = serde_json::from_slice(&stored.bytes).unwrap();
+    earlier.as_object_mut().unwrap().remove("labels");
+    earlier["schema_version"] = json!(3);
+    assert_eq!(earlier["verified"], 0);
+    CommitControlPort::compare_and_swap(
+        &mut store,
+        &path,
+        Some(stored.generation),
+        serde_json::to_vec(&earlier).unwrap(),
+        T,
+    )
+    .unwrap();
+
+    publish(&mut store).unwrap();
+
+    assert_eq!(
+        data_keys(&store),
+        [
+            "20261201T100000Z-r1-0002.parquet",
+            "part-00000000.parquet",
+            "part-00000001.parquet",
+        ]
+    );
+    assert_eq!(record(&mut store, "items")["schema_version"], 5);
+}
+
+#[test]
+fn a_run_with_no_record_of_its_start_stays_pending() {
+    let mut store = store();
+    three_committed(&mut store);
+    let path = format!("commits/{CONN}/r1/a.json");
+    let generation = CommitControlPort::read(&mut store, &path, T)
+        .unwrap()
+        .unwrap()
+        .generation;
+    CommitControlPort::compare_and_swap(&mut store, &path, Some(generation), b"{}".to_vec(), T)
+        .unwrap();
+
+    assert!(publish(&mut store).is_err());
+    assert_eq!(data_keys(&store), Vec::<String>::new());
+}
+
+/// A publication that is cut after one window and a little more gets further at each attempt.
+#[test]
+fn a_publication_that_is_cut_again_and_again_ends() {
+    let mut store = store();
+    let objects = (0..2_500)
+        .map(|part| stage(&mut store, "r1", part, None))
+        .collect();
+    commit(&mut store, "r1", objects, false);
+
+    let mut attempts = 1;
+    while publish_cut(&mut store, 1_100).is_err() {
+        attempts += 1;
+        assert!(attempts <= 4, "no progress");
+    }
+
+    assert_eq!(data_keys(&store).len(), 2_500);
+}
+
+fn claim_as(
+    control: &mut Store,
+    data: &mut Store,
+    pipeline_id: &str,
+    control_place: &str,
+    folder: &str,
+    tables: &[&str],
+) -> Result<(), clyote_core::raw_names::RawFolderClaim> {
+    let names = tables
+        .iter()
+        .map(|table| ((*table).to_owned(), (*table).to_owned()))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    claim::claim_folder(
+        control,
+        &mut claim::Published(data),
+        claim::Claimant {
+            pipeline_id,
+            prefix: PREFIX,
+            control_place,
+            seen: 0,
+            keeps_case: false,
+        },
+        folder,
+        &names,
+        &mut |control, owner| claim::owns_nothing(control, owner, T),
+        T,
+    )
+}
+
+#[test]
+fn a_folder_is_one_pipelines_however_far_apart_the_control_records_are() {
+    use clyote_core::raw_names::RawFolderClaim;
+    let (mut first, mut second) = (store(), store());
+    let mut bucket = GcsObjectStore::new(BUCKET.to_owned(), first.client().clone());
+    claim_as(&mut first, &mut bucket, "a", "here", "shop", &["orders"]).unwrap();
+    assert!(matches!(
+        claim_as(&mut second, &mut bucket, "b", "there", "shop", &["orders"]),
+        Err(RawFolderClaim::Owned { .. })
+    ));
+    assert!(matches!(
+        claim_as(&mut second, &mut bucket, "b", "there", "Shop", &["orders"]),
+        Err(RawFolderClaim::LetterCase { .. })
+    ));
+    // The same control place in another bucket refuses nothing.
+    let mut other = GcsObjectStore::new(BUCKET.to_owned(), Shared::default());
+    claim_as(&mut first, &mut other, "b", "here", "shop", &["orders"]).unwrap();
+}
+
+#[test]
+fn a_refused_claim_of_two_tables_takes_neither() {
+    let mut control = store();
+    let mut bucket = GcsObjectStore::new(BUCKET.to_owned(), control.client().clone());
+    claim_as(&mut control, &mut bucket, "a", "there", "shop", &["orders"]).unwrap();
+    claim_as(
+        &mut control,
+        &mut bucket,
+        "b",
+        "here",
+        "shop",
+        &["charges", "orders"],
+    )
+    .unwrap_err();
+    claim_as(&mut control, &mut bucket, "c", "here", "shop", &["charges"]).unwrap();
+}
+
+#[test]
+fn a_claim_whose_owner_committed_nothing_in_the_same_place_is_taken_over() {
+    let mut control = store();
+    let mut bucket = GcsObjectStore::new(BUCKET.to_owned(), control.client().clone());
+    claim_as(&mut control, &mut bucket, "a", "here", "shop", &["orders"]).unwrap();
+    // Two that start at once: the first has no commit pointer yet, and keeps its claim.
+    claim_as(&mut control, &mut bucket, "b", "here", "shop", &["orders"]).unwrap_err();
+    // A run of the first has come and gone with nothing committed.
+    let pointer = serde_json::to_vec(&CommitPointer {
+        schema_version: POINTER_SCHEMA_VERSION,
+        ..CommitPointer::default()
+    })
+    .unwrap();
+    CommitControlPort::compare_and_swap(&mut control, &pointer_path("a"), None, pointer, T)
+        .unwrap();
+    claim_as(&mut control, &mut bucket, "b", "here", "shop", &["orders"]).unwrap();
+    claim_as(&mut control, &mut bucket, "a", "there", "shop", &["orders"]).unwrap_err();
+}
+
+#[test]
+fn a_folder_of_another_pipeline_is_not_written_even_when_its_table_is_empty() {
+    let mut store = store();
+    let mut bucket = GcsObjectStore::new(BUCKET.to_owned(), store.client().clone());
+    claim_as(&mut store, &mut bucket, "other", "there", CONN, &["items"]).unwrap();
+    three_committed(&mut store);
+    assert_eq!(
+        publish(&mut store),
+        Err(clyote_core::raw_names::RAW_FOLDER_OWNED)
+    );
+    assert!(data_keys(&store).is_empty());
+}
+
+#[test]
+fn the_tables_of_a_path_lie_in_it_as_written() {
+    assert_eq!(
+        published_prefix("", Area::Data, "/warehouse/shop", "items"),
+        "warehouse/shop/items/"
+    );
+    assert_eq!(
+        claim::delivery_marker("", "/warehouse/shop", "items"),
+        "_clyote/owners/warehouse/shop/items.json"
+    );
+    let (mut first, mut second) = (store(), store());
+    let mut bucket = GcsObjectStore::new(BUCKET.to_owned(), first.client().clone());
+    claim_as(
+        &mut first,
+        &mut bucket,
+        "a",
+        "here",
+        "/warehouse",
+        &["items"],
+    )
+    .unwrap();
+    claim_as(
+        &mut second,
+        &mut bucket,
+        "b",
+        "there",
+        "/warehouse",
+        &["items"],
+    )
+    .unwrap_err();
+    assert_eq!(claim::candidates("/warehouse", "b"), ["/warehouse"]);
+    assert_eq!(
+        claim::candidates("raw/shop", "b"),
+        ["raw/shop", "raw/b", "raw/shop_b"]
+    );
+}
+
+/// The codes the Cloud Storage destination refuses `destination` with.
+fn codes(destination: &Value) -> Vec<&'static str> {
+    use clyote_core::destinations::DestinationContract as _;
+    crate::gcs_destination::GcsDestinationContract
+        .validate(destination, &[])
+        .iter()
+        .map(|error| error.code)
+        .collect()
+}
+
+#[test]
+fn a_path_is_refused_beside_the_other_places_and_outside_folder_names() {
+    let base = json!({"type":"gcs","bucket":"example-bucket","format":"parquet","write_mode":"append","schema":{"type":"object"},"path":"warehouse/shop"});
+    assert!(codes(&base).is_empty());
+    for (field, value) in [
+        ("prefix", json!("pre")),
+        ("raw_path", json!("shop")),
+        ("path", json!("/warehouse")),
+        ("path", json!("warehouse//shop")),
+        ("path", json!("warehouse/../shop")),
+        ("path", json!("warehouse/_clyote")),
+    ] {
+        let mut wrong = base.clone();
+        wrong[field] = value;
+        assert_eq!(codes(&wrong), ["CLY-DESTINATION-PATH-INVALID"], "{wrong}");
+    }
+}
+
+#[test]
+fn a_table_published_before_path_was_written_keeps_its_folder() {
+    let mut store = store();
+    three_committed(&mut store);
+    publish(&mut store).unwrap();
+    let streams = streams();
+    let mut data = GcsObjectStore::new(BUCKET.to_owned(), store.client().clone());
+    let placed = place_in_data_folder(
+        &mut store,
+        &mut data,
+        target(&streams),
+        "/warehouse",
+        &mut |_, _, _| Ok(()),
+        T,
+    )
+    .unwrap();
+    assert_eq!(placed[0].home, None);
+}
+
+#[test]
+fn the_folders_of_the_steps_never_meet_the_older_areas() {
+    use clyote_core::raw_names::RawFolderClaim;
+    // The `raw/` of the releases before 0.1.3 is at the root; the streams' step is under `data/`.
+    assert_eq!(
+        published_prefix("", Area::Raw, "shop", "items"),
+        "raw/shop/items/"
+    );
+    assert_eq!(
+        published_prefix("", Area::Data, "raw/shop", "items"),
+        "data/raw/shop/items/"
+    );
+    // A Pipeline called `raw` that published the table `shop` of 0.1.3 holds `data/raw/shop/`:
+    // nothing of the source `shop` goes inside it.
+    let (mut control, mut other) = (store(), store());
+    let mut bucket = GcsObjectStore::new(BUCKET.to_owned(), control.client().clone());
+    claim_as(&mut control, &mut bucket, "raw", "here", "raw", &["shop"]).unwrap();
+    assert!(matches!(
+        claim_as(
+            &mut other,
+            &mut bucket,
+            "new",
+            "there",
+            "raw/shop",
+            &["items"]
+        ),
+        Err(RawFolderClaim::Nested { .. })
+    ));
+    claim_as(
+        &mut other,
+        &mut bucket,
+        "new",
+        "there",
+        "raw/new",
+        &["items"],
+    )
+    .unwrap();
+}
+
+/// Markers in memory, listed as a bucket lists them.
+#[derive(Default)]
+struct Markers(std::collections::BTreeMap<String, Vec<u8>>);
+
+impl claim::MarkerPort for Markers {
+    fn marker(
+        &mut self,
+        name: &str,
+        op: clyote_core::raw_names::MarkerOp<'_>,
+        _timeout: Duration,
+    ) -> Result<Option<Vec<u8>>, clyote_core::commit::CommitError> {
+        use clyote_core::raw_names::MarkerOp;
+        Ok(match op {
+            MarkerOp::Read => self.0.get(name).cloned(),
+            MarkerOp::Create(bytes) => match self.0.get(name) {
+                Some(there) => Some(there.clone()),
+                None => {
+                    self.0.insert(name.to_owned(), bytes.to_vec());
+                    Some(bytes.to_vec())
+                }
+            },
+            MarkerOp::Replace { was, bytes } => {
+                let there = self
+                    .0
+                    .entry(name.to_owned())
+                    .or_insert_with(|| was.to_vec());
+                if there.as_slice() == was {
+                    *there = bytes.to_vec();
+                }
+                Some(there.clone())
+            }
+            MarkerOp::Below => {
+                let below = self
+                    .0
+                    .iter()
+                    .filter(|(there, _)| there.starts_with(name))
+                    .map(|(_, bytes)| String::from_utf8_lossy(bytes).into_owned())
+                    .collect::<Vec<_>>();
+                (!below.is_empty()).then(|| format!("[{}]", below.join(",")).into_bytes())
+            }
+        })
+    }
+}
+
+fn claim_in(
+    markers: &mut Markers,
+    pipeline_id: &str,
+    keeps_case: bool,
+    folder: &str,
+    tables: &[&str],
+) -> Result<(), clyote_core::raw_names::RawFolderClaim> {
+    let names = tables
+        .iter()
+        .map(|table| ((*table).to_owned(), (*table).to_owned()))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    claim::claim_folder(
+        &mut store(),
+        markers,
+        claim::Claimant {
+            pipeline_id,
+            prefix: "",
+            control_place: "",
+            seen: 0,
+            keeps_case,
+        },
+        folder,
+        &names,
+        &mut |_, _| false,
+        T,
+    )
+}
+
+#[test]
+fn a_marker_is_named_after_the_folder_however_it_was_chosen() {
+    assert_eq!(
+        claim::delivery_marker("", "raw/stripe", "charges"),
+        claim::delivery_marker("", "/data/raw/stripe", "charges")
+    );
+    let mut markers = Markers::default();
+    claim_in(&mut markers, "a", false, "raw/stripe", &["charges"]).unwrap();
+    claim_in(&mut markers, "b", false, "/data/raw/stripe", &["charges"]).unwrap_err();
+    // A `path` that spells out a prefix meets the Pipeline that has that prefix.
+    assert_eq!(
+        claim::delivery_marker("Warehouse", "raw/stripe", "charges"),
+        claim::delivery_marker("", "/Warehouse/data/raw/stripe", "charges")
+    );
+    assert_eq!(
+        claim::delivery_marker("", "/Warehouse/data/raw/stripe", "Charges"),
+        "Warehouse/_clyote/owners/data/raw/stripe/charges.json"
+    );
+}
+
+#[test]
+fn no_table_folder_is_taken_inside_the_table_folder_of_another_pipeline() {
+    use clyote_core::raw_names::RawFolderClaim;
+    let nested = |claimed| matches!(claimed, Err(RawFolderClaim::Nested { .. }));
+    // Above: the folder asked for lies inside a table.
+    let mut markers = Markers::default();
+    claim_in(&mut markers, "a", false, "/warehouse", &["shop"]).unwrap();
+    assert!(nested(claim_in(
+        &mut markers,
+        "b",
+        false,
+        "/warehouse/shop",
+        &["orders"]
+    )));
+    claim_in(&mut markers, "a", false, "/warehouse/shop", &["orders"]).unwrap();
+    // Below: the table asked for would hold one.
+    let mut markers = Markers::default();
+    claim_in(&mut markers, "a", false, "/warehouse/shop", &["orders"]).unwrap();
+    assert!(nested(claim_in(
+        &mut markers,
+        "b",
+        false,
+        "/warehouse",
+        &["shop"]
+    )));
+    claim_in(&mut markers, "b", false, "/warehouse", &["shops"]).unwrap();
+}
+
+#[test]
+fn an_upgrade_keeps_two_streams_that_differ_only_in_case() {
+    use clyote_core::raw_names::RawFolderClaim;
+    let both = ["Orders", "orders"];
+    assert!(matches!(
+        claim_in(&mut Markers::default(), "a", false, "shop", &both),
+        Err(RawFolderClaim::LetterCase { .. })
+    ));
+    let mut markers = Markers::default();
+    claim_in(&mut markers, "a", true, "shop", &both).unwrap();
+    claim_in(&mut markers, "a", true, "shop", &both).unwrap();
+    // Another Pipeline is still refused.
+    claim_in(&mut markers, "b", true, "shop", &["ORDERS"]).unwrap_err();
+}
+
+/// The record keeps a label only for the runs that still have something to copy, so it stays
+/// small however many runs the history has.
+#[test]
+fn the_record_of_a_long_publication_holds_the_labels_of_one_window() {
+    let mut store = store();
+    let objects = (0..2_500)
+        .map(|run| {
+            let run = format!("r{run}");
+            record_run(&mut store, CONN, &run);
+            stage(&mut store, &run, 0, None)
+        })
+        .collect();
+    commit(&mut store, "last", objects, false);
+
+    assert!(publish_cut(&mut store, 2_200).is_err());
+    let labels = record(&mut store, "items")["labels"]
+        .as_object()
+        .unwrap()
+        .len();
+    assert!(labels <= 1_000, "{labels}");
+
+    publish(&mut store).unwrap();
+    assert_eq!(data_keys(&store).len(), 2_500);
+}
+
+#[test]
+fn a_takeover_that_lost_the_race_leaves_the_other_pipeline_its_folder() {
+    use clyote_core::raw_names::MarkerOp;
+    let mut markers = Markers::default();
+    let old = br#"{"pipeline_id":"c","stream":"orders","table":"shop/orders","control":"here"}"#;
+    markers.0.insert("m".to_owned(), old.to_vec());
+    let replace = |markers: &mut Markers, bytes: &[u8]| {
+        claim::MarkerPort::marker(markers, "m", MarkerOp::Replace { was: old, bytes }, T)
+    };
+    assert_eq!(replace(&mut markers, b"a").unwrap(), Some(b"a".to_vec()));
+    // The second read the same old marker: it writes nothing over what is there now.
+    assert_eq!(replace(&mut markers, b"b").unwrap(), Some(b"a".to_vec()));
 }

@@ -286,7 +286,8 @@ fn golden_help_json() {
         .iter()
         .find(|a| a["long"] == "--dir")
         .expect("create pipeline --dir");
-    assert_eq!(dir["default"], ".");
+    // No default: it follows the folder one is in.
+    assert_eq!(dir["default"], Value::Null);
 
     let import = find(&["create", "manifest"]);
     assert_eq!(import["effect"], "writes_files");
@@ -635,7 +636,6 @@ fn clyote_alone_says_where_to_start_and_a_word_people_reach_for_names_its_comman
     assert!(said.lines().count() < 12, "{said}");
 
     for (args, meant) in [
-        (&["list", "sources"][..], "clyote list manifests"),
         (&["sources"][..], "clyote list manifests"),
         (&["load", "orders"][..], "clyote run"),
         (&["init"][..], "clyote create pipeline"),

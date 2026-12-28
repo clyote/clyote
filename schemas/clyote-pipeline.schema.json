@@ -67,6 +67,9 @@
             },
             "budget_group": {
               "$ref": "#/properties/source/properties/budget_group"
+            },
+            "alias": {
+              "$ref": "#/properties/source/properties/alias"
             }
           }
         },
@@ -308,6 +311,11 @@
           "description": "Name of the request budget group this source spends from, for sources that share one provider allowance (one OAuth client or API key). Every run of one process in the group draws from one api_budget window, and a 429 with Retry-After on any of them pauses them all. Every member must declare the same api_budget limits. Separate processes do not share a group: give each its share of the provider limit by hand. Needs a manifest with an api_budget.",
           "type": "string",
           "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+        },
+        "alias": {
+          "description": "The name of the folder of this Pipeline's tables, data/raw/<alias>/<table>/, instead of the source's name. It changes only where new tables lie, never the state.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
         }
       }
     },
@@ -443,7 +451,7 @@
             }
           },
           "raw_name": {
-            "description": "Optional. The stream's folder below data/<raw_path>/ (its data with layout: flat_parts; below raw/ for what is already published there), and of its landed files below raw/<raw_path>/_files/ (data/<raw_path>/_files/ in a local destination without path). Default: the stream's name. The manifest's stream name does not change.",
+            "description": "Optional. The stream's folder below data/raw/<source>/, and of its landed files below data/raw/<source>/_files/; a table already published stays where it is. Default: the stream's name. The manifest's stream name does not change.",
             "type": "string",
             "minLength": 1,
             "maxLength": 128,
@@ -830,7 +838,7 @@
           "type": "string"
         },
         "raw_path": {
-          "description": "Optional, gcs and local. The folder below data/ this pipeline publishes under (layout: flat_parts; below raw/ for what is already published there) and lands files under (raw/<raw_path>/_files/, or data/<raw_path>/_files/ in a local destination without path). Default: the pipeline id.",
+          "description": "Optional, gcs and local. The folder this pipeline publishes under, below data/, and lands files under. Default: the source's name. A table already published stays where it is.",
           "type": "string",
           "minLength": 1,
           "maxLength": 128,

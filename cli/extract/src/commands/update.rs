@@ -27,7 +27,7 @@ const LIMIT: Duration = Duration::from_secs(30);
 pub(crate) struct UpdateArgs {
     /// The project: the directory that holds `pipelines/` and `manifests/`. Without it, the
     /// config location, else the current folder, else the configuration folder.
-    #[arg(long)]
+    #[arg(long, value_parser = crate::commands::project_dir::dir_parser())]
     dir: Option<PathBuf>,
 }
 
@@ -227,7 +227,10 @@ pub(crate) fn run(args: UpdateArgs, json: bool) -> ExitCode {
         Err(code) => return code,
     };
     if !asked && dir == Path::new(".") {
-        dir = project_folder(dir, &clyote_core::home::config_root().join("config"));
+        dir = project_folder(
+            super::project_dir::here(),
+            &clyote_core::home::config_root().join("config"),
+        );
     }
     let addresses = Addresses::of_process();
     let found = look::look(&addresses, &look::client_within(LIMIT));

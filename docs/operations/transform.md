@@ -176,7 +176,7 @@ Its bucket then holds two areas under the prefix:
 ```text
 <prefix>/_clyote/control/pipelines/<pipeline_id>/commit-pointer.json   the commit pointer and the other control records
 <prefix>/_clyote/staging/<pipeline_id>/<run>/<attempt>/...        the committed objects the pointer names
-<prefix>/data/<raw_path>/<raw_name>/dt=YYYY-MM-DD/part-*.parquet   the published copies (flat_parts)
+<prefix>/data/raw/<source>/<raw_name>/dt=YYYY-MM-DD/*.parquet          the published copies
 ```
 
 **Through a `view` source** (the committed view, with the commit guarantees). Copy `bucket` and `prefix` from the
@@ -270,7 +270,7 @@ transform:
   ([Replacing the tables of a stage](#replacing-the-tables-of-a-stage)). `outputs.<table>.schema` is the table's JSON schema. The stage's `output` holds placement
   (`prefix`, `table_prefix`, `raw_path`, `date_partitioning`, `events`) and the `schema_drift` policy of its tables (see
   [schema drift](../reference/schema-drift.md)); the Pipeline's own `output` applies to the extraction. `limits` is the stage's own.
-  With `layout: flat_parts`, the files of a table are in `data/<pipeline id>/<table>/`, beside the tables of the Pipeline
+  The files of a table are in `data/transformed/<source>/<table>/`, apart from the tables of the Pipeline
   (see [Where the files are](../reference/destinations/local.md#where-the-files-are)).
 - **The stage id names the state.** The pointer is `pipelines/<stage id>/commit-pointer.json`, in the control store
   of the destination. A stage id may not be the id of a Pipeline, of another stage or of an output of the project
@@ -386,6 +386,43 @@ enrich:
         format: parquet
     # input, model, budget and outputs
 ```
+
+One bucket can hold the three under paths of their own, with `path` in each destination:
+
+```yaml
+extract:
+  destination:
+    manifest: gcs
+    config:
+      bucket: example-lake
+      path: first/shop
+      format: parquet
+  # source, streams and output
+
+transform:
+  orders-clean:
+    destination:
+      manifest: gcs
+      config:
+        bucket: example-lake
+        path: second/shop
+        format: parquet
+    # inputs and outputs
+
+enrich:
+  orders-enrich:
+    destination:
+      manifest: gcs
+      config:
+        bucket: example-lake
+        path: third/shop
+        format: parquet
+    # input, model, budget and outputs
+```
+
+The tables are then `first/shop/orders/`, `second/shop/orders_clean/` and `third/shop/orders_enriched/`, with one
+`_clyote/` at the root of the bucket. A stage that names no destination of its own takes the one of `extract`, and
+its tables go to `<path>/transformed/<table>/` or `<path>/enriched/<table>/`.
 
 - **Types.** `gcs` and `local`, the ones that stages write to. The block has the form and the checks of `extract.destination`.
 - **Reading.** Each input is read from the place it was written to; the stage does not name it again. All the inputs of one
@@ -883,9 +920,9 @@ nanoseconds without a zone, so write `arrow_cast(x, 'Timestamp(Microsecond, Some
   marks each ID in the control store (`derived-outputs/<id>.json`, which names the input pipeline). An ID whose
   pointer exists with no mark, because a plain pipeline already has that name, or that another transform marked,
   is refused with `CLY-TRANSFORM-OUTPUT-PIPELINE-IN-USE`.
-- Two outputs never publish into one folder. With `layout: flat_parts`, the first output that publishes into a folder
-  owns it (`owners/<raw_path>/<table>.json` names its output pipeline ID), and an output that finds it owned takes the
-  folder of its stage, `data/<pipeline id>/<stage id>/<table>/`.
+- Two outputs never publish into one folder. The first output that publishes into a folder
+  owns it (a marker under `_clyote/owners/` names its output pipeline ID), and an output that finds it owned takes the
+  folder of its stage, `data/transformed/<source>/<stage id>/<table>/`.
 - A new pipeline ID over an older pipeline's published `raw_path` is refused, not merged. When the stage writes
   `output.raw_path`, each output publishes into `data/<raw_path>/<table>/`. A new pipeline ID gives every output a new ID, so its output run finds the folder owned by the old ID and
   stops before it writes, and the input run fails in its deduplicating finish with

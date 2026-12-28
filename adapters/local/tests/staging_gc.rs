@@ -166,7 +166,7 @@ impl Fixture {
 
 /// The file that holds an object: the store names it by the digest of the object name.
 fn object_file(root: &Path, name: &str) -> PathBuf {
-    root.join("objects")
+    root.join("_clyote/objects")
         .join(hex::encode(sha2::Sha256::digest(name.as_bytes())))
 }
 

@@ -203,6 +203,11 @@ config_schema:
       description: "AWS region of the bucket, such as eu-west-1. Absent: AWS_REGION, then AWS_DEFAULT_REGION, then us-east-1."
       pattern: "^[a-z][a-z0-9-]{0,31}$"
       type: string
+    path:
+      type: string
+      minLength: 1
+      maxLength: 1024
+      description: "Where the tables lie in the bucket: <path>/<table>/, exactly as written, with no data/ before it. Relative, with no empty or dot segment and no segment of the hidden area; not with prefix or raw_path. Control records and staged objects stay where they are, and a table already published keeps its folder."
     reject_empty_overwrite:
       default: true
       description: "Refuse overwrite or overwrite_deduped when any selected stream has zero output records; append modes are unchanged."
@@ -219,7 +224,7 @@ config_schema:
       type: integer
     table:
       default: files
-      description: "files writes objects only; iceberg commits Parquet data files as an Iceberg table through a REST catalog."
+      description: "files writes the objects and, after each commit, the tables as files under data/; iceberg commits Parquet data files as an Iceberg table through a REST catalog."
       enum:
         - files
         - iceberg

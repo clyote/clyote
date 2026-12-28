@@ -208,7 +208,7 @@ mod ports {
     }
 }
 
-#[cfg(any(feature = "gcs", feature = "localfs"))]
+#[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
 mod published {
     use super::Bounded;
     use clyote_core::commit::{CommitError, ObjectRef, StagedListing};
@@ -278,6 +278,16 @@ mod published {
             let timeout = self.commit_timeout(timeout)?;
             self.store.put_create_only(name, bytes, timeout)
         }
+
+        fn marker(
+            &mut self,
+            name: &str,
+            op: clyote_core::raw_names::MarkerOp<'_>,
+            timeout: Duration,
+        ) -> Result<Option<Vec<u8>>, CommitError> {
+            let timeout = self.commit_timeout(timeout)?;
+            self.store.marker(name, op, timeout)
+        }
     }
 }
 
@@ -291,6 +301,19 @@ mod iceberg {
     use std::time::Duration;
 
     impl<O: ObjectPort + ?Sized> ObjectPort for Bounded<&mut O> {
+        fn marker(
+            &mut self,
+            path: &str,
+            op: clyote_core::raw_names::MarkerOp<'_>,
+            timeout: Duration,
+        ) -> Result<Option<Vec<u8>>, ExecutionError> {
+            let timeout = self
+                .budget
+                .timeout(timeout)
+                .ok_or(ExecutionError::Deadline)?;
+            self.store.marker(path, op, timeout)
+        }
+
         fn put(
             &mut self,
             path: &str,

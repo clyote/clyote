@@ -211,7 +211,7 @@ fn the_whole_quickstart_works_as_written_against_github() {
     assert!(
         scratch
             .0
-            .join("target/quickstart/data/github-issues/issues")
+            .join("target/quickstart/data/raw/github/issues")
             .is_dir()
     );
 }

@@ -276,6 +276,18 @@ pub trait DestinationContract: Send + Sync {
         false
     }
 
+    /// Whether a destination of this type also writes its committed tables as plain files in data
+    /// folders, without being asked (see [`declares_data_folders`]).
+    fn publishes_data_folders(&self) -> bool {
+        false
+    }
+
+    /// Whether the field `path` of this type is where it keeps its records and its tables, and so
+    /// not a place for the tables alone (see [`crate::raw_names::TABLES_PATH_FIELD`]).
+    fn path_is_namespace(&self) -> bool {
+        false
+    }
+
     /// For a type whose runs keep their records in the bucket `CLYOTE_CONTROL_BUCKET` names, the
     /// destination type of that bucket's store.
     fn configured_control_bucket_type(&self) -> Option<&'static str> {
@@ -602,6 +614,43 @@ pub fn registered(destination_type: &str) -> Option<Arc<DestinationRegistration>
         .iter()
         .find(|entry| entry.destination_type == destination_type)
         .cloned()
+}
+
+/// The `path` of `destination`, a bucket that publishes data folders, with a leading `/`: a
+/// folder of the bucket itself, where every other folder lies below `data/`.
+#[must_use]
+pub fn tables_path(destination: &Value) -> Option<String> {
+    let found = destination
+        .get("type")
+        .and_then(Value::as_str)
+        .and_then(registered)?;
+    let contract = &found.contract;
+    if !contract.publishes_data_folders() || contract.path_is_namespace() {
+        return None;
+    }
+    destination
+        .get(crate::raw_names::TABLES_PATH_FIELD)?
+        .as_str()
+        .filter(|path| crate::raw_names::valid_tables_path(path))
+        .map(|path| format!("/{path}"))
+}
+
+/// Whether the committed tables of `destination` are written as plain files in data folders:
+/// always for a type that publishes them ([`DestinationContract::publishes_data_folders`]),
+/// whatever its `layout` says of the two values it may hold, except beside a table format, whose
+/// table already makes the rows readable. `layout: flat_parts` asks for it on any document.
+pub fn declares_data_folders(destination: &Value) -> bool {
+    let text = |field: &str| destination.get(field).and_then(Value::as_str);
+    match text("layout") {
+        Some("flat_parts") => true,
+        None | Some("staging") => {
+            matches!(text("table"), None | Some("files"))
+                && text("type")
+                    .and_then(registered)
+                    .is_some_and(|found| found.contract.publishes_data_folders())
+        }
+        Some(_) => false,
+    }
 }
 
 /// Return the native-run configuration specification for a compiled destination.

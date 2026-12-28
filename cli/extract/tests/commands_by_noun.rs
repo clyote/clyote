@@ -201,11 +201,11 @@ fn sources_json(rows: &[(&str, Value)], local: &[&'static str]) -> Value {
 #[cfg_attr(not(feature = "http"), ignore = "reads the registry of manifests")]
 fn source_list_text_and_json() {
     let empty = Scratch::new("empty");
-    let output = clyote(&empty.0, &["list", "manifests"]);
+    let output = clyote(&empty.0, &["list", "manifests", "--dir", "."]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(stdout(&output), listing(&[], &[]));
     assert!(stderr(&output).is_empty(), "{}", stderr(&output));
-    let output = clyote(&empty.0, &["--json", "list", "manifests"]);
+    let output = clyote(&empty.0, &["--json", "list", "manifests", "--dir", "."]);
     assert_eq!(
         json_of(&output),
         json!({"schema_version": 1, "sources": sources_json(&[], &[])})
@@ -566,7 +566,7 @@ fn pipelines_bundle() -> Scratch {
 #[test]
 fn pipeline_list_text_and_json() {
     let empty = Scratch::new("no-pipelines");
-    let output = clyote(&empty.0, &["list", "pipelines"]);
+    let output = clyote(&empty.0, &["list", "pipelines", "--dir", "."]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(stdout(&output), "ID\tSOURCE\tDESTINATION\tSTREAMS\tPATH\n");
 

@@ -326,6 +326,18 @@ pub(crate) fn collect(dir: &Path) -> Result<Vec<SourceManifest>, String> {
             });
         }
     }
+    // Then those 0.1.3 left at the top of the folder of one's own, under an id not taken.
+    if let Some(top) = crate::commands::project_dir::before(dir) {
+        for mut left in collect(&top)? {
+            let Some(path) = left.path.take() else {
+                continue;
+            };
+            if found.iter().all(|local| local.id != left.id) {
+                left.path = Some(top.join(path).display().to_string());
+                found.push(left);
+            }
+        }
+    }
     for (id, bytes) in built_types() {
         if found.iter().all(|local| local.id != id) {
             found.push(SourceManifest {
@@ -569,6 +581,9 @@ fn list(dir: &Path, json: bool) -> Result<(), String> {
     };
     // What the project holds goes first: `registry` is only an id it lacks.
     sources.extend(taken(dir));
+    if let Some(top) = crate::commands::project_dir::before(dir) {
+        sources.extend(taken(&top));
+    }
     add_published(&mut sources, &index);
     let running = Version::running();
     // The versions of an id: the registry's, else those its record names.

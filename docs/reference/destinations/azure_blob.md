@@ -19,6 +19,10 @@
 | Required settings | `container`, `format`, `account` |
 | Against a live service | Tested against the floci-az emulator. Not run against Microsoft Azure. |
 
+## Tables as plain files
+
+After each commit the committed rows are also written to `[<prefix>/]data/raw/<source>/<table>/`, one folder per table, which any tool can read. `<source>` is the name of the source, or `source.alias`. A file is named `<UTC start of the run>-<run id, eight characters>-<number>.<ext>`. The identity that runs the Pipeline reads what it staged and reads, writes, lists and deletes under `data/`, lists under `raw/`, and reads and creates under `_clyote/owners/`. With `auth: sas` the signature needs to read, create, write, delete and list blobs; this was not run against the service. The store keeps its own copy of the rows under `_clyote/` for now. `clyote ops flat-parts` does not handle this destination: a run finishes what is pending.
+
 ## Size of a deduplicated table
 
 `limits.max_records` and `limits.max_total_bytes` bound what one run with `append_deduped` brings, not the table. A table that does not fit them together with the run's rows is merged one committed file at a time: files that hold a changed key are written again, and the others stay. Each such run reads the whole table, so its time grows with the table. A run that merges refuses such a table with `CLY-RUN-BUDGET` when it holds a key more than once, as after a load with `append`; a run between two compactions (`compact_every_runs` above 1) only adds its rows. A table with `date_partitioning` is still bound by those limits. See [Large deduplicated tables](../delivery-guarantees.md#large-deduplicated-tables).
@@ -156,8 +160,8 @@ Files carry the type of the schema they were written under. The destination supp
 The Cloud Storage destination's other features do not work for `azure_blob` in this release:
 
 - **Domain events** (`output.events`): not published. The `events` feature requires `gcs`.
-- **Raw file landing** (`layout: flat_parts`, `raw_path`): not available. The destination accepts
-  no files. `layout` and `empty_part` are Cloud Storage fields and are not accepted here.
+- **Raw file landing** (`raw_path`): not available. The destination accepts no files. `layout`
+  and `empty_part` are Cloud Storage fields and are not accepted here.
 - **Collection** (`clyote ops clean`): it handles the `gcs` destination only. It does not collect
   `azure_blob` objects.
 - **The destination check**: it writes one uncommitted block to a probe blob named
@@ -190,3 +194,18 @@ Do not put an age-based lifecycle management rule on `_clyote/staging/`. Committ
 
 The unit and emulator tests were not run against Microsoft's service, and no test shows the
 behavior of a real account.
+
+## A path of your own for the tables
+
+With `path` in the destination, the tables go to `<container>/<path>/<table>/`, exactly as written: no `data/` is added. Control records and staged objects stay where they are. `path` wins over `source.alias`, and is refused together with `prefix` or `raw_path`. A table already published keeps its folder.
+
+```yaml
+destination:
+  manifest: azure_blob
+  config:
+    account: examplestorage
+    container: my-container
+    auth: workload_identity
+    path: warehouse/shop
+    format: parquet
+```

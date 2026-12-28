@@ -43,10 +43,11 @@ impl Folder {
         walk(&self.0.join("data"), "", "", usize::MAX, &mut found).unwrap();
         let mut files = found
             .into_iter()
-            .filter(|file| !file.path.ends_with(OWNER_FILE))
+            // The owners of the folders and the `.gitignore` of `data/` are no table's files.
+            .filter(|file| !file.path.ends_with(OWNER_FILE) && file.path != ".gitignore")
             .map(|file| {
                 let text = fs::read_to_string(self.0.join("data").join(&file.path)).unwrap();
-                (file.path, text)
+                (by_number(&file.path), text)
             })
             .collect::<Vec<_>>();
         files.sort();
@@ -55,6 +56,26 @@ impl Folder {
 
     fn names(&self) -> Vec<String> {
         self.data().into_iter().map(|(name, _)| name).collect()
+    }
+}
+
+/// A published file's name in the `part-<number>` form, which these tests compare numbers and
+/// folders by; the start and the run a name carries are asserted on their own.
+fn by_number(path: &str) -> String {
+    let (folder, file) = path.rsplit_once('/').map_or(("", path), |(a, b)| (a, b));
+    let split = file
+        .rsplit_once('.')
+        .and_then(|(stem, extension)| Some((stem.rsplit_once('-')?, extension)));
+    match split {
+        Some(((start, number), extension))
+            if start.as_bytes().get(8) == Some(&b'T')
+                && start.as_bytes().get(15) == Some(&b'Z') =>
+        {
+            let number: u64 = number.parse().unwrap();
+            let slash = if folder.is_empty() { "" } else { "/" };
+            format!("{folder}{slash}part-{number:08}.{extension}")
+        }
+        _ => path.to_owned(),
     }
 }
 
@@ -88,6 +109,11 @@ fn stage_part(
 
 /// Commit `objects` as the stream's whole view (`replace`) or appended to it, as run `run`.
 fn commit(store: &mut LocalObjectStore, run: &str, objects: Vec<ObjectRef>, replace: bool) {
+    // The record a commit leaves of its run, which holds the run's start.
+    let record = br#"{"created_at":"2026-12-01T10:00:00Z"}"#.to_vec();
+    store
+        .compare_and_swap(&format!("commits/{PIPELINE}/{run}/a.json"), None, record, T)
+        .unwrap();
     let path = pointer_path(PIPELINE);
     let current = CommitControlPort::read(store, &path, T).unwrap();
     let mut pointer = current
@@ -443,10 +469,10 @@ fn names(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
 fn a_folder_belongs_to_the_first_pipeline_and_stream_that_claim_it() {
     let folder = Folder::new("claim");
     let orders = names(&[(KEY, "orders")]);
-    claim_data_folders(&folder.0, "", "shop", "shop", &orders).unwrap();
-    claim_data_folders(&folder.0, "", "shop", "shop", &orders).unwrap();
+    claim_data_folders(&folder.0, "", "shop", "shop", &orders, None).unwrap();
+    claim_data_folders(&folder.0, "", "shop", "shop", &orders, None).unwrap();
     assert_eq!(
-        claim_data_folders(&folder.0, "", "store", "shop", &orders),
+        claim_data_folders(&folder.0, "", "store", "shop", &orders, None),
         Err(RawFolderClaim::Owned {
             folder: "shop/orders".to_owned(),
             owner_pipeline: "shop".to_owned(),
@@ -458,7 +484,14 @@ fn a_folder_belongs_to_the_first_pipeline_and_stream_that_claim_it() {
         [("Shop", "customers", "shop"), ("shop", "Orders", "orders")]
     {
         assert_eq!(
-            claim_data_folders(&folder.0, "", "other", raw_path, &names(&[(KEY, raw_name)])),
+            claim_data_folders(
+                &folder.0,
+                "",
+                "other",
+                raw_path,
+                &names(&[(KEY, raw_name)]),
+                None
+            ),
             Err(RawFolderClaim::LetterCase {
                 folder: format!("{raw_path}/{raw_name}"),
                 existing: existing.to_owned(),
@@ -466,7 +499,7 @@ fn a_folder_belongs_to_the_first_pipeline_and_stream_that_claim_it() {
         );
     }
     // A name that could leave its folder is one folder inside data/.
-    claim_data_folders(&folder.0, "", "shop", "..", &names(&[(KEY, "a/b")])).unwrap();
+    claim_data_folders(&folder.0, "", "shop", "..", &names(&[(KEY, "a/b")]), None).unwrap();
     assert!(folder.0.join("data/~2E~2E/a~2Fb/.owner.json").is_file());
 }
 
@@ -483,6 +516,14 @@ fn home(taken: &[&str]) -> StageHome {
 
 /// Decide where the table of the run `pipeline_id` is published, as its publication does.
 fn place(folder: &Folder, pipeline_id: &str, home: &StageHome) -> Option<String> {
+    try_place(folder, pipeline_id, home).unwrap()
+}
+
+fn try_place(
+    folder: &Folder,
+    pipeline_id: &str,
+    home: &StageHome,
+) -> Result<Option<String>, &'static str> {
     let mut stream = streams().remove(0);
     let run = TableRun {
         pipeline_id,
@@ -490,7 +531,7 @@ fn place(folder: &Folder, pipeline_id: &str, home: &StageHome) -> Option<String>
         raw_path: pipeline_id,
     };
     let mut claim = |pipeline_id: &str, raw_path: &str, names: &BTreeMap<String, String>| {
-        claim_data_folders(&folder.0, "", pipeline_id, raw_path, names)
+        claim_data_folders(&folder.0, "", pipeline_id, raw_path, names, None).map(|_| ())
     };
     place_stage_table(
         &mut folder.store(),
@@ -500,9 +541,8 @@ fn place(folder: &Folder, pipeline_id: &str, home: &StageHome) -> Option<String>
         home,
         &mut claim,
         T,
-    )
-    .unwrap();
-    stream.home
+    )?;
+    Ok(stream.home)
 }
 
 /// Place the table of the run `PIPELINE` and publish it.
@@ -559,7 +599,15 @@ fn a_stage_table_lies_beside_the_tables_of_its_pipeline_and_stays_there() {
 fn a_stage_table_named_as_a_stream_lies_in_the_folder_of_its_stage() {
     let folder = Folder::new("table-stream");
     // The stream of the Pipeline and its file.
-    claim_data_folders(&folder.0, "", "store", "store", &names(&[(KEY, "orders")])).unwrap();
+    claim_data_folders(
+        &folder.0,
+        "",
+        "store",
+        "store",
+        &names(&[(KEY, "orders")]),
+        None,
+    )
+    .unwrap();
     let stream = folder.0.join("data/store/orders/part-00000000.csv");
     fs::write(&stream, "the stream's").unwrap();
     commit_one(&folder, "r1", false);
@@ -610,10 +658,13 @@ fn two_stages_never_share_a_folder_and_a_stage_folder_is_never_inside_a_table() 
         place(&folder, "second--orders", &second),
         Some("store/second".to_owned())
     );
-    // A stage named as a table that is taken cannot make its folder inside it: its table keeps
-    // the raw path of its own run.
+    // A stage named as a table that is taken cannot make its folder inside it, and a folder of
+    // no step has no other to fall back to.
     let third = StageHome::new("store", "orders", Vec::new(), ["orders".to_owned()]);
-    assert_eq!(place(&folder, "orders--orders", &third), None);
+    assert_eq!(
+        try_place(&folder, "orders--orders", &third),
+        Err("raw_folder_owned")
+    );
 }
 
 #[test]
@@ -629,10 +680,75 @@ fn a_stage_table_published_before_stays_where_it_is() {
         assert!(publish(&folder).is_ok());
         commit_one(&folder, "r2", false);
         publish_table(&folder, &home(&[])).unwrap();
-        for number in 0..2 {
-            let file = format!("{area}/shop/orders/part-0000000{number}.csv");
-            assert!(folder.0.join(&file).is_file(), "{file}");
-        }
+        let files = fs::read_dir(folder.0.join(format!("{area}/shop/orders")))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name != OWNER_FILE)
+            .map(|name| by_number(&name))
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(
+            files.into_iter().collect::<Vec<_>>(),
+            ["part-00000000.csv", "part-00000001.csv"],
+            "{area}"
+        );
         assert!(!folder.0.join("data/store").exists(), "{area}");
     }
+}
+
+#[test]
+fn a_refused_disk_claim_writes_nothing_and_a_left_marker_is_taken_over() {
+    let folder = Folder::new("claim-all");
+    let claim = |pipeline: &str, path: &str, tables: &[(&str, &str)], control: Option<&Path>| {
+        claim_data_folders(&folder.0, "", pipeline, path, &names(tables), control)
+    };
+    let second = "[null,\"two\"]";
+    claim("one", "shop", &[(KEY, "orders")], None).unwrap();
+    claim("two", "shop", &[(second, "balance"), (KEY, "orders")], None).unwrap_err();
+    assert!(!folder.0.join("data/shop/balance/.owner.json").exists());
+    assert!(folder.0.join("data/.gitignore").is_file());
+    // No table folder holds the table folder of another.
+    assert!(matches!(
+        claim("two", "shop/orders", &[(KEY, "items")], None),
+        Err(RawFolderClaim::Nested { .. })
+    ));
+    assert!(matches!(
+        claim("two", "", &[(KEY, "shop")], None),
+        Err(RawFolderClaim::Nested { .. })
+    ));
+    // A Pipeline that committed nothing does not keep a folder from the next.
+    let records = folder.0.join("_clyote/control/failed");
+    crate::LocalObjectStore::new(records.clone()).unwrap();
+    claim("failed", "shop", &[(KEY, "stripe")], Some(&records)).unwrap();
+    // Two that start at once: the first has no commit pointer yet, and keeps its claim.
+    claim("next", "shop", &[(KEY, "stripe")], None).unwrap_err();
+    let pointer = serde_json::to_vec(&CommitPointer {
+        schema_version: POINTER_SCHEMA_VERSION,
+        ..CommitPointer::default()
+    })
+    .unwrap();
+    crate::LocalObjectStore::new(records.clone())
+        .unwrap()
+        .compare_and_swap(&pointer_path("failed"), None, pointer, T)
+        .unwrap();
+    claim("next", "shop", &[(KEY, "stripe")], None).unwrap();
+    assert!(folder.0.join("_clyote/.gitignore").is_file());
+}
+
+/// A stage whose table has the name of a stream, in the folder of a step: its own folder's
+/// marker does not refuse it.
+#[test]
+fn a_stage_claims_the_table_inside_its_own_folder() {
+    let folder = Folder::new("stage-step");
+    let claim = |pipeline: &str, path: &str, tables: &[(&str, &str)]| {
+        claim_data_folders(&folder.0, "", pipeline, path, &names(tables), None)
+    };
+    let of_stage = [(clyote_core::raw_names::STAGE_TABLES, "stage")];
+    claim("stage", "transformed/shop", &of_stage).unwrap();
+    claim("shop--orders", "transformed/shop/stage", &[(KEY, "orders")]).unwrap();
+    assert!(
+        folder
+            .0
+            .join("data/transformed/shop/stage/orders/.owner.json")
+            .is_file()
+    );
 }

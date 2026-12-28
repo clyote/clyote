@@ -124,7 +124,7 @@ Not covered:
 
 **In a database or warehouse destination**, delete the person's rows with SQL in every table that holds them, the tables of the stages included. Delete them at the source first, or the next full load brings them back.
 
-**In files** (local directory, GCS, S3, Azure), Clyote has no command that erases one person's rows. A run with `write_mode: overwrite` leaves them out of what readers see, but the earlier version of the table stays in the storage, because the run history refers to it, and `clyote ops clean` keeps it. Do not delete those objects by hand: the history would refer to files that are gone. To erase them, give the Pipeline a new, empty location, load it again from a source that no longer holds the person, and delete the whole old location, with its object versions and soft-deleted objects.
+**In files** (local directory, GCS, S3, Azure), Clyote has no command that erases one person's rows. A run with `write_mode: overwrite` leaves them out of what readers see, but the earlier version of the table stays in the storage, because the run history refers to it, and `clyote ops clean` keeps it. Do not delete those objects by hand: the history would refer to files that are gone. To erase them, give the Pipeline a new, empty location, load it again from a source that no longer holds the person, and delete the whole old location, with its object versions and soft-deleted objects. The tables under `data/` of a `gcs`, `local`, `s3` or `azure_blob` destination are a second copy of the rows: they go with the location.
 
 Also look at:
 
@@ -140,7 +140,7 @@ Also look at:
 | Objects of a BigQuery load with `staging_method: load_job` | Rows | A lifecycle rule on the bucket: see [the BigQuery setup page](bigquery-setup.md) |
 | Staging tables that a crash left in a database | Rows | Drop them: each destination page names its own |
 | The audit log of `clyote mcp` | No rows, but the text of each `query`, with the values typed in it | Delete the file |
-| Row events, Iceberg snapshots, flat parts | Keys or rows | By the rules of the topic, `clyote ops iceberg`, and `clyote ops flat-parts --prune` |
+| Row events, Iceberg snapshots, the tables under `data/` | Keys or rows | By the rules of the topic, `clyote ops iceberg`, and, on `gcs` only, `clyote ops flat-parts --prune` |
 | The temporary folder of a run that was killed | Rows, readable only by the account that ran it | Delete the `clyote-spool-*` and `clyote-dedup-*` folders in the temporary directory |
 
 Logs and backups of the systems around Clyote are yours to follow.

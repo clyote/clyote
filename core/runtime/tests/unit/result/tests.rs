@@ -73,6 +73,7 @@ fn terminal_manifest(status: TerminalStatus) -> RunManifest {
         run_progress: None,
         idle: None,
         publication_warnings: Vec::new(),
+        table_folders: Default::default(),
         partition_retries: Default::default(),
         repair_stop: None,
         step_failure: None,
@@ -758,10 +759,13 @@ fn a_failed_run_names_its_cause_code_and_outcome() {
 fn a_local_run_names_the_data_folder_it_published_and_not_its_store() {
     let root = std::env::temp_dir().join(format!("clyote-stored-in-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(root.join("data/orders")).unwrap();
+    std::fs::create_dir_all(root.join("data/orders/items")).unwrap();
     let store = root.join("control/orders").display().to_string();
     let tables = root.join("data/orders").display().to_string();
     assert_eq!(stored_in(&store, "orders"), format!("Stored in: {tables}"));
+    // A store made by this release lies in the hidden area of the project.
+    let hidden = root.join("_clyote/control/orders").display().to_string();
+    assert_eq!(stored_in(&hidden, "orders"), format!("Stored in: {tables}"));
     // The tables of a stage are under an id of their own.
     let stage = root
         .join("control/orders-transform--clean")
@@ -771,8 +775,14 @@ fn a_local_run_names_the_data_folder_it_published_and_not_its_store() {
         stored_in(&stage, "orders-transform--clean"),
         format!("Stored in: {}", root.join("data").display())
     );
+    // Tables in the folder of their source: `data/` as a whole.
+    assert_eq!(
+        stored_in(&store, "other"),
+        format!("Stored in: {}", root.join("data").display())
+    );
     // Nothing published under `data/`, or a destination that is no such store: the store.
-    for (place, pipeline) in [(store.as_str(), "other"), ("example-bucket", "orders")] {
+    std::fs::remove_dir_all(root.join("data")).unwrap();
+    for (place, pipeline) in [(store.as_str(), "orders"), ("example-bucket", "orders")] {
         let line = stored_in(place, pipeline);
         assert!(line.starts_with(&format!("Stored in: {place} (")), "{line}");
     }

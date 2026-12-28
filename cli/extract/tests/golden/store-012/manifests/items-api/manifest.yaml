@@ -1,0 +1,17 @@
+api_version: clyote/v1
+kind: manifest
+id: items-api
+version: 0.1.0
+base_url: http://127.0.0.1:18412/
+check: {stream_names: [items]}
+streams:
+  - name: items
+    path: items
+    primary_key: [id]
+    records_path: []
+    incremental:
+      cursor_field: updated_at
+      format: "%Y-%m-%dT%H:%M:%SZ"
+      start: "2026-01-01T00:00:00Z"
+      start_param: since
+    schema: {type: object, properties: {id: {type: integer}, name: {type: string}, updated_at: {type: string}}}

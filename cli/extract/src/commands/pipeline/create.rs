@@ -9,10 +9,10 @@
 use super::install;
 use super::interactive::{Prompter, Stepping, Terminal};
 use super::selection::{Chosen, Offered, choose_all, choose_named};
-use super::{Files, Problem, print_problems, yaml};
+use super::{Files, Problem, print_problems};
 mod alone;
 mod by_id;
-mod credentials;
+pub(in crate::commands) mod credentials;
 mod database;
 mod fill;
 mod flags;
@@ -26,6 +26,7 @@ mod reading;
 mod repeats;
 mod said;
 mod told;
+mod writing;
 pub(crate) use alone::{Alone, SourceAlone, SourceRequest, source_alone};
 use fill::{
     ToFill, ask_value, database_file, fallback, fill_secrets, named_to_fill, put_answer,
@@ -39,7 +40,10 @@ use reading::with_schema_defaults;
 pub(crate) use said::quote;
 use said::{equivalent_command, leaves, so_far};
 use told::{plan_summary, summary, summary_steps};
+pub(super) use writing::render_pipeline;
+use writing::write;
 
+use crate::commands::project_dir;
 use crate::commands::{
     assets,
     source::{self, SourceManifest},
@@ -49,7 +53,7 @@ use crate::commands::{
 };
 use clyote_core::{official::Official, valid_document_id};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
-use clyote_runtime::pipeline_arg::flat_pipelines;
+use clyote_runtime::pipeline_arg::{flat_pipelines, pipelines_in};
 use clyote_runtime::view;
 use serde_json::{Value, json};
 use std::{
@@ -93,8 +97,9 @@ pub(crate) struct CreateArgs {
     /// With --url: the field of the response that holds the records, when it is not found.
     #[arg(long = "records-path", value_name = "FIELD[.FIELD]")]
     records_path: Option<String>,
-    /// A destination id `list destinations` shows as available. Optional for a Pipeline that only
-    /// reads: `validate`, `check`, `sample` and `list streams`.
+    /// A destination id `list destinations` shows as available; `local` when none is given and
+    /// nothing is asked. `none` writes a Pipeline that only reads: `validate`, `check`, `sample`
+    /// and `list streams`.
     #[arg(long)]
     destination: Option<String>,
     /// A non-secret value of the source, NAME=VALUE; NAME is dotted for a nested property. Repeatable.
@@ -138,9 +143,15 @@ pub(crate) struct CreateArgs {
     /// How a record becomes the columns of its table. Default fields: one for each field, objects as JSON.
     #[arg(long, value_parser = RECORD_AS)]
     record_as: Option<String>,
-    /// The project: the directory that holds `manifests/` and `pipelines/`. No git command is run.
-    #[arg(long, default_value = ".")]
+    /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else the project in a folder above, else your own folder, `~/.clyote`. No git command is run.
+    #[arg(id = "dir", long = "dir", value_name = "DIR", value_parser = crate::commands::project_dir::dir_parser())]
+    given_dir: Option<PathBuf>,
+    /// Where the files are written: `--dir`, else as [`project_dir::unsaid`] says.
+    #[arg(skip)]
     dir: PathBuf,
+    /// Whether they go to the folder of one's own because nobody said where.
+    #[arg(skip)]
+    own: bool,
     /// Replace existing generated files.
     #[arg(long)]
     force: bool,
@@ -167,6 +178,8 @@ struct Done {
     source: String,
     destination: Option<String>,
     dir: PathBuf,
+    /// The files are in the folder of one's own, as `--dir` was not given and this is no project.
+    own: bool,
     pipeline: String,
     files: Vec<String>,
     equivalent: Option<String>,
@@ -188,6 +201,8 @@ struct Done {
     by_column: bool,
     /// What is left for a person to do in the files.
     notes: Vec<String>,
+    /// For a Pipeline with no destination: the command that writes it again with one.
+    destination_command: Option<String>,
     /// The published manifest this command brought into the project: its id and version.
     published_manifest: Option<(String, String)>,
     /// The manifest of the source, relative to the project.
@@ -222,8 +237,22 @@ struct Prepared {
     plan: bool,
 }
 
+impl CreateArgs {
+    /// Says where the files are written, when nothing has.
+    fn settle_dir(&mut self) {
+        if self.dir.as_os_str().is_empty() {
+            // The home place is one, whether `--dir` named it or nothing did.
+            self.dir = self.given_dir.clone().unwrap_or_else(project_dir::unsaid);
+            self.own = self.alone.is_none() && project_dir::is_own(&self.dir);
+        }
+    }
+}
+
 pub(crate) fn run(mut args: CreateArgs, json: bool) -> ExitCode {
-    let terminal = std::io::stdin().is_terminal();
+    args.settle_dir();
+    // `--interactive` asks for the questions by name.
+    let terminal = std::io::stdin().is_terminal()
+        && (args.interactive || crate::commands::ask_key::may_question());
     // Offered to a person alone: without one, the same flags write the same files.
     if terminal
         && !args.yes
@@ -253,6 +282,9 @@ pub(crate) fn run(mut args: CreateArgs, json: bool) -> ExitCode {
                 });
                 if let Some(database) = &done.database {
                     report["database"] = json!(database);
+                }
+                if done.own {
+                    report["dir"] = json!(done.dir);
                 }
                 if !done.warnings.is_empty() {
                     report["warnings"] = json!(done.warnings);
@@ -292,6 +324,14 @@ pub(crate) fn run(mut args: CreateArgs, json: bool) -> ExitCode {
                     serde_json::to_string_pretty(&report).expect("a creation result serializes")
                 );
             } else {
+                // Where, before anything else: nobody said it.
+                if done.own {
+                    clyote_runtime::outln!("{}", told::own_folder_line(&done));
+                } else if args.given_dir.is_none()
+                    && let Some(line) = told::above_line(&done)
+                {
+                    clyote_runtime::outln!("{line}");
+                }
                 if let Some(command) = &done.equivalent {
                     clyote_runtime::outln!("The same without questions:\n  {command}");
                 }
@@ -315,7 +355,7 @@ pub(crate) fn run(mut args: CreateArgs, json: bool) -> ExitCode {
     }
 }
 
-const README: &str = "# Pipelines\n\nNext steps:\n\n1. Review the values and secret references in `pipelines/`.\n2. Run `clyote validate pipeline <id>`.\n3. Commit this repository, including `product.lock`, schemas and `manifests/`.\n\nBefore running a pipeline, set the secrets it references as environment variables or as `NAME=value` lines of `.env`, which Git ignores. With a destination that keeps the state of its runs elsewhere (a database or a bucket), `.env` is read only when asked: `clyote run <id> --dotenv`.\n";
+const README: &str = "# Pipelines\n\nNext steps:\n\n1. Review the values and secret references in `pipelines/`.\n2. Run `clyote validate pipeline <id>`.\n3. Commit this repository, including `product.lock`, schemas and `manifests/`.\n\nBefore running a pipeline, set the secrets it references as environment variables or as `NAME=value` lines of `.env`, which Git ignores.\n";
 
 /// The refusal of a source type this build lacks; `message` names its Cargo feature.
 fn type_not_compiled(message: String) -> Vec<Problem> {
@@ -378,6 +418,7 @@ fn prepare(
             "--interactive needs a terminal on stdin.",
         )]);
     }
+    args.settle_dir();
     let asking = !args.yes && terminal;
     let alone = args.alone.clone();
     let from_sample = args.from_sample.clone().filter(|_| asking);
@@ -393,12 +434,11 @@ fn prepare(
         )]);
     }
     args.name = Some(id.clone());
-    // The look at the API reads the `.env` of the project written to, never that of a scratch one.
-    clyote_core::secrets::dotenv::pin(&args.dir);
+    alone::pin_dotenv(alone.is_some(), &args.dir);
     // Refused before any question, as the installation would refuse it at the end.
     if alone.is_none() && args.dir.join("pipelines").join(&id).exists() && !args.force {
         return Err(refused(format!(
-            "pipeline {id} already exists; use --force to replace it"
+            "pipeline {id} already exists; choose another name, or add --force to write its files again, which loses the edits made to them"
         )));
     }
     // The new folder would take the name from a pipeline written as one file.
@@ -408,6 +448,20 @@ fn prepare(
         return Err(refused(format!(
             "pipeline {id} already exists as {}; choose another name, or use --force to give the \
              name to pipelines/{id}/pipeline.yaml",
+            file.display()
+        )));
+    }
+    // One that 0.1.3 wrote at the top of the folder of one's own goes by this name too, and a new
+    // one in `config/` would take its state.
+    if args.own
+        && !args.force
+        && let Some(file) = args
+            .dir
+            .parent()
+            .and_then(|above| pipelines_in(&above.join("pipelines")).remove(&id))
+    {
+        return Err(refused(format!(
+            "pipeline {id} already exists as {}; choose another name, or add --force",
             file.display()
         )));
     }
@@ -504,7 +558,9 @@ fn prepare(
     };
 
     // The destination, when one is named: a manifest of the compiled catalog this build can run.
-    let destination_asked = args.destination.is_none() && asking;
+    let (without_destination, defaulted) =
+        guided::unasked_destination(&mut args, !asking && alone.is_none());
+    let destination_asked = !without_destination && args.destination.is_none() && asking;
     if destination_asked {
         args.destination = guided::destination(prompter)?;
         asked |= args.destination.is_some();
@@ -762,7 +818,7 @@ fn prepare(
     if let Some(alone) = &alone {
         // Before the source is read: a database's tables need the secret.
         if asking {
-            alone::ask_secrets(&to_fill, prompter);
+            alone::ask_secrets(&source_side.id, &to_fill, prompter);
         }
         alone::from_current_folder(kind, &alone.project, &mut source_block);
         alone::check_addresses(&source_block)?;
@@ -1205,14 +1261,20 @@ fn prepare(
         .is_some_and(|registered| registered.contract.keeps_control_on_this_machine())
         && !destination_block.config.contains_key("path")
     {
-        wanted.extend(["/control/".to_owned(), "/data/".to_owned()]);
+        wanted.extend([
+            format!("/{}/", clyote_core::commit::hidden_area::HIDDEN_AREA),
+            "/data/".to_owned(),
+        ]);
     }
-    let ignored = install::with_lines(
-        &std::fs::read(args.dir.join(".gitignore")).unwrap_or_default(),
-        &wanted,
-    );
-    files.insert(PathBuf::from(".gitignore"), ignored);
-    if !install::has_files_of_its_own(&args.dir) {
+    // The folder of one's own is no repository: it gets what the load reads and nothing else.
+    if !args.own {
+        let ignored = install::with_lines(
+            &std::fs::read(args.dir.join(".gitignore")).unwrap_or_default(),
+            &wanted,
+        );
+        files.insert(PathBuf::from(".gitignore"), ignored);
+    }
+    if !args.own && !install::has_files_of_its_own(&args.dir) {
         for (name, text) in [
             (".gitattributes", "* text=auto eol=lf\n"),
             ("README.md", README),
@@ -1316,10 +1378,16 @@ fn prepare(
     let equivalent =
         asked.then(|| equivalent_command(&args, drafted_from, &source_block, &destination_block));
     let example = database::example_note(kind, &document, &manifest_relative);
-    let notes = example
+    let mut notes: Vec<String> = example
         .filter(|_| manifest.path.is_none())
         .into_iter()
         .collect();
+    if let Some(destination) = args.destination.as_deref().filter(|_| defaulted) {
+        notes.push(format!(
+            "No --destination was given: it writes to `{destination}`. `--destination none` writes \
+             one without."
+        ));
+    }
     let experimental =
         source_record::experimental_notice(&manifest.record, &manifest.id, &manifest.bytes);
     let source_manifest = by_id::reported(&source_side.id, manifest, official.as_ref());
@@ -1369,7 +1437,20 @@ fn prepare(
                 .is_some()
         })
         && !destination_block.config.contains_key("control");
+    let destination_command = destination_side.is_none().then(|| {
+        let mut given = args.clone();
+        // A source drafted here is a manifest of the project now: it is named by its id.
+        given.source = given
+            .source
+            .filter(|_| drafted_from.is_none())
+            .or_else(|| Some(source_side.id.clone()));
+        given.stream_path = None;
+        given.destination = Some("local".to_owned());
+        given.force = true;
+        equivalent_command(&given, None, &source_block, &destination_block)
+    });
     let done = Done {
+        destination_command,
         database: told::database_file(
             destination_side.as_ref().map(|side| side.id.as_str()),
             &destination_block.config,
@@ -1380,6 +1461,7 @@ fn prepare(
         source: source_id,
         destination: args.destination,
         dir: args.dir,
+        own: args.own,
         pipeline: pipeline_relative,
         files: Vec::new(),
         equivalent,
@@ -1412,69 +1494,6 @@ fn prepare(
         force: args.force,
         plan: args.plan,
     })
-}
-
-/// Puts what [`prepare`] holds into the project; with `--plan`, only says what it would put.
-fn write(prepared: Prepared, prompter: &mut dyn Prompter) -> Result<Done, Vec<Problem>> {
-    let Prepared {
-        mut done,
-        mut files,
-        manifest_relative,
-        manifest,
-        lock_key,
-        official,
-        downloaded,
-        force,
-        plan,
-    } = prepared;
-    let mut written: Vec<String> = files
-        .iter()
-        .filter(|(relative, bytes)| {
-            std::fs::read(done.dir.join(relative)).ok().as_ref() != Some(*bytes)
-        })
-        .map(|(relative, _)| relative.to_string_lossy().into_owned())
-        .collect();
-    written.sort();
-    done.files = written;
-    done.planned = if plan {
-        files
-            .get(Path::new(&done.pipeline))
-            .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
-    } else if prompter.abandoned() {
-        // Stepped back: this run of the questions writes nothing.
-        return Err(Vec::new());
-    } else {
-        // The lock is read again with the project held, so that what another command pinned
-        // meanwhile stays.
-        let _project = crate::commands::official::lock_project(&done.dir);
-        let (lock, _) = product_lock::with_manifest(&done.dir, force, &lock_key, &manifest)?;
-        files.insert(
-            PathBuf::from("product.lock"),
-            crate::commands::official::lock_with_pins(
-                lock,
-                &done.dir,
-                official.as_ref(),
-                downloaded.as_ref(),
-            ),
-        );
-        let version = downloaded.as_ref().and(manifest_relative.parent());
-        install::publish_with_version(&done.dir, &files, version).map_err(refused)?;
-        None
-    };
-    Ok(done)
-}
-
-/// One YAML document a person can edit: the editor modeline for the Pipeline schema, the version
-/// line, the kind, the id and, after a blank line, the `extract` block, in block style and in one
-/// fixed order so the bytes are reproducible.
-pub(super) fn render_pipeline(id: &str, extract: &Value) -> String {
-    let mut yaml = String::from(
-        "# yaml-language-server: $schema=../../schemas/clyote-pipeline.schema.json\napi_version: clyote/v1\nkind: pipeline\n",
-    );
-    yaml::pipeline_lines(&json!({"id": id}), &mut yaml);
-    yaml.push('\n');
-    yaml::pipeline_lines(&json!({"extract": extract}), &mut yaml);
-    yaml
 }
 
 #[cfg(test)]

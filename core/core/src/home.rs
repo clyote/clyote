@@ -1,6 +1,6 @@
 //! Where Clyote keeps what a person tries out on their own machine: `~/.clyote`, with `config/`
-//! (pipelines and manifests), `control/` and `data/`. `CLYOTE_CONFIG_DIR` names another folder and
-//! wins over it. A project, a folder with `pipelines/`, keeps its own `control/` and `data/`.
+//! (pipelines and manifests), `_clyote/` and `data/`. `CLYOTE_CONFIG_DIR` names another folder and
+//! wins over it. A project, a folder with `pipelines/`, keeps its own `_clyote/` and `data/`.
 //!
 //! Without `HOME` the configuration folder is `$XDG_CONFIG_HOME/clyote`, else `.config/clyote`.
 //! Nothing is created here.

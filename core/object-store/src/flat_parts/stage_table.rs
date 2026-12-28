@@ -8,12 +8,13 @@
 //!
 //! No folder of one table holds the folder of another: a stage's own folder has an owner marker
 //! too, so no table and no stream takes it.
+use super::claim::{Claimant, Published, candidates, claim_folder};
 use super::{
     FlatStream, PublishedObjectPort, holds_published_files, raw_stream_prefix, read_state,
 };
 use clyote_core::commit::{CommitControlPort, safe_commit_error};
 use clyote_core::raw_names::{
-    RAW_FOLDER_OWNED, RawFolderClaim, STAGE_TABLES, StageHome, claim_raw_folders, owns_raw_folder,
+    RAW_FOLDER_OWNED, RawFolderClaim, STAGE_TABLES, StageHome, owns_raw_folder,
 };
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -82,6 +83,8 @@ where
     if home.name_is_free(&dir)
         && take(
             control,
+            data,
+            run.prefix,
             claim,
             run.pipeline_id,
             home.beside(),
@@ -96,35 +99,53 @@ where
         let stage = BTreeMap::from([(STAGE_TABLES.to_owned(), home.stage_id().to_owned())]);
         if take(
             control,
+            data,
+            run.prefix,
             claim,
             home.stage_id(),
             home.beside(),
             &stage,
             timeout,
-        )? && take(control, claim, run.pipeline_id, &within, &table, timeout)?
-        {
+        )? && take(
+            control,
+            data,
+            run.prefix,
+            claim,
+            run.pipeline_id,
+            &within,
+            &table,
+            timeout,
+        )? {
             stream.home = Some(within);
             return Ok(());
         }
     }
-    if take(
-        control,
-        claim,
-        run.pipeline_id,
-        run.raw_path,
-        &table,
-        timeout,
-    )? {
-        Ok(())
-    } else {
-        Err(RAW_FOLDER_OWNED)
+    // Another owner holds it: the stage's own folders of the same step.
+    for folder in candidates(home.beside(), run.raw_path).iter().skip(1) {
+        if take(
+            control,
+            data,
+            run.prefix,
+            claim,
+            run.pipeline_id,
+            folder,
+            &table,
+            timeout,
+        )? {
+            stream.home = Some(folder.clone());
+            return Ok(());
+        }
     }
+    Err(RAW_FOLDER_OWNED)
 }
 
 /// Claim the one folder of `names` under `raw_path` for `pipeline_id`. `false` when another owns
 /// it, or holds one that differs from it only in letter case.
-fn take<C: CommitControlPort + ?Sized>(
+#[allow(clippy::too_many_arguments)]
+fn take<C: CommitControlPort + ?Sized, D: PublishedObjectPort + ?Sized>(
     control: &mut C,
+    data: &mut D,
+    prefix: &str,
     claim: &mut ClaimFolder<'_>,
     pipeline_id: &str,
     raw_path: &str,
@@ -140,11 +161,30 @@ fn take<C: CommitControlPort + ?Sized>(
             return Ok(false);
         }
     }
-    let claimed = claim(pipeline_id, raw_path, names)
-        .and_then(|()| claim_raw_folders(control, pipeline_id, raw_path, names, timeout));
+    let claimed = claim(pipeline_id, raw_path, names).and_then(|()| {
+        claim_folder(
+            control,
+            &mut Published(data),
+            Claimant {
+                pipeline_id,
+                prefix,
+                control_place: "",
+                seen: 0,
+                keeps_case: false,
+            },
+            raw_path,
+            names,
+            &mut |_, _| false,
+            timeout,
+        )
+    });
     match claimed {
         Ok(()) => Ok(true),
-        Err(RawFolderClaim::Owned { .. } | RawFolderClaim::LetterCase { .. }) => Ok(false),
+        Err(
+            RawFolderClaim::Owned { .. }
+            | RawFolderClaim::LetterCase { .. }
+            | RawFolderClaim::Nested { .. },
+        ) => Ok(false),
         Err(RawFolderClaim::Unavailable) => Err(CLAIM_UNAVAILABLE),
     }
 }

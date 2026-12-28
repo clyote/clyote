@@ -1068,8 +1068,8 @@ fn the_refusal_of_a_second_pipeline_prints_its_code_and_the_fix_to_stderr() {
     );
 }
 
-/// With no `raw_path` of its own, the table of a stage lies in the folder of its Pipeline, and
-/// nothing is published under the id of the run that writes it.
+/// With no `raw_path` of its own, the table of a stage lies in the folder of its step and its
+/// source, and nothing is published under the id of the run that writes it.
 #[test]
 fn the_table_of_a_stage_is_published_in_the_folder_of_its_pipeline() {
     let world = world(&["2026-11-20"], 2);
@@ -1085,7 +1085,7 @@ fn the_table_of_a_stage_is_published_in_the_folder_of_its_pipeline() {
     let data = "herbarium-surveys-derived/data/";
     let published = world
         .derived
-        .names_under(&format!("{data}derived-beside/survey_readings/"));
+        .names_under(&format!("{data}transformed/beside/survey_readings/"));
     assert!(!published.is_empty(), "{stderr}");
     assert_eq!(world.derived.names_under(data), published, "{stderr}");
 }

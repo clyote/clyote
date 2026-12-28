@@ -273,6 +273,7 @@ fn run_manifest_with_external_table_outputs_is_pinned() {
         run_progress: None,
         idle: None,
         publication_warnings: Vec::new(),
+        table_folders: Default::default(),
         partition_retries: Default::default(),
         repair_stop: None,
         step_failure: None,

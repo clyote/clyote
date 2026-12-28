@@ -116,7 +116,7 @@ pub(super) fn gc_local(
     let data_root = clyote_runtime::flat_parts::data_root(loaded);
     let files = if args.files {
         let selected = loaded.raw_names().into_keys().collect::<Vec<_>>();
-        let raw_path = loaded.raw_path();
+        let raw_path = clyote_runtime::flat_parts::landed_files_folder(&mut store, loaded);
         let options = LocalFilesGcOptions {
             min_age,
             delete: args.delete && super::removes_files(args.pipeline.as_deref()),

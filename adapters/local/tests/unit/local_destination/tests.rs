@@ -170,7 +170,7 @@ fn a_destination_without_a_path_keeps_control_and_data_in_the_project() {
     LocalDestinationContract.default_settings("orders", Some(&document), &mut destination);
     assert_eq!(
         destination["path"],
-        root.join("control/orders").to_str().unwrap()
+        root.join("_clyote/control/orders").to_str().unwrap()
     );
     assert_eq!(destination["data_root"], root.to_str().unwrap());
     assert_eq!(destination["layout"], "flat_parts");
@@ -192,6 +192,28 @@ fn a_destination_without_a_path_keeps_control_and_data_in_the_project() {
     LocalDestinationContract.default_settings("orders", Some(&document), &mut written);
     assert_eq!(written, json!({"type": "local", "path": "data"}));
     assert!(!LocalDestinationContract.files_in_data_folders(&written));
+    assert!(LocalDestinationContract.publishes_data_folders());
+    std::fs::remove_dir_all(project).unwrap();
+}
+
+#[test]
+fn a_project_with_a_store_from_an_earlier_release_goes_on_with_it() {
+    let project = std::env::temp_dir().join(format!("clyote-local-old-{}", std::process::id()));
+    let document = project.join("pipelines/orders/pipeline.yaml");
+    std::fs::create_dir_all(document.parent().unwrap()).unwrap();
+    let root = clyote_core::home::Folders::of_process()
+        .local_root(&document)
+        .unwrap();
+    std::fs::create_dir_all(root.join("control/orders/objects")).unwrap();
+    let mut destination = json!({"type": "local", "format": "parquet"});
+    LocalDestinationContract.default_settings("orders", Some(&document), &mut destination);
+    assert_eq!(
+        destination["path"],
+        root.join("control/orders").to_str().unwrap()
+    );
+    destination["write_mode"] = json!("append");
+    destination["schema"] = json!({"type": "object", "properties": {"id": {"type": "integer"}}});
+    assert_eq!(codes(&destination), []);
     std::fs::remove_dir_all(project).unwrap();
 }
 

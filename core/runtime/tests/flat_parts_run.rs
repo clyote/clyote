@@ -27,6 +27,26 @@ use std::time::Duration;
 const PIPELINE: &str = "flat-parts-run";
 const PUBLISHED: &str = "base/data/flat-parts-run/items/";
 
+/// A published file's name in the `part-<number>` form, which these tests compare numbers and
+/// folders by; the start and the run a name carries are asserted on their own.
+fn by_number(path: &str) -> String {
+    let (folder, file) = path.rsplit_once('/').map_or(("", path), |(a, b)| (a, b));
+    let split = file
+        .rsplit_once('.')
+        .and_then(|(stem, extension)| Some((stem.rsplit_once('-')?, extension)));
+    match split {
+        Some(((start, number), extension))
+            if start.as_bytes().get(8) == Some(&b'T')
+                && start.as_bytes().get(15) == Some(&b'Z') =>
+        {
+            let number: u64 = number.parse().unwrap();
+            let slash = if folder.is_empty() { "" } else { "/" };
+            format!("{folder}{slash}part-{number:08}.{extension}")
+        }
+        _ => path.to_owned(),
+    }
+}
+
 /// One in-memory bucket: the control store and the data store are two handles on it.
 #[derive(Clone, Default)]
 struct Bucket {
@@ -56,8 +76,16 @@ impl Bucket {
         generation
     }
 
+    /// The object at `path`, which may be a published name in the form of [`by_number`].
     fn get(&self, path: &str) -> Option<VersionedObject> {
-        self.objects.lock().unwrap().0.get(path).cloned()
+        let objects = self.objects.lock().unwrap();
+        objects.0.get(path).cloned().or_else(|| {
+            objects
+                .0
+                .iter()
+                .find(|(name, _)| by_number(name) == path)
+                .map(|(_, object)| object.clone())
+        })
     }
 
     /// The store carries out the copies the client had cut, now: each creates its name only when
@@ -87,7 +115,7 @@ impl Bucket {
             .0
             .iter()
             .filter(|(path, _)| path.starts_with(prefix))
-            .map(|(path, object)| (path.clone(), object.bytes.clone()))
+            .map(|(path, object)| (by_number(path), object.bytes.clone()))
             .collect()
     }
 }
@@ -361,12 +389,14 @@ fn loaded_with_checkpoints(checkpoint: bool) -> clyote_core::ValidatedConfigurat
     ] {
         std::fs::write(dir.join(name), serde_json::to_vec(&value).unwrap()).unwrap();
     }
-    let loaded = fixture_pipeline::load(
+    let mut loaded = fixture_pipeline::load(
         &dir.join("source.json"),
         &dir.join("pipeline.json"),
         &dir.join("destination.json"),
     )
     .unwrap();
+    // These tests are about publication: the folder stays the pipeline's own id.
+    loaded.data_folder = None;
     std::fs::remove_dir_all(&dir).unwrap();
     loaded
 }
@@ -563,12 +593,14 @@ fn loaded_with(
     ] {
         std::fs::write(dir.join(name), serde_json::to_vec(&value).unwrap()).unwrap();
     }
-    let loaded = fixture_pipeline::load(
+    let mut loaded = fixture_pipeline::load(
         &dir.join("source.json"),
         &dir.join("pipeline.json"),
         &dir.join("destination.json"),
     )
     .unwrap();
+    // These tests are about publication: the folder stays the pipeline's own id.
+    loaded.data_folder = None;
     std::fs::remove_dir_all(&dir).unwrap();
     loaded
 }
@@ -885,6 +917,96 @@ fn run_checkpointed(
     )
     .unwrap()
     .0
+}
+
+/// A checkpoint publication that stops after its first file is finished after the run under the
+/// same start: the one the pointer held while the run was active is the one its record holds.
+#[test]
+fn a_checkpoint_publication_cut_after_one_copy_is_finished_with_one_name_per_row() {
+    const PUBLISHED_DAY: &str = "base/data/flat-parts-run/published-items/dt=2026-11-20/";
+
+    struct Cut {
+        bucket: Bucket,
+        read: usize,
+    }
+
+    impl HttpPort for Cut {
+        fn send(
+            &mut self,
+            _: &HttpRequest,
+            _: usize,
+            _: Duration,
+        ) -> Result<HttpResponse, ExecutionError> {
+            // The first window's file is copied; every later copy of the run is refused.
+            if self.read == 1 {
+                self.bucket.refuse_copies.store(true, Ordering::Relaxed);
+            }
+            self.read += 1;
+            let status = if self.read == 3 { 400 } else { 200 };
+            let body = json!({"items": [{
+                "id": self.read,
+                "updated_at": format!("2026-11-20T{:02}:15:00Z", self.read + 6)
+            }]});
+            Ok(HttpResponse {
+                status,
+                headers: BTreeMap::new(),
+                body: serde_json::to_vec(&body).unwrap(),
+            })
+        }
+    }
+
+    let loaded = loaded_with_checkpoints(true);
+    let bucket = Bucket::default();
+    let mut source = Cut {
+        bucket: bucket.clone(),
+        read: 0,
+    };
+    let data = bucket.clone();
+    let publisher =
+        clyote_runtime::flat_parts::checkpoint_publication(&loaded, "interrupted", move || {
+            Ok(data.clone())
+        });
+    let manifest = run_checkpointed(
+        &bucket,
+        &loaded,
+        "interrupted",
+        "2026-11-20T09:59:59Z",
+        &mut source,
+        publisher,
+    );
+    assert_eq!(manifest.status, TerminalStatus::Failed);
+
+    bucket.refuse_copies.store(false, Ordering::Relaxed);
+    // A failed run publishes nothing after it: the next one that succeeds, here with nothing new
+    // to read, finishes what was left.
+    let next = run(
+        &bucket,
+        &loaded,
+        "next",
+        30,
+        // One for each window up to the clock of this run.
+        vec![(200, json!({"items": []})); 3],
+    )
+    .unwrap();
+    publish(&bucket, &loaded, &next);
+
+    // The full names, not their numbers: one file per window, both of the run that wrote them.
+    let names = bucket
+        .objects
+        .lock()
+        .unwrap()
+        .0
+        .keys()
+        .filter(|path| path.starts_with("base/data/"))
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        [
+            format!("{PUBLISHED_DAY}20261120T095959Z-interrup-0000.parquet"),
+            format!("{PUBLISHED_DAY}20261120T095959Z-interrup-0001.parquet"),
+        ]
+    );
 }
 
 #[test]
@@ -1570,15 +1692,11 @@ mod events {
         manifest
     }
 
-    // Events that get no time are pending, and the run says so: a zero budget used to return
-    // without a word, so the result and the log showed nothing.
+    // Events follow the publication of the tables. With no time for either, the run says that
+    // the publication is pending: a zero budget used to return without a word.
     #[test]
-    fn events_that_get_no_time_are_reported_as_pending() {
-        let mut loaded = with_events(loaded_with(PIPELINE, "append", false, false, false));
-        let mut destination: Value = serde_json::from_slice(&loaded.destination_bytes).unwrap();
-        // No flat parts: only the events are left to publish.
-        destination.as_object_mut().unwrap().remove("layout");
-        loaded.destination_bytes = serde_json::to_vec(&destination).unwrap();
+    fn events_behind_a_publication_that_gets_no_time_wait_and_the_run_says_so() {
+        let loaded = with_events(loaded_with(PIPELINE, "append", false, false, false));
         let bucket = Bucket::default();
         let mut control = bucket.clone();
         let before = clyote_runtime::object::events_prepare_run(
@@ -1605,11 +1723,37 @@ mod events {
         );
         assert!(
             manifest.publication_warnings.iter().any(|warning| warning
-                .contains("Domain events publication pending (")
+                .contains("Flat parts publication pending (")
                 && warning.contains("deadline_exceeded")),
             "{:?}",
             manifest.publication_warnings
         );
+    }
+
+    // A Pipeline that never wrote `layout` got its events without any table, and keeps getting
+    // them when the tables cannot be written.
+    #[test]
+    fn a_pipeline_without_a_layout_announces_its_rows_when_the_tables_cannot_be_written() {
+        let mut loaded = with_events(loaded_with(PIPELINE, "append", false, false, false));
+        let mut destination: Value = serde_json::from_slice(&loaded.destination_bytes).unwrap();
+        destination.as_object_mut().unwrap().remove("layout");
+        loaded.destination_bytes = serde_json::to_vec(&destination).unwrap();
+        let bucket = Bucket::default();
+        bucket.refuse_copies.store(true, Ordering::Relaxed);
+        let mut published = Published::default();
+        let manifest = run_and_publish(
+            &bucket,
+            &loaded,
+            "run-1",
+            0,
+            json!([{"id": 1}]),
+            &mut published,
+        );
+        assert!(
+            !manifest.publication_warnings.is_empty(),
+            "the publication of the tables is reported as pending"
+        );
+        assert!(!published.keys.is_empty());
     }
 
     // The rule this pins: events announce committed rows. An overwrite stream's raw prefix holds

@@ -12,6 +12,7 @@ mod client;
 pub mod flat_parts;
 mod store;
 mod unreadable_etag;
+pub mod xml;
 
 pub use client::{ListingFailure, ReadDenied, StorageClient};
 pub use store::{

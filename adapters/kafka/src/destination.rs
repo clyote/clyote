@@ -761,6 +761,7 @@ fn run_without_control(
         run_progress: None,
         idle: None,
         publication_warnings: Vec::new(),
+        table_folders: Default::default(),
         partition_retries: BTreeMap::new(),
         repair_stop: None,
     };

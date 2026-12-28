@@ -121,7 +121,9 @@ impl Bundle {
         let path = format!("path={}", bundle.dir.join("data").display());
         let secret = format!("password=env:{PASSWORD}");
         let values = server.source_values();
-        let mut args = vec!["create", "pipeline", "shop", "--yes", "--source", kind];
+        let mut args = vec![
+            "create", "pipeline", "--dir", ".", "shop", "--yes", "--source", kind,
+        ];
         for value in &values {
             args.extend(["--source-value", value]);
         }

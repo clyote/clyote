@@ -107,6 +107,7 @@ pub(super) fn idle_manifest(
             ..super::IdleRun::default()
         }),
         publication_warnings: Vec::new(),
+        table_folders: Default::default(),
         partition_retries: Default::default(),
         repair_stop: None,
         step_failure: None,

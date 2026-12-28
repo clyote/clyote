@@ -487,7 +487,8 @@ fn readable(bundle: &Bundle, table: &str) {
     std::fs::write(&file, text).expect("write");
 }
 
-/// The part files directly in the folder `relative` of the bundle.
+/// The data files directly in the folder `relative` of the bundle, by their number alone: the
+/// start and the id of the run that a name carries differ from one run of the test to the next.
 fn parts(bundle: &Bundle, relative: &str) -> Vec<String> {
     let mut names = std::fs::read_dir(bundle.dir.join(relative))
         .into_iter()
@@ -499,7 +500,14 @@ fn parts(bundle: &Bundle, relative: &str) -> Vec<String> {
                 .to_string_lossy()
                 .into_owned()
         })
-        .filter(|name| name.starts_with("part-"))
+        .filter_map(|name| {
+            let (stem, extension) = name.rsplit_once('.')?;
+            let (_, number) = stem.rsplit_once('-')?;
+            Some(format!(
+                "part-{:08}.{extension}",
+                number.parse::<u64>().ok()?
+            ))
+        })
         .collect::<Vec<_>>();
     names.sort();
     names
@@ -512,21 +520,148 @@ fn the_table_of_a_stage_is_published_beside_the_tables_of_its_pipeline() {
     let (code, result, stderr) = bundle.run("key-1", &[]);
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert_eq!(
-        parts(&bundle, "data/items/items"),
+        parts(&bundle, "data/raw/items-api/items"),
         ["part-00000000.parquet"]
     );
     assert_eq!(
-        parts(&bundle, "data/items/species"),
+        parts(&bundle, "data/transformed/items-api/species"),
         ["part-00000000.parquet"],
         "{stderr}"
     );
     assert!(
-        stderr.contains("data/items/species/: files added 1"),
+        stderr.contains("data/transformed/items-api/species/"),
         "{stderr}"
     );
     assert!(
         !bundle.dir.join("data/species-stage--species").exists(),
         "{stderr}"
+    );
+}
+
+/// What the Cloud Storage emulator at `endpoint` answers to one JSON request.
+fn gcs_answer(endpoint: &str, method: &str, target: &str, body: &str) -> Value {
+    use std::io::{Read as _, Write as _};
+    let authority = endpoint.trim_start_matches("http://").trim_end_matches('/');
+    let mut socket = std::net::TcpStream::connect(authority).expect("connect floci-gcp");
+    socket
+        .set_read_timeout(Some(std::time::Duration::from_secs(30)))
+        .unwrap();
+    // HTTP/1.0, so that the answer is not sent in chunks.
+    write!(
+        socket,
+        "{method} {target} HTTP/1.0\r\nHost: {authority}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut answer = String::new();
+    socket.read_to_string(&mut answer).unwrap();
+    let (head, body) = answer.split_once("\r\n\r\n").expect("an answer");
+    assert!(head.contains(" 200"), "{answer}");
+    serde_json::from_str(body).expect("JSON")
+}
+
+/// One bucket, three folders: the `path` of each destination is where its tables lie, as written,
+/// and each stage reads what the step before it committed.
+#[test]
+#[ignore = "needs the floci-gcp emulator"]
+fn a_bucket_holds_the_streams_and_each_stage_under_paths_of_their_own() {
+    if std::env::var_os("CLYOTE_TEST_FLOCI_GCP").is_none() {
+        return;
+    }
+    let endpoint = std::env::var("CLYOTE_FLOCI_GCP_ENDPOINT")
+        .unwrap_or_else(|_| "http://127.0.0.1:4588".to_owned());
+    let bundle = Bundle::new("paths", "SELECT id, name FROM items", "string", "");
+    let bucket = format!("stage-paths-{}", std::process::id());
+    let created = gcs_answer(
+        &endpoint,
+        "POST",
+        "/storage/v1/b?project=test",
+        &json!({"name": bucket}).to_string(),
+    );
+    assert_eq!(created["name"], bucket.as_str(), "{created}");
+    let destination = |indent: &str, path: &str| {
+        [
+            "destination:".to_owned(),
+            "  manifest: gcs".to_owned(),
+            "  config:".to_owned(),
+            format!("    bucket: {bucket}"),
+            format!("    path: {path}"),
+            "    format: parquet".to_owned(),
+        ]
+        .map(|line| format!("{indent}{line}\n"))
+        .concat()
+    };
+    let file = bundle.dir.join("pipelines/items/pipeline.yaml");
+    let text = std::fs::read_to_string(&file).expect("the Pipeline");
+    let local = format!(
+        "destination:\n  manifest: local\n  config:\n    path: {}\n    format: parquet\n",
+        bundle.dir.join("data").display()
+    );
+    assert!(text.contains(&local), "{text}");
+    let text = text
+        .replace(&local, &destination("", "first/shop"))
+        .replace(
+            "  species-stage:\n",
+            &format!("  species-stage:\n{}", destination("    ", "second/shop")),
+        )
+        .replace(
+            "  species-notes:\n    input:",
+            &format!(
+                "  species-notes:\n{}    input:",
+                destination("    ", "third/shop")
+            ),
+        );
+    std::fs::write(&file, text).expect("write");
+
+    let output = bundle
+        .command(&[
+            "run",
+            "--json",
+            "--idempotency-key",
+            "key-1",
+            "--with-enrich",
+            "--pipeline",
+            "pipelines/items/pipeline.yaml",
+        ])
+        .env("CLYOTE_GCS_LOOPBACK_ENDPOINT", &endpoint)
+        .output()
+        .expect("the binary starts");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stdout} {stderr}");
+
+    let listed = gcs_answer(
+        &endpoint,
+        "GET",
+        &format!("/storage/v1/b/{bucket}/o?maxResults=1000"),
+        "",
+    );
+    let keys = listed["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|object| object["name"].as_str())
+        .collect::<Vec<_>>();
+    for table in [
+        "first/shop/items/",
+        "second/shop/species/",
+        "third/shop/species_notes/",
+    ] {
+        assert!(
+            keys.iter()
+                .any(|key| key.starts_with(table) && key.ends_with(".parquet")),
+            "{table}: {keys:?}"
+        );
+        assert!(
+            stderr.contains(&format!("{bucket}/{table}")),
+            "{table}: {stderr}"
+        );
+    }
+    assert!(!keys.iter().any(|key| key.starts_with("data/")), "{keys:?}");
+    assert!(
+        keys.iter()
+            .any(|key| key.starts_with("_clyote/owners/second/shop/")),
+        "{keys:?}"
     );
 }
 
@@ -537,17 +672,22 @@ fn a_stage_table_named_as_a_stream_is_published_in_the_folder_of_its_stage() {
     let (code, result, stderr) = bundle.run("key-1", &[]);
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert_eq!(
-        parts(&bundle, "data/items/items"),
+        parts(&bundle, "data/raw/items-api/items"),
         ["part-00000000.parquet"],
         "{stderr}"
     );
     assert_eq!(
-        parts(&bundle, "data/items/species-stage/items"),
+        parts(&bundle, "data/transformed/items-api/species-stage/items"),
         ["part-00000000.parquet"],
         "{stderr}"
     );
     // The stream's folder holds no folder of the stage.
-    assert!(!bundle.dir.join("data/items/items/species-stage").exists());
+    assert!(
+        !bundle
+            .dir
+            .join("data/raw/items-api/items/species-stage")
+            .exists()
+    );
     assert!(!bundle.dir.join("data/species-stage--items").exists());
 }
 
@@ -888,6 +1028,46 @@ fn a_sample_is_asked_like_loaded_rows() {
         "{stderr}"
     );
     assert_eq!(bundle.source.seen().len(), 1, "a question reads no source");
+}
+
+/// A sample of a Pipeline whose destination is a bucket keeps its rows in the sample area, so
+/// `query --sample` and `export --sample` answer over them with no store to reach.
+#[test]
+fn a_sample_of_a_bucket_pipeline_is_asked_like_loaded_rows() {
+    for (name, destination) in [
+        (
+            "sample-gcs",
+            "manifest: gcs\n  config:\n    bucket: clyote-sample-test\n    format: parquet\n",
+        ),
+        (
+            "sample-s3",
+            "manifest: s3\n  config:\n    bucket: clyote-sample-test\n    region: us-east-1\n    format: parquet\n",
+        ),
+    ] {
+        let bundle = Bundle::new(name, "SELECT id, name FROM items", "string", "");
+        let file = bundle.dir.join("pipelines/items/pipeline.yaml");
+        let text = std::fs::read_to_string(&file).expect("the Pipeline");
+        let local = format!(
+            "manifest: local\n  config:\n    path: {}\n    format: parquet\n",
+            bundle.dir.join("data").display()
+        );
+        assert!(text.contains(&local), "{text}");
+        std::fs::write(&file, text.replace(&local, destination)).expect("write");
+
+        let (code, result, stderr) = sample(&bundle, &[]);
+        assert_eq!(code, Some(0), "{name}: {result} {stderr}");
+
+        let pipeline = "pipelines/items/pipeline.yaml";
+        let ids = "SELECT id FROM species ORDER BY id";
+        let (code, stdout, stderr) = bundle.typed(&["query", pipeline, ids, "--sample"]);
+        assert_eq!(code, Some(0), "{name}: {stdout} {stderr}");
+        let answer: Value = serde_json::from_str(stdout.trim()).expect("one object");
+        assert_eq!(answer["records"], json!([{"id": 1}, {"id": 2}]), "{answer}");
+
+        let (code, stdout, stderr) = bundle.typed(&["export", pipeline, "--sample", "--jsonl"]);
+        assert_eq!(code, Some(0), "{name}: {stdout} {stderr}");
+        assert_eq!(stdout.lines().count(), 2, "{name}: {stdout}");
+    }
 }
 
 /// A source with no Pipeline is asked over its sample, from the folder it was sampled in.

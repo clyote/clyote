@@ -33,7 +33,8 @@ pub(super) fn settle(name: &PipelineName, args: &mut RunArgs) -> Result<(), Exit
     let places = if by_option {
         Places::local()
     } else if args.all {
-        Places::of_values(&[], json)?
+        // Every Pipeline of one place, never of two.
+        Places::of_values(&[], json)?.one()
     } else {
         Places::of_values(&name.values(), json)?
     };
@@ -45,12 +46,23 @@ pub(super) fn settle(name: &PipelineName, args: &mut RunArgs) -> Result<(), Exit
         name.values()
     };
     if args.all && values.is_empty() {
-        return Err(said("`--all`: there is no pipeline to run.", json));
+        return Err(said(
+            &format!("`--all`: there is no pipeline to run in {}.", every_place()),
+            json,
+        ));
+    }
+    // Silent under `--quiet`, as the events of that level are.
+    if args.all && !by_option && !json && clyote_runtime::log::enabled("WARNING") {
+        eprintln!(
+            "Every pipeline of {}: {}.",
+            every_place(),
+            values.join(", ")
+        );
     }
     if values.is_empty() {
         name.select_into(&mut args.pipeline, json)?;
         // The refusal that follows says which there are.
-        if !json && args.pipeline.is_none() && places.pipelines().len() > 1 {
+        if !json && args.pipeline.is_none() && places.one().pipelines().len() > 1 {
             eprintln!("`{CLI} run --all` runs every one.");
         }
     } else {
@@ -84,6 +96,33 @@ pub(super) fn settle(name: &PipelineName, args: &mut RunArgs) -> Result<(), Exit
         say_other_kind(path, "run", json);
     }
     Ok(())
+}
+
+/// The place whose Pipelines `--all` runs, as a person reads it.
+fn every_place() -> String {
+    if clyote_runtime::config_location::is_set() {
+        return "the config location".to_owned();
+    }
+    // With what 0.1.3 wrote at its top, the folder of one's own looks like a project.
+    let project = pipeline_arg::project_root().filter(|project| {
+        let absolute = std::path::absolute(super::project_dir::here()).unwrap_or_default();
+        !(super::project_dir::is_own(project)
+            || super::project_dir::is_own(&super::project_dir::home_place(absolute)))
+    });
+    match project {
+        Some(project) => {
+            let project = if project.as_os_str().is_empty() {
+                std::env::current_dir().unwrap_or(project)
+            } else {
+                project
+            };
+            format!("the project {}", super::project_dir::shown(&project))
+        }
+        None => format!(
+            "{} (no project here)",
+            super::project_dir::shown(&pipeline_arg::config_root())
+        ),
+    }
 }
 
 /// Turns `--stage` into the part it names.
@@ -169,7 +208,12 @@ fn several(chosen: &[Chosen], args: &RunArgs) -> ExitCode {
                 chosen.len()
             );
         }
-        let code = wait(one_pipeline(&exe, &options, one));
+        let mut command = one_pipeline(&exe, &options, one);
+        // `--yes` goes with `--all` alone, so a child gets it as nobody to ask.
+        if std::env::args_os().any(|word| word == "--yes") {
+            command.stdin(std::process::Stdio::null());
+        }
+        let code = wait(command);
         if code != EXIT_SUCCESS {
             not_run(Some(&one.name), &chosen[index + 1..], json);
             return ExitCode::from(code);

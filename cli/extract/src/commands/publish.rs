@@ -49,7 +49,7 @@ struct ConfigArgs {
     #[arg(long, value_name = "LOCATION")]
     to: Option<String>,
     /// The project: the directory that holds `manifests/` and `pipelines/`.
-    #[arg(long, default_value = ".")]
+    #[arg(long, default_value = ".", value_parser = crate::commands::project_dir::dir_parser())]
     dir: PathBuf,
     /// Make an older version the current one again, without reading the project.
     #[arg(long, value_name = "N", conflicts_with = "dir")]

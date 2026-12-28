@@ -75,6 +75,7 @@ const COMMAND: &str = "ops clean";
 const RETENTION_DAYS: u32 = 30;
 
 pub(crate) fn clean(args: CleanArgs, globals: &Globals<'_>) -> ExitCode {
+    clyote_runtime::pipeline_arg::say_project_above();
     let mut pipeline = args.pipeline.clone();
     let pipeline = match args
         .name

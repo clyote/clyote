@@ -652,6 +652,9 @@ pub fn run_result_value_with(
     if !manifest.publication_warnings.is_empty() {
         result["publication_warnings"] = serde_json::json!(manifest.publication_warnings);
     }
+    if !manifest.table_folders.is_empty() {
+        result["table_folders"] = serde_json::json!(manifest.table_folders);
+    }
     // Published at checkpoints, so visible whatever the run's status.
     if !manifest.checkpoint_outputs.is_empty() {
         result["checkpoint_outputs"] = manifest.checkpoint_outputs.iter().map(object).collect();
@@ -706,22 +709,37 @@ fn names_no_file(line: &str) -> bool {
             .is_some_and(|(_, path)| !std::path::Path::new(path).exists())
 }
 
+/// Whether `folder` holds the folder of a table: its landed files are not one.
+pub(crate) fn holds_tables(folder: &std::path::Path) -> bool {
+    std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .any(|path| path.is_dir() && !path.ends_with("_files"))
+}
+
 /// The line that says where the rows of a run are, for a destination whose store is at `place`:
-/// the `data/` folder beside that store when a `local` destination without a `path` published one
-/// for `pipeline_id`, else the store. The tables of a stage are under ids with `--`; without a
-/// folder of that name, the line names `data/` as a whole.
+/// the `data/` folder beside that store when a `local` destination without a `path` published
+/// there, else the store. A folder named as `pipeline_id` is named; tables in the folder of their
+/// source are under `data/` as a whole.
 fn stored_in(place: &str, pipeline_id: &str) -> String {
     let published = std::path::Path::new(place)
         .parent()
         .filter(|control| control.ends_with("control"))
         .and_then(std::path::Path::parent)
+        // The store lies in the hidden area of the root, or at the root itself as an earlier
+        // release put it.
+        .map(|above| match above.parent() {
+            Some(root) if above.ends_with(clyote_core::commit::hidden_area::HIDDEN_AREA) => root,
+            _ => above,
+        })
         .map(|root| root.join("data"))
         .and_then(|data| {
             let own = data.join(pipeline_id);
-            if own.is_dir() {
+            if holds_tables(&own) {
                 Some(own)
             } else {
-                (pipeline_id.contains("--") && data.is_dir()).then_some(data)
+                data.is_dir().then_some(data)
             }
         });
     match published {

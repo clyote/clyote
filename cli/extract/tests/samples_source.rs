@@ -447,3 +447,214 @@ fn a_password_in_an_address_is_printed_by_no_command() {
         assert!(!text.contains("hunter2"), "{arguments:?}: {text}");
     }
 }
+
+// What a person types first, in a folder with no project.
+
+/// The command line `arguments` in the empty folder of `world`, with `sources` as the registry:
+/// the exit code and both outputs.
+fn typed(world: &World, sources: &str, arguments: &[&str]) -> (Option<i32>, String) {
+    let mut command = world.command(arguments);
+    command.env("CLYOTE_SOURCES_URL", sources);
+    let output = command.output().expect("clyote starts");
+    (output.status.code(), said(&output))
+}
+
+#[test]
+fn a_source_typed_where_a_pipeline_goes_is_answered_with_its_commands() {
+    let world = World::new();
+    let registry = publishes("https://api.example.com/v1/");
+    let url = registry.url();
+    for arguments in [&["run", "items"][..], &["run", "items", "--sample"]] {
+        let (code, text) = typed(&world, &url, arguments);
+        assert_eq!(code, Some(64), "{arguments:?}: {text}");
+        for part in [
+            "no pipeline named `items`",
+            "`items` is a source.",
+            "clyote run --source items --sample\n",
+            "clyote create pipeline items --source items --destination local\n",
+            "clyote run items",
+        ] {
+            assert!(text.contains(part), "{arguments:?}: {part}: {text}");
+        }
+    }
+
+    let (code, text) = typed(&world, &url, &["run", "--source", "items"]);
+    assert_eq!(code, Some(2), "{text}");
+    assert_eq!(
+        text.matches("CLY-SOURCE-NEEDS-PIPELINE").count(),
+        1,
+        "{text}"
+    );
+    assert_eq!(text.matches("create pipeline").count(), 1, "{text}");
+    assert!(
+        text.contains("clyote run --source items --sample\n"),
+        "{text}"
+    );
+
+    let (code, text) = typed(&world, &url, &["sample"]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("CLY-CLI-PIPELINE-REQUIRED"), "{text}");
+    assert!(text.contains("clyote sample --source pokeapi"), "{text}");
+    assert!(text.contains("clyote list manifests"), "{text}");
+
+    let (code, text) = typed(&world, &url, &["manifest", "items"]);
+    assert_eq!(code, Some(64), "{text}");
+    assert!(text.contains("`items` is a source."), "{text}");
+    assert!(text.contains("clyote show manifest items\n"), "{text}");
+
+    let (code, text) = typed(&world, registry::url(), &["pokeapi", "--sample"]);
+    assert_eq!(code, Some(64), "{text}");
+    assert!(text.contains("unrecognized subcommand 'pokeapi'"), "{text}");
+    assert!(text.contains("`pokeapi` is a source."), "{text}");
+    assert!(
+        text.contains("clyote run --source pokeapi --sample"),
+        "{text}"
+    );
+
+    let (code, text) = typed(&world, &url, &["list", "sources"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("items"), "{text}");
+
+    let (code, text) = typed(&world, &url, &["query", "items"]);
+    assert_eq!(code, Some(64), "{text}");
+    assert!(text.contains("`items` is a source."), "{text}");
+
+    assert!(world.files().is_empty(), "a refusal writes nothing");
+    assert!(!world.0.join("own/samples").exists());
+}
+
+#[test]
+fn with_no_registry_a_name_is_not_claimed_to_be_a_source() {
+    let world = World::new();
+    let (code, text) = typed(&world, &registry::unreachable(), &["run", "items"]);
+    assert_eq!(code, Some(64), "{text}");
+    assert!(text.contains("If `items` is a source:"), "{text}");
+    assert!(!text.contains("`items` is a source."), "{text}");
+}
+
+/// The commands of `world` where the user's own folder is `~/.clyote`, with `sources` as the
+/// registry.
+fn at_home(world: &World, sources: &str, arguments: &[&str]) -> Command {
+    let mut command = world.command(arguments);
+    command
+        .env_remove("CLYOTE_OWN_FOLDER")
+        .env("CLYOTE_SOURCES_URL", sources);
+    command
+}
+
+#[test]
+fn create_outside_a_project_writes_in_ones_own_folder_and_run_works_from_there() {
+    let world = World::new();
+    let api = Api::start(&world.0);
+    let registry = publishes(&api.base());
+    let url = registry.url();
+    let create = [
+        "create",
+        "pipeline",
+        "orders",
+        "--source",
+        "items",
+        "--destination",
+        "local",
+        "--yes",
+    ];
+    let text = said(&done(at_home(&world, &url, &create)));
+    assert!(
+        text.starts_with(
+            "Created in ~/.clyote (no project here). For a project in this folder, add --dir ."
+        ),
+        "{text}"
+    );
+    assert!(world.files().is_empty(), "{:?}", world.files().keys());
+    let own = world.0.join("home/.clyote");
+    assert!(own.join("config/pipelines/orders/pipeline.yaml").is_file());
+    for file in ["README.md", ".gitignore", ".gitattributes"] {
+        assert!(!own.join("config").join(file).exists(), "{file}");
+        assert!(!own.join(file).exists(), "{file}");
+    }
+
+    let mut run = at_home(&world, &url, &["run", "orders"]);
+    run.env("CLYOTE_TEST_CA_CERT", &api.certificate);
+    done(run);
+    let text = said(&done(at_home(&world, &url, &["list", "pipelines"])));
+    assert!(text.contains("orders"), "{text}");
+    assert!(world.files().is_empty(), "{:?}", world.files().keys());
+    assert!(own.join("_clyote/control/orders/objects").is_dir());
+    assert!(own.join("data/raw/items").is_dir());
+
+    // 0.1.3 with `--dir ~/.clyote` wrote at the top of the folder: that Pipeline is still found,
+    // by name and in the list, and a new one does not take its name.
+    for entry in std::fs::read_dir(own.join("config")).unwrap() {
+        let entry = entry.unwrap();
+        std::fs::rename(entry.path(), own.join(entry.file_name())).unwrap();
+    }
+    // As an upgrade finds it: the state knows the Pipeline where it is, so this one starts anew.
+    std::fs::remove_dir_all(own.join("_clyote")).unwrap();
+    std::fs::remove_dir_all(own.join("data")).unwrap();
+    let text = said(&done(at_home(&world, &url, &["list", "pipelines"])));
+    assert!(text.contains("orders"), "{text}");
+    let mut run = at_home(&world, &url, &["run", "orders"]);
+    run.env("CLYOTE_TEST_CA_CERT", &api.certificate);
+    done(run);
+    let text = refused(at_home(&world, &url, &create), 2, "already exists");
+    assert!(!own.join("config/pipelines/orders").exists(), "{text}");
+
+    // `--dir .` makes the project here, and from then on this folder is the one written.
+    let create = [
+        "create",
+        "pipeline",
+        "here",
+        "--source",
+        "items",
+        "--destination",
+        "local",
+        "--dir",
+        ".",
+        "--yes",
+    ];
+    done(at_home(&world, &url, &create));
+    assert!(world.here().join("pipelines/here/pipeline.yaml").is_file());
+    let text = said(&done(at_home(&world, &url, &["list", "pipelines"])));
+    // The first column names the Pipeline; `orders` is also the stream of this one.
+    assert!(
+        text.contains("here") && !text.lines().any(|line| line.starts_with("orders")),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_pipeline_with_no_destination_is_sampled_and_says_how_to_load_it() {
+    let world = World::new();
+    let api = Api::start(&world.0);
+    let registry = publishes(&api.base());
+    let url = registry.url();
+    let create = [
+        "create",
+        "pipeline",
+        "orders",
+        "--source",
+        "items",
+        "--destination",
+        "none",
+        "--yes",
+    ];
+    let text = said(&done(at_home(&world, &url, &create)));
+    let (_, load) = text
+        .split_once("To load it, give it a destination:")
+        .expect("the way to a destination is said");
+    let load = load
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("clyote "))
+        .expect("a command to copy");
+
+    let mut sample = at_home(&world, &url, &["run", "orders", "--sample"]);
+    sample.env("CLYOTE_TEST_CA_CERT", &api.certificate);
+    done(sample);
+
+    // The command as printed gives it a destination, from the same folder.
+    let words: Vec<&str> = load.split_whitespace().collect();
+    done(at_home(&world, &url, &words));
+    let mut run = at_home(&world, &url, &["run", "orders"]);
+    run.env("CLYOTE_TEST_CA_CERT", &api.certificate);
+    done(run);
+}

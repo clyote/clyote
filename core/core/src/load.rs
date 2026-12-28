@@ -632,6 +632,9 @@ pub struct ValidatedConfiguration {
     /// when the run publishes under its own raw path, as every other run does and as a stage whose
     /// `output.raw_path` is written does.
     pub table_home: Option<crate::raw_names::StageHome>,
+    /// The folder below `data/` the Pipeline's document gives its tables (see
+    /// [`crate::raw_names::data_folder_of`]). `None` for a load of no Pipeline document.
+    pub data_folder: Option<String>,
     /// How many files the run may write to the destination at once, for the sink it opens there.
     /// Every load sets 1, which writes them in turn, as a run without `parallel` does;
     /// `clyote run` raises it to the Pipeline's `parallel.extract` or to `--parallel` before the
@@ -1032,7 +1035,8 @@ fn load_resolved_documents(
             .is_some_and(|found| found.contract.files_in_data_folders(&destination));
         file_landing::attach_file_landing(
             &mut plan,
-            &crate::raw_names::raw_path_of(&destination, &pipeline_id),
+            &destinations::tables_path(&destination)
+                .unwrap_or_else(|| crate::raw_names::raw_path_of(&destination, &pipeline_id)),
             in_data_folders,
             &pipeline,
             file_selections,

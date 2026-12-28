@@ -68,12 +68,29 @@ fn started(scratch: &Scratch) -> Writing {
 fn finished(scratch: &Scratch, rows: u64) -> PathBuf {
     let writing = started(scratch);
     let folder = writing.folder().to_path_buf();
+    fs::create_dir_all(folder.join("data")).unwrap();
     writing.finish(record(rows)).unwrap();
     folder
 }
 
 fn in_use(scratch: &Scratch) -> Option<Found> {
     current(&scratch.place(), &scratch.key()).unwrap()
+}
+
+#[test]
+fn a_sample_of_an_earlier_release_is_still_read() {
+    let scratch = Scratch::new();
+    let writing = started(&scratch);
+    let folder = writing.folder().to_path_buf();
+    // It kept its rows and its records in `store/`, which its Pipeline names.
+    fs::create_dir_all(folder.join("store")).unwrap();
+    let bytes = serde_json::to_vec(&document(&folder.join("store"))).unwrap();
+    fs::remove_file(folder.join(DOCUMENTS)).unwrap();
+    writing
+        .write_documents(&scratch.pipeline(), &bytes, &[])
+        .unwrap();
+    writing.finish(record(1)).unwrap();
+    assert!(open(&folder, Some(&scratch.pipeline())).is_ok());
 }
 
 #[test]
@@ -91,7 +108,7 @@ fn a_finished_sample_is_the_one_in_use_and_holds_its_document() {
     let opened = open(&folder, Some(&scratch.pipeline())).unwrap();
     assert_eq!(opened.record.as_ref().unwrap().streams[0].rows, 3);
     let held = clyote_core::read_document_value(&scratch.pipeline(), "pipeline").unwrap();
-    assert_eq!(held, document(&folder.join(STORE)));
+    assert_eq!(held, document(&folder));
     drop(opened);
     // The document was held in memory only.
     assert!(!scratch.pipeline().exists());
@@ -203,7 +220,8 @@ fn folders_are_for_their_owner_alone() {
     let scratch = Scratch::new();
     let writing = started(&scratch);
     let folder = writing.folder().to_path_buf();
-    let rows = writing.store().join("orders.parquet");
+    let rows = writing.store().join("data/orders.parquet");
+    fs::create_dir_all(rows.parent().unwrap()).unwrap();
     fs::write(&rows, b"rows").unwrap();
     set_mode(&rows, 0o644).unwrap();
     writing.finish(record(1)).unwrap();
@@ -212,7 +230,7 @@ fn folders_are_for_their_owner_alone() {
         key_folder,
         &scratch.place().root,
         &folder,
-        &folder.join(STORE),
+        &folder.join("data"),
     ] {
         assert_eq!(mode(path), 0o700, "{}", path.display());
     }
@@ -222,7 +240,7 @@ fn folders_are_for_their_owner_alone() {
         folder.join(LOCK),
         folder.join(DOCUMENTS),
         folder.join(RECORD),
-        folder.join(STORE).join("orders.parquet"),
+        folder.join("data").join("orders.parquet"),
     ] {
         assert_eq!(mode(&path), 0o600, "{}", path.display());
     }
@@ -256,7 +274,7 @@ fn a_link_at_each_level_is_refused() {
         folder.join(RECORD),
         folder.join(DOCUMENTS),
         folder.join(LOCK),
-        folder.join(STORE),
+        folder.join("data"),
     ];
     let elsewhere = scratch.0.join("elsewhere");
     for level in levels {

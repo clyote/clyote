@@ -11,9 +11,9 @@
 //! The data namespace of this destination is the directory, so the run's control state and its
 //! objects share one store, as a Cloud Storage destination keeps both in its bucket.
 //!
-//! `path` may be left out. The store is then `control/<pipeline id>` of the Pipeline's root
-//! ([`Folders::local_root`]) and, unless `layout: staging` says otherwise, each committed table is
-//! also written as files to `data/<pipeline id>/<table>/` of that root ([`crate::LocalPublished`]).
+//! `path` may be left out. The store is then `_clyote/control/<pipeline id>` of the Pipeline's root
+//! ([`Folders::local_root`]), and each committed table is
+//! also written as files to `data/raw/<source>/<table>/` of that root ([`crate::LocalPublished`]).
 //!
 //! When that root is not the project of the document (`CLYOTE_CONFIG_DIR`, or a document in no
 //! `pipelines/` folder), documents of other folders reach the same store. The first run keeps the
@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use clyote_core::Diagnostic;
+use clyote_core::commit::hidden_area::HIDDEN_AREA;
 use clyote_core::destinations::{
     ControlAccess, ControlHandle, ControlOpenError, ControlRequest, DestinationContract,
     DestinationFlags, DestinationOperation, DestinationRegistration, LoadedDestination,
@@ -42,8 +43,33 @@ const PATH_FIELD: &str = "path";
 /// The folder `data/` and `control/` lie in, set for a destination without a `path`
 /// ([`LocalDestinationContract::default_settings`]). No document writes it.
 pub const DATA_ROOT_FIELD: &str = "data_root";
-/// The folder of the root that holds the store of each Pipeline without a `path`.
+/// The folder of the root's hidden area that holds the store of each Pipeline without a `path`;
+/// an earlier release put it at the root itself.
 const CONTROL_DIRECTORY: &str = "control";
+
+/// The store of the Pipeline `pipeline_id` below `root`: in the hidden area, else where an earlier
+/// release put it when only that one is there.
+fn control_directory(root: &Path, pipeline_id: &str) -> std::path::PathBuf {
+    let name = clyote_core::raw_names::folder_name(pipeline_id);
+    let flat = root.join(CONTROL_DIRECTORY).join(&name);
+    let hidden = root.join(HIDDEN_AREA).join(CONTROL_DIRECTORY).join(name);
+    if !flat.join("objects").is_dir() {
+        hidden
+    } else if hidden.join("objects").is_dir() {
+        crate::say_both(&hidden, &flat);
+        hidden
+    } else {
+        flat
+    }
+}
+
+/// Whether `path` is a store's folder below `root`, in either place.
+fn holds_store_of(root: &Path, path: &Path) -> bool {
+    path.parent().is_some_and(|parent| {
+        parent == root.join(CONTROL_DIRECTORY)
+            || parent == root.join(HIDDEN_AREA).join(CONTROL_DIRECTORY)
+    })
+}
 /// The folder of the Pipeline file, set beside [`DATA_ROOT_FIELD`]. No document writes it.
 const DOCUMENT_FOLDER_FIELD: &str = "document_folder";
 /// Set beside them when documents of other folders reach the same root. No document writes it.
@@ -168,6 +194,14 @@ impl DestinationContract for LocalDestinationContract {
         true
     }
 
+    fn path_is_namespace(&self) -> bool {
+        true
+    }
+
+    fn publishes_data_folders(&self) -> bool {
+        true
+    }
+
     /// The directory the destination names holds the control records beside the objects. A
     /// directory that does not exist has no run in it, and nothing is created unless the caller
     /// asked to create on write.
@@ -230,12 +264,12 @@ impl DestinationContract for LocalDestinationContract {
         properties[PATH_FIELD] = json!({
             "type": "string", "minLength": 2, "maxLength": clyote_core::destinations::MAX_DIRECTORY_PATH_BYTES,
             "description": format!(
-                "Absolute path of the directory that holds the control state and the committed objects, and, with layout: flat_parts, the tables under data/. Created at the first run. A local file system on one machine; not a network mount. A Pipeline that leaves it out keeps the control state in control/<pipeline id> and the tables in data/<pipeline id>/<table>/ of its project (the folder above pipelines/), or of ~/{HOME_DIRECTORY}."
+                "Absolute path of the directory that holds the control state and the committed objects under {HIDDEN_AREA}/, and the tables under data/. Created at the first run. A local file system on one machine; not a network mount. A Pipeline that leaves it out keeps the control state in {HIDDEN_AREA}/control/<pipeline id> and the tables in data/raw/<source>/<table>/ of its project (the folder above pipelines/), or of ~/{HOME_DIRECTORY}."
             )
         });
         properties[LAYOUT_FIELD] = json!({
             "type": "string", "enum": [STAGING_LAYOUT, FLAT_PARTS_LAYOUT],
-            "description": "flat_parts: after each commit, the committed rows are also written as files to data/<pipeline id>/<table>/, which any tool can read; the default when path is left out. staging: only the destination's own store; the default when path is written."
+            "description": "Leave it out. After each commit the committed rows are also written as files to data/raw/<source>/<table>/, which any tool can read; flat_parts says the same, and staging, the value of an earlier release, is read and no longer changes anything."
         });
         // Left out, `path` is derived from the Pipeline's place.
         if let Some(required) = spec["connection_specification"]["required"].as_array_mut() {
@@ -254,14 +288,14 @@ impl DestinationContract for LocalDestinationContract {
                 OBJECT_FIELDS
                     .iter()
                     .copied()
-                    .filter(|field| !NOT_LOCAL.contains(field))
+                    .filter(|field| !NOT_LOCAL.contains(field) && *field != PATH_FIELD)
                     .chain([PATH_FIELD, LAYOUT_FIELD])
                     .collect()
             })
             .as_slice()
     }
 
-    /// Without a `path`, the store is `control/<pipeline id>` of the root of the Pipeline file
+    /// Without a `path`, the store is `_clyote/control/<pipeline id>` of the root of the Pipeline file
     /// `document`, and the root is kept as [`DATA_ROOT_FIELD`]. Without a root nothing is given,
     /// and `path` is required.
     fn default_settings(
@@ -283,9 +317,7 @@ impl DestinationContract for LocalDestinationContract {
             return;
         };
         let (folder, shared) = (folder_of(document), folders.shares_local_root(&root));
-        let control = root
-            .join(CONTROL_DIRECTORY)
-            .join(clyote_core::raw_names::folder_name(pipeline_id));
+        let control = control_directory(&root, pipeline_id);
         if let (Some(root), Some(control)) = (root.to_str(), control.to_str())
             && let Some(destination) = destination.as_object_mut()
         {
@@ -404,9 +436,7 @@ impl DestinationContract for LocalDestinationContract {
             let holds_store = root
                 .as_str()
                 .zip(destination.get(PATH_FIELD).and_then(Value::as_str))
-                .is_some_and(|(root, path)| {
-                    Path::new(path).parent() == Some(&Path::new(root).join(CONTROL_DIRECTORY))
-                });
+                .is_some_and(|(root, path)| holds_store_of(Path::new(root), Path::new(path)));
             if !holds_store {
                 errors.push(Diagnostic {
                     http_error: None,

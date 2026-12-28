@@ -41,25 +41,35 @@ pub(crate) fn resolve_in(root: &Path, selector: &Path) -> PathBuf {
     if selector.components().count() != 1 {
         return selector.to_path_buf();
     }
-    let directory = clyote_runtime::pipeline_arg::bundle_pipelines(root);
+    // `config/` first, then the top of the folder, where 0.1.3 with `--dir` wrote.
+    [
+        clyote_runtime::pipeline_arg::bundle_pipelines(root),
+        root.join(PIPELINES),
+    ]
+    .iter()
+    .find_map(|directory| found_in(directory, selector))
+    .unwrap_or_else(|| selector.to_path_buf())
+}
+
+fn found_in(directory: &Path, selector: &Path) -> Option<PathBuf> {
     let direct = directory.join(selector);
     if direct.is_file() {
-        return direct;
+        return Some(direct);
     }
     // `clyote create pipeline` writes one directory per pipeline: pipelines/<id>/pipeline.yaml.
     let nested = direct.join("pipeline.yaml");
     if nested.is_file() {
-        return nested;
+        return Some(nested);
     }
     if selector.extension().is_none() {
         for extension in ["yaml", "yml", "json"] {
             let candidate = direct.with_extension(extension);
             if candidate.is_file() {
-                return candidate;
+                return Some(candidate);
             }
         }
     }
-    selector.to_path_buf()
+    None
 }
 
 #[cfg(test)]

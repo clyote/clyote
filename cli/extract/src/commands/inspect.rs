@@ -173,8 +173,13 @@ fn print_run_progress(value: &Value) {
 fn inspect_pipeline(file: &Path, json: bool) -> ExitCode {
     // The secret names and the manifests come from the Pipeline as written: what the load keeps
     // of it is the merged form its checks read, with the source's secrets alone.
-    let read = super::load_pipeline(Some(file)).and_then(|loaded| {
-        let document = clyote_core::read_document_value(file, "pipeline")?;
+    // One with no destination is shown too: its source side is all there is to load.
+    let read = clyote_core::read_document_value(file, "pipeline").and_then(|document| {
+        let loaded = if has_no_destination(&document) {
+            super::load_pipeline_for_source(Some(file))?
+        } else {
+            super::load_pipeline(Some(file))?
+        };
         Ok((
             loaded,
             clyote_core::settings::written_beside(file, document),
@@ -281,6 +286,12 @@ fn summary(loaded: &ValidatedConfiguration, document: &Value, secrets: &[String]
         summary["quality"] = super::quality::configured(loaded);
     }
     summary
+}
+
+/// Whether the Pipeline `document` says nowhere for the rows of its extraction to go.
+fn has_no_destination(document: &Value) -> bool {
+    let extraction = document.get("extract").unwrap_or(document);
+    extraction.get("destination").is_none()
 }
 
 /// The lines a pipe or a file gets without `--json`.
@@ -418,6 +429,8 @@ fn overview_lines(
     let destination = named("destination");
     if let Some(destination) = destination {
         lines.push(format!("destination: {destination}"));
+    } else if has_no_destination(document) {
+        lines.push("destination: none yet".to_owned());
     }
 
     let word = |value: serde_json::Result<Value>| {

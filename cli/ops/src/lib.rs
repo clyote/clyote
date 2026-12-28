@@ -220,6 +220,8 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     let _telemetry = bootstrap::start_telemetry(product::binary::OPS, env!("CARGO_PKG_VERSION"));
     // One span, count and finish event for each command that has none of its own.
     let telemetry = bootstrap::command_telemetry(Cli::command(), COMMAND_TELEMETRY, &args);
+    // Said before the exporters of the guard above end.
+    let _dotenv = clyote_runtime::dotenv_note::SaidAtEnd;
     bootstrap::run_observed(telemetry, || dispatch(cli))
 }
 

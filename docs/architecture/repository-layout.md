@@ -62,7 +62,7 @@ A project is a folder with `pipelines/` and `manifests/`. These are the places a
 | Where records moved to | `[<prefix>/]_clyote/location/<pipeline id>/place.json`, beside the data | `core/object-store/src/store/location.rs` |
 | Config location | A project folder; in a bucket `[<folder>/]_clyote/config/published/`; in PostgreSQL the tables `config_versions` and `config_files`, schema `clyote` unless another is named | `core/runtime/src/config_location.rs` (`address.rs` for the forms), `core/destinations/src/config_store.rs`, `adapters/postgres/src/destination/config_store.rs` |
 | Shared settings | `settings.yaml` beside `pipelines/` and `manifests/` | `core/core/src/settings.rs` |
-| Home folder | `~/.clyote`, with `config/`, `control/` and `data/`; `CLYOTE_CONFIG_DIR` names another | `core/core/src/home.rs` |
+| Home folder | `~/.clyote`, with `config/`, `_clyote/` and `data/`; `CLYOTE_CONFIG_DIR` names another | `core/core/src/home.rs` |
 
 ## Where the names are defined
 

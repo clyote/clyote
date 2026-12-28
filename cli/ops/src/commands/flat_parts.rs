@@ -127,7 +127,7 @@ fn backend(args: FlatPartsArgs) -> Result<ExitCode, Exit> {
     };
     use clyote_gcs::flat_parts::{
         EmptyPart, FlatPartsOutcome, FlatPartsTarget, FlatStream, declares_empty_part,
-        declares_flat_parts, prune_flat_parts_counted, publish_flat_parts,
+        declares_flat_parts, place_in_data_folder, prune_flat_parts_counted, publish_flat_parts,
     };
     use std::time::Duration;
     const TIMEOUT: Duration = Duration::from_secs(120);
@@ -258,6 +258,27 @@ fn backend(args: FlatPartsArgs) -> Result<ExitCode, Exit> {
         destination.bucket.clone(),
         clyote_gcs_client::GoogleStorageClient::default(),
     );
+    let placed = match loaded.new_data_folder() {
+        Some(folder) => place_in_data_folder(
+            &mut control,
+            &mut data,
+            target,
+            folder,
+            &mut |_, _, _| Ok(()),
+            TIMEOUT,
+        )
+        .map_err(|error| {
+            fail(
+                args.json,
+                clyote_runtime::exit::operator_commit_error(&error),
+            )
+        })?,
+        None => target.streams.to_vec(),
+    };
+    let target = FlatPartsTarget {
+        streams: &placed,
+        ..target
+    };
     let publications =
         publish_flat_parts(&mut control, &mut data, target, TIMEOUT).map_err(|error| {
             fail(

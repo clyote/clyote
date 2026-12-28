@@ -17,7 +17,7 @@ use clyote_object_store::flat_parts::stage_table::{TableRun, place_stage_table};
 use clyote_object_store::flat_parts::{
     Area, EmptyPart, FlatPartsOutcome, FlatPartsTarget, FlatStream, NAME_TAKEN,
     PublishedObjectPort, StreamPublication, declares_empty_part, declares_flat_parts,
-    flat_parts_pending, publish_flat_parts, published_prefix,
+    flat_parts_pending, place_in_data_folder, publish_flat_parts, published_prefix,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -103,6 +103,15 @@ impl<O> AbortAfterUpload<O> {
 impl<O: clyote_core::execution::ObjectPort> clyote_core::execution::ObjectPort
     for AbortAfterUpload<O>
 {
+    fn marker(
+        &mut self,
+        path: &str,
+        op: clyote_core::raw_names::MarkerOp<'_>,
+        timeout: Duration,
+    ) -> Result<Option<Vec<u8>>, clyote_core::execution::ExecutionError> {
+        self.inner.marker(path, op, timeout)
+    }
+
     fn put(
         &mut self,
         path: &str,
@@ -161,6 +170,28 @@ pub fn declares(loaded: &ValidatedConfiguration) -> bool {
         .is_some_and(|destination| declares_flat_parts(&destination))
 }
 
+/// Whether the destination document itself says `layout: flat_parts`.
+pub fn spells_flat_parts(loaded: &ValidatedConfiguration) -> bool {
+    clyote_core::destinations::destination_document(&loaded.destination_bytes)
+        .is_some_and(|destination| destination["layout"] == "flat_parts")
+}
+
+/// Say once in a process that `layout: staging` no longer keeps the tables out of the data folders.
+pub fn notice_of_staging(loaded: &ValidatedConfiguration) {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    let staging = declares(loaded)
+        && clyote_core::destinations::destination_document(&loaded.destination_bytes)
+            .is_some_and(|destination| destination["layout"] == "staging");
+    if staging {
+        SAID.call_once(|| {
+            clyote_core::errln!(
+                "notice: layout: staging is no longer applied: the committed tables are also written \
+                 to data/. Remove the key."
+            );
+        });
+    }
+}
+
 /// The selected streams of the run, each with its key, raw name and optional zero-row Parquet part.
 pub fn selected_streams(
     loaded: &ValidatedConfiguration,
@@ -206,13 +237,15 @@ pub struct AfterCommit {
     pub published: usize,
     /// One event per stream left pending, for the caller to log.
     pub pending_events: Vec<serde_json::Value>,
+    /// The address of each stream's table, by stream key.
+    pub folders: std::collections::BTreeMap<String, String>,
 }
 
 impl AfterCommit {
     fn pending(run_id: &str, reason: &str) -> Self {
         Self {
-            published: 0,
             pending_events: vec![pending_event(run_id, None, reason)],
+            ..Self::default()
         }
     }
 
@@ -271,13 +304,99 @@ pub fn data_root(loaded: &ValidatedConfiguration) -> Option<PathBuf> {
 pub fn tables_folder(loaded: &ValidatedConfiguration) -> Option<PathBuf> {
     let root = data_root(loaded).filter(|_| declares(loaded))?;
     let prefix = &loaded.plan.destination()?.prefix;
-    let table = published_prefix(prefix, Area::Data, &loaded.raw_path(), "_");
-    root.join(table).parent().map(std::path::Path::to_path_buf)
+    let folder_of = |name: &str| {
+        let table = published_prefix(prefix, Area::Data, name, "_");
+        root.join(table).parent().map(std::path::Path::to_path_buf)
+    };
+    // Tables published under the Pipeline's id before stay there.
+    let own = folder_of(&loaded.raw_path())?;
+    match loaded.new_data_folder() {
+        Some(folder) if !crate::result::holds_tables(&own) => folder_of(folder),
+        _ => Some(own),
+    }
+}
+
+/// What the address of a published folder starts with: `gs://bucket/` and the like.
+fn uri_root(loaded: &ValidatedConfiguration) -> String {
+    loaded
+        .plan
+        .destination()
+        .and_then(|destination| {
+            clyote_core::destinations::object_uri(&loaded.destination_type, &destination.bucket, "")
+        })
+        .unwrap_or_default()
+}
+
+/// The address of the table `dir` of the folder `folder`, as a person finds it.
+pub(crate) fn table_address(loaded: &ValidatedConfiguration, folder: &str, dir: &str) -> String {
+    let prefix = loaded
+        .plan
+        .destination()
+        .map_or("", |destination| destination.prefix.as_str());
+    let table = published_prefix(prefix, Area::Data, folder, dir);
+    #[cfg(feature = "localfs")]
+    if let Some(base) = local_base(loaded) {
+        return base.join(table).display().to_string();
+    }
+    format!("{}{table}", uri_root(loaded))
+}
+
+/// The address of the owner marker of the folder `folder`: the object `marker` of the delivery
+/// bucket, or on this machine the folder that holds `.owner.json`.
+pub(crate) fn marker_address(
+    loaded: &ValidatedConfiguration,
+    folder: &str,
+    marker: &str,
+) -> String {
+    #[cfg(feature = "localfs")]
+    if let (Some(base), Some(destination)) = (local_base(loaded), loaded.plan.destination()) {
+        let table = published_prefix(&destination.prefix, Area::Data, folder, "_");
+        let parent = base.join(table);
+        return format!(
+            "the .owner.json files under {}",
+            parent.parent().unwrap_or(parent.as_path()).display()
+        );
+    }
+    #[cfg(not(feature = "localfs"))]
+    let _ = folder;
+    format!("{}{marker}", uri_root(loaded))
+}
+
+/// Where the landed files of the Pipeline lie, by the records in `control`: what collects them
+/// lists there.
+pub fn landed_files_folder(
+    control: &mut impl CommitControlPort,
+    loaded: &ValidatedConfiguration,
+) -> String {
+    clyote_object_store::flat_parts::files_folder(
+        control,
+        &loaded.pipeline_id,
+        &loaded.raw_names(),
+        &loaded.files_base(),
+        TIMEOUT,
+    )
 }
 
 /// The store the publication copies in: the destination's bucket, or the folders of a local
 /// destination.
-type Data = Box<dyn PublishedObjectPort>;
+pub type Data = Box<dyn PublishedObjectPort>;
+
+/// How the store of a destination that brings its own client is opened, from its document and the
+/// name of its bucket or container.
+pub type DataStoreOpener = fn(&[u8], &str) -> Result<Data, &'static str>;
+
+static DATA_STORES: std::sync::RwLock<Vec<(&'static str, DataStoreOpener)>> =
+    std::sync::RwLock::new(Vec::new());
+
+/// Say how the publication opens the store of `destination_type`. The first registration stays.
+pub fn register_data_store(destination_type: &'static str, open: DataStoreOpener) {
+    let mut stores = DATA_STORES
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if stores.iter().all(|(found, _)| *found != destination_type) {
+        stores.push((destination_type, open));
+    }
+}
 
 /// Opens the [`Data`] of `loaded` when called.
 fn opener(loaded: &ValidatedConfiguration) -> impl FnMut() -> Result<Data, &'static str> + 'static {
@@ -289,6 +408,12 @@ fn opener(loaded: &ValidatedConfiguration) -> impl FnMut() -> Result<Data, &'sta
         .unwrap_or_default();
     #[cfg(feature = "localfs")]
     let base = local_base(loaded);
+    let registered = DATA_STORES
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .find(|(found, _)| *found == destination_type)
+        .map(|(_, open)| (*open, loaded.destination_bytes.clone()));
     move || match destination_type.as_str() {
         #[cfg(feature = "gcs")]
         clyote_gcs::GCS_DESTINATION_TYPE => crate::composition::gcs_client().map(|client| {
@@ -302,15 +427,22 @@ fn opener(loaded: &ValidatedConfiguration) -> impl FnMut() -> Result<Data, &'sta
             })
             .map(|data| Box::new(data) as Data)
             .ok_or("storage_failed"),
-        _ => Err("configuration_invalid"),
+        _ => match &registered {
+            Some((open, document)) => open(document, &bucket),
+            None => Err("configuration_invalid"),
+        },
     }
 }
 
 /// What to do about [`NAME_TAKEN`], which no later run gets past by itself.
-pub(crate) const IN_THE_WAY: &str =
-    "the folder of the stream holds files that no record covers; move it away and run again";
+pub(crate) const IN_THE_WAY: &str = "the folder of the stream holds files that no record covers; check that no other Pipeline writes \
+     there, then move it away and run again";
 
-/// The line a stream's outcome prints for a local destination, naming the folder of its files.
+/// What a person does about a folder another Pipeline owns: no later run gets past it.
+pub(crate) const OWNED_ELSEWHERE: &str = "another Pipeline owns the folder, and no later run \
+     changes that: give one of the two another source.alias or path";
+
+/// The line a stream's outcome prints, naming the folder of its files.
 /// Nothing is said when nothing changed.
 fn folder_line(publication: &StreamPublication, folder: &str) -> Option<String> {
     match &publication.outcome {
@@ -325,33 +457,37 @@ fn folder_line(publication: &StreamPublication, folder: &str) -> Option<String> 
         Err(reason) if *reason == NAME_TAKEN => Some(format!(
             "table {folder}: not up to date ({reason}): {IN_THE_WAY}"
         )),
+        Err(reason) if *reason == clyote_core::raw_names::RAW_FOLDER_OWNED => Some(format!(
+            "table {folder}: not up to date ({reason}): {OWNED_ELSEWHERE}"
+        )),
         Err(reason) => Some(format!(
             "table {folder}: not up to date ({reason}); the next run of the pipeline finishes it"
         )),
     }
 }
 
-/// The line a stream's outcome prints.
-pub fn outcome_line(publication: &StreamPublication) -> String {
-    let stream = &publication.stream;
-    match &publication.outcome {
-        Ok(FlatPartsOutcome::Published {
-            copied,
-            reused,
-            retired,
-        }) => format!(
-            "flat parts {stream}: published ({copied} copied, {reused} already there, {retired} retired)"
-        ),
-        Ok(FlatPartsOutcome::AlreadyPublished) => format!("flat parts {stream}: already published"),
-        Ok(FlatPartsOutcome::Stale) => {
-            format!("flat parts {stream}: a newer publication owns the view")
+/// Say what became of one table: a line for a person at a terminal, else an event.
+fn say_folder(publication: &StreamPublication, folder: &str) {
+    let Some(line) = folder_line(publication, folder) else {
+        return;
+    };
+    let severity = if publication.outcome.is_ok() {
+        "INFO"
+    } else {
+        "WARNING"
+    };
+    if crate::view::for_people() {
+        if crate::log::enabled(severity) {
+            clyote_core::errln!("{line}");
         }
-        Err(reason) if *reason == NAME_TAKEN => {
-            format!("flat parts {stream}: publication pending ({reason}): {IN_THE_WAY}")
-        }
-        Err(reason) => format!(
-            "flat parts {stream}: publication pending ({reason}); the next run of the pipeline finishes it"
-        ),
+    } else {
+        crate::log::emit(&serde_json::json!({
+            "severity": severity,
+            "message": clyote_core::product::event::TABLE_FOLDER,
+            "stream": publication.stream,
+            "object": folder,
+            "warning": line,
+        }));
     }
 }
 
@@ -370,12 +506,15 @@ pub fn checkpoint_publication<D: PublishedObjectPort + 'static>(
     let raw_path = loaded.raw_path();
     let pipeline_id = loaded.pipeline_id.clone();
     let home = loaded.table_home.clone();
+    let folder = loaded.new_data_folder().map(str::to_owned);
+    let uri_root = uri_root(loaded);
     let run_id = run_id.to_owned();
     let streams = selected_streams(loaded);
     #[cfg(feature = "localfs")]
     let base = local_base(loaded);
     #[cfg(not(feature = "localfs"))]
     let base: Option<PathBuf> = None;
+    let records = control_directory(loaded);
     let mut data = None;
     Some(Box::new(move |control, budget| {
         let deadline = Instant::now() + budget.min(TIMEOUT);
@@ -405,7 +544,10 @@ pub fn checkpoint_publication<D: PublishedObjectPort + 'static>(
             &mut budget.bound(data),
             target,
             home.as_ref(),
+            folder.as_deref(),
             base.as_deref(),
+            records.as_deref(),
+            &uri_root,
             &run_id,
         )
         .emit_pending_events();
@@ -535,9 +677,48 @@ pub fn publish_after_run_with_budget<C: CommitControlPort, D: PublishedObjectPor
         &mut data,
         target,
         loaded.table_home.as_ref(),
+        loaded.new_data_folder(),
         base.as_deref(),
+        control_directory(loaded).as_deref(),
+        &uri_root(loaded),
         run_id,
     )
+}
+
+/// Claims a folder of this machine, where Pipelines that each keep their own control state
+/// meet. `base` is `None` for a destination that has no folders of its own.
+fn disk_claim<'a>(
+    base: Option<&'a std::path::Path>,
+    prefix: &'a str,
+    control: Option<&'a std::path::Path>,
+) -> impl FnMut(&str, &str, &std::collections::BTreeMap<String, String>) -> Result<(), RawFolderClaim> + 'a
+{
+    move |pipeline_id, folder, names| {
+        #[cfg(feature = "localfs")]
+        if let Some(base) = base {
+            return clyote_local::claim_data_folders(
+                base,
+                prefix,
+                pipeline_id,
+                folder,
+                names,
+                control,
+            )
+            .map(|_| ());
+        }
+        #[cfg(not(feature = "localfs"))]
+        let _ = (base, prefix, control, pipeline_id, folder, names);
+        Ok(())
+    }
+}
+
+/// The directory of the control records of a Pipeline, when they are on this machine: the
+/// directory of a local destination without a `control` block.
+pub(crate) fn control_directory(loaded: &ValidatedConfiguration) -> Option<PathBuf> {
+    let destination = loaded.plan.destination().filter(|_| is_local(loaded))?;
+    let elsewhere = clyote_core::destinations::destination_document(&loaded.destination_bytes)
+        .is_some_and(|document| document.get("control").is_some());
+    (!elsewhere).then(|| PathBuf::from(&destination.bucket))
 }
 
 /// Set the folder of each stream of `target` that is the table of a stage (`home`), claiming it at
@@ -548,6 +729,7 @@ fn place_tables(
     target: FlatPartsTarget<'_>,
     home: Option<&StageHome>,
     base: Option<&std::path::Path>,
+    records: Option<&std::path::Path>,
 ) -> Result<Vec<FlatStream>, &'static str> {
     let mut streams = target.streams.to_vec();
     let Some(home) = home else {
@@ -558,25 +740,7 @@ fn place_tables(
         prefix: target.prefix,
         raw_path: target.raw_path,
     };
-    let mut claim = |pipeline_id: &str,
-                     raw_path: &str,
-                     names: &std::collections::BTreeMap<String, String>|
-     -> Result<(), RawFolderClaim> {
-        // Pipelines that each keep their own control state meet only in the folders.
-        #[cfg(feature = "localfs")]
-        if let Some(base) = base {
-            return clyote_local::claim_data_folders(
-                base,
-                target.prefix,
-                pipeline_id,
-                raw_path,
-                names,
-            );
-        }
-        #[cfg(not(feature = "localfs"))]
-        let _ = (base, pipeline_id, raw_path, names);
-        Ok(())
-    };
+    let mut claim = disk_claim(base, target.prefix, records);
     for stream in &mut streams {
         place_stage_table(control, data, run, stream, home, &mut claim, TIMEOUT)?;
     }
@@ -585,15 +749,31 @@ fn place_tables(
 
 /// Publish `target` and say what became of each stream; `home` places a stage's table and `base`
 /// is the directory of a local destination's folders.
+#[allow(clippy::too_many_arguments)]
 fn publish_view(
     control: &mut impl CommitControlPort,
     data: &mut impl PublishedObjectPort,
     target: FlatPartsTarget<'_>,
     home: Option<&StageHome>,
+    folder: Option<&str>,
     base: Option<&std::path::Path>,
+    records: Option<&std::path::Path>,
+    uri_root: &str,
     run_id: &str,
 ) -> AfterCommit {
-    let streams = match place_tables(control, data, target, home, base) {
+    let placed = match folder.filter(|_| home.is_none()) {
+        Some(folder) => place_in_data_folder(
+            control,
+            data,
+            target,
+            folder,
+            &mut disk_claim(base, target.prefix, records),
+            TIMEOUT,
+        )
+        .map_err(|error| clyote_core::commit::safe_commit_error(&error)),
+        None => place_tables(control, data, target, home, base, records),
+    };
+    let streams = match placed {
         Ok(streams) => streams,
         Err(reason) => return AfterCommit::pending(run_id, reason),
     };
@@ -603,22 +783,22 @@ fn publish_view(
     };
     match publish_flat_parts(control, data, target, TIMEOUT) {
         Ok(publications) => {
+            let mut folders = std::collections::BTreeMap::new();
             for (publication, stream) in publications.iter().zip(target.streams) {
-                match base {
-                    None => eprintln!("{}", outcome_line(publication)),
-                    Some(base) => {
-                        let folder = base.join(published_prefix(
-                            target.prefix,
-                            Area::Data,
-                            stream.home.as_deref().unwrap_or(target.raw_path),
-                            &stream.dir,
-                        ));
-                        if let Some(line) = folder_line(publication, &folder.display().to_string())
-                        {
-                            clyote_core::errln!("{line}");
-                        }
-                    }
-                }
+                let below = publication.folder.clone().unwrap_or_else(|| {
+                    published_prefix(
+                        target.prefix,
+                        Area::Data,
+                        stream.home.as_deref().unwrap_or(target.raw_path),
+                        &stream.dir,
+                    )
+                });
+                let folder = match base {
+                    Some(base) => base.join(&below).display().to_string(),
+                    None => format!("{uri_root}{below}"),
+                };
+                say_folder(publication, &folder);
+                folders.insert(publication.stream.clone(), folder);
             }
             AfterCommit {
                 published: publications
@@ -639,15 +819,16 @@ fn publish_view(
                         Some(pending_event(run_id, Some(&publication.stream), reason))
                     })
                     .collect(),
+                folders,
             }
         }
         Err(error) => AfterCommit {
-            published: 0,
             pending_events: vec![pending_event(
                 run_id,
                 None,
                 clyote_core::commit::safe_commit_error(&error),
             )],
+            ..AfterCommit::default()
         },
     }
 }

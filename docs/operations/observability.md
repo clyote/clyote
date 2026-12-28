@@ -256,7 +256,7 @@ yet: its routes answer through the same code, but the project's own telemetry is
 `clyote_store_etag_unreadable`, `clyote_partition_states_evicted`,
 `clyote_partition_state_budget_exceeded`, `clyote_cursor_beyond_ceiling`, `clyote_response_ignored`,
 `clyote_more_pages`, `clyote_cursor_warning`, `clyote_source_warning`, `clyote_parallel_adjusted`,
-`clyote_secret_expiring`,
+`clyote_secret_expiring`, `clyote_table_folder`,
 `clyote_file_retry`,
 `clyote_secret_rotation_failed`, `clyote_telemetry_exporter_failed`,
 `clyote_destination_retry`, `clyote_destination_cleanup_failed`, `clyote_step_failed`,
@@ -305,6 +305,7 @@ like every other event.
 | `clyote_parallel_adjusted` | `WARNING` | `pipeline_id`, `reason`, `notice` | a run with `extract.parallel` or `--parallel` reads or writes something one at a time, or fewer at once than asked; `reason` is a closed token and `notice` the sentence. `clyote serve` forwards `pipeline_id` and `reason` |
 | `clyote_notify_not_delivered` | `WARNING` | `pipeline_id`, `run_id`, `operation`, `code` (`CLY-NOTIFY-NOT-DELIVERED`), `reason`, `remedy` | a `notify` target did not get its notice, or the run history could not be read for `recovery`; `operation` is the event and `reason` a closed token. The address is never written. The run is unchanged |
 | `clyote_secret_expiring` | `WARNING` | `pipeline_id`, `owner`, `secret_name`, `expires_on`, `days_left`, `notice` | `validate`, `check`, `sample` or `run` found a secret whose `expires_on` is at most 14 days away (or `secrets.expiry_notice_days` of `settings.yaml`) or has passed, once for each such secret of the Pipeline; `owner` is `source`, `destination` or `transform.ID` and `enrich.ID`, `notice` is the line a person reads, and `days_left` is negative after the date. No value and no reference is written. The exit code is unchanged |
+| `clyote_dotenv_used` | `INFO` | `names`, `file`, `notice` | a command took from a `.env` the value of a variable the process did not have, once for each name; `notice` is the line a person reads. No value is written, and `file` and `notice` do not reach the log export. `--quiet` leaves it out |
 | `clyote_serve_listening` | `NOTICE` | `address`, `port` | `clyote serve` bound its listener, once per process; with `--port 0` it holds the port the system chose |
 | `clyote_serve_unauthorized` | `WARNING` | `method`, `route`, `reason` (`token_rejected`), `suppressed` | a request failed the token check |
 | `clyote_store_etag_unreadable` | `ERROR` | `provider`, `operation`, `object`, `reason` | an object store client refused an ETag; the line goes to the process's event sink, the one the run index warnings use |
@@ -1401,7 +1402,7 @@ error text is in any field.
 - **`clyote_destination_cleanup_failed`** (WARNING), the same event, one for each cleanup that
   failed and was swallowed because the run's own result matters more. The `reason` is one of the
   first nine classes (the `storage_class` labels). The steps are `multipart_abort` (`s3`),
-  `copy_abort` (`azure_blob`) and `file_temp_remove`, `replace_temp_remove`, `leftover_remove`,
+  `copy_abort` (`azure_blob`, which also removes the empty blob a failed copy leaves) and `file_temp_remove`, `replace_temp_remove`, `leftover_remove`,
   `marker_remove` (`local`). The object store's `storage_class` of the last cleanup also feeds
   `clyote.file.attempts` and `clyote.file.retries` of
   [File landing signals](#file-landing-signals).

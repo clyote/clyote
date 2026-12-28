@@ -77,7 +77,7 @@ pub fn format_cli_error(
         Some(note) => insert_removed_flag_note(&raw, &note),
         None => raw,
     };
-    let rewritten = rewrite_try_help(&with_note, &hint);
+    let rewritten = rewrite_try_help(&without_unfit_tip(with_note, &built, &path, error), &hint);
 
     if saw_json && supports_json_flag(&built, &path) {
         let payload = serde_json::json!({
@@ -90,6 +90,45 @@ pub fn format_cli_error(
     }
 
     (code, true, rewritten)
+}
+
+/// A tip never names an option the help does not show, nor the one that records a source unless
+/// the word typed was on its way to it: what a tip says is pasted.
+fn without_unfit_tip(
+    rendered: String,
+    root: &clap::Command,
+    path: &[String],
+    error: &clap::Error,
+) -> String {
+    use clap::error::{ContextKind, ContextValue};
+    let (Some(ContextValue::String(meant)), Some(ContextValue::String(typed))) = (
+        error.get(ContextKind::SuggestedArg),
+        error.get(ContextKind::InvalidArg),
+    ) else {
+        return rendered;
+    };
+    let long = meant
+        .split([' ', '='])
+        .next()
+        .unwrap_or_default()
+        .trim_start_matches('-');
+    let hidden = path
+        .iter()
+        .try_fold(root, |command, word| command.find_subcommand(word))
+        .is_some_and(|command| {
+            command
+                .get_arguments()
+                .any(|arg| arg.get_long() == Some(long) && arg.is_hide_set())
+        });
+    let records = long == "record" && !typed.starts_with("--rec");
+    if !hidden && !records {
+        return rendered;
+    }
+    let kept: Vec<&str> = rendered
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("tip: a similar argument"))
+        .collect();
+    format!("{}\n", kept.join("\n").replace("\n\n\n", "\n\n"))
 }
 
 fn rewrite_try_help(rendered: &str, hint: &str) -> String {
@@ -108,7 +147,6 @@ const ALIASES: &[(&[&str], &str, &str)] = &[
     (&[], "init", "create pipeline"),
     (&[], "load", "run"),
     (&[], "sources", "list manifests"),
-    (&["list"], "sources", "list manifests"),
 ];
 
 /// The command a mistyped word most likely meant, when the parser suggests none of its own.

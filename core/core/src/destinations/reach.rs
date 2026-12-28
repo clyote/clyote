@@ -2,6 +2,7 @@
 //! the system. It is asked after a failure and by `check`, never on the way of a run. A message
 //! holds only what the destination document names (a path, a host, a port, a user, a database and
 //! the reference of a secret), never a secret value and never the text of a driver.
+use crate::commit::hidden_area::HIDDEN_AREA;
 use std::io::{self, ErrorKind};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::Path;
@@ -177,7 +178,7 @@ fn local_reason(document: &Value) -> Option<String> {
     let text = |field: &str| document.get(field).and_then(Value::as_str);
     let store = Path::new(text("path")?);
     let in_store = || {
-        ["data", "raw", "control", "objects"]
+        ["data", "raw", "control", "objects", HIDDEN_AREA]
             .into_iter()
             .map(|name| store.join(name))
             .filter(|folder| folder.is_dir())
@@ -189,23 +190,51 @@ fn local_reason(document: &Value) -> Option<String> {
 }
 
 /// The same for the tables of a Pipeline whose destination says no `path`: they lie in
-/// `<data_root>/[<prefix>/]data/<pipeline>/<table>/`, and the store in a folder named as the
-/// Pipeline.
+/// `<data_root>/[<prefix>/]data/<folder>/<table>/`, where `<folder>` is the source's name, or the
+/// Pipeline's id for one published before. The store is in a folder named as the Pipeline.
 fn tables_reason(document: &Value, store: &Path) -> Option<String> {
     let text = |field: &str| document.get(field).and_then(Value::as_str);
-    if text("layout") == Some("staging") {
-        return None;
-    }
-    let tables = Path::new(text("data_root")?)
+    let data = Path::new(text("data_root")?)
         .join(text("prefix").unwrap_or_default())
-        .join("data")
-        .join(store.file_name()?);
-    let mut folders: Vec<_> = std::fs::read_dir(&tables)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| Some(entry.ok()?.path()))
-        .filter(|path| path.is_dir())
-        .collect();
+        .join("data");
+    let tables = data.join(store.file_name()?);
+    let below = |folder: &Path| {
+        std::fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| Some(entry.ok()?.path()))
+            // The landed files of a Pipeline are no table.
+            .filter(|path| path.is_dir() && !path.ends_with("_files"))
+            .collect::<Vec<_>>()
+    };
+    let mut folders = below(&tables);
+    if folders.is_empty() {
+        let id = store.file_name()?.to_str()?;
+        // The tables of this Pipeline in the folder of a source: their marker names it.
+        // `data/<step>/<source>/[<stage>/]<table>/`, and `data/<source>/<table>/` from before.
+        let mut found = below(&data);
+        for _ in 0..3 {
+            found = found
+                .iter()
+                .flat_map(|folder| {
+                    let mut deeper = below(folder);
+                    deeper.push(folder.clone());
+                    deeper
+                })
+                .collect();
+        }
+        found.sort();
+        found.dedup();
+        folders = found
+            .into_iter()
+            .filter(|table| {
+                std::fs::read(table.join(".owner.json"))
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                    .is_some_and(|owner| owner["pipeline_id"] == id)
+            })
+            .collect();
+    }
     // Before the first run the folder itself, or the nearest one above it, takes the tables.
     if folders.is_empty() {
         folders.push(tables);

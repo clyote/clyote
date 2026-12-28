@@ -288,8 +288,19 @@ where
         mut files,
         base,
     } = day;
-    // Name order: the merge is deterministic, so a re-run of the same files writes the same bytes.
-    files.sort_by(|a, b| a.path.cmp(&b.path));
+    // The output of an earlier compaction of the day first, then the order of the parts, which
+    // their names do not sort in: a `part-` name of an earlier release, or a fifth digit. The
+    // merge is deterministic, so a re-run of the same files writes the same bytes.
+    files.sort_by_cached_key(|file| {
+        let number = super::published_name(stream_prefix, &file.path).map(|name| name.number);
+        (
+            !is_compacted_name(stream_prefix, &file.path),
+            // A file the stream did not name comes after its parts, in name order.
+            number.is_none(),
+            number,
+            file.path.clone(),
+        )
+    });
     let budget = usize::try_from(limits.max_day_bytes).unwrap_or(usize::MAX);
     let mut inputs = Vec::with_capacity(files.len());
     let mut total = 0_u64;

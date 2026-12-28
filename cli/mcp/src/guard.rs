@@ -19,6 +19,8 @@ use clyote_runtime::composition::{
     SECRET_NOT_ALLOWED, not_listed_words, reference_listed, register_secret_syntaxes,
 };
 use clyote_runtime::config_location::Location;
+use clyote_runtime::source_names::{self, Known};
+use clyote_runtime::suggest;
 use serde_json::Value;
 
 use crate::confine::{
@@ -1095,12 +1097,21 @@ fn pipeline_file(server: &Server, text: &str, argument: &str) -> Result<String, 
         .remove(text)
         .and_then(|path| path.into_os_string().into_string().ok())
         .ok_or_else(|| {
-            Refusal::new(
-                ARGUMENT_INVALID,
-                argument,
-                "No Pipeline has this name, and no file with it is in the working directory.",
-            )
+            let message = no_pipeline(text, source_names::find(text, server.workdir.root()));
+            Refusal::new(ARGUMENT_INVALID, argument, message)
         })
+}
+
+/// What a name that no Pipeline has is answered with: with the tools to call when it is, or may
+/// be, the name of a source.
+fn no_pipeline(name: &str, source: Option<Known>) -> String {
+    let message = "No Pipeline has this name, and no file with it is in the working directory.";
+    let claim = match source {
+        Some(Known::Source) => format!("`{name}` is a source."),
+        Some(Known::Unsure) => format!("If `{name}` is a source:"),
+        Some(Known::Not) | None => return message.to_owned(),
+    };
+    format!("{message} {claim} {}", suggest::source_tool_steps(name))
 }
 
 /// The file of the `pipeline` argument `text` of a call, a name or a file, for what reads the
@@ -1472,6 +1483,19 @@ fn listed_secrets(server: &Server, admitted: &Admitted) -> Result<(), Refusal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_that_is_a_source_is_said_with_the_tools_to_call() {
+        let said = no_pipeline("orders", Some(Known::Not));
+        assert!(!said.contains("source"), "{said}");
+        let said = no_pipeline("pokeapi", Some(Known::Source));
+        assert!(
+            said.contains("`pokeapi` is a source. Try it: call `sample`"),
+            "{said}"
+        );
+        let said = no_pipeline("pokeapi", Some(Known::Unsure));
+        assert!(said.contains("If `pokeapi` is a source: "), "{said}");
+    }
 
     #[test]
     fn a_template_or_a_path_with_an_empty_part_is_no_reference() {

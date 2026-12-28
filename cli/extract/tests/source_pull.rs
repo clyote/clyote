@@ -426,9 +426,11 @@ fn json_of(output: &Output) -> Value {
     serde_json::from_slice(&output.stdout).expect("a JSON report")
 }
 
-const GITHUB_PIPELINE: [&str; 9] = [
+const GITHUB_PIPELINE: [&str; 11] = [
     "create",
     "pipeline",
+    "--dir",
+    ".",
     "issues",
     "--source",
     "github",
@@ -555,6 +557,8 @@ fn create_pipeline_with_plan_says_what_it_would_bring() {
         &[
             "create",
             "pipeline",
+            "--dir",
+            ".",
             "p",
             "--source",
             "items@0.1.0",
@@ -585,7 +589,9 @@ fn create_pipeline_refuses_a_version_that_cannot_be_had() {
         let output = clyote(
             &mirror.url(),
             &bundle.0,
-            &["create", "pipeline", "p", "--source", source, "--yes"],
+            &[
+                "create", "pipeline", "--dir", ".", "p", "--source", source, "--yes",
+            ],
         );
         refused_with(&output, code);
         assert!(!bundle.0.join("manifests").exists(), "{source}");
@@ -719,7 +725,9 @@ fn create_pipeline_refuses_an_unknown_source_and_says_when_it_cannot_download_on
     let unknown = clyote(
         &published.url(),
         &bundle.0,
-        &["create", "pipeline", "p", "--source", "nothing", "--yes"],
+        &[
+            "create", "pipeline", "--dir", ".", "p", "--source", "nothing", "--yes",
+        ],
     );
     refused_with(&unknown, "CLY-MANIFEST-NOT-FOUND");
     let mut confirmed = GITHUB_PIPELINE.to_vec();
@@ -775,7 +783,15 @@ fn a_copy_of_an_experimental_source_keeps_the_word_after_a_change() {
     let copied = clyote(
         &published.url(),
         &bundle.0,
-        &["create", "manifest", "gh", "--from", "official:github"],
+        &[
+            "create",
+            "manifest",
+            "--dir",
+            ".",
+            "gh",
+            "--from",
+            "official:github",
+        ],
     );
     assert_eq!(copied.status.code(), Some(0), "{}", err(&copied));
     let text = read(&bundle.0, "manifests/gh/manifest.yaml");

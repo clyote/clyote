@@ -761,7 +761,7 @@ const CORE_PROVIDER_ALLOWLIST: &[(&str, &str, usize, &str)] = &[
         "follow-up: reword comment",
     ),
     (
-        "core/core/src/load/pipeline_document.rs",
+        "core/core/src/load/pipeline_document/stage.rs",
         "gcs",
         1,
         "follow-up: the refusal of a stage's own destination names the types; a destination flag for stages replaces the list",

@@ -1,7 +1,7 @@
 //! The raw folders of a loaded pipeline (see `crate::raw_names`): its raw path and each selected
 //! stream's raw name, read from its documents.
 use crate::ValidatedConfiguration;
-use crate::raw_names::{raw_name_of, raw_path_of, stream_entry};
+use crate::raw_names::{RAW_PATH_FIELD, raw_name_of, raw_path_of, stream_entry};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -11,6 +11,22 @@ impl ValidatedConfiguration {
         let destination = crate::destinations::destination_document(&self.destination_bytes)
             .unwrap_or(Value::Null);
         raw_path_of(&destination, &self.pipeline_id)
+    }
+
+    /// The folder below `data/` for a table that has none yet: [`Self::data_folder`], unless the
+    /// destination says where with `raw_path`.
+    pub fn new_data_folder(&self) -> Option<&str> {
+        let written = crate::destinations::destination_document(&self.destination_bytes)
+            .is_some_and(|destination| destination.get(RAW_PATH_FIELD).is_some());
+        self.data_folder.as_deref().filter(|_| !written)
+    }
+
+    /// The folder the landed files of this Pipeline lie beside: the `path` of its destination,
+    /// else [`Self::raw_path`].
+    pub fn files_base(&self) -> String {
+        crate::destinations::destination_document(&self.destination_bytes)
+            .and_then(|destination| crate::destinations::tables_path(&destination))
+            .unwrap_or_else(|| self.raw_path())
     }
 
     /// Each selected stream's raw name, by stream key.

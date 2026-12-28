@@ -552,6 +552,7 @@ impl ClickHouseRuntime {
             publication_warnings,
             partition_retries: BTreeMap::new(),
             repair_stop: None,
+            table_folders: Default::default(),
         };
         Ok((manifest, false))
     }

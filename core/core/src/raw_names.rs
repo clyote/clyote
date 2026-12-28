@@ -183,6 +183,66 @@ pub fn raw_path_of(destination: &Value, pipeline_id: &str) -> String {
         .to_owned()
 }
 
+/// The destination field of a bucket that says where the tables lie: `<path>/<table>/`, as
+/// written.
+pub const TABLES_PATH_FIELD: &str = "path";
+
+/// The longest `path`.
+const MAX_TABLES_PATH: usize = 1024;
+
+/// Whether `path` can be taken exactly as written: relative, with no empty, `.` or `..` segment,
+/// every segment a folder name as it is, and none of them the hidden area.
+#[must_use]
+pub fn valid_tables_path(path: &str) -> bool {
+    !path.is_empty()
+        && path.len() <= MAX_TABLES_PATH
+        && path.split('/').all(|segment| {
+            !matches!(segment, "" | "." | "..")
+                && !segment.eq_ignore_ascii_case(crate::commit::hidden_area::HIDDEN_AREA)
+                && folder_name(segment) == segment
+        })
+}
+
+/// The folder below `data/` of each step: `data/<step>/<source>/<table>/`.
+pub const STREAMS_STEP: &str = "raw";
+pub const TRANSFORMED_STEP: &str = "transformed";
+pub const ENRICHED_STEP: &str = "enriched";
+
+/// The folder below `data/` of the tables of one step, named `name`.
+#[must_use]
+pub fn step_folder(step: &str, name: &str) -> String {
+    format!("{step}/{name}")
+}
+
+/// The step and the name of a folder [`step_folder`] made; `None` for any other folder.
+#[must_use]
+pub fn split_step(folder: &str) -> Option<(&str, &str)> {
+    let (step, name) = folder.split_once('/')?;
+    [STREAMS_STEP, TRANSFORMED_STEP, ENRICHED_STEP]
+        .contains(&step)
+        .then_some((step, name))
+}
+
+/// The Pipeline's `source` field that names the folder of its tables.
+pub const SOURCE_ALIAS_FIELD: &str = "alias";
+
+/// The folder below `data/` that holds the tables of a Pipeline document: its `source.alias`, or
+/// the name of its source, without `official:` and the version, so a new version of the source
+/// stays in the folder. `None` when the document names neither.
+#[must_use]
+pub fn data_folder_of(pipeline: &Value) -> Option<String> {
+    let source = pipeline
+        .pointer("/extract/source")
+        .or_else(|| pipeline.get("source"))?;
+    let name = |key: &str| source.get(key).and_then(Value::as_str);
+    let found = name(SOURCE_ALIAS_FIELD).or_else(|| {
+        let manifest = name("manifest")?;
+        let manifest = manifest.strip_prefix("official:").unwrap_or(manifest);
+        manifest.split('@').next()
+    })?;
+    valid_raw_segment(found).then(|| found.to_owned())
+}
+
 /// The raw name a pipeline stream entry names, or the default for its stream.
 pub fn raw_name_of(entry: Option<&Value>, namespace: Option<&str>, name: &str) -> String {
     entry
@@ -210,7 +270,12 @@ pub fn stream_entry<'a>(
 /// The control path of the owner marker of one folder, `<raw_path>/<raw_name>/` under `data/` or
 /// `raw/`: the first pipeline and stream that publish there.
 pub fn owner_marker_path(raw_path: &str, raw_name: &str) -> String {
-    format!("owners/{raw_path}/{raw_name}.json")
+    // A folder of the bucket itself (`path`, with a leading `/`) is not the folder of the same
+    // name below `data/`.
+    match raw_path.strip_prefix('/') {
+        Some(path) => format!("owners/_path/{path}/{raw_name}.json"),
+        None => format!("owners/{raw_path}/{raw_name}.json"),
+    }
 }
 
 /// Why a run may not publish to a raw folder: another pipeline or stream owns it.
@@ -225,6 +290,13 @@ pub enum RawFolderClaim {
     /// `<raw_path>/<raw_name>/` differs only in letter case from a folder that is there, and the
     /// two are one folder on macOS and Windows.
     LetterCase { folder: String, existing: String },
+    /// `folder` and `other`, the table of another Pipeline, lie one inside the other.
+    Nested {
+        folder: String,
+        other: String,
+        owner_pipeline: String,
+        owner_stream: String,
+    },
     /// The control store could not be read or written, or holds an unreadable marker.
     Unavailable,
 }
@@ -241,11 +313,20 @@ impl std::fmt::Display for RawFolderClaim {
                 owner_stream,
             } => write!(
                 f,
-                "{RAW_FOLDER_OWNED}: the folder {folder}/ belongs to pipeline {owner_pipeline}, stream {owner_stream}; give this pipeline its own raw_path or the stream its own raw_name"
+                "{RAW_FOLDER_OWNED}: the folder {folder}/ belongs to pipeline {owner_pipeline}, stream {owner_stream}; give one of the two Pipelines a source.alias, or the stream its own raw_name"
             ),
             Self::LetterCase { folder, existing } => write!(
                 f,
-                "{RAW_FOLDER_OWNED}: the folder {folder}/ differs only in letter case from {existing}/, which is one folder on macOS and Windows; give the pipeline its own raw_path or the stream its own raw_name"
+                "{RAW_FOLDER_OWNED}: the folder {folder}/ differs only in letter case from {existing}/, which is one folder on macOS and Windows; give one of the two Pipelines a source.alias, or the stream its own raw_name"
+            ),
+            Self::Nested {
+                folder,
+                other,
+                owner_pipeline,
+                owner_stream,
+            } => write!(
+                f,
+                "{RAW_FOLDER_OWNED}: the folder {folder}/ and the folder {other}/ of pipeline {owner_pipeline}, stream {owner_stream}, lie one inside the other; give one of the two Pipelines another path or source.alias"
             ),
             Self::Unavailable => f.write_str("raw_folder_claim_unavailable"),
         }
@@ -273,6 +354,22 @@ pub fn owns_raw_folder(
     Ok(Some(
         owner == serde_json::json!({"pipeline_id": pipeline_id, "stream": stream}),
     ))
+}
+
+/// What to do with the owner marker that lies beside the tables.
+#[derive(Clone, Copy, Debug)]
+pub enum MarkerOp<'a> {
+    Read,
+    /// Write these bytes only when nothing is there.
+    Create(&'a [u8]),
+    /// Write `bytes` over `was`, only while that is still what is there.
+    Replace {
+        was: &'a [u8],
+        bytes: &'a [u8],
+    },
+    /// The markers below the name, which ends in `/`, as one JSON array; `None` when there are
+    /// none, and when they cannot be listed.
+    Below,
 }
 
 /// Claim each `(stream key, raw name)` of `pipeline_id` under `raw_path`, before the run writes:

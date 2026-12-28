@@ -135,6 +135,116 @@ mod run_path {
         }
     }
 
+    /// The published files lie in the same memory as everything else.
+    impl clyote_gcs::flat_parts::PublishedObjectPort for Memory {
+        fn copy_create_only(
+            &mut self,
+            source: &ObjectRef,
+            name: &str,
+            _: Duration,
+        ) -> Result<Option<u64>, CommitError> {
+            let mut state = self.0.lock().unwrap();
+            if state.objects.contains_key(name) {
+                return Ok(None);
+            }
+            let bytes = state
+                .objects
+                .get(&source.path)
+                .ok_or(CommitError::InvalidPreparedOutput)?
+                .bytes
+                .clone();
+            state.generation += 1;
+            let generation = state.generation;
+            state
+                .objects
+                .insert(name.into(), VersionedObject { bytes, generation });
+            Ok(Some(generation))
+        }
+        fn holds_exactly(
+            &mut self,
+            name: &str,
+            bytes: u64,
+            sha256: &str,
+            _: Duration,
+        ) -> Result<bool, CommitError> {
+            Ok(self
+                .0
+                .lock()
+                .unwrap()
+                .objects
+                .get(name)
+                .is_some_and(|stored| {
+                    stored.bytes.len() as u64 == bytes
+                        && hex::encode(Sha256::digest(&stored.bytes)) == sha256
+                }))
+        }
+        fn list_published(
+            &mut self,
+            prefix: &str,
+            _: usize,
+            _: Duration,
+        ) -> Result<Vec<clyote_core::commit::StagedListing>, CommitError> {
+            Ok(self
+                .0
+                .lock()
+                .unwrap()
+                .objects
+                .iter()
+                .filter(|(path, _)| path.starts_with(prefix))
+                .map(|(path, object)| clyote_core::commit::StagedListing {
+                    path: path.clone(),
+                    generation: object.generation,
+                    updated_at: Default::default(),
+                    bytes: object.bytes.len() as u64,
+                })
+                .collect())
+        }
+        fn delete_published(
+            &mut self,
+            name: &str,
+            _: u64,
+            _: Duration,
+        ) -> Result<bool, CommitError> {
+            Ok(self.0.lock().unwrap().objects.remove(name).is_some())
+        }
+    }
+
+    /// What follows a commit, over the store the test holds: the data folders, or the Iceberg snapshot
+    /// of an output that has a table, then the events.
+    #[cfg(feature = "events")]
+    fn publish_in_memory<C: CommitControlPort, P: clyote_core::events::EventPublisher>(
+        control: &mut C,
+        objects: &mut Memory,
+        loaded: &clyote_core::ValidatedConfiguration,
+        manifest: &mut RunManifest,
+        run_id: &str,
+        events_before: clyote_runtime::object::EventsBefore,
+        publisher: &mut P,
+    ) {
+        #[cfg(feature = "iceberg")]
+        if clyote_iceberg::declares_iceberg_table(&loaded.destination_bytes) {
+            clyote_runtime::object::publish_after_run_with(
+                control,
+                loaded,
+                manifest,
+                run_id,
+                events_before,
+                objects,
+                publisher,
+            );
+            return;
+        }
+        clyote_runtime::object::publish_after_run_with_flat_parts_and_publisher(
+            control,
+            objects,
+            loaded,
+            manifest,
+            run_id,
+            events_before,
+            publisher,
+        );
+    }
+
     impl clyote_iceberg::TableObjectRead for Memory {
         fn read_table_object(
             &mut self,
@@ -3576,7 +3686,6 @@ FROM pokemon"#;
 
         #[derive(Clone)]
         pub struct FakePublication {
-            #[cfg(feature = "iceberg")]
             pub objects: Memory,
             #[cfg(feature = "iceberg")]
             pub catalog: FakeCatalog,
@@ -3614,19 +3723,10 @@ FROM pokemon"#;
                 events_before: clyote_runtime::object::EventsBefore,
                 _budget: clyote_runtime::budget::AfterRunBudget,
             ) {
-                #[cfg(all(feature = "events", feature = "iceberg"))]
-                clyote_runtime::object::publish_after_run_with(
+                #[cfg(feature = "events")]
+                super::publish_in_memory(
                     control,
-                    loaded,
-                    manifest,
-                    run_id,
-                    events_before,
                     &mut self.objects,
-                    &mut self.publisher,
-                );
-                #[cfg(all(feature = "events", not(feature = "iceberg")))]
-                clyote_runtime::object::publish_after_run_with_publisher(
-                    control,
                     loaded,
                     manifest,
                     run_id,
@@ -3743,7 +3843,6 @@ FROM pokemon"#;
         let order = Arc::new(Mutex::new(Vec::new()));
         let publisher = FakePublisher::new(Arc::clone(&order));
         let publication = FakePublication {
-            #[cfg(feature = "iceberg")]
             objects: world.store.clone(),
             #[cfg(feature = "iceberg")]
             catalog: FakeCatalog::default(),
@@ -3818,7 +3917,6 @@ FROM pokemon"#;
         let publisher = FakePublisher::new(Arc::clone(&order));
         *publisher.fail.lock().unwrap() = true;
         let publication = FakePublication {
-            #[cfg(feature = "iceberg")]
             objects: world.store.clone(),
             #[cfg(feature = "iceberg")]
             catalog: FakeCatalog::default(),
@@ -4248,13 +4346,13 @@ FROM pokemon"#;
                 events_before: clyote_runtime::object::EventsBefore,
                 _budget: clyote_runtime::budget::AfterRunBudget,
             ) {
-                clyote_runtime::object::publish_after_run_with(
+                publish_in_memory(
                     control,
+                    &mut self.objects,
                     loaded,
                     manifest,
                     run_id,
                     events_before,
-                    &mut self.objects,
                     &mut self.publisher,
                 );
             }
@@ -4705,7 +4803,6 @@ FROM pokemon"#;
         let publisher = FakePublisher::new(Arc::clone(&order));
         *publisher.fail.lock().unwrap() = true;
         let publication = FakePublication {
-            #[cfg(feature = "iceberg")]
             objects: world.store.clone(),
             #[cfg(feature = "iceberg")]
             catalog: FakeCatalog::default(),
@@ -4877,7 +4974,6 @@ FROM pokemon"#;
         let publisher = FakePublisher::new(Arc::clone(&order));
         *publisher.fail.lock().unwrap() = true;
         let publication = FakePublication {
-            #[cfg(feature = "iceberg")]
             objects: world.store.clone(),
             #[cfg(feature = "iceberg")]
             catalog: FakeCatalog::default(),
