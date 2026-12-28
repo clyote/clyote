@@ -228,7 +228,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-COMMIT-INVALID-PREPARED-OUTPUT` | What the run staged does not match what it declared to commit, so nothing is committed and the state does not move. | Nothing was committed and the state did not move. Run again; if it repeats, check the destination's schema and format against the stream. |
 | `CLY-COMMIT-LEASE-ALREADY-HELD` | Another run holds the pipeline's lease. | Wait for that run to end, or for its lease to expire. |
 | `CLY-COMMIT-LEASE-EXPIRED` | The run's lease expired before its commit, so the commit is refused. | Run again; the next run starts from the committed state. |
-| `CLY-COMMIT-OUTCOME-UNKNOWN` | A conditional commit pointer write may have landed, but its result could not be verified. | Verify the run with `clyote status` before retrying. |
+| `CLY-COMMIT-OUTCOME-UNKNOWN` | A conditional commit pointer write may have landed, but its result could not be verified. | Verify the run with `clyote status pipeline` before retrying. |
 | `CLY-COMMIT-POINTER-TOO-LARGE` | The commit pointer or a commit record would exceed its size limit. | Standard error names what grew. For the pointer, select fewer incremental streams or split the pipeline. For a commit record, do what it says about its files. |
 | `CLY-COMMIT-PROVIDER-RECONCILIATION-REQUIRED` | The destination holds the effect of an earlier run that control state does not record yet; it must be reconciled first. | Run clyote status pipeline NAME to see what the earlier run did, and reconcile the destination with it before you run again. |
 | `CLY-COMMIT-RENEWAL-TOO-EARLY` | A lease renewal was requested before its renewal interval had passed. | Run again; a lease renews only after its renewal interval has passed. |
@@ -244,7 +244,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `commit_concurrent_modification` | Another writer changed the control pointer while this run was committing. | Run the pipeline again; if it repeats, check for a second process that writes the same pipeline. |
 | `commit_cursor_state_too_large` | The stored state of the pipeline would exceed its size limit. | Narrow incremental.step or split the stream so fewer partitions are tracked, then run again. |
 | `commit_failed` | The commit operation failed. | Check the operation logs and control store before retrying. |
-| `commit_outcome_unknown` | The commit may have landed, but its result could not be verified. | Verify the run with `clyote status` before retrying. |
+| `commit_outcome_unknown` | The commit may have landed, but its result could not be verified. | Verify the run with `clyote status pipeline` before retrying. |
 | `commit_pointer_too_large` | The control pointer would exceed its size limit. | Reduce the streams or retained history of the pipeline; see the commit pointer archive guide. |
 | `terminal_outcome_mismatch` | The run ended with another outcome than the one its attempt had recorded. | Check status before running again, and investigate the control state. |
 
@@ -1561,7 +1561,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-STATUS-LIMIT-INVALID` | list runs was given a --limit outside 1 to 100, so it listed nothing. | Pass a --limit from 1 to 100: `clyote list runs pipeline PIPELINE --limit 10`. |
-| `CLY-STATUS-RUN-ID-INVALID` | show run was given a run id that is not a UUID, so it looked nothing up. | Pass the id as run prints it: `clyote show run RUN_ID`, with `-s NAME` when there are several pipelines. `clyote list runs` lists the ids. |
+| `CLY-STATUS-RUN-ID-INVALID` | show run was given a run id that is not a UUID, so it looked nothing up. | Pass the id as run prints it: `clyote show run RUN_ID`, with `--pipeline NAME` when there are several pipelines. `clyote list runs pipeline` lists the ids. |
 | `CLY-STATUS-RUN-NOT-FOUND` | The destination holds no record of the run for this pipeline, so status exits 1. A run that found nothing new stores no record. | Check the run id and the Pipeline document; a run that reported idle leaves no record to find. |
 | `CLY-STATUS-UNAVAILABLE` | status could not read the state of the run: the destination's control state could not be opened or read, or it is not valid. No detail is printed. | Check access to the destination and its credentials, then run status again. |
 

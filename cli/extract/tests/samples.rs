@@ -172,7 +172,7 @@ fn the_rows_of_a_sample_stay_in_its_area() {
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
     let printed = String::from_utf8_lossy(&output.stdout);
     assert!(
-        printed.contains("clyote query orders --sample \"SELECT * FROM orders LIMIT 10\""),
+        printed.contains("clyote query pipeline orders --sample \"SELECT * FROM orders LIMIT 10\""),
         "{printed}"
     );
     assert!(
@@ -302,7 +302,7 @@ fn a_files_source_with_a_stage_has_no_sample() {
     assert_eq!(output.status.code(), Some(2), "{}", said(&output));
     assert!(
         said(&output).contains("CLY-SAMPLE-IN-PLACE")
-            && said(&output).contains("clyote sample orders.totals"),
+            && said(&output).contains("clyote sample pipeline orders.totals"),
         "{}",
         said(&output)
     );

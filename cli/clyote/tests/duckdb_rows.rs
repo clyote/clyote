@@ -201,7 +201,7 @@ fn rows_loaded_into_duckdb_are_read_as_those_of_a_local_destination() {
     for line in [
         format!("DuckDB file: {named} (new file)"),
         "Committed DuckDB table: clyote_items".to_owned(),
-        "Next: clyote query duck \"select * from clyote_items limit 10\"".to_owned(),
+        "Next: clyote query pipeline duck \"select * from clyote_items limit 10\"".to_owned(),
     ] {
         assert!(stdout.contains(&line), "{line}: {stdout}");
     }

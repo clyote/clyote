@@ -82,19 +82,19 @@ fn rows() -> Vec<Row> {
             args: &["reset", "state", "--pipeline", "c.yaml", "--stream", "s"],
             code: 64,
             stdout: "",
-            stderr: "error: `clyote reset state` asks first, and there is no terminal to ask at: pass --yes, or --plan to see what it would do. (CLY-STATE-RESET-CONFIRMATION-REQUIRED)\n",
+            stderr: "error: `clyote reset state pipeline` asks first, and there is no terminal to ask at: pass --yes, or --plan to see what it would do. (CLY-STATE-RESET-CONFIRMATION-REQUIRED)\n",
         },
         Row {
             args: &["show", "run", "r", "--pipeline", "c.yaml"],
             code: 2,
             stdout: "",
             stderr: "Status unavailable: CLY-STATUS-RUN-ID-INVALID: `r` is not a run ID. \
-                     `clyote list runs c.yaml` lists them.\n",
+                     `clyote list runs pipeline c.yaml` lists them.\n",
         },
         Row {
             args: &["show", "run", "r", "--pipeline", "c.yaml", "--json"],
             code: 2,
-            stdout: "{\"code\":\"CLY-STATUS-RUN-ID-INVALID\",\"hint\":\"Pass the id as run prints it: `clyote show run RUN_ID`, with `-s NAME` when there are several pipelines. `clyote list runs` lists the ids.\"}\n",
+            stdout: "{\"code\":\"CLY-STATUS-RUN-ID-INVALID\",\"hint\":\"Pass the id as run prints it: `clyote show run RUN_ID`, with `--pipeline NAME` when there are several pipelines. `clyote list runs pipeline` lists the ids.\"}\n",
             stderr: "Status unavailable: CLY-STATUS-RUN-ID-INVALID\n",
         },
         Row {

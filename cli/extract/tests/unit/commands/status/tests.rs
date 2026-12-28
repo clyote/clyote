@@ -400,7 +400,7 @@ fn the_run_list_text_has_one_line_per_run_and_says_when_older_runs_exist() {
     assert!(lines[0].contains("3 shown"), "{lines:#?}");
     let name = listed_runs()["pipeline_id"].as_str().unwrap().to_owned();
     assert!(
-        lines[0].contains(&format!("`clyote list runs {name} --limit 6`")),
+        lines[0].contains(&format!("`clyote list runs pipeline {name} --limit 6`")),
         "{lines:#?}"
     );
     assert!(

@@ -486,7 +486,7 @@ fn not_a_run_id(text: &str, pipeline: Option<&str>) -> String {
     let pipeline = pipeline.map_or_else(String::new, |name| format!(" {name}"));
     format!(
         "Status unavailable: {NOT_A_RUN_ID}: `{text}` is not a run ID. `{} list \
-         runs{pipeline}` lists them.",
+         runs pipeline{pipeline}` lists them.",
         clyote_core::product::command::CLI
     )
 }
@@ -884,7 +884,9 @@ fn older_runs(value: &serde_json::Value, shown: usize) -> String {
         let name = value["pipeline_id"].as_str().unwrap_or_default();
         let limit = (shown as u64).saturating_mul(2).min(MAX_LISTED_RUNS);
         let command = clyote_core::product::command::CLI;
-        format!("; older runs exist: `{command} list runs {name} --limit {limit}` lists more")
+        format!(
+            "; older runs exist: `{command} list runs pipeline {name} --limit {limit}` lists more"
+        )
     }
 }
 

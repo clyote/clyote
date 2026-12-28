@@ -279,12 +279,12 @@ fn the_command_that_finds_the_rows_of_a_nulled_value_reads_them() {
     assert_eq!(field["field"], "note", "{result}");
     let command = field["find_rows"].as_str().expect("a command");
     let (pipeline, sql) = command
-        .strip_prefix("clyote query ")
+        .strip_prefix("clyote query pipeline ")
         .and_then(|rest| rest.strip_suffix('"'))
         .and_then(|rest| rest.split_once(" \""))
         .unwrap_or_else(|| panic!("not a query command: {command}"));
 
-    let (code, stdout, stderr) = bundle.typed(&["query", pipeline, sql]);
+    let (code, stdout, stderr) = bundle.typed(&["query", "pipeline", pipeline, sql]);
     assert_eq!(code, Some(0), "{command}: {stdout} {stderr}");
     let answer: Value = serde_json::from_str(stdout.trim()).expect("one object");
     let found = answer["records"].as_array().expect("records");

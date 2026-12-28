@@ -292,7 +292,7 @@ fn a_pipeline_without_an_enrich_stage_fails_and_names_the_other_tools() {
         findings[0]["message"]
             .as_str()
             .unwrap()
-            .contains("`clyote run`")
+            .contains("`clyote run pipeline`")
     );
 }
 

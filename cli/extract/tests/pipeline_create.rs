@@ -448,7 +448,7 @@ fn an_unknown_source_and_an_unknown_destination_are_refused_with_their_codes() {
         "--yes",
     ]));
     assert!(text.contains("CLY-MANIFEST-NOT-FOUND"), "{text}");
-    assert!(text.contains("`clyote list manifests`"), "{text}");
+    assert!(text.contains("`clyote list sources`"), "{text}");
     let text = refused(&workspace.create(&[
         "x",
         "--source",

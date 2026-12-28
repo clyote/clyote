@@ -115,7 +115,7 @@ fn show_run_asks_for_the_option_and_explains_a_wrong_id() {
         assert_eq!(code, Some(2), "{said}");
         assert!(
             said.contains(
-                "CLY-STATUS-RUN-ID-INVALID: `latest` is not a run ID. `clyote list runs orders` \
+                "CLY-STATUS-RUN-ID-INVALID: `latest` is not a run ID. `clyote list runs pipeline orders` \
                  lists them."
             ),
             "{said}"
