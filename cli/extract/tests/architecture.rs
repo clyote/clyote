@@ -11,6 +11,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+// The commands the tracked texts write are in the form the program prints.
+#[path = "architecture/command_forms.rs"]
+mod command_forms;
 // The direction of the dependencies between the member crates, read from `cargo metadata`.
 #[path = "architecture/dependency_direction.rs"]
 mod dependency_direction;

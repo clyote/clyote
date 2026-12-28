@@ -350,10 +350,10 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
     let run = blocks(derived, "sh")[1];
     assert_eq!(
         commands(run, "clyote"),
-        [
-            format!("clyote run -s {NAME}.transform --idempotency-key github-issues-transform-1")
-                .as_str()
-        ]
+        [format!(
+            "clyote run pipeline {NAME}.transform --idempotency-key github-issues-transform-1"
+        )
+        .as_str()]
     );
 }
 
@@ -364,7 +364,7 @@ fn the_raw_run_is_the_one_command_that_sends_requests() {
     assert_eq!(raw.len(), 1);
     assert_eq!(
         commands(raw[0], "clyote"),
-        [format!("clyote run {NAME} --idempotency-key github-issues-1").as_str()]
+        [format!("clyote run pipeline {NAME} --idempotency-key github-issues-1").as_str()]
     );
 }
 
