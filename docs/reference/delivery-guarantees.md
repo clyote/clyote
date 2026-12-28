@@ -469,6 +469,11 @@ at or before the committed cursor.
   the windows of the runs that finished stay committed.
 - Staged objects of an uncommitted run can remain in storage. They are not part
   of the committed view.
+- A run that reads pages by number or offset asks for the next page before it
+  writes the last batch of the one it has. A run whose write fails, or that is
+  cancelled or loses its lease then, may have sent one request whose answer
+  nobody read. That request counts against the source's quota. The run waits at
+  most about a second for its answer and then ends without it.
 - A `full_refresh` stream with `write_mode: overwrite` that runs out of its
   request, page or record limit (`limits.max_requests`, `limits.max_pages`,
   `limits.max_records`) ends as failed with exit code 3, and the previous view stays
