@@ -606,6 +606,56 @@ fn current_at(place: &Place, key: &Key, now: DateTime<Utc>) -> Result<Option<Fou
     }))
 }
 
+/// One sample of an area, as [`in_use`] lists it.
+pub struct Listed {
+    /// The readable start of the name of its key's folder.
+    pub name: String,
+    pub record: Record,
+    /// Older than the days kept: not to be read.
+    pub expired: bool,
+}
+
+/// Every sample in use of the area at `place`, the newest first. One that cannot be read is left
+/// out: a command that works on it says why.
+///
+/// # Errors
+/// The area cannot be used safely.
+pub fn in_use(place: &Place) -> Result<Vec<Listed>, Refusal> {
+    if !check_folder(&place.root)? || !is_area(&place.root) {
+        return Ok(Vec::new());
+    }
+    let now = Utc::now();
+    let mut listed = Vec::new();
+    for key_folder in folders_in(&place.root) {
+        if !is_named(&key_folder, is_key_name) || !matches!(check_folder(&key_folder), Ok(true)) {
+            continue;
+        }
+        let Ok(Some(name)) = read_current(&key_folder) else {
+            continue;
+        };
+        let folder = key_folder.join(name);
+        if !matches!(check_folder(&folder), Ok(true)) {
+            continue;
+        }
+        let Ok(Some(record)) = read_record(&folder) else {
+            continue;
+        };
+        let name = key_folder
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.rsplit_once('-'))
+            .map_or_else(String::new, |(name, _)| name.to_owned());
+        let expired = is_expired(&record, place.keep_days, now);
+        listed.push(Listed {
+            name,
+            record,
+            expired,
+        });
+    }
+    listed.sort_by(|left, right| right.record.read_at.cmp(&left.record.read_at));
+    Ok(listed)
+}
+
 /// Checks the sample in `folder` and holds its documents. `pipeline` is the path the command was
 /// given, where the derived Pipeline is held in place of the recorded one. A sample with no
 /// `sample.json` opens only while it is being made, for its stages.

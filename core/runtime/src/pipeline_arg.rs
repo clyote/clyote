@@ -112,14 +112,17 @@ impl PipelineName {
     }
 }
 
-/// `-s PIPELINE` of a command whose position names something else, such as a stage or a run,
-/// beside the hidden `--pipeline` by which one command passes its pipeline to another.
+/// `--pipeline PIPELINE` (or `-s`) of a command whose position names something else, such as a
+/// stage or a run. One command passes its pipeline to another with it too.
 #[derive(clap::Args, Clone, Debug, Default)]
 pub struct PipelineOption {
     /// The pipeline, by name or file; not needed when there is only one.
-    #[arg(short = 's', long = "select", value_name = "PIPELINE")]
-    pub select: Option<String>,
-    #[arg(long, hide = true, conflicts_with = "select")]
+    #[arg(
+        short = 's',
+        long = "pipeline",
+        alias = "select",
+        value_name = "PIPELINE"
+    )]
     pub pipeline: Option<PathBuf>,
 }
 
@@ -127,17 +130,19 @@ impl PipelineOption {
     /// The file of the pipeline of `command`: the one named, else the only one there is. `None`
     /// when none is named and there is none or several. A part of a pipeline is refused.
     pub fn resolve(&self, command: &str, json: bool) -> Result<Option<PathBuf>, ExitCode> {
-        let mut pipeline = self.pipeline.clone();
-        if let Some(select) = &self.select {
-            PipelineName {
+        let mut pipeline = None;
+        match self.pipeline.as_deref().and_then(Path::to_str) {
+            Some(written) => PipelineName {
                 name: None,
                 selector: Selector {
-                    select: vec![select.clone()],
+                    select: vec![written.to_owned()],
                 },
             }
-            .apply(&mut pipeline, command, json)?;
-        } else {
-            resolve_flag(&mut pipeline, command, json)?;
+            .apply(&mut pipeline, command, json)?,
+            None => {
+                pipeline.clone_from(&self.pipeline);
+                resolve_flag(&mut pipeline, command, json)?;
+            }
         }
         Ok(pipeline)
     }
@@ -203,10 +208,11 @@ pub fn require(pipeline: Option<PathBuf>, command: &str) -> Result<PathBuf, Exit
         } else {
             String::new()
         };
+        let written = crate::grammar::written(command);
         let message = format!(
-            "error: `{} {command}` needs a pipeline: name one, or give its file.{several}\n\nRun '{}' for its arguments.",
+            "error: `{} {written}` needs a pipeline: name one, or give its file.{several}\n\nRun '{}' for its arguments.",
             clyote_core::product::command::CLI,
-            crate::renamed::help_of(&command.split(' ').collect::<Vec<_>>())
+            crate::renamed::help_of(&written.split(' ').collect::<Vec<_>>())
         );
         eprintln!("{}", crate::view::refusal(&message));
         ExitCode::from(EXIT_USAGE)
@@ -233,7 +239,7 @@ pub fn option_needed(places: &Places, command: &str) -> String {
         String::new()
     };
     format!(
-        "`{} {command}` needs a pipeline: name it with `-s PIPELINE`, by name or by file.{several}",
+        "`{} {command}` needs a pipeline: name it with `--pipeline NAME`, by name or by file.{several}",
         clyote_core::product::command::CLI
     )
 }
@@ -277,8 +283,9 @@ pub fn say_other_kind(path: &Path, command: &str, json: bool) {
         && let Some(advice) = other_kind(&kind, path)
     {
         eprintln!(
-            "{advice} `{} {command}` takes a pipeline.",
-            clyote_core::product::command::CLI
+            "{advice} `{} {}` takes a pipeline.",
+            clyote_core::product::command::CLI,
+            crate::grammar::written(command)
         );
     }
 }
@@ -292,11 +299,11 @@ fn other_kind(kind: &str, path: &Path) -> Option<String> {
         "pipeline" => None,
         "manifest" => Some(format!(
             "{path} is a manifest (`kind: manifest`): check it with \
-             `{cli} validate manifest {path}`."
+             `{cli} validate source {path}`."
         )),
         "serve" => Some(format!(
             "{path} is a serve project (`kind: serve`): run it with \
-             `{cli} serve --serve-project {path}`."
+             `{cli} serve project {path}`."
         )),
         other => Some(format!("{path} declares `kind: {other}`.")),
     }
@@ -359,6 +366,9 @@ fn unknown_message(name: &str, names: &[String], source: Option<Known>) -> Strin
         format!(" Pipelines found: {}.", names.join(", "))
     };
     let steps = || suggest::source_steps(name, name);
+    if source == Some(Known::Source) && crate::grammar::was_old() {
+        return suggest::name_the_kind(name, &looked_in());
+    }
     if source == Some(Known::Source) {
         return format!(
             "no pipeline named `{name}`.{found}\n`{name}` is a source.\n{}",
@@ -638,11 +648,11 @@ pub fn never_ran(pipeline_id: &str, location: Option<&str>, pipeline: Option<&Pa
     match location {
         Some(location) => format!(
             "nothing is committed yet for pipeline {pipeline_id}: no run has written to \
-             {location}. Run `{cli} run {name}` first, or check the destination in the Pipeline."
+             {location}. Run `{cli} run pipeline {name}` first, or check the destination in the Pipeline."
         ),
         None => format!(
             "nothing is committed yet for pipeline {pipeline_id}: no run has written to its \
-             destination. Run `{cli} run {name}` first."
+             destination. Run `{cli} run pipeline {name}` first."
         ),
     }
 }

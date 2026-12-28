@@ -5,38 +5,63 @@ use crate::pipeline_arg::shell_word;
 
 const CLI: &str = clyote_core::product::command::CLI;
 
-/// The commands that try the source `asked`, and that load it by a Pipeline called `name`.
+/// The commands that try the source `asked`, and that load it: by `run source` when the source
+/// gives the Pipeline its name, else by a Pipeline called `name`.
 #[must_use]
 pub fn source_steps(name: &str, asked: &str) -> String {
-    let (name, asked) = (shell_word(name), shell_word(asked));
+    let load = if named_after_itself(name, asked) {
+        format!("  {CLI} run source {}", shell_word(asked))
+    } else {
+        format!(
+            "  {CLI} create pipeline {} --source {} --destination local\n  {CLI} run pipeline {}",
+            shell_word(name),
+            shell_word(asked),
+            shell_word(name)
+        )
+    };
+    format!("Try it:\n  {}\nOr load it:\n{load}", sample_source(asked))
+}
+
+/// Whether `run source asked` makes the Pipeline `name`: an id or a published source does, an
+/// address or a file does not say a name.
+fn named_after_itself(name: &str, asked: &str) -> bool {
+    !asked.contains("://") && clyote_core::official::id_of(asked) == name
+}
+
+/// The answer to a command written with no kind, about a word that is a source and no Pipeline:
+/// which of the two it could mean, and the two commands that work.
+#[must_use]
+pub fn name_the_kind(asked: &str, looked_in: &str) -> String {
+    let asked_word = shell_word(asked);
     format!(
-        "Try it:\n  {CLI} run --source {asked} --sample\nOr load it:\n  {CLI} create pipeline {name} --source {asked} --destination local\n  {CLI} run {name}"
+        "write what `{asked}` is: a source or a pipeline.\n  Try the source:     {}\n  Load the source:    {CLI} run source {asked_word}\nThere is no pipeline named `{asked}` {looked_in}.",
+        sample_source(asked)
     )
 }
 
 /// Reads a few rows of the source `asked`, with no Pipeline.
 #[must_use]
 pub fn sample_source(asked: &str) -> String {
-    format!("{CLI} sample --source {}", shell_word(asked))
+    format!("{CLI} sample source {}", shell_word(asked))
 }
 
 /// Says what the source `name` reads and asks for.
 #[must_use]
 pub fn show_source(name: &str) -> String {
-    format!("{CLI} show manifest {}", shell_word(name))
+    format!("{CLI} show source {}", shell_word(name))
 }
 
 /// Lists the sources.
 #[must_use]
 pub fn list_sources() -> String {
-    format!("{CLI} list manifests")
+    format!("{CLI} list sources")
 }
 
 /// Runs the Pipeline `name`, or takes a sample of it.
 #[must_use]
 pub fn run_pipeline(name: &str, sample: bool) -> String {
-    let sample = if sample { " --sample" } else { "" };
-    format!("{CLI} run {}{sample}", shell_word(name))
+    let verb = if sample { "sample" } else { "run" };
+    format!("{CLI} {verb} pipeline {}", shell_word(name))
 }
 
 /// Asks `select`, already quoted, of `asked`: the words that name a Pipeline or a sample.

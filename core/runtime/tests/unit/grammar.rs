@@ -1,0 +1,198 @@
+use std::ffi::OsString;
+
+use clap::{Arg, ArgAction, Command};
+
+use super::{CLYOTE, rewrite, written};
+
+/// A tree of the shape of the program's: enough of it to read options by their arity.
+fn tree() -> Command {
+    let flag = |name: &'static str| Arg::new(name).long(name).action(ArgAction::SetTrue);
+    let value = |name: &'static str| Arg::new(name).long(name).action(ArgAction::Set);
+    let select = || {
+        Arg::new("select")
+            .short('s')
+            .long("select")
+            .num_args(1..)
+            .action(ArgAction::Append)
+    };
+    let kind = |name: &'static str| {
+        let command = Command::new(name)
+            .arg(Arg::new("name"))
+            .arg(select())
+            .arg(flag("sample"))
+            .arg(flag("all"))
+            .arg(value("show"))
+            .arg(value("stage"));
+        if name == "source" {
+            command.alias("manifest")
+        } else {
+            command
+        }
+    };
+    let verb = |name: &'static str, kinds: &[&'static str]| {
+        Command::new(name).subcommands(kinds.iter().map(|name| kind(name)))
+    };
+    Command::new("clyote")
+        .arg(flag("json").global(true))
+        .arg(value("log-level").global(true))
+        .subcommand(verb("run", &["pipeline", "source"]))
+        .subcommand(verb("sample", &["pipeline", "source"]))
+        .subcommand(verb("query", &["pipeline", "source"]))
+        .subcommand(verb("status", &["pipeline"]))
+        .subcommand(verb("validate", &["pipeline", "source", "project"]))
+        .subcommand(verb("detect", &[]).subcommand(verb("pagination", &["source"])))
+        .subcommand(
+            verb("serve", &["pipeline", "project"]).subcommand(Command::new("token-digest")),
+        )
+}
+
+fn words(line: &str) -> Vec<OsString> {
+    line.split(' ').map(OsString::from).collect()
+}
+
+fn of(line: &str, pipelines: &[&str]) -> Result<(String, bool), String> {
+    let named = |name: &str| pipelines.contains(&name);
+    rewrite(&words(line), "clyote", &tree(), CLYOTE, &named).map(|found| {
+        let line: Vec<String> = found
+            .args
+            .iter()
+            .map(|word| word.to_string_lossy().into_owned())
+            .collect();
+        (line.join(" "), found.old)
+    })
+}
+
+fn new(line: &str) {
+    assert_eq!(of(line, &[]), Ok((line.to_owned(), false)), "{line}");
+}
+
+fn old(line: &str, full: &str) {
+    assert_eq!(of(line, &[]), Ok((full.to_owned(), true)), "{line}");
+}
+
+#[test]
+fn the_new_form_stays_as_written() {
+    for line in [
+        "clyote run pipeline orders",
+        "clyote run source pokeapi --sample",
+        "clyote --json run pipeline orders",
+        "clyote sample source pokeapi",
+        "clyote query pipeline orders SELECT",
+        "clyote validate",
+        "clyote validate --json",
+        "clyote validate source pokeapi",
+        "clyote validate manifest pokeapi",
+        "clyote detect pagination source pokeapi",
+        "clyote serve token-digest",
+        "clyote serve project serve.yaml",
+        "clyote run --help",
+    ] {
+        new(line);
+    }
+}
+
+#[test]
+fn a_name_without_a_kind_means_what_it_meant() {
+    old("clyote run orders", "clyote run pipeline orders");
+    old(
+        "clyote run --sample orders",
+        "clyote run pipeline --sample orders",
+    );
+    old("clyote run -s a b", "clyote run pipeline -s a b");
+    old("clyote run a b", "clyote run pipeline -s a b");
+    old(
+        "clyote --log-level debug run orders.transform",
+        "clyote --log-level debug run pipeline orders.transform",
+    );
+    old("clyote run", "clyote run pipeline");
+    old("clyote status", "clyote status pipeline");
+    old("clyote validate orders", "clyote validate pipeline orders");
+    old(
+        "clyote validate -s orders",
+        "clyote validate pipeline -s orders",
+    );
+    old(
+        "clyote detect pagination pokeapi",
+        "clyote detect pagination source pokeapi",
+    );
+    old("clyote serve", "clyote serve pipeline");
+}
+
+#[test]
+fn the_option_that_named_a_source_names_it_after_its_kind() {
+    old(
+        "clyote run --source pokeapi --sample",
+        "clyote run source pokeapi --sample",
+    );
+    old(
+        "clyote run --sample --source=pokeapi",
+        "clyote run source pokeapi --sample",
+    );
+    old(
+        "clyote sample --source pokeapi",
+        "clyote sample source pokeapi --no-keep",
+    );
+    old(
+        "clyote sample orders",
+        "clyote sample pipeline orders --no-keep",
+    );
+    old(
+        "clyote serve --serve-project serve.yaml",
+        "clyote serve project serve.yaml",
+    );
+}
+
+#[test]
+fn a_kind_written_after_an_option_moves_to_its_place() {
+    assert_eq!(
+        of("clyote run --sample source pokeapi", &[]),
+        Ok(("clyote run source --sample pokeapi".to_owned(), false))
+    );
+}
+
+#[test]
+fn several_names_of_a_run_are_one_selection() {
+    assert_eq!(
+        of("clyote run pipeline a b --sample", &[]),
+        Ok(("clyote run pipeline --sample -s a b".to_owned(), false))
+    );
+}
+
+#[test]
+fn a_pipeline_named_like_a_kind_is_still_reached() {
+    assert_eq!(
+        of("clyote run source", &["source"]),
+        Ok(("clyote run pipeline source".to_owned(), true))
+    );
+    assert_eq!(
+        of("clyote status source", &["source"]),
+        Ok(("clyote status pipeline source".to_owned(), true))
+    );
+    new("clyote run source");
+}
+
+#[test]
+fn a_kind_a_command_does_not_take_is_refused_with_a_line_that_works() {
+    let said = of("clyote status source orders", &["orders"]).unwrap_err();
+    assert!(said.contains("`clyote status pipeline orders`"), "{said}");
+    let said = of("clyote status source pokeapi", &[]).unwrap_err();
+    assert!(said.contains("`clyote list pipelines`"), "{said}");
+}
+
+#[test]
+fn sql_is_one_word() {
+    let said = of("clyote query pipeline orders SELECT a FROM b", &["orders"]).unwrap_err();
+    assert!(said.contains("`clyote query pipeline orders`"), "{said}");
+    let line: Vec<OsString> = ["clyote", "query", "pipeline", "SELECT 1"]
+        .map(OsString::from)
+        .to_vec();
+    let said = rewrite(&line, "clyote", &tree(), CLYOTE, &|_| false).unwrap_err();
+    assert!(said.contains("name the pipeline"), "{said}");
+}
+
+#[test]
+fn a_command_that_takes_a_kind_says_which_when_none_is_written() {
+    assert_eq!(written("run"), "run pipeline");
+    assert_eq!(written("reset state"), "reset state pipeline");
+    assert_eq!(written("show pipeline"), "show pipeline");
+}
