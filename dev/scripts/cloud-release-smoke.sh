@@ -204,7 +204,7 @@ cli_run() { # name suffix key [extra env assignments...] ; sets rc, output file 
   local name=$1 suffix=$2 key=$3
   shift 3
   set +e
-  env "$@" CLYOTE_CONTROL_BUCKET="$bucket" "$bin" run "$(pipeline_file "$suffix")" \
+  env "$@" CLYOTE_CONTROL_BUCKET="$bucket" "$bin" run pipeline "$(pipeline_file "$suffix")" \
     --idempotency-key "$key-$run" --json >"$work/$name.json" 2>"$work/$name.err"
   rc=$?
   set -e

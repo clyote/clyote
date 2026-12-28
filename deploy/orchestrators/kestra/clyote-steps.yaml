@@ -3,7 +3,7 @@
 # bucket, and a way to give each container the pipeline documents (see clyote-flow.yaml).
 # Status: example only. No job runs it, and every statement about Kestra is unverified.
 #
-# Keys: `kestra-<execution id>` in the three tasks, as in one whole `clyote run`. There is no retry: a failure
+# Keys: `kestra-<execution id>` in the three tasks, as in one whole `clyote run pipeline`. There is no retry: a failure
 # is final for its key, and a new execution has a new one. `--with-enrich` calls a model, which costs money.
 id: clyote_steps
 namespace: example.clyote
@@ -18,7 +18,7 @@ tasks:
       image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
     commands:
       - >-
-        clyote run /etc/clyote/config/pipelines/example-pipeline/pipeline.yaml.extract
+        clyote run pipeline /etc/clyote/config/pipelines/example-pipeline/pipeline.yaml.extract
         --idempotency-key kestra-{{ execution.id }} --json
   - id: transform
     type: io.kestra.plugin.scripts.shell.Commands
@@ -27,7 +27,7 @@ tasks:
       image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
     commands:
       - >-
-        clyote run /etc/clyote/config/pipelines/example-pipeline/pipeline.yaml.transform
+        clyote run pipeline /etc/clyote/config/pipelines/example-pipeline/pipeline.yaml.transform
         --idempotency-key kestra-{{ execution.id }} --json
   - id: enrich
     type: io.kestra.plugin.scripts.shell.Commands
@@ -36,7 +36,7 @@ tasks:
       image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
     commands:
       - >-
-        clyote run /etc/clyote/config/pipelines/example-pipeline/pipeline.yaml.enrich
+        clyote run pipeline /etc/clyote/config/pipelines/example-pipeline/pipeline.yaml.enrich
         --with-enrich --idempotency-key kestra-{{ execution.id }} --json
 triggers:
   - id: hourly

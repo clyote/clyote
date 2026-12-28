@@ -75,7 +75,7 @@ output:
       status: { type: string }
       updated_at: { type: string, format: date-time }
 EOF
-"$clyote" run --pipeline pipelines/load.yaml
+"$clyote" run pipeline pipelines/load.yaml
 
 # Time-zone arithmetic is DuckDB's `icu` extension: it has to be inside the executable, since
 # nothing here can download it.
@@ -112,9 +112,9 @@ output:
       status: { type: string }
       updated_at: { type: string, format: date-time }
 EOF
-"$clyote" run --pipeline pipelines/back.yaml
+"$clyote" run pipeline pipelines/back.yaml
 
-"$clyote" export --pipeline pipelines/back.yaml --jsonl >rows.jsonl
+"$clyote" export pipeline pipelines/back.yaml --jsonl >rows.jsonl
 cat rows.jsonl
 [ "$(wc -l <rows.jsonl)" -eq 2 ] || fail 'the DuckDB file did not give back the 2 rows of 2026'
 echo 'check-release-run: passed'

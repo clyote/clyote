@@ -16,7 +16,7 @@
 # MATRIX_INSTANCE_MIB (default 512) is the instance size the budgets derive from. A host figure is a
 # heap figure of one process: it shows how a mechanism scales, and is not a container limit.
 #
-# `linux` runs the shipped `clyote run` against a scripted TLS provider and a fake Cloud Storage in a
+# `linux` runs the shipped `clyote run pipeline` against a scripted TLS provider and a fake Cloud Storage in a
 # container with a memory limit, one CPU and no swap, as dev/scripts/memory-cgroup-gate.sh does, and
 # reads the child's peak resident set and CPU time, the cgroup's `memory.peak` and Docker's OOM flag.
 # It runs on a local Docker VM (colima) as a maintainer's choice, which that script refuses outside

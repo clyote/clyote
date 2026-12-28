@@ -1,7 +1,7 @@
 #!/bin/sh
-# A small loop for a container that must run one `clyote run` per pull and has no timer of its own
+# A small loop for a container that must run one `clyote run pipeline` per pull and has no timer of its own
 # (a Deployment with this script as its command, in place of a CronJob, which cannot fire more than
-# once a minute). Prefer `clyote serve --serve-project` (kubernetes-deployment.yaml), which keeps
+# once a minute). Prefer `clyote serve project` (kubernetes-deployment.yaml), which keeps
 # one process; this script starts one for every pull. Example only; not tested in CI.
 #
 #   PULL_INTERVAL_SECONDS   seconds between the starts of two pulls (default 20)
@@ -15,7 +15,7 @@ stop=0
 trap 'stop=1' TERM INT
 next=$(date +%s)
 while [ "$stop" -eq 0 ]; do
-  /usr/local/bin/clyote run "$pipeline" --json || echo "pull failed with exit code $?" >&2
+  /usr/local/bin/clyote run pipeline "$pipeline" --json || echo "pull failed with exit code $?" >&2
   next=$((next + interval))
   now=$(date +%s)
   while [ "$next" -le "$now" ]; do

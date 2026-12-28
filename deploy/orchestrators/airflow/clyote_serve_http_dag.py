@@ -1,7 +1,7 @@
-# Example Apache Airflow / Cloud Composer DAG calling `clyote serve` (`POST /run`) on a private
+# Example Apache Airflow / Cloud Composer DAG calling `clyote serve pipeline` (`POST /run`) on a private
 # Cloud Run Service over HTTP.
 # This is an example only. The hosted job `airflow` imports this DAG and does nothing more with it. No
-# job runs its task, and it has not run against `clyote serve` or Cloud Composer.
+# job runs its task, and it has not run against `clyote serve pipeline` or Cloud Composer.
 #
 # Auth & secret handling:
 # - Behind Cloud Run IAM, the Google OIDC identity token travels in `Authorization: Bearer <id_token>`
@@ -12,7 +12,7 @@
 #   Write it without a trailing newline (for
 #   example `airflow variables set clyote_serve_auth_token "$(openssl rand -base64 32 | tr -d '\n')"`
 #   or `printf '%s' "$TOKEN"` when seeding a secrets backend).
-# - Pub/Sub push and Eventarc cannot send `X-Clyote-Token`, so `POST /pubsub` (and `clyote serve --rules`
+# - Pub/Sub push and Eventarc cannot send `X-Clyote-Token`, so `POST /pubsub` (and `clyote serve pipeline --rules`
 #   `POST /commit`) cannot be reached by push subscriptions while the token is enabled.
 #
 # Answers of `POST /run` and what this task does (docs/operations/orchestrators.md, "Keys and
@@ -67,7 +67,7 @@ def _load_serve_token() -> str:
 
 with DAG(
     dag_id="clyote_serve_http_extract",
-    description="Example DAG invoking `clyote serve` over HTTP (no job runs its task).",
+    description="Example DAG invoking `clyote serve pipeline` over HTTP (no job runs its task).",
     start_date=datetime(2026, 1, 1),
     schedule="*/15 * * * *",
     catchup=False,

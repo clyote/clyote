@@ -73,7 +73,7 @@ fn the_short_interval_example_names_the_folder_its_command_writes() {
     let readme = example("short-interval/README.md");
     let command = readme
         .lines()
-        .find(|line| line.starts_with("clyote create manifest "))
+        .find(|line| line.starts_with("clyote create source "))
         .expect("the README has the command");
     let pipeline = example("short-interval/pipelines/transit-feeds/pipeline.yaml");
     let named = pipeline

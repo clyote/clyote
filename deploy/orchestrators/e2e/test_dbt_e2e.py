@@ -116,9 +116,9 @@ def _run(project: Path, *command: str) -> str:
 def _load_and_export(project: Path) -> None:
     """The first two commands of the example's README. `export` writes no file over an earlier one."""
     binary = os.environ["CLYOTE_E2E_BIN"]
-    _run(project, binary, "run", "pipelines/orders/pipeline.yaml", "--json")
+    _run(project, binary, "run", "pipeline", "pipelines/orders/pipeline.yaml", "--json")
     shutil.rmtree(project / "export", ignore_errors=True)
-    _run(project, binary, "export", "pipelines/orders/pipeline.yaml", "--out", "export")
+    _run(project, binary, "export", "pipeline", "pipelines/orders/pipeline.yaml", "--out", "export")
 
 
 def _counts(project: Path) -> tuple[int, int]:

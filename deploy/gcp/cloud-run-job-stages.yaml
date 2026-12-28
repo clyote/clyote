@@ -1,7 +1,7 @@
 # Three Cloud Run Jobs from one Pipeline file: extract, transform and enrich, each on its own.
 # Example only, not run: not deployed, and the binary was not started from these definitions.
 #
-# One job does the same in turn, with `clyote run <pipeline> --with-enrich` (see cloud-run-job.yaml). Split
+# One job does the same in turn, with `clyote run pipeline <pipeline> --with-enrich` (see cloud-run-job.yaml). Split
 # it in three to give each step its own memory, time limit, service account and retries by hand.
 #
 # Order: a step reads what the step before it committed, so start them one after the other.
@@ -41,6 +41,7 @@ spec:
               image: "<artifact-registry-image>@sha256:<image-digest>"
               args:
                 - run
+                - pipeline
                 - /etc/clyote/config/pipelines/<pipeline>/pipeline.yaml.extract
                 - --json
               resources:
@@ -68,6 +69,7 @@ spec:
               image: "<artifact-registry-image>@sha256:<image-digest>"
               args:
                 - run
+                - pipeline
                 - /etc/clyote/config/pipelines/<pipeline>/pipeline.yaml.transform
                 - --json
               resources:
@@ -95,6 +97,7 @@ spec:
               image: "<artifact-registry-image>@sha256:<image-digest>"
               args:
                 - run
+                - pipeline
                 - /etc/clyote/config/pipelines/<pipeline>/pipeline.yaml.enrich
                 - --with-enrich
                 - --json

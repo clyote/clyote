@@ -1,4 +1,4 @@
-# Example systemd unit for one pull: a one-shot `clyote run` that clyote-pull.timer starts every 20
+# Example systemd unit for one pull: a one-shot `clyote run pipeline` that clyote-pull.timer starts every 20
 # seconds. This form starts a process for every pull; prefer clyote-serve.service, which keeps one
 # process and runs the pulls in it. Not tested in CI.
 [Unit]
@@ -17,4 +17,4 @@ TimeoutStopSec=15s
 EnvironmentFile=/etc/clyote/clyote.env
 MemoryMax=512M
 # `--json` prints one object: `idle: true` when the pull found nothing new.
-ExecStart=/usr/local/bin/clyote run /etc/clyote/pipelines/transit-feeds/pipeline.yaml --json
+ExecStart=/usr/local/bin/clyote run pipeline /etc/clyote/pipelines/transit-feeds/pipeline.yaml --json

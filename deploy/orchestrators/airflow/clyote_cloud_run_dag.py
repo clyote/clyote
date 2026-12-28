@@ -6,7 +6,7 @@
 # Auth note:
 # - A Cloud Run Job has no HTTP endpoint and is protected by IAM on the Job only (`roles/run.invoker`
 #   or `run.jobs.run` / `run.jobs.runWithOverrides`). No serve token applies.
-# - To call `clyote serve` over HTTP instead, see `clyote_serve_http_dag.py`.
+# - To call `clyote serve pipeline` over HTTP instead, see `clyote_serve_http_dag.py`.
 #
 # Idempotency and retry contract (docs/operations/orchestrators.md, "Keys and retries"):
 # - Clyote maps `--idempotency-key` to a deterministic UUIDv5 `run_id`.
@@ -25,7 +25,7 @@
 #   exits 2 with CLY-RUN-IDEMPOTENCY-KEY-INVALID). Whether `ti.try_number` is 1 in the first try
 #   differs between Airflow versions (unverified): render the key for tries 1 and 2 before relying
 #   on it. The hosted job renders the Jinja `replace` filter with Airflow.
-# - To read the outcome, add a second task that calls `clyote status` or `GET /status` with the
+# - To read the outcome, add a second task that calls `clyote status pipeline` or `GET /status` with the
 #   run id computed from the key (see "Run id and keys" in the orchestrators page).
 # - Exit `2` (refused input) fails the Job and Airflow retries it, because the Job path cannot see
 #   the code. Use the serve DAG, which reads the answer, when a refusal must not be retried.
@@ -71,6 +71,7 @@ with DAG(
                 {
                     "args": [
                         "run",
+                        "pipeline",
                         PIPELINE_PATH,
                         "--idempotency-key",
                         "airflow-{{ dag.dag_id[:40] }}-{{ run_id | replace('+', 'p') }}-try-{{ ti.try_number }}",

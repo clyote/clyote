@@ -1,7 +1,7 @@
-# Example Dagster asset that runs `clyote run --json` as a subprocess and reads the JSON result.
+# Example Dagster asset that runs `clyote run pipeline --json` as a subprocess and reads the JSON result.
 # This is an example only. The hosted job `dagster` materializes it against a fake `clyote`, and the job
 # `dagster-e2e` against the real binary. It has not run in a Dagster deployment.
-# Subprocess `clyote run` has no HTTP endpoint (so no serve token applies). To call `clyote serve`
+# Subprocess `clyote run pipeline` has no HTTP endpoint (so no serve token applies). To call `clyote serve pipeline`
 # over HTTP instead, see `clyote_serve_asset.py`.
 #
 # Contract notes (from `cli/extract/src/commands/run.rs` and `core/runtime/src/result.rs`):
@@ -95,7 +95,7 @@ def _idempotency_key(context: AssetExecutionContext) -> str:
 
 
 @asset(
-    description="Example Dagster asset executing `clyote run --json`.",
+    description="Example Dagster asset executing `clyote run pipeline --json`.",
     retry_policy=RetryPolicy(max_retries=2, delay=60),
 )
 def clyote_pipeline_extract(
@@ -112,7 +112,7 @@ def run_step(
     options: Sequence[str] = (),
     step: str = "",
 ) -> MaterializeResult:
-    """One try of the step: run `clyote run` of the Pipeline, or of its part `step`, with `options` under
+    """One try of the step: run `clyote run pipeline` of the Pipeline, or of its part `step`, with `options` under
     `idempotency_key`, wait and keep the key
     while the pipeline is busy, and turn the outcome into a `MaterializeResult` or a `Failure`.
     `clyote_steps_assets.py` passes `step`.
@@ -123,6 +123,7 @@ def run_step(
     cmd = [
         config.clyote_bin,
         "run",
+        "pipeline",
         f"{config.pipeline_path}.{step}" if step else config.pipeline_path,
         *options,
         "--idempotency-key",

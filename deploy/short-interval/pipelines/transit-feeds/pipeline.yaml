@@ -4,11 +4,11 @@
 # releases its lease and writes nothing else).
 #
 # `interval_seconds` must divide the period of `schedule`: 20 divides the 60 seconds of
-# `* * * * *`. `clyote serve --serve-project` starts a run on its own timer at that interval, so
+# `* * * * *`. `clyote serve project` starts a run on its own timer at that interval, so
 # no Cloud Scheduler or cron job is needed (see README.md).
 #
 # Replace the three URLs with the publisher's and the bucket with your own. The manifest
-# `gtfs-realtime` is published in clyote/clyote-sources: `clyote create manifest --from
+# `gtfs-realtime` is published in clyote/clyote-sources: `clyote create source --from
 # official:gtfs-realtime` copies it with its `gtfs-realtime.pb` into `manifests/gtfs-realtime/`
 # of the bundle, and this file is `pipelines/transit-feeds/pipeline.yaml` beside `manifests/`
 # (see README.md).

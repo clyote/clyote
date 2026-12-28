@@ -1,4 +1,4 @@
-"""Classify the outcome of one `clyote run --json` process for an orchestrator wrapper.
+"""Classify the outcome of one `clyote run pipeline --json` process for an orchestrator wrapper.
 
 Standard library only. Copy this file next to the DAG, asset or flow that uses it.
 
@@ -15,7 +15,7 @@ and the text of stderr, and returns one `Outcome`:
 | busy              | 75   | `pipeline_active`: another run holds the lease; nothing started | yes       | keep     |
 | failed            | 3    | the run failed, or its stored failure was returned (reused)     | yes (1)   | new (1)  |
 | unknown_outcome   | 3/-  | `commit_outcome_unknown`, a killed process, or exit 0 with no   | yes       | keep     |
-|                   |      | result: check `clyote status` before any retry                  |           |          |
+|                   |      | result: check `clyote status pipeline` before any retry                  |           |          |
 | cancelled         | 4    | cancelled by a signal                                           | yes       | new      |
 | panic             | 101  | a panic reached the main thread; no outcome stored              | yes       | new      |
 

@@ -1,6 +1,6 @@
 # Test image of dev/scripts/cloud-build-test-image/cloudbuild.yaml: the binaries that its build step
 # leaves in out/ (the list is deploy/release-binaries.txt), on a distroless glibc base. `clyote` holds every command surface, and each companion name is a link to
-# it. There is no tini: `clyote serve` runs as PID 1, handles SIGTERM itself and waits for its own `run` children.
+# it. There is no tini: `clyote serve pipeline` runs as PID 1, handles SIGTERM itself and waits for its own `run` children.
 # The release image is built from deploy/Dockerfile.
 # Digest read 2026-11-20; re-derive with: docker buildx imagetools inspect gcr.io/distroless/cc-debian12:nonroot
 FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f

@@ -323,7 +323,7 @@ jobs:
   full-profile:
     # The ignored `full_` tests, which wait for the 90 second lease of a killed run or run a long
     # scenario: the five of the audit regression battery (`dev/scripts/gate.sh battery`, about four
-    # minutes) and the two that kill a streaming `clyote run` between staging and commit (about 100
+    # minutes) and the two that kill a streaming `clyote run pipeline` between staging and commit (about 100
     # seconds each, run side by side) and the three of the write-mode suite (`local` and `duckdb`, about
     # two minutes). They do not run in every Gate; a release runs them here.
     runs-on: ubuntu-24.04

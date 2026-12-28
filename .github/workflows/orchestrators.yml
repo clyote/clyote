@@ -5,7 +5,7 @@ name: Orchestrator examples
 # fixtures; they run no Clyote binary. Jobs `binary`, `airflow-e2e`, `dagster-e2e` and `kubernetes`: one
 # small-profile build of `clyote`, run by an Airflow DAG and by the Dagster example asset against a
 # loopback source and a `local` destination, and applied by the Kubernetes examples on a throwaway
-# kind cluster. Job `dbt`: a build with the default features, `clyote run`, `clyote export` and `dbt build`
+# kind cluster. Job `dbt`: a build with the default features, `clyote run pipeline`, `clyote export pipeline` and `dbt build`
 # on the dbt example. None of them runs an orchestrator service of a deployment, a cloud or a managed
 # cluster. A change to the Rust sources does not start this workflow by itself. Job `deploy-helpers`:
 # shellcheck of deploy/resolve-image.sh and its checks against stub `docker` and `cosign` commands, and a

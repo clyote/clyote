@@ -87,7 +87,7 @@ def test_the_repair_dag_has_no_schedule_and_runs_repair_run(dagbag: DagBag) -> N
     dag = _dag(dagbag, "clyote_repair")
     assert dag.schedule is None
     args = dag.get_task("clyote_repair_run").overrides["container_overrides"][0]["args"]
-    assert args[0] == "repair" and not args[1].startswith("-")
+    assert args[:2] == ["repair", "pipeline"] and not args[2].startswith("-")
     assert "--yes" in args
     assert "--idempotency-key" not in args
 
@@ -120,7 +120,7 @@ def test_the_steps_dag_runs_extract_then_transform_then_enrich(dagbag: DagBag) -
     for step in ("extract", "transform", "enrich"):
         task = dag.get_task(step)
         args = task.overrides["container_overrides"][0]["args"]
-        assert args[1].endswith(f".yaml.{step}")
+        assert args[:2] == ["run", "pipeline"] and args[2].endswith(f".yaml.{step}")
         assert ("--with-enrich" in args) == (step == "enrich")
         assert task.job_name == f"clyote-{step}"
         templates.add(_key_template(task))
@@ -134,7 +134,7 @@ def test_the_dbt_dag_runs_clyote_then_dbt(dagbag: DagBag) -> None:
     assert set(dag.task_ids) == {"extract", "dbt_build"}
     extract, build = dag.get_task("extract"), dag.get_task("dbt_build")
     assert extract.downstream_task_ids == {"dbt_build"}
-    assert extract.bash_command.startswith("clyote run ") and ".yaml.extract " in extract.bash_command
+    assert extract.bash_command.startswith("clyote run pipeline ") and ".yaml.extract " in extract.bash_command
     assert build.bash_command == "dbt build"
     assert extract.cwd == build.cwd
     _assert_keys_of_the_tries(dag, extract.env["CLYOTE_KEY"])

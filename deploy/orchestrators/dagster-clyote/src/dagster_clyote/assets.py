@@ -1,6 +1,6 @@
-"""An asset factory: one `clyote run` of a pipeline is one Dagster step; each selected stream is an asset.
+"""An asset factory: one `clyote run pipeline` of a pipeline is one Dagster step; each selected stream is an asset.
 
-The assets are not partitioned. `clyote run` reads from the committed cursor to now, so a Dagster
+The assets are not partitioned. `clyote run pipeline` reads from the committed cursor to now, so a Dagster
 partition would not select data (see "Keys and retries" in docs/operations/orchestrators.md). The
 unit is the pipeline; the streams are its assets. Per-stream records come from `outputs[]` of the JSON
 result (`stream`, `records`, `bytes`); a stream with no output, and every stream of an idle run,
@@ -40,7 +40,7 @@ def clyote_assets(
     name: str = "clyote_streams",
     retry_policy: Optional[RetryPolicy] = None,
 ):
-    """A multi-asset that runs `clyote run` for `pipeline_path` and materializes one asset per stream.
+    """A multi-asset that runs `clyote run pipeline` for `pipeline_path` and materializes one asset per stream.
 
     It needs the resource key `clyote`: `Definitions(assets=[...], resources={"clyote": ClyoteResource()})`.
     """

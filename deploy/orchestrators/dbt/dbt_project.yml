@@ -5,7 +5,7 @@ model-paths:
   - models
 models:
   clyote_example:
-    # Tables, so that the results stay when the next `clyote export` replaces the files.
+    # Tables, so that the results stay when the next `clyote export pipeline` replaces the files.
     +materialized: table
 flags:
   send_anonymous_usage_stats: false

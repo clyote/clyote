@@ -16,7 +16,7 @@ resource "google_pubsub_topic" "pipeline" {
   name    = "${var.name_prefix}--${each.key}"
 }
 
-# These push subscriptions cannot send the Clyote serve token (X-Clyote-Token), and `clyote serve`
+# These push subscriptions cannot send the Clyote serve token (X-Clyote-Token), and `clyote serve pipeline`
 # keeps /pubsub behind that token. See the warning on var.pipelines.
 resource "google_pubsub_subscription" "pipeline" {
   for_each = var.pipelines

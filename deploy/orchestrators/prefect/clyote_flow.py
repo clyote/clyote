@@ -1,4 +1,4 @@
-# Example Prefect flow that runs `clyote run --json` once per deployment run.
+# Example Prefect flow that runs `clyote run pipeline --json` once per deployment run.
 # Status: a hosted job runs this flow against a fake `clyote` with a temporary Prefect server, for a success,
 # a refusal and a retried failure. It has not run against a Prefect deployment or a work pool, and not
 # against the real binary. `clyote_steps_flow.py` shares `run_once` and `retry_only_retryable`.
@@ -68,12 +68,12 @@ def _run(cmd: list[str]) -> tuple[int, str, str]:
 
 
 def run_once(*options: str, step: str = "") -> dict:
-    """One try of a task: `clyote run` of the Pipeline, or of its part `step`, with `options`, under the
+    """One try of a task: `clyote run pipeline` of the Pipeline, or of its part `step`, with `options`, under the
     key of this try."""
     logger = get_run_logger()
     key = next_idempotency_key(f"prefect-{flow_run.id}", max(task_run.run_count - 1, 0))
     selected = f"{PIPELINE_PATH}.{step}" if step else PIPELINE_PATH
-    cmd = ["clyote", "run", selected, *options, "--idempotency-key", key, "--json"]
+    cmd = ["clyote", "run", "pipeline", selected, *options, "--idempotency-key", key, "--json"]
     for attempt in range(BUSY_ATTEMPTS):
         code, stdout, stderr = _run(cmd)
         outcome = classify(code, stdout, stderr)

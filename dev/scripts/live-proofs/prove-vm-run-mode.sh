@@ -81,7 +81,7 @@ printf '[Timer]\nOnCalendar=\nOnActiveSec=5s\nPersistent=false\n' |
     sudo tee /etc/systemd/system/clyote.timer.d/proof.conf >/dev/null
 # The shipped unit runs one fixed document; the proof points it at one Pipeline of the bundle.
 set_pipeline() {
-    printf '[Service]\nExecStart=\nExecStart=/usr/local/bin/clyote run --pipeline /etc/clyote/pipelines/%s/pipeline.yaml --json\n' "$1" |
+    printf '[Service]\nExecStart=\nExecStart=/usr/local/bin/clyote run pipeline /etc/clyote/pipelines/%s/pipeline.yaml --json\n' "$1" |
         sudo tee /etc/systemd/system/clyote.service.d/proof.conf >/dev/null
 }
 set_pipeline "$tag-timer"

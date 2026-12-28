@@ -1,6 +1,6 @@
 """The four steps of the Airflow end-to-end check, and the table that checks their results.
 
-Each step runs the real `clyote run --json` once, classifies the outcome with
+Each step runs the real `clyote run pipeline --json` once, classifies the outcome with
 `deploy/orchestrators/lib/clyote_result.py`, writes `<step>.json` into the output directory and
 raises when the outcome is not the expected one. `check_results.py` reads the same table, so a step
 that never ran is as visible as a step that failed.
@@ -42,6 +42,7 @@ def run_step(name: str) -> dict:
         [
             os.environ["CLYOTE_E2E_BIN"],
             "run",
+            "pipeline",
             os.environ["CLYOTE_E2E_PIPELINE"],
             "--idempotency-key",
             key,

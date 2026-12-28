@@ -153,7 +153,7 @@ YAML
 
 run_fixture() {
     local id=$1 key=$2
-    "$CLYOTE_BIN" run --pipeline "$out/pipelines/$id/pipeline.yaml" --idempotency-key "$key" --json \
+    "$CLYOTE_BIN" run pipeline "$out/pipelines/$id/pipeline.yaml" --idempotency-key "$key" --json \
         >"$out/$id-$key.json" 2>"$out/$id-$key.log"
     jq -e '.status == "succeeded"' "$out/$id-$key.json" >/dev/null
 }
@@ -198,7 +198,7 @@ check_bq() {
     run_fixture "$id" first
     run_fixture "$id" second
     # Reissue the exact invocation after a completed operation, preserving the original evidence.
-    "$CLYOTE_BIN" run --pipeline "$out/pipelines/$id/pipeline.yaml" --idempotency-key first --json >"$out/$id-replay.json"
+    "$CLYOTE_BIN" run pipeline "$out/pipelines/$id/pipeline.yaml" --idempotency-key first --json >"$out/$id-replay.json"
     jq -e --arg run "$(jq -er '.run_id' "$out/$id-first.json")" \
         '.status == "succeeded" and .reused == true and .run_id == $run' "$out/$id-replay.json" >/dev/null
     gcp storage cat "$(pointer_uri '' "$id")" >"$out/$id-pointer.json"

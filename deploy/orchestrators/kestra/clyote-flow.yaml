@@ -1,4 +1,4 @@
-# Example Kestra flow that runs `clyote run` on a schedule in a Docker task runner.
+# Example Kestra flow that runs `clyote run pipeline` on a schedule in a Docker task runner.
 # Example only: not run in CI or against Kestra. Every statement about Kestra below is unverified
 # (written from memory, not checked against a pinned version), including the task and trigger type
 # names, the `taskRunner` block and the expression fields.
@@ -26,7 +26,7 @@ tasks:
       image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
     commands:
       - >-
-        clyote run
+        clyote run pipeline
         /etc/clyote/config/pipelines/example-pipeline/pipeline.yaml
         --idempotency-key kestra-{{ execution.id }}
         --json

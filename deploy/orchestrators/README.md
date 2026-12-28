@@ -1,6 +1,6 @@
 # Orchestrator examples
 
-Examples that start `clyote run` from an orchestrator, a classifier for what it returns, and the tests that replay recorded cases. The rules they follow (exit codes, keys, retries) are in [Orchestrators](../../docs/operations/orchestrators.md). Every file is an example, and none ran in a deployment of the orchestrator it names. Each file says what a hosted job does with it, and the status of each shape is in [Orchestrators](../../docs/operations/orchestrators.md#what-the-hosted-job-checks). A pipeline that has `transform:` or `enrich:` can run as [one task for each step](../../docs/operations/orchestrators.md#one-task-for-each-step) (the `*_steps_*` and `*-steps.yaml` files).
+Examples that start `clyote run pipeline` from an orchestrator, a classifier for what it returns, and the tests that replay recorded cases. The rules they follow (exit codes, keys, retries) are in [Orchestrators](../../docs/operations/orchestrators.md). Every file is an example, and none ran in a deployment of the orchestrator it names. Each file says what a hosted job does with it, and the status of each shape is in [Orchestrators](../../docs/operations/orchestrators.md#what-the-hosted-job-checks). A pipeline that has `transform:` or `enrich:` can run as [one task for each step](../../docs/operations/orchestrators.md#one-task-for-each-step) (the `*_steps_*` and `*-steps.yaml` files).
 
 | Folder | What it holds |
 |---|---|

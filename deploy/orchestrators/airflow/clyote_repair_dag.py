@@ -1,8 +1,8 @@
-# Example Apache Airflow DAG that repairs a named range of one stream with `clyote repair`.
+# Example Apache Airflow DAG that repairs a named range of one stream with `clyote repair pipeline`.
 # This is an example only. The hosted job `airflow` imports this DAG and checks its arguments. No job
 # runs its task, and it has not run against Cloud Run or Cloud Composer.
 #
-# Why a separate DAG: `clyote run` reads from the committed cursor to now, so an Airflow data
+# Why a separate DAG: `clyote run pipeline` reads from the committed cursor to now, so an Airflow data
 # interval, `catchup` or `dags backfill` does not select data. A range is a repair
 # (docs/reference/repair.md). A repair works on the object-store destinations that commit through a
 # pointer (gcs, local, s3, azure_blob) and, through one transaction per window, on DuckDB,
@@ -19,7 +19,7 @@
 # Keys and retries: a repair has no idempotency key. The same pipeline, stream, `--from`,
 # `--to` and `--dedup` name the same repair, so running the same command again CONTINUES it from the
 # windows it already committed and reports `complete` when nothing is left. A task retry is therefore
-# safe. A different range or `--dedup` is a different repair. Run `clyote repair --plan` first and copy
+# safe. A different range or `--dedup` is a different repair. Run `clyote repair pipeline --plan` first and copy
 # its `run_arguments` into the DAG parameters.
 #
 # Trigger it by hand with a configuration such as:
@@ -27,7 +27,7 @@
 #    "to_instant": "2026-01-01T00:00:00Z", "dedup": "skip_existing", "step": "P1D"}
 #
 # The Cloud Run operator returns the execution, not the container's JSON: read the progress with
-# `clyote list repairs <file> --json`. Statements about Airflow here are unverified
+# `clyote list repairs pipeline <file> --json`. Statements about Airflow here are unverified
 # (written from memory, not checked against a pinned version), including `params` in operator
 # templates and the operator's `overrides` shape.
 
@@ -45,7 +45,7 @@ PIPELINE_PATH = "gs://example-config-bucket/_clyote/config/pipelines/example-pip
 
 with DAG(
     dag_id="clyote_repair",
-    description="Example DAG repairing one range of one stream with `clyote repair` (no job runs its task).",
+    description="Example DAG repairing one range of one stream with `clyote repair pipeline` (no job runs its task).",
     start_date=datetime(2026, 1, 1),
     schedule=None,
     catchup=False,
@@ -74,6 +74,7 @@ with DAG(
                 {
                     "args": [
                         "repair",
+                        "pipeline",
                         PIPELINE_PATH + ".{{ params.stream }}",
                         "--from",
                         "{{ params.from_instant }}",

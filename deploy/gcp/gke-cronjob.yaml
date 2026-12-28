@@ -1,6 +1,6 @@
-# Example GKE CronJob for periodic `clyote run` invocations. A hosted job runs it on a kind cluster with
+# Example GKE CronJob for periodic `clyote run pipeline` invocations. A hosted job runs it on a kind cluster with
 # a test image and a test Pipeline. It has not run on GKE.
-# Runs `clyote run` directly (no HTTP endpoint, so no serve token applies).
+# Runs `clyote run pipeline` directly (no HTTP endpoint, so no serve token applies).
 # Replace `<version>@sha256:<image-digest>` in the image reference with the version tag and digest from
 # the release asset `image-digest.txt` (the release workflow never pushes `:latest`).
 apiVersion: batch/v1
@@ -20,7 +20,7 @@ spec:
       # only matters when `backoffLimit` is above 0, which this Job does not use.
       backoffLimit: 0
       # Below the 15-minute (900s) schedule period including terminationGracePeriodSeconds (840 + 30 < 900),
-      # and above `clyote run`'s 600s default run deadline.
+      # and above `clyote run pipeline`'s 600s default run deadline.
       activeDeadlineSeconds: 840
       template:
         metadata:
@@ -29,7 +29,7 @@ spec:
         spec:
           serviceAccountName: clyote-workload-identity
           restartPolicy: Never
-          # Gives `clyote run` time to cancel cooperatively on SIGTERM at the next checkpoint or
+          # Gives `clyote run pipeline` time to cancel cooperatively on SIGTERM at the next checkpoint or
           # page boundary and record its `cancelled` outcome before SIGKILL.
           terminationGracePeriodSeconds: 30
           securityContext:
@@ -45,6 +45,7 @@ spec:
               image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
               args:
                 - "run"
+                - "pipeline"
                 - "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml"
                 - "--idempotency-key"
                 - "$(CLYOTE_JOB_NAME)"

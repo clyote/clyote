@@ -1,4 +1,4 @@
-# Example systemd service unit for a periodic `clyote run` invocation.
+# Example systemd service unit for a periodic `clyote run pipeline` invocation.
 # Not tested in CI. See docs/operations/deployment-contract.md for required environment variables.
 #
 # No `--idempotency-key`: each timer tick starts a new run with a fresh key, which is right for a timer
@@ -27,7 +27,7 @@ StateDirectory=clyote
 # Do not auto-restart inside systemd: a terminal failure (exit 3) is final for an idempotency
 # key, and the timer triggers the next scheduled occurrence.
 Restart=no
-# Exceeds `clyote serve`'s 9s drain budget so `clyote run` has time to cancel cooperatively on
+# Exceeds `clyote serve pipeline`'s 9s drain budget so `clyote run pipeline` has time to cancel cooperatively on
 # SIGTERM and write its `cancelled` outcome before SIGKILL.
 TimeoutStopSec=15s
 # /etc/clyote/clyote.env holds deployment-contract variables:
@@ -39,7 +39,7 @@ EnvironmentFile=/etc/clyote/clyote.env
 MemoryMax=512M
 # The bundle is /etc/clyote: the Pipeline at pipelines/example-pipeline/pipeline.yaml and its source
 # manifest at manifests/<source id>/manifest.yaml, as `source.manifest` names it.
-ExecStart=/usr/local/bin/clyote run /etc/clyote/pipelines/example-pipeline/pipeline.yaml --json
+ExecStart=/usr/local/bin/clyote run pipeline /etc/clyote/pipelines/example-pipeline/pipeline.yaml --json
 
 [Install]
 WantedBy=multi-user.target

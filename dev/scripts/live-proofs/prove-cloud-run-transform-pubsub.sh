@@ -10,7 +10,7 @@
 # day of real raw data and writes `survey_readings`), SURVEY_READINGS_DBT_PARQUET (local dbt export of
 # that same day), and SURVEY_READINGS_COLUMNS (comma-separated business columns, including keys, in both
 # results). The bundle must name the generated output bucket/prefix, supplied as @PROOF_BUCKET@ in its
-# YAML files. The stage reads raw through its existing origin configuration; `run --stage` extracts nothing.
+# YAML files. The stage reads raw through its existing origin configuration; `run pipeline --stage` extracts nothing.
 # Optional: PROOF_POKE_PROXY (HTTPS URL ending /) and PROOF_POKE_SECRET (pinned Secret
 # Manager version accessible by the runtime SA); these exercise authenticated PokeAPI input.
 # Requires gcloud, curl, jq, duckdb, python3, and CLYOTE_BIN (default clyote, a default build).
@@ -174,7 +174,7 @@ deploy() {
         --member="serviceAccount:$PROOF_PUSH_SA" --role=roles/run.invoker
 }
 deploy "$extract" "serve,--pipeline,/mnt/proof/config/pipelines/$extract/extract.yaml,--port,8080"
-deploy "$derived" 'serve,--serve-project,/mnt/proof/config/serve.yaml,--port,8080'
+deploy "$derived" 'serve,project,/mnt/proof/config/serve.yaml,--port,8080'
 url() { gcp run services describe "$1" --region "$GCP_REGION" --format='value(status.url)'; }
 extract_url=$(url "$extract")
 derived_url=$(url "$derived")
@@ -227,7 +227,7 @@ for file in Path(sys.argv[1]).rglob("*.yaml"):
     if "@PROOF_BUCKET@" in text:
         file.write_text(text.replace("@PROOF_BUCKET@", sys.argv[2]))
 PY
-"$CLYOTE_BIN" run "$out/survey-readings/${survey_pipeline#"$survey_bundle"/}" --stage "$SURVEY_READINGS_STAGE" \
+"$CLYOTE_BIN" run pipeline "$out/survey-readings/${survey_pipeline#"$survey_bundle"/}" --stage "$SURVEY_READINGS_STAGE" \
     --idempotency-key "$tag-parity" --json >"$out/survey-readings.json" 2>"$out/survey-readings.log"
 survey_run=$(jq -er '.stages[0] | select(.status == "succeeded") | .run_id' "$out/survey-readings.json")
 # A run with stages lists no objects: the commit pointer of the stage's table does.

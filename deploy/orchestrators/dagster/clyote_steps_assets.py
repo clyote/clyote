@@ -6,7 +6,7 @@
 # Dagster deployment, and not against the real binary.
 #
 # Keys (docs/operations/orchestrators.md, "One task for each step"): in the first try the three assets use
-# `dagster-<run id>`, so extract has the key K and a stage `K:<stage id>`, as in one `clyote run` of the
+# `dagster-<run id>`, so extract has the key K and a stage `K:<stage id>`, as in one `clyote run pipeline` of the
 # whole Pipeline. A step retry takes `-r<n>`. K is at most 47 characters, which leaves room for any stage id.
 #
 # Run one materialization of these at a time (a run queue limit of your instance, not set here).

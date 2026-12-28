@@ -19,7 +19,7 @@ readonly DATA_PREFIX="e2e-events/"
 # The pipeline ids of this proof. Narrower than the proof prefix on purpose: other proofs of the same
 # proof keep entries under clyote-e2e-<name>, and this script must never list or delete them.
 readonly RUN_PREFIX="clyote-e2e-events-"
-# The bucket-root trees that a full clyote run writes under its pipeline id. Each is named by the
+# The bucket-root trees that a full clyote run pipeline writes under its pipeline id. Each is named by the
 # pipeline id, so a proof run writes only under entries that start with RUN_PREFIX.
 readonly CONTROL_ROOTS=("pipelines" "runs" "outcomes" "commits")
 

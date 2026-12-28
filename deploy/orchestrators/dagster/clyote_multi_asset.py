@@ -1,9 +1,9 @@
-# Example Dagster multi-asset: one `clyote run` commits every selected stream of a pipeline, so one
+# Example Dagster multi-asset: one `clyote run pipeline` commits every selected stream of a pipeline, so one
 # asset per stream is materialized from the `outputs` of its JSON result.
 # This is an example only. The hosted job `dagster` materializes it against a fake `clyote`. It has not
 # run against the real binary or in a Dagster deployment.
 #
-# Model: the asset is NOT partitioned. `clyote run` reads from the committed cursor to now, so a
+# Model: the asset is NOT partitioned. `clyote run pipeline` reads from the committed cursor to now, so a
 # Dagster partition would not select data (see "Keys and retries" in
 # docs/operations/orchestrators.md). The unit is the pipeline; the streams are its assets.
 #
@@ -56,7 +56,7 @@ class ClyotePipelineConfig(Config):
 )
 def clyote_streams(context: AssetExecutionContext, config: ClyotePipelineConfig):
     key = next_idempotency_key(f"dagster-{context.run.run_id}", context.retry_number)
-    cmd = [config.clyote_bin, "run", config.pipeline_path, "--idempotency-key", key, "--json"]
+    cmd = [config.clyote_bin, "run", "pipeline", config.pipeline_path, "--idempotency-key", key, "--json"]
     proc = subprocess.Popen(
         cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=os.environ.copy()
     )
