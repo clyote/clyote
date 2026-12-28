@@ -1,7 +1,7 @@
 # Run status and Cloud Run logs
 
-`clyote status` shows the last run of a pipeline, `clyote show run <run-id>` one run by its logical
-Run ID, and `clyote list runs` the newest ones (see [the list](#listing-the-newest-runs)). All three are
+`clyote status pipeline` shows the last run of a pipeline, `clyote show run <run-id>` one run by its logical
+Run ID, and `clyote list runs pipeline` the newest ones (see [the list](#listing-the-newest-runs)). All three are
 read-only lookups scoped to the pipeline's commit pointer, and take the Pipeline by name or file.
 The pipeline ID and control location (GCS bucket and prefix, BigQuery control bucket,
 or local DuckDB database path) are read from the Pipeline document. A pipeline with no commit
@@ -16,7 +16,7 @@ cargo run --locked -p clyote -- show run \
 
 DuckDB permits either one process to read and write a database file, or multiple
 processes to read it in read-only mode. A separate `status` process therefore
-cannot inspect the file while `clyote run` still holds its writer connection;
+cannot inspect the file while `clyote run pipeline` still holds its writer connection;
 run status after the extraction process exits.
 
 The result reports `pending` while that Run ID is the pointer's active owner, with
@@ -50,8 +50,8 @@ History lookup, recovery and claim each have a shared monotonic deadline across
 nested archive reads. A stopped lookup can report `history_error` with an
 allowlisted failure, segment sequence, verified segment count and elapsed
 milliseconds. Run errors and lifecycle logs preserve this safe context without
-control-store paths or stored values. Use `clyote ops history audit` for a read-only
-pointer/archive-chain check, as described in the archive runbook. That is an operator command, run as `clyote ops history audit`.
+control-store paths or stored values. Use `clyote ops history audit pipeline` for a read-only
+pointer/archive-chain check, as described in the archive runbook. That is an operator command, run as `clyote ops history audit pipeline`.
 
 Run lifecycle events are emitted as one-line JSON on stderr with fields
 `run_id`, `invocation_id`, optional committed `attempt_id`, `pipeline_id`,
@@ -81,9 +81,9 @@ with no request per page, such as a database or a file), `checkpoints` committed
 once a minute otherwise, and when the stream's output is finished. A stream that
 read the windows its run could hold and left the rest for the next run emits one
 with `windows_remaining: true`; that run still succeeds, and its run record and
-`clyote run --json` result carry `windows_remaining: true` on every destination. A backfill
-that stops making progress shows as events whose counts stop growing. `clyote
-serve` forwards these events with the lifecycle events.
+`clyote run pipeline --json` result carry `windows_remaining: true` on every destination. A backfill
+that stops making progress shows as events whose counts stop growing.
+`clyote serve pipeline` forwards these events with the lifecycle events.
 
 A run stopped by a budget (its outcome code is `execution_failed`, as for any failure of the
 extraction) emits one `clyote_run_budget_refused` event at `ERROR` severity before it ends. It carries
@@ -124,9 +124,9 @@ When a successful extraction evicts per-partition cursor entries to respect the
 per-stream counts. GCS, BigQuery and DuckDB persist the total in the successful
 run record, so recovery and reused invocation results retain it. Zero is omitted
 from durable records.
-`clyote run --json` includes the count and `partition_state_warning`; `clyote sample`
+`clyote run pipeline --json` includes the count and `partition_state_warning`; `clyote sample pipeline`
 prints a safe warning.
-GCS progress emits a warning event after extraction. `clyote serve` preserves the
+GCS progress emits a warning event after extraction. `clyote serve pipeline` preserves the
 count and fixed warning in progress logs and successful run responses. No partition identifier or
 cursor value is included. These counts describe eviction operations, not unique
 partitions over the pipeline's lifetime.
@@ -145,7 +145,7 @@ jsonPayload.message="clyote_run_progress" jsonPayload.run_id="00000000-0000-5000
 A Job execution reference uses Cloud Run's `CLOUD_RUN_JOB` and
 `CLOUD_RUN_EXECUTION` environment values. A Service reference uses its service name
 and revision. The reference helps locate the relevant Cloud Run resource; logs are
-diagnostic evidence only. Confirm a successful extraction through `clyote status`
+diagnostic evidence only. Confirm a successful extraction through `clyote status pipeline`
 and its pointer-reachable outcome, not from a log line alone.
 
 Numeric partition identifiers used for incremental state that would change value
@@ -156,7 +156,7 @@ candidate-state publication. Supply identifiers as JSON strings when needed. See
 ## Listing the newest runs
 
 ```sh
-clyote list runs PIPELINE_FILE --limit 20 --json
+clyote list runs pipeline PIPELINE_FILE --limit 20 --json
 ```
 
 The list holds up to `--limit` runs (1 to 100, default 10), newest first, each with `run_id`,
@@ -166,7 +166,7 @@ terminal record of each listed run, and the archive segments only when the point
 holds fewer runs than asked for. A run that found nothing new stores no record, so it is not listed.
 `exit_code` is derived from the stored outcome (`succeeded` 0, `failed` 3, `cancelled` 4) and is not
 a stored field. For the committed state of each stream (the last run, the output schema and the
-cursor) use `clyote show state PIPELINE_FILE`; see [the CLI reference](../reference/cli.md#status-and-state-read-only).
+cursor) use `clyote show state pipeline PIPELINE_FILE`; see [the CLI reference](../reference/cli.md#status-and-state-read-only).
 
 ## Runs with nothing new
 
@@ -187,19 +187,19 @@ record is idle.
 
 What an idle run reports:
 
-- `clyote run --json`: `status: "succeeded"`, `idle: true`, `reused: false`, `manifest: null`,
-  `outputs: []`, exit code `0`. `clyote serve` answers `POST /run` and `POST /pubsub` with `200` and
+- `clyote run pipeline --json`: `status: "succeeded"`, `idle: true`, `reused: false`, `manifest: null`,
+  `outputs: []`, exit code `0`. `clyote serve pipeline` answers `POST /run` and `POST /pubsub` with `200` and
   keeps `idle: true`.
 - The terminal lifecycle event (`phase: run`) has `state: "idle"` and no committed `attempt_id`, one
   event per selected stream with its `stream_sha256`.
-- `clyote status` and `GET /status` report `pending` while it runs and `CLY-STATUS-RUN-NOT-FOUND` (`404 run_not_found` over HTTP) after, because
+- `clyote status pipeline` and `GET /status` report `pending` while it runs and `CLY-STATUS-RUN-NOT-FOUND` (`404 run_not_found` over HTTP) after, because
   it stored no record. Its answer and its lifecycle event are the evidence that it ran.
 - The same idempotency key runs again: there is no stored outcome to return. It is idle again, or it
   commits what arrived since.
 - It publishes no Iceberg snapshot and no events of its own. It does retry what an earlier run left
   pending (a snapshot not in the catalog, events not yet published), deciding from the reads every
   run makes before it starts, so with nothing pending it makes no extra request. When it publishes
-  something, `clyote run --json`, the service answer and the terminal lifecycle event carry
+  something, `clyote run pipeline --json`, the service answer and the terminal lifecycle event carry
   `published` with `iceberg_snapshots` and `events` counts; the run stays `idle`.
 
 Recovery before a run reads the newest terminal record's stored run record instead of rebuilding
@@ -237,7 +237,7 @@ Once per run, before its `started` lifecycle event, a `DEBUG` event named
 `clyote_run_resources` states the memory envelope the run runs under: `run_id`,
 `instance_memory_bytes` (`null` when no instance limit is known), `run_memory_bytes`,
 `batch_bytes` and `record_bytes`. These are estimates of retained heap in bytes, not process
-memory; see [Memory sizing](memory-sizing.md). `clyote serve` runs each of its `run` children at
+memory; see [Memory sizing](memory-sizing.md). `clyote serve pipeline` runs each of its `run` children at
 the service's level, and it forwards only the lifecycle, progress, Iceberg full-listing, Iceberg pending and events
 publication events, not this one.
 
@@ -245,7 +245,7 @@ When the Source lists `network.insecure_http_hosts`, each run also writes one `W
 `clyote_insecure_transport` before its first lifecycle event: `run_id`, `pipeline_id`,
 `insecure_http_hosts` (the entries as written, no URL, path, query or secret) and
 `insecure_transport_warning`, the sentence that says credentials and data travel unencrypted, the
-server's identity is not verified and anyone on the network path can read or change them. `clyote serve`
+server's identity is not verified and anyone on the network path can read or change them. `clyote serve pipeline`
 forwards it. The run's `--json` result then carries `insecure_transport: true`. See
 [egress](egress.md#plain-http-for-named-hosts).
 
@@ -272,7 +272,7 @@ stopped, or the snapshot is pending, to alert on, and `INFO` otherwise. See [des
 
 Events that describe the service or the process, not a run, carry no `run_id`:
 `clyote_serve_shutdown` (`NOTICE`) and `clyote_serve_shutdown_incomplete` (`WARNING`), both
-written by `clyote serve` when it stops, `clyote_serve_interval_skipped` (`INFO`), written with
+written by `clyote serve pipeline` when it stops, `clyote_serve_interval_skipped` (`INFO`), written with
 `pipeline_id` and `start_index` each time a scheduled `interval_seconds` start is skipped because the
 service's previous run still holds the run slot, `clyote_serve_backoff_skipped` (`WARNING`), written with `pipeline_id`, `start_index`, `failure_streak` and `backoff_seconds` each time a scheduled start falls inside the failure backoff that follows failed runs, and `clyote_serve_pubsub_run_failed` (`WARNING`),
 written each time `POST /pubsub` answers a redelivery of a failed or cancelled run with
@@ -280,7 +280,7 @@ written each time `POST /pubsub` answers a redelivery of a failed or cancelled r
 is written when a request fails the token check and is answered `401`. It carries `method`, `route` (`/run`, `/pubsub`,
 `/status` or `other`) and `reason` (`token_rejected`), never the request's own path, query or a header. It goes through the
 level filter like every event, so `--log-level error` hides it. At most 5 are written per second, and the next
-one carries `suppressed`, the count of the refused requests that were not logged. `clyote serve --rules` writes the event
+one carries `suppressed`, the count of the refused requests that were not logged. `clyote serve pipeline --rules` writes the event
 `clyote_transform_serve_unauthorized` (`WARNING`) with `component`, `step`, `reason` and the route `/commit` or `other`; its `400` answers and
 a receive failure have their own events, listed in [Transform run and service signals](observability.md#transform-run-and-service-signals).
 
@@ -310,7 +310,7 @@ the service accepts. See [Cloud Run scheduling](cloud-run-scheduling.md) for the
 
 ## Exit codes and panics
 
-`clyote run` and `clyote serve`'s child runs exit with one of these codes:
+`clyote run pipeline` and `clyote serve pipeline`'s child runs exit with one of these codes:
 
 | Code | Meaning |
 | --- | --- |
@@ -339,7 +339,7 @@ event at severity `ERROR`, and it is written at every level, even `error`:
 | `run_id` | The run ID, when the panic happened inside a run after the run ID was chosen |
 | `pipeline_id` | The pipeline ID, when the panic happened inside a run |
 
-`clyote serve` forwards `clyote_panic` with those fields, so a child's panic appears in the
+`clyote serve pipeline` forwards `clyote_panic` with those fields, so a child's panic appears in the
 service log. A stack overflow, an abort or a signal writes no such line; expiry recovers those
 runs in the same way.
 
@@ -351,7 +351,7 @@ On GCS the lease lasts 90 seconds, and on DuckDB the run deadline plus 60 second
 with 2 seconds of tolerated clock skew. After that, recovery records the run `failed` with
 `execution_failed`. On every destination but BigQuery it also records `ended_by_expiry`, so the same
 Run ID runs again, up to three attempts (see [Run status](#run-status-and-cloud-run-logs)).
-A commit that completed before the panic keeps its committed outcome, and `clyote status` shows it.
+A commit that completed before the panic keeps its committed outcome, and `clyote status pipeline` shows it.
 
 ## Redelivery of a stored failure
 
@@ -362,8 +362,8 @@ expired lease, at most three attempts, and never on BigQuery (see [Run status](#
 ## Source HTTP failures
 
 A terminal source-response failure or exhausted source-request retry retains safe HTTP evidence in the optional `http_error`
-object on native `run --json`, `status --json`, run records and terminal run
-lifecycle events. Native `check --json` and `list streams --json` include it in their
+object on native `run pipeline --json`, `status pipeline --json`, run records and terminal run
+lifecycle events. Native `check pipeline --json` and `list streams pipeline --json` include it in their
 structured errors; dynamic HTTP resolver failures include it in their validation
 diagnostics. The fields are `status` (numeric, or null when no response arrived),
 `category` (`config_error`, `system_error` or `transient_error`), `action`,
@@ -436,7 +436,7 @@ alerts by. It is derived from `stop_reason` when there is one, and otherwise fro
 
 ### Can this failure be retried
 
-The same `error` object, and the JSON a failed `clyote run --json` prints (its error object and the
+The same `error` object, and the JSON a failed `clyote run pipeline --json` prints (its error object and the
 stored result of a failed key), also carry two fields for a scheduler that must decide whether to run
 again. They are written to the output only; nothing about them is stored in the run record.
 
@@ -450,7 +450,7 @@ as `retryable`. The
 [result classifier](orchestrators.md#the-result-classifier) reads the field, so a `config` or `input`
 failure is not retried with a new key.
 
-`clyote serve` forwards `http_error` with only its `status`, `category`, `action`,
+`clyote serve pipeline` forwards `http_error` with only its `status`, `category`, `action`,
 `attempts`, `retry_exhausted` and `stop_reason` fields, `error` with only `kind`, `retryable` and `retry_class`, and
 `component`, `step`, `diagnostic`, `transport_kind` and `reason` when each is a closed identifier
 or code. It forwards `file_key` only when it is 1 to 256 bytes of printable ASCII (see
@@ -485,7 +485,7 @@ lifecycle events of such a run carry up to four more fields beside `component`, 
 - `worker_errors`, how many of the file workers of the page ended in an error. The event keeps the
   first error; this says whether it was the only one.
 
-None of the four is present on a run that failed for another reason. `clyote serve` in
+None of the four is present on a run that failed for another reason. `clyote serve pipeline` in
 single-pipeline mode forwards `storage_class`, `worker_errors` and the `clyote_file_retry` event of
 its `run` child to its own log (see [the serve relay](observability.md#clyote-serve-the-child-the-relay-and-the-events-of-the-service)),
 and the child's own OTLP export carries them too. In hosted multi-pipeline mode, which runs in
@@ -535,7 +535,7 @@ does not fit its column, a field named like a Clyote column, a record that is no
 the run. The run's outcome code is the refusal's own registered code, one of `CLY-MAPPING-REQUIRED`,
 `CLY-MAPPING-INCOMPATIBLE`, `CLY-MAPPING-PAYLOAD-COLLISION`, `CLY-MAPPING-METADATA-COLLISION`,
 `CLY-MAPPING-PAYLOAD-INVALID`, `CLY-MAPPING-METADATA-INVALID` or `CLY-MAPPING-RECORD-INVALID`, not
-`execution_failed`; the run record stores it, so `clyote status` and a replay of the same idempotency
+`execution_failed`; the run record stores it, so `clyote status pipeline` and a replay of the same idempotency
 key report it too. The cursor does not move.
 
 The failed `clyote_run_terminal` and `clyote_run_lifecycle` events and the `Failure:` line of the text output say where it stopped, and never the value:
@@ -558,7 +558,7 @@ that ends on a mapping code counts under `error_class` `other` (see
 
 ## Reset one stream cursor
 
-Use `clyote reset state` only when you intend to replay an incremental stream, or to let it continue under a
+Use `clyote reset state pipeline` only when you intend to replay an incremental stream, or to let it continue under a
 new identity (see [Continuing under a new identity](#continuing-under-a-new-identity)). The stored key is the
 JSON tuple `[namespace-or-null, stream-name]`; the confirmation value must exactly match that serialized key.
 Reset refuses any pipeline with an active run, including one whose lease deadline has passed.
@@ -597,7 +597,7 @@ longer shows what that attempt cleared.
 
 Source data may replay from its configured start after reset. For an append stream, rows already in the folder
 replay as duplicates unless they are removed or ignored first. State remains absent until a complete
-selected-stream incremental commit advances it. Run `clyote status` and inspect the pipeline pointer's
+selected-stream incremental commit advances it. Run `clyote status pipeline` and inspect the pipeline pointer's
 `state_reset_audits` for the durable audit history. Older audits move into the
 [commit pointer archive](commit-pointer-archive.md).
 
@@ -687,7 +687,7 @@ one (see the [output contract](../reference/output-contract.md)). The row keeps 
 `_clyote_record_json` and lists the change in `_clyote_metadata_json`. A required column, the
 primary key and the cursor are never written as null: such a value fails the run with
 `CLY-MAPPING-INCOMPATIBLE`, naming the stream and the field. A run counts the values written as null
-beside the observations, and `clyote run --json` reports both as `schema_validation`, by stream key:
+beside the observations, and `clyote run pipeline --json` reports both as `schema_validation`, by stream key:
 
 ```json
 {
@@ -706,7 +706,7 @@ beside the observations, and `clyote run --json` reports both as `schema_validat
 `nulled_by_field` lists at most 20 declared field names, the ones with most values;
 `nulled_in_other_fields` counts the values of the rest and is left out when it is 0. A stream the
 run validated nothing of is absent. The numbers are the run's own: unlike the observations they are
-not stored in the run record, so a result read back later (`clyote status`) does not carry them. The
+not stored in the run record, so a result read back later (`clyote status pipeline`) does not carry them. The
 `clyote_schema_validation` event and the `clyote.schema.records` and `clyote.schema.field_changes`
 metrics report the same counts (see [Observability](observability.md)), and the
 [`valid_records`](../reference/quality-checks.md) check stops a commit that holds too many invalid
@@ -718,10 +718,10 @@ stream and the counts.
 Under that line a run prints each field with its count, the reason and a command that reads some of the rows:
 
 ```text
-  amount: 12 value(s) written as null (not the declared type). Find the rows: clyote query orders "SELECT * FROM orders WHERE _clyote_raw_id IN ('…','…','…')"
+  amount: 12 value(s) written as null (not the declared type). Find the rows: clyote query pipeline orders "SELECT * FROM orders WHERE _clyote_raw_id IN ('…','…','…')"
 ```
 
-`clyote run --json`, `clyote status --json` and `clyote show run` give the same as `null_values`, by stream key, and so does the MCP tool `show_run`. It never holds a value:
+`clyote run pipeline --json`, `clyote status pipeline --json` and `clyote show run` give the same as `null_values`, by stream key, and so does the MCP tool `show_run`. It never holds a value:
 
 | Key | What it holds |
 |---|---|
@@ -739,7 +739,7 @@ Under that line a run prints each field with its count, the reason and a command
 | `unreadable` | is an error in the source, such as `#DIV/0!` in a spreadsheet |
 | `not_sent` | was left out of the change by the database, as PostgreSQL does with a large value that did not change |
 
-`find_rows` is there for a `local`, `gcs` or `duckdb` destination, where `clyote query` reads. For another destination look the ids up in the table; where the run does not know the ids, it gives the count alone. A run that resumed after a failure names no row of what an earlier attempt wrote.
+`find_rows` is there for a `local`, `gcs` or `duckdb` destination, where `clyote query pipeline` reads. For another destination look the ids up in the table; where the run does not know the ids, it gives the count alone. A run that resumed after a failure names no row of what an earlier attempt wrote.
 
 A database or file source declares no schema that its records are examined against. Its streams
 report the values written as null, with `examined`, `matching` and `mismatching` at 0.
@@ -751,6 +751,6 @@ optional `execution_failure` object. `step` is `committed_read` (a committed obj
 the merge) or `dedup_finish` (the merge and the writes of its winners, after every committed object
 was read). `kind` is one of `deadline`, `lease`, `sink`, `budget`, `dedup_spill_unusable`,
 `dedup_spill_cap_exceeded`, `configuration`, `cancelled` or `other`. The object appears in native
-`run --json` results, run records and the terminal lifecycle log event, and stderr prints it as
+`run pipeline --json` results, run records and the terminal lifecycle log event, and stderr prints it as
 `Execution failure: step=<step> kind=<kind>`. It carries no record, URL or provider text. Every other
 outcome omits it.

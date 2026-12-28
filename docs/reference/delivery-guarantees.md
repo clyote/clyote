@@ -22,13 +22,13 @@ lists the behaviour you can meet and what to do about it.
 | --- | --- | --- |
 | GCS and local directory | One conditional write of the commit pointer makes the verified data objects and their state visible together. Readers see the committed view through the pointer. | `checkpoint_commits_load_everything_once_and_later_runs_repeat_nothing`, `incremental_append_deduped_replaces_view_and_advances_cursor_atomically` |
 | DuckDB | One transaction writes the rows, the state and the run record. If a checkpoint transaction fails, neither the rows nor the state change. Clyote adds the run record to the commit pointer in a separate step after that transaction. | `a_failed_checkpoint_transaction_leaves_no_rows_and_no_cursor` |
-| PostgreSQL | One transaction writes the rows, the cursor state, the run record and the commit pointer. A reader of the tables and a reader of `clyote status` see the same state. If the connection is lost after the commit was sent, the run record decides whether it landed. A window commit is one such transaction without the run record; the run stays active. | `a_connection_killed_before_commit_leaves_no_rows_no_table_and_no_cursor`, `a_connection_killed_after_commit_was_sent_is_recovered_by_the_run_key`, `an_unknown_outcome_is_settled_by_the_next_attempt_without_duplicate_rows`, `thirty_concurrent_runs_produce_a_single_commit`, `two_racing_runs_have_exactly_one_committer_in_each_of_thirty_rounds` |
+| PostgreSQL | One transaction writes the rows, the cursor state, the run record and the commit pointer. A reader of the tables and a reader of `clyote status pipeline` see the same state. If the connection is lost after the commit was sent, the run record decides whether it landed. A window commit is one such transaction without the run record; the run stays active. | `a_connection_killed_before_commit_leaves_no_rows_no_table_and_no_cursor`, `a_connection_killed_after_commit_was_sent_is_recovered_by_the_run_key`, `an_unknown_outcome_is_settled_by_the_next_attempt_without_duplicate_rows`, `thirty_concurrent_runs_produce_a_single_commit`, `two_racing_runs_have_exactly_one_committer_in_each_of_thirty_rounds` |
 | SQL Server | One transaction commits the rows, the cursor state, the run record and the fenced pointer; table creation and added columns are DDL that SQL Server runs inside that transaction, so a run cut before `COMMIT` leaves no table either. The run key identifies the committed outcome after a lost acknowledgement. A reader sees the old state or the new one under snapshot isolation; under `READ COMMITTED` it waits for the commit. Tested against SQL Server 2022. A window commit is one such transaction without the run record; the run stays active. | `a_connection_killed_before_commit_leaves_no_rows_and_no_cursor`, `a_connection_killed_after_commit_was_sent_is_recovered_by_the_run_key`, `an_unknown_outcome_is_settled_by_the_next_attempt_without_duplicate_rows`, `a_reader_of_an_overwrite_sees_the_old_state_or_the_new_state_never_a_mixture`, `thirty_concurrent_runs_produce_a_single_commit`, `two_racing_runs_have_exactly_one_committer_in_each_of_thirty_rounds` (ignored SQL Server suite) |
 | ClickHouse | Each overwritten table is replaced by one `EXCHANGE TABLES` statement, so a reader sees the previous table or the complete replacement of that table. Nothing is atomic across the streams of a run, because each stream is swapped on its own, and there is no multi-statement transaction. An append is not atomic when its insert spans more than one block. The publication markers are rows of `<table_prefix>_control`, and the lease is a best-effort insert-only log in `<table_prefix>_lease_log`. An incremental stream (append only) keeps its committed cursor in the marker of the rows it covers: the cursor is written with the `publishing` marker and counts only once a `published` marker carries it, so a retry that finds the rows landed and the `published` marker missing confirms them and moves the cursor without appending again. The cursor is fenced only as far as the lease is, which is best effort. The adapter's tests drive the statements against a transport fake, and no ClickHouse server has run them. See the [page](destinations/clickhouse.md). | none |
 | BigQuery | One transaction script applies the table changes. Clyote saves the job intent before it submits the job. It publishes its own control state in a separate step after the job succeeds, and it can recover a successful job by its ID before it publishes that state. | `multi_stream_transaction_combines_targets_and_names_temp_tables_uniquely`, `bigquery_submission_persists_intent_first_and_retries_same_intent`, `expired_bigquery_attempt_recovers_success_before_marking_the_run_failed` |
 | Snowflake | One request carries one `BEGIN` … `COMMIT` transaction. It moves the commit pointer in `clyote_control_objects`, writes the run receipt, and inserts the rows of each stream (deleting the old rows first for `overwrite`). The pointer update and each data statement carry the lease guard, so a run that lost its lease changes nothing. When the answer is lost, a new session reads the receipt to decide the outcome. Written against Snowflake's SQL API v2 description and never run against a Snowflake account. See the [page](destinations/snowflake.md). | `the_publication_is_one_guarded_transaction_and_truncates_nothing`, `a_lost_answer_is_settled_by_the_receipt` (offline) |
 | Databricks | In `atomic` mode, the default, one `BEGIN ATOMIC` statement applies the control compare-and-set and every stream's DML to catalog-managed Delta tables. The design is that either all of it commits or none does. In `separate` mode, the run claims the control row first and runs one journaled statement per stream, so readers can see a partial publication until the control row commits. Clyote saves the intent in the control bucket before it publishes. Not yet run against a warehouse. See [the Databricks destination](destinations/databricks.md). | `table_and_control_statements_name_their_owner`, `the_recovery_table_decides_every_case` (offline; written, not run) |
-| MySQL | One InnoDB transaction writes the rows, the cursor state, the run record and the commit pointer, for every write mode; an overwrite deletes and inserts inside it. A reader of the tables and a reader of `clyote status` see the same state. If the connection is lost after the commit was sent, the run record decides whether it landed. Table creation and added columns are DDL that MySQL commits before the transaction. A window commit is one such transaction without the run record; the run stays active. | `a_reader_of_an_overwrite_sees_the_old_state_or_the_new_state_never_a_mixture`, `a_connection_killed_before_commit_leaves_no_rows_and_no_cursor`, `a_connection_killed_after_commit_was_sent_is_recovered_by_the_run_key`, `an_unknown_outcome_is_settled_by_the_next_attempt_without_duplicate_rows`, `an_overwrite_killed_before_commit_keeps_the_previous_rows_and_cursor`, `thirty_concurrent_runs_produce_a_single_commit`, `two_racing_runs_have_exactly_one_committer_in_each_of_thirty_rounds` |
+| MySQL | One InnoDB transaction writes the rows, the cursor state, the run record and the commit pointer, for every write mode; an overwrite deletes and inserts inside it. A reader of the tables and a reader of `clyote status pipeline` see the same state. If the connection is lost after the commit was sent, the run record decides whether it landed. Table creation and added columns are DDL that MySQL commits before the transaction. A window commit is one such transaction without the run record; the run stays active. | `a_reader_of_an_overwrite_sees_the_old_state_or_the_new_state_never_a_mixture`, `a_connection_killed_before_commit_leaves_no_rows_and_no_cursor`, `a_connection_killed_after_commit_was_sent_is_recovered_by_the_run_key`, `an_unknown_outcome_is_settled_by_the_next_attempt_without_duplicate_rows`, `an_overwrite_killed_before_commit_keeps_the_previous_rows_and_cursor`, `thirty_concurrent_runs_produce_a_single_commit`, `two_racing_runs_have_exactly_one_committer_in_each_of_thirty_rounds` |
 | Amazon S3 (emulator only) | A compare-and-set of the commit pointer sends the ETag it read in `If-Match`, and a create uses `If-None-Match: *`. The verified objects and the state become visible together, as on Cloud Storage. Tested against the floci AWS emulator and never run against Amazon S3. See [Amazon S3 destination](#amazon-s3-destination). | Named in [Amazon S3 destination](#amazon-s3-destination) |
 | Azure Blob Storage (emulator only) | A compare-and-set of the commit pointer sends the blob's ETag in `If-Match`, and a create uses `If-None-Match: *`. Tested against the floci-az emulator and never run against Microsoft's service. See [Azure Blob Storage destination](#azure-blob-storage-destination). | Named in [Azure Blob Storage destination](#azure-blob-storage-destination) |
 | Amazon Redshift | One `BatchExecuteStatement` carries the publication: an `UPDATE` of the commit pointer guarded by the generation the run was leased at, a guard that fails unless the pointer holds this run's bytes, the run receipt, and for each stream a `DELETE` (`overwrite` only) and an `INSERT ... SELECT` from its staging table. The Data API is documented to run a batch as one transaction. When two runs of one pipeline saw one generation, the guard makes the second batch fail once the first has moved the pointer; that the service serializes the two writes is not verified here. Written against the Data API description; no test has run it against Amazon Redshift. See the [page](destinations/redshift.md). | The crate's tests use a transport fake; see the [page](destinations/redshift.md) |
@@ -139,7 +139,7 @@ was loaded with `append` before, its key changed, or `compact_every_runs` above 
 to merge whole: raise `limits.max_records` for one run; one too large to check with the
 buffer at hand; and one whose files one commit record cannot list. A run whose own rows do not fit its limits is
 refused. A table with `date_partitioning` is not merged file by file, so the limits of a run still bound it, and
-`clyote repair` merges in memory.
+`clyote repair pipeline` merges in memory.
 
 ### The matrix
 
@@ -263,7 +263,7 @@ resolved and no destination is contacted. The codes of a mode a type does not ac
 
 Two checks read the write modes. `clyote create pipeline --write-mode` reads the `write_modes` list of the manifest of the
 destination type and refuses a mode outside it with `CLY-VALUE-INVALID` at `/output/write_mode`, before it writes a file;
-the same code for every type. `clyote validate` and `clyote run` do not read that list: they use the type's own check, which
+the same code for every type. `clyote validate` and `clyote run pipeline` do not read that list: they use the type's own check, which
 gives the code in the table above. A pair outside the standard five, or outside the pairs of a type, is refused with
 `CLY-SYNC-DESTINATION-INCOMPATIBLE` on every type. Seven codes for one situation in `clyote validate` is a known gap; they
 are existing codes and stay as they are until the owner decides on one.
@@ -424,7 +424,7 @@ asked for again. With neither it fails. A response over
 `limits.max_response_bytes`, or a page the memory limit cannot hold, is no limit a later run gets past:
 it fails the run at once, commits or not. Going back needs one selected
 stream and, when rows were read since, a destination that can leave them out: a directory, a bucket,
-DuckDB, PostgreSQL, MySQL or SQL Server. `clyote run` then says `More to read: the next run goes on from here.`
+DuckDB, PostgreSQL, MySQL or SQL Server. `clyote run pipeline` then says `More to read: the next run goes on from here.`
 
 **A window too large for the run.** A stream that reads datetime request windows and sends both their
 ends may find that one window takes too much of a run. When a window has used a quarter of the run's
@@ -510,7 +510,7 @@ reading, where it commits the partitions it read in full and the next run reads 
 window (see [partial parent windows](../operations/observability.md#partial-parent-windows)). A
 full refresh, whose stream may read datetime windows too, and streams without them (partitions of a
 list, sync tokens) are not affected and still fail at the deadline, with the table as it was. Test
-`a_full_refresh_is_read_whole_or_fails`. `clyote run --max-runs`
+`a_full_refresh_is_read_whole_or_fails`. `clyote run pipeline --max-runs`
 chains the runs. Event `clyote_run_soft_stop`, counter `clyote.run.soft_stop`; see
 [observability](../operations/observability.md#soft-stop). Tests
 `a_run_at_its_soft_stop_ends_the_stream_after_the_last_window_it_read_in_full` and
@@ -522,10 +522,10 @@ The pointer write can be applied while its response is lost, and the read that
 should confirm it can fail as well. Clyote then cannot tell whether the commit
 happened. This applies to the final commit of a run and to the commit of a
 checkpoint. The command reports error code `commit_outcome_unknown` instead of
-a failure, with the hint "Verify the run with `clyote status` before
+a failure, with the hint "Verify the run with `clyote status pipeline` before
 retrying." The run log events report the run state `unknown`. The process exits
 with code 3. Clyote writes no terminal record for the run, so the run stays
-active until its lease expires. Check the run with `clyote status` before you
+active until its lease expires. Check the run with `clyote status pipeline` before you
 run it again. Test
 `data_integrity_applied_cas_with_failed_readback_has_unknown_outcome`.
 
@@ -596,7 +596,7 @@ named is read from the code.
   (`an_event_stream_follows_the_schema_drift_policy_of_a_batch_run`). The other forms share the code
   and have no drift test of their own. The additive change is in the text form of a run's result: the
   JSON result of a chain of several runs is the last run's, and does not list it.
-- **A killed process.** Two tests kill `clyote run` between the staging of a batch and its commit,
+- **A killed process.** Two tests kill `clyote run pipeline` between the staging of a batch and its commit,
   and check that nothing committed is missing after the restart, that only rows of the uncommitted
   batch may come twice, and that a deduplicating destination keeps one row for each key:
   `full_a_kill_between_staging_and_commit_leaves_no_committed_row_missing` and
@@ -612,7 +612,7 @@ named is read from the code.
 **Form by form.** Every test below runs the `clyote` binary against a server or client the test file
 starts, into a local directory unless it says otherwise. No form ran against a live service.
 
-| Form | Position and resume | Tests through `clyote run` |
+| Form | Position and resume | Tests through `clyote run pipeline` |
 | --- | --- | --- |
 | `event_stream` (server-sent events) | The event `id` goes back as `Last-Event-ID`, or a field of the event goes back in a header or a query parameter. `Retry-After` is honoured when the open is refused with `429` or `503`. | `an_event_stream_is_committed_in_batches_over_time`, `a_dropped_connection_resumes_from_the_committed_position_without_losing_the_tail`, `an_oversized_event_is_refused_without_advancing_the_cursor`, `maximum_duration_ends_the_run_with_a_clean_commit`, `a_signal_ends_the_run_and_discards_the_open_batch`, `full_refresh_selection_is_refused_for_a_streaming_stream`, `a_check_judges_each_micro_batch_and_a_failed_one_leaves_the_earlier_batches_committed`; on `gcs`, `s3` and `azure_blob` doubles: `event_stream_commits_to_gcs_and_destination_failure_does_not_advance_the_cursor`, `event_stream_commits_in_batches_to_s3_and_resumes`, `event_stream_commits_in_batches_to_azure_blob_and_resumes` |
 | `ndjson` (one long response) | A field of the line goes back in a header or a query parameter. | `chunked_ndjson_commits_in_batches_resumes_by_query_parameter_and_handles_drops`, `an_ndjson_stream_delivers_the_output_contract` |
@@ -724,7 +724,7 @@ commit pointer, or when a fresh generation replaces it. Tests
 `data_integrity_gc_keeps_carried_pages_when_retention_expires_during_resume` and
 `maintenance_carried_objects_remain_live_after_age_expiry_while_the_entry_exists`.
 
-`clyote ops clean` never selects a part of a listed chain, whatever the
+`clyote ops clean pipeline` never selects a part of a listed chain, whatever the
 retention period says. The collector reads the commit pointer when it starts and reads it again before it
 deletes. If the pipeline published or resumed a run in between, the collector
 deletes nothing, prints `the pipeline published or resumed a run while
@@ -778,7 +778,7 @@ writable run syncs the directory, clears the marker and then returns the object.
 A read-only command that meets the marker tries the same sync. If the sync
 succeeds, it returns the object and leaves the marker for a writer. If it cannot
 sync, it returns no object and fails with `CLY-COMMIT-DURABILITY-UNCONFIRMED`.
-Run a writable command on the local store, such as `clyote run`, so that a
+Run a writable command on the local store, such as `clyote run pipeline`, so that a
 writer clears the marker. Test
 `an_independently_opened_reader_does_not_confirm_a_rename_no_sync_made_durable`.
 
@@ -958,7 +958,7 @@ length, and it replaced an existing output instead of creating it once.
   S3 location `s3a://`). Delivery stays at-least-once. Experimental, and never run against a catalog
   on S3.
 - **Not offered.** Raw file landing, `layout`, `events` and collection. Each is an unknown field at
-  validation, except collection, which `clyote ops clean` refuses before any call.
+  validation, except collection, which `clyote ops clean pipeline` refuses before any call.
 
 ## Capabilities by store
 
@@ -969,7 +969,7 @@ Cells read yes, no, or condition. A condition names what must hold.
 | Staged commit | yes | yes | yes | yes |
 | Pointer compare-and-set | yes | condition: `If-Match` on the ETag the key holds now; create-only `If-None-Match: *` | condition: `If-Match` on the ETag; create-only `If-None-Match: *` | condition: one machine, not a network mount |
 | Lease | yes | condition: the lease lives in the pointer, so it holds where the pointer compare-and-set holds | condition: as for S3 | condition: as for the local compare-and-set |
-| Collection (`clyote ops clean`) | yes | no: refused before any call with `CLY-DESTINATION-OPERATION-UNSUPPORTED` | no: as for S3 | yes |
+| Collection (`clyote ops clean pipeline`) | yes | no: refused before any call with `CLY-DESTINATION-OPERATION-UNSUPPORTED` | no: as for S3 | yes |
 | Raw file landing (`raw_path`) | yes | no: unknown field at validation | no: unknown field at validation | yes |
 | Layout options (`layout`, `empty_part`) | yes | no: unknown field at validation | no: unknown field at validation | no: unknown field at validation |
 | Events (`events`) | yes | no: unknown field at validation | no: unknown field at validation | no: unknown field at validation |
@@ -1007,14 +1007,14 @@ call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), nami
   and the cursor stay as they were, and the staged parts stay in storage. What
   to do: run the pipeline again once storage responds normally. If the failed
   run already has a terminal record, give the next run a new idempotency key.
-  `clyote ops clean` removes the leftover parts once they are older than
+  `clyote ops clean pipeline` removes the leftover parts once they are older than
   its `min_age_seconds`.
 - **Interrupted attempts can leave staged parts.** A run that stops after it
   uploaded its parts and before the commit, for example a killed process, leaves
   those parts in storage, and the recovery run that finishes the work does not
   remove them. They are not referenced by any commit, so no reader sees them,
   but they take space until they are collected. For Cloud Storage, remove them
-  with `clyote ops clean <file>` (it removes parts older than
+  with `clyote ops clean pipeline <file>` (it removes parts older than
   `min_age_seconds`, see [automatic maintenance](../operations/automatic-maintenance.md)); a local directory has the
   same collector. S3 and Azure Blob Storage have none: the command is refused
   with `CLY-DESTINATION-OPERATION-UNSUPPORTED`, so there the operator deletes
@@ -1026,27 +1026,27 @@ call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), nami
 - **BigQuery control state trails the tables.** When the BigQuery job succeeds,
   its table changes are visible before Clyote publishes its control state. A
   reader of the tables can see the new rows while the commit pointer does not
-  show the run yet and `clyote status` shows it as `pending`. If the process stops between
+  show the run yet and `clyote status pipeline` shows it as `pending`. If the process stops between
   the two steps, the run stays active until its lease expires. The next run
   recovers the job by its ID and publishes the control state. Before you act on
-  new rows, check that the run is terminal with `clyote status`.
+  new rows, check that the run is terminal with `clyote status pipeline`.
 - **DuckDB pointer trails the transaction.** If the process stops after the
   DuckDB transaction and before the pointer update, the tables hold the new rows
   while the pointer does not show the run yet. The next run of the pipeline
   reconciles the run record with the pointer. Run the pipeline again before
-  you rely on `clyote status`.
+  you rely on `clyote status pipeline`.
 - **An idle release can have an unknown outcome.** If the release write and
   its confirmation read both fail, the command reports
   `commit_outcome_unknown`. Run the pipeline again with the same idempotency
   key. If the lease is still active, retry after its deadline.
-- **`clyote status` does not say which window landed.** After
-  `commit_outcome_unknown` on a checkpoint, `clyote status` shows the state
+- **`clyote status pipeline` does not say which window landed.** After
+  `commit_outcome_unknown` on a checkpoint, `clyote status pipeline` shows the state
   `pending` with `attempt_id` and `lease_deadline` until the lease expires. It
   does not say whether the last checkpoint landed. Run the pipeline again
   after `lease_deadline`; the next run starts from the state that the commit
   pointer holds.
-- **`clyote status` reads every compiled destination a pipeline names.** `clyote status`,
-  `clyote reset state`, `clyote serve`, and `clyote ops history` open the
+- **`clyote status pipeline` reads every compiled destination a pipeline names.** `clyote status pipeline`,
+  `clyote reset state pipeline`, `clyote serve pipeline`, and `clyote ops history` open the
   destination's commit control store through the destination contract for every adapter compiled
   into the binary (`local`, `duckdb`, `gcs`, `s3`, `azure_blob`, `bigquery`, `databricks`,
   `postgres`, `mysql`, `mssql`, `snowflake`, and `redshift`).
@@ -1070,7 +1070,7 @@ call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), nami
   would read the delivered page again. The run fails before it reads the halves
   and ends with `CLY-EXECUTION-REQUEST-WINDOW-SPLIT-AFTER-DELIVERY`. This holds
   for every write mode, including `append_deduped` and `overwrite_deduped`, and
-  for `clyote sample --all`. A deduplicating mode reduces by the primary key of the
+  for `clyote sample pipeline --all-records`. A deduplicating mode reduces by the primary key of the
   destination. The request interval does not decide that key, so the repeat is
   not known to be absorbed. A window that the source splits before it delivers a
   page is split and read as usual. To fix the failure, narrow the request window
@@ -1080,7 +1080,7 @@ call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), nami
   - The checkpoints that earlier windows of the run committed stay committed.
     The refused window publishes none.
   - Staged objects and landed files of the failed attempt belong to no commit.
-    On a GCS or local destination, `clyote ops clean` removes the staged objects. The
+    On a GCS or local destination, `clyote ops clean pipeline` removes the staged objects. The
     landed-files collector removes landed files that no committed row names once
     they are seven days old.
   - A retry with the idempotency key of the failed run returns the stored
@@ -1167,7 +1167,7 @@ and `an_unreachable_store_ends_the_publication_at_its_budget_as_pending`.
 The `redshift` destination accepts a full refresh with `overwrite` or `append`, and an incremental stream with `append`. The [Redshift destination page](destinations/redshift.md) has the configuration, the column types and the limits.
 
 - **Atomicity**: One `BatchExecuteStatement` carries the publication: the lock of the control table, the commit pointer update, the guard, the run receipt and, for each stream, a `DELETE` (`overwrite` only) and an `INSERT ... SELECT` from its staging table. The Data API is documented to run the batch as one transaction, and a reader then sees the previous committed state or the new one. Every other write to the control table is a batch that takes the same lock first, because the table enforces no key.
-- **Control store**: The commit pointer, with the committed cursors, and one receipt per committed run are rows of `_clyote_control_objects` in the target schema. A run claims the pipeline in the pointer, and a second run of the same pipeline stops with `pipeline_active` while the first is active. `clyote show state` and `clyote status` read the same table.
+- **Control store**: The commit pointer, with the committed cursors, and one receipt per committed run are rows of `_clyote_control_objects` in the target schema. A run claims the pipeline in the pointer, and a second run of the same pipeline stops with `pipeline_active` while the first is active. `clyote show state pipeline` and `clyote status pipeline` read the same table.
 - **Overlapping runs**: When two runs of one pipeline both hold the pointer at one generation, the first batch to commit moves it. The second batch fails at its guard and changes neither the rows nor the cursor of the first. The lock makes the second writer wait for the commit of the first, so the guard reads the table as that commit left it. That the service honours the lock this way is taken from its documentation and not verified here.
 - **Cursors**: A cursor the source proposed is written by the publication batch only, so it advances exactly when the rows it covers were published.
 - **Unknown outcome**: When the answer to the publication request is lost, or its poll fails, the run asks the service about the batch by its statement id and cancels it when it still runs. A receipt of its attempt, or a batch the service reports as finished, means the batch committed and the run succeeded. A batch the service reports as failed or aborted was rolled back, and only then is the run marked failed. When the service cannot say, the run is not marked failed and reports `CLY-COMMIT-OUTCOME-UNKNOWN`: the pointer keeps it as the active run until its lease runs out, and the staging tables stay in place, because a batch that may still be running reads them.

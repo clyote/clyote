@@ -37,10 +37,10 @@ extract:
 Send a test before you rely on it:
 
 ```sh
-clyote check orders --notify
+clyote check pipeline orders --notify
 ```
 
-It sends one notice marked as a test to each target and says whether it was accepted; if not, it exits 2. `clyote check` without the option sends nothing.
+It sends one notice marked as a test to each target and says whether it was accepted; if not, it exits 2. `clyote check pipeline` without the option sends nothing.
 
 ## The events
 
@@ -60,7 +60,7 @@ One command sends at most one notice for each event to each target. When the ext
 - A run you stop, a run that waits because another holds the Pipeline, and a result that is returned again for the same key.
 - A Pipeline file that is not valid, or a wrong option. The command says it where you run it.
 - A process that is killed. Watch the schedule itself for a run that never reports: [observability](observability.md) and [orchestrators](orchestrators.md).
-- `repair`, `serve --rules` and a stage started by its own tool.
+- `repair`, `serve pipeline --rules` and a stage started by its own tool.
 
 ## What the message holds
 
@@ -70,7 +70,7 @@ One JSON document with these keys:
 |---|---|
 | `version` | `1` |
 | `event` | `failure`, `recovery`, `schema_change` or `test` |
-| `test` | `true` only for `clyote check --notify` |
+| `test` | `true` only for `clyote check pipeline --notify` |
 | `text` | One sentence for a person, with the run, the diagnostic code and what to do |
 | `pipeline`, `run_id` | The Pipeline and the run |
 | `step`, `stage` | `extract`, `transform` or `enrich`, and the stage |

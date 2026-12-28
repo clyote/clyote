@@ -7,6 +7,8 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+Coming from 0.1.4? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-014-to-015) first.
+
 ### Added
 
 - `clyote run source NAME` loads a source into this machine: it makes the pipeline of that name when there is none, writing to `local`, and runs it.
@@ -27,6 +29,8 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - A run that reads pages by number or offset asks for the next page before it writes the last batch of the one it has, so the two waits overlap. The rows, the requests and the saved state are the same; a run whose write fails may have sent one request whose answer it never reads, and it waits at most about a second for that answer. A token or next-page address the source gives is followed after the write, as before.
 - A stage says where it wrote: `Stage orders-transform (transform): succeeded, 468 row(s) written to data/transformed/shop/.` Its `run --json` result lists `table_folders`. A destination without data folders says what it said before.
 - `create source NAME --from` takes what `--source` takes: a manifest of the project first, then a published one (`ID`, `ID@VERSION` or `official:ID`); it asked for `official:ID`. So does `from` of MCP's `create_source`. A copy of a manifest of the project needs a name of its own.
+- The documentation, the examples, the deploy and orchestrator files and the agent's skill file write every command in the new form. The Compose service runs `serve project`.
+- The examples, the documents and the line `create stage` suggests name the model `gemini-3.5-flash-lite` with `location: global`: `gemini-2.5-flash` is not offered to a new project.
 
 ### Fixed
 

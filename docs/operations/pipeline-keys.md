@@ -50,7 +50,7 @@ ORDERS_API_API_TOKEN="made-up-value"
 
 ```sh
 chmod 600 .env
-clyote check orders
+clyote check pipeline orders
 ```
 
 At a terminal, a variable with no value is [asked for](../reference/cli.md#a-key-that-is-missing), and the

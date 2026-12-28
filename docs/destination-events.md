@@ -42,7 +42,7 @@ The fields are:
   the topic also receives a `run.committed` CloudEvent with `pipeline_id`,
   `run_id`, and the committed `streams`. The event has a stable ID and shares
   the row events' publication cursor, so a failed delivery stays pending.
-  [`clyote serve --rules` can use it to start a transform stage](operations/transform.md#clyote-serve---rules).
+  [`clyote serve pipeline --rules` can use it to start a transform stage](operations/transform.md#clyote-serve---rules).
 - `source`, required. The CloudEvents `source` of every event: a URI-reference that names this pipeline. Choose it
   once and keep it. It must be unique to the pipeline across deployments, because consumers tell events apart by
   `(source, id)`. An absolute URI is recommended, such as `urn:clyote:example-org:pipelines:example-pipeline`. It
@@ -269,7 +269,7 @@ and `operator_action`, the next step for an operator, when the publication stopp
 `CLY-EVENTS-SCHEMA-MISMATCH` and `CLY-EVENTS-STREAM-REMOVED` need repair, and nothing at or after the named run is
 published until then. Any other failure heals on the next successful run, which publishes the pending events. The pending count is an upper bound, counted from the history without reading the objects,
 because a row may not match the condition. The severity is `WARNING` when a row was skipped or the publication stopped,
-and `INFO` otherwise. `clyote serve` forwards the event to its own log, so an alert on `skipped` or `error_code` works
+and `INFO` otherwise. `clyote serve pipeline` forwards the event to its own log, so an alert on `skipped` or `error_code` works
 for a served pipeline too.
 
 While the run's Iceberg snapshot is not in the catalog, the events are not published, and the run logs the same event

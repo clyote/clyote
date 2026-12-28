@@ -13,7 +13,7 @@
 | Formats | none |
 | How a commit becomes visible | Transaction, by default. In `atomic` mode one `BEGIN ATOMIC` statement applies the control compare-and-set and every stream's changes. In `separate` mode readers can see a partial publication until the control row commits. |
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`. See [schema drift](../schema-drift.md). |
-| `clyote repair` | No. `clyote repair` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
+| `clyote repair pipeline` | No. `clyote repair pipeline` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status`: yes. `reset state`: yes, through the control store. `ops clean`: no. `repartition`: no. |
 | Required settings | `host`, `warehouse_id`, `catalog`, `target_schema`, `staging_bucket`, `staging_prefix` |
@@ -114,7 +114,7 @@ The run claims the control row (`committed = false`), runs one journaled stateme
 
 The commit pointer, intents and terminal records live in the control store, called the control bucket below. The warehouse holds only the control row and the target tables.
 
-Before a target table is touched, the control row is compared with the control records. A row of a committed run over control records that hold no commit, and control records that have appended to a table with no committed run in the warehouse, are refused with `CLY-CONTROL-MOVED`: the run would append every row again, or two copies of a project use one `control` place. Write the control place the pipeline ran with, or give each copy its own `prefix` or pipeline id. If you dropped the control table and the target tables on purpose, run `clyote reset state` for the stream.
+Before a target table is touched, the control row is compared with the control records. A row of a committed run over control records that hold no commit, and control records that have appended to a table with no committed run in the warehouse, are refused with `CLY-CONTROL-MOVED`: the run would append every row again, or two copies of a project use one `control` place. Write the control place the pipeline ran with, or give each copy its own `prefix` or pipeline id. If you dropped the control table and the target tables on purpose, run `clyote reset state pipeline` for the stream.
 
 1. **Stage.** Clyote writes the Parquet files to the staging bucket. Files of a run that never commits are removed by the core garbage collection. A crash here leaves no warehouse effect.
 2. **Prepare.** Clyote creates the control row and the target tables, and adds new columns. A failure here ends the run before any row is written. A crash here leaves the run active, and a later run retries it.

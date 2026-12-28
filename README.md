@@ -1,7 +1,7 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/clyote-logo-dark.svg">
-    <img src="docs/assets/clyote-logo-light.svg" alt="Clyote" width="300">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/clyote/clyote/main/docs/assets/clyote-logo-dark.svg">
+    <img src="https://raw.githubusercontent.com/clyote/clyote/main/docs/assets/clyote-logo-light.svg" alt="Clyote" width="300">
   </picture>
 </h1>
 
@@ -11,29 +11,29 @@
   <a href="https://github.com/clyote/clyote/actions/workflows/gate.yml"><img src="https://img.shields.io/github/actions/workflow/status/clyote/clyote/gate.yml?branch=main&label=tests" alt="Tests on main"></a>
   <a href="https://github.com/clyote/clyote/releases/latest"><img src="https://img.shields.io/github/v/release/clyote/clyote?color=6b46f0" alt="Latest release"></a>
   <a href="https://crates.io/crates/clyote"><img src="https://img.shields.io/crates/v/clyote?color=6b46f0" alt="Version on crates.io"></a>
-  <a href="rust-toolchain.toml"><img src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclyote%2Fclyote%2Fmain%2FCargo.toml&query=%24.workspace.package.rust-version&label=rust&logo=rust&color=6b46f0" alt="Written in Rust: the version it needs"></a>
-  <a href="docs/operations/mcp.md"><img src="https://img.shields.io/badge/MCP-server-6b46f0" alt="Has an MCP server"></a>
+  <a href="https://github.com/clyote/clyote/blob/main/rust-toolchain.toml"><img src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclyote%2Fclyote%2Fmain%2FCargo.toml&query=%24.workspace.package.rust-version&label=rust&logo=rust&color=6b46f0" alt="Written in Rust: the version it needs"></a>
+  <a href="https://github.com/clyote/clyote/blob/main/docs/operations/mcp.md"><img src="https://img.shields.io/badge/MCP-server-6b46f0" alt="Has an MCP server"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/clyote/clyote"><img src="https://api.scorecard.dev/projects/github.com/clyote/clyote/badge" alt="OpenSSF Scorecard"></a>
   <a href="https://www.bestpractices.dev/projects/18802"><img src="https://www.bestpractices.dev/projects/18802/badge" alt="OpenSSF Best Practices"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
+  <a href="https://github.com/clyote/clyote/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
 </p>
 
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#quickstart">Quickstart</a> ·
-  <a href="docs/README.md">Documentation</a> ·
-  <a href="docs/reference/sources/README.md">Sources</a> ·
-  <a href="docs/reference/destinations/README.md">Destinations</a> ·
-  <a href="CHANGELOG.md">Changelog</a>
+  <a href="https://github.com/clyote/clyote/blob/main/docs/README.md">Documentation</a> ·
+  <a href="https://github.com/clyote/clyote/blob/main/docs/reference/sources/README.md">Sources</a> ·
+  <a href="https://github.com/clyote/clyote/blob/main/docs/reference/destinations/README.md">Destinations</a> ·
+  <a href="https://github.com/clyote/clyote/blob/main/CHANGELOG.md">Changelog</a>
 </p>
 
-Clyote is a command-line tool, written in Rust, that loads data from APIs, databases and files into storage you own. You describe the source in YAML. `clyote run` does the rest and exits, so it runs in cron, Kubernetes, Cloud Run or any scheduler you already have.
+Clyote is a command-line tool, written in Rust, that loads data from APIs, databases and files into storage you own. You describe the source in YAML. `clyote run pipeline` does the rest and exits, so it runs in cron, Kubernetes, Cloud Run or any scheduler you already have.
 
 <picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/readme-run-phone-dark.svg">
-  <source media="(max-width: 600px)" srcset="docs/assets/readme-run-phone-light.svg">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-run-dark.svg">
-  <img src="docs/assets/readme-run-light.svg" alt="A YAML pipeline that reads the issues of the GitHub repository rust-lang/log, a line labelled clyote run, and eight of the 755 rows it loaded, with the columns number, state and title." width="880">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/clyote/clyote/main/docs/assets/readme-run-phone-dark.svg">
+  <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/clyote/clyote/main/docs/assets/readme-run-phone-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/clyote/clyote/main/docs/assets/readme-run-dark.svg">
+  <img src="https://raw.githubusercontent.com/clyote/clyote/main/docs/assets/readme-run-light.svg" alt="A YAML pipeline that reads the issues of the GitHub repository rust-lang/log, a line labelled clyote run pipeline, and eight of the 755 rows it loaded, with the columns number, state and title." width="880">
 </picture>
 
 *The pipeline of the [quickstart](#quickstart) and some of the rows it loaded on 2026-12-23.*
@@ -42,11 +42,11 @@ Clyote is a command-line tool, written in Rust, that loads data from APIs, datab
 
 - **The integration is a file.** Keep it in Git; a change to it is a pull request.
 - **One executable, nothing to host.** No server and no database of its own. State and run history live in storage you own.
-- **One place for your jobs, when you want it.** A bucket or PostgreSQL can hold the [project you publish](docs/operations/clyote-config-outside-image.md#publish-a-version) and the [control records](docs/reference/destinations/README.md#control-records-in-another-place) of your runs (experimental).
+- **One place for your jobs, when you want it.** A bucket or PostgreSQL can hold the [project you publish](https://github.com/clyote/clyote/blob/main/docs/operations/clyote-config-outside-image.md#publish-a-version) and the [control records](https://github.com/clyote/clyote/blob/main/docs/reference/destinations/README.md#control-records-in-another-place) of your runs (experimental).
 - **Extract, transform and enrich in one pipeline.** Rows land as they came. SQL and models write new tables beside them.
-- **Databases too, or only their changes.** Whole tables, new rows, or every insert, update and delete by [change capture](docs/reference/change-capture.md) (experimental).
+- **Databases too, or only their changes.** Whole tables, new rows, or every insert, update and delete by [change capture](https://github.com/clyote/clyote/blob/main/docs/reference/change-capture.md) (experimental).
 - **Made for AI agents.** An [MCP server](#use-it-from-an-ai-agent) lets an agent write the manifest and answer questions with your rows. It is read-only until you say otherwise.
-- **It says why it stopped.** Every failure has a code that `clyote explain` describes offline, and [OpenTelemetry](docs/operations/observability.md) carries traces, metrics and logs.
+- **It says why it stopped.** Every failure has a code that `clyote explain` describes offline, and [OpenTelemetry](https://github.com/clyote/clyote/blob/main/docs/operations/observability.md) carries traces, metrics and logs.
 
 ## Install
 
@@ -56,14 +56,14 @@ On Linux (glibc 2.34 or later) and macOS with Apple silicon:
 curl -fsSL https://clyote.com/install.sh | sh
 ```
 
-Or with Homebrew: `brew install clyote/tap/clyote`. The script checks the SHA-256, puts one executable in `~/.local/bin` and [changes nothing else](docs/operations/install.md).
+Or with Homebrew: `brew install clyote/tap/clyote`. The script checks the SHA-256, puts one executable in `~/.local/bin` and [changes nothing else](https://github.com/clyote/clyote/blob/main/docs/operations/install.md).
 
 <details>
 <summary>Other ways: archive, container image, from source</summary>
 
 - **Archive.** Take the one for your platform from a [release](https://github.com/clyote/clyote/releases), check it with its `.sha256` file and unpack it.
-- **Container image.** `ghcr.io/clyote/clyote:X.Y.Z`, signed; there is no `latest` tag. [Verify it](docs/operations/release.md#verify-a-published-image) before you pin it.
-- **From source,** with Rust (`rust-toolchain.toml` pins 1.98.1): `cargo install --locked clyote`, from [crates.io](https://crates.io/crates/clyote). It compiles every source and destination but DuckDB, which needs its C++ library, and takes a long time: a smaller build took 48 minutes on a machine with 2 cores. This is also how you [add features](docs/operations/build-features.md).
+- **Container image.** `ghcr.io/clyote/clyote:X.Y.Z`, signed; there is no `latest` tag. [Verify it](https://github.com/clyote/clyote/blob/main/docs/operations/release.md#verify-a-published-image) before you pin it.
+- **From source,** with Rust (`rust-toolchain.toml` pins 1.98.1): `cargo install --locked clyote`, from [crates.io](https://crates.io/crates/clyote). It compiles every source and destination but DuckDB, which needs its C++ library, and takes a long time: a smaller build took 48 minutes on a machine with 2 cores. This is also how you [add features](https://github.com/clyote/clyote/blob/main/docs/operations/build-features.md).
 
 </details>
 
@@ -80,14 +80,14 @@ clyote create pipeline github-issues --source github \
   --stream issues:incremental --write-mode append_deduped \
   --destination local --destination-value format=parquet --dir . --yes
 
-# 2. Read one page. Nothing is written.
-clyote sample github-issues
+# 2. Read one page and see the rows. The destination is not touched.
+clyote sample pipeline github-issues
 
 # 3. Load them all.
-clyote run github-issues
+clyote run pipeline github-issues
 ```
 
-Step 2 shows the first rows and step 3 what it loaded:
+Step 2 shows the first rows and keeps them on this machine, to query before you load anything (`--no-keep` keeps nothing). Step 3 says what it loaded:
 
 ```text
   issues: 755 records, 8 pages, 7 s
@@ -101,14 +101,14 @@ Run 5a24622a: succeeded
 Run step 3 again and it asks GitHub only for what changed since: here one row in 0.6 seconds, and still one row for each issue. Then ask the rows a question:
 
 ```sh
-clyote query github-issues "SELECT number, title FROM issues
+clyote query pipeline github-issues "SELECT number, title FROM raw.issues
   WHERE state = 'open' AND NOT is_pull_request
   ORDER BY comments DESC LIMIT 5"
 ```
 
-Each row also keeps its whole record as JSON. The rows are plain Parquet files in `data/raw/github/issues/` (a folder for each source), which [any tool reads](docs/reference/destinations/local.md#where-the-files-are); the state and the run history are in `_clyote/control/github-issues/`, and `clyote export --out DIR` writes the rows anywhere else. Without a token GitHub answers 60 requests an hour, and this load takes 8. When a command stops, it says why and what to do next, and `clyote explain <code>` says more.
+Each row also keeps its whole record as JSON. The rows are plain Parquet files in `data/raw/github/issues/` (a folder for each source), which [any tool reads](https://github.com/clyote/clyote/blob/main/docs/reference/destinations/local.md#where-the-files-are); the state and the run history are in `_clyote/control/github-issues/`, and `clyote export pipeline github-issues --out DIR` writes the rows anywhere else. Without a token GitHub answers 60 requests an hour, and this load takes 8. When a command stops, it says why and what to do next, and `clyote explain <code>` says more.
 
-Clyote reads eight kinds of sources: HTTP APIs, PostgreSQL, MySQL, SQL Server, BigQuery, DuckDB, files and Google Sheets. For many APIs there is a manifest ready to use by its name after `--source`, such as `github`, `stripe` or `salesforce`: [ready sources](https://clyote.com/docs/reference/ready-sources/) says what each one reads, and `clyote list manifests` prints them. These manifests are not inside the program: they are published in [clyote-sources](https://github.com/clyote/clyote-sources), and `clyote create pipeline <name> --source <id>` brings the one you name into your project, checked by size and SHA-256. Most are experimental, which means not proven against the live service, above all the signing in: for `github`, what is not proven is reading with a token. For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes.
+Clyote reads eight kinds of sources: HTTP APIs, PostgreSQL, MySQL, SQL Server, BigQuery, DuckDB, files and Google Sheets. For many APIs there is a manifest ready to use by its name after `--source`, such as `github`, `stripe` or `salesforce`: [ready sources](https://clyote.com/docs/reference/ready-sources/) says what each one reads, and `clyote list sources` prints them. These manifests are not inside the program: they are published in [clyote-sources](https://github.com/clyote/clyote-sources), and `clyote create pipeline <name> --source <id>` brings the one you name into your project, checked by size and SHA-256. Most are experimental, which means not proven against the live service, above all the signing in: for `github`, what is not proven is reading with a token. For your own API, run `clyote create pipeline <name>` with no options: it asks where the API is and where the data goes. A source that asks for no value loads in one command, `clyote run source pokeapi`.
 
 ## One file, from the API to the table
 
@@ -165,8 +165,8 @@ enrich:
     model:
       provider: vertex
       project: example-project
-      location: us-central1
-      name: gemini-2.5-flash
+      location: global
+      name: gemini-3.5-flash-lite
     budget:
       max_tokens: 2000000                # the stage stops here
     outputs:
@@ -192,15 +192,15 @@ enrich:
 | Command | What it does with that file |
 |---|---|
 | `clyote validate pipeline github-issues` | Checks it offline |
-| `clyote sample github-issues` | Reads one page and writes no data |
-| `clyote run github-issues --sample` | Keeps one page of each stream in a private folder, to [query](docs/reference/cli.md#samples) with `--sample`. Not all the data |
-| `clyote run github-issues` | Loads the source, then runs the [`transform`](docs/operations/transform.md) stages |
-| `clyote run github-issues --with-enrich` | Also runs the [`enrich`](docs/operations/enrich.md) stages, which call a model. Experimental |
-| `clyote run -s github-issues.transform` | Runs one part alone, for [a job of its own](docs/operations/orchestrators.md#one-task-for-each-step) in Airflow, Dagster, Prefect or Argo |
-| `clyote query github-issues "SELECT …"` | Answers a question from the committed rows |
-| `clyote status` | Shows the last run |
+| `clyote sample pipeline github-issues` | Reads one page and keeps it on this machine to query. The destination is not touched |
+| `clyote run pipeline github-issues` | Loads the source, then runs the [`transform`](https://github.com/clyote/clyote/blob/main/docs/operations/transform.md) stages |
+| `clyote run pipeline github-issues --with-enrich` | Also runs the [`enrich`](https://github.com/clyote/clyote/blob/main/docs/operations/enrich.md) stages, which call a model. Experimental |
+| `clyote run pipeline github-issues.transform` | Runs one part alone, for [a job of its own](https://github.com/clyote/clyote/blob/main/docs/operations/orchestrators.md#one-task-for-each-step) in Airflow, Dagster, Prefect or Argo |
+| `clyote query pipeline github-issues` | Lists the tables: `raw.`, `transformed.` and `enriched.` |
+| `clyote query pipeline github-issues "SELECT …"` | Answers a question from the committed rows |
+| `clyote status pipeline github-issues` | Shows the last run |
 
-The manifest that describes an API writes itself from a URL: `clyote create manifest shop --url https://api.example.com/v1/orders` finds the records, the pagination and the fields. The [authoring guide](docs/operations/create-a-manifest.md) covers the rest.
+The manifest that describes an API writes itself from a URL: `clyote create source shop --url https://api.example.com/v1/orders` finds the records, the pagination and the fields. The [authoring guide](https://github.com/clyote/clyote/blob/main/docs/operations/create-a-manifest.md) covers the rest.
 
 ## Use it from an AI agent
 
@@ -208,7 +208,7 @@ The manifest that describes an API writes itself from a URL: `clyote create mani
 clyote mcp install claude     # or codex, agy, opencode, vscode, copilot, cursor, gemini
 ```
 
-The agent can read an API's documentation, write and test the manifest, and answer questions with SQL over the rows. The [server](docs/operations/mcp.md) only reads until you start it with `--allow-effects`. The rows it returns go to your agent's model, so mind personal data. Experimental.
+The agent can read an API's documentation, write and test the manifest, and answer questions with SQL over the rows. The [server](https://github.com/clyote/clyote/blob/main/docs/operations/mcp.md) only reads until you start it with `--allow-effects`. The rows it returns go to your agent's model, so mind personal data. Experimental.
 
 ## What is supported
 
@@ -216,8 +216,8 @@ The release archives, Homebrew and the container image hold every source and des
 
 | | Stable | Experimental |
 |---|---|---|
-| **[Sources](docs/reference/sources/README.md)** | HTTP APIs; [files](docs/reference/sources/files.md) in a local directory, GCS, S3 or Azure; PostgreSQL, MySQL, DuckDB | SQL Server, BigQuery, Google Sheets, GTFS Realtime |
-| **[Destinations](docs/reference/destinations/README.md)** | Local directory, GCS, S3, Azure Blob Storage, BigQuery, PostgreSQL, MySQL, SQL Server, DuckDB | ClickHouse, Databricks, Snowflake, Redshift, Google Sheets, Pub/Sub, Kafka; Iceberg tables on object storage |
+| **[Sources](https://github.com/clyote/clyote/blob/main/docs/reference/sources/README.md)** | HTTP APIs; [files](https://github.com/clyote/clyote/blob/main/docs/reference/sources/files.md) in a local directory, GCS, S3 or Azure; PostgreSQL, MySQL, DuckDB | SQL Server, BigQuery, Google Sheets, GTFS Realtime |
+| **[Destinations](https://github.com/clyote/clyote/blob/main/docs/reference/destinations/README.md)** | Local directory, GCS, S3, Azure Blob Storage, BigQuery, PostgreSQL, MySQL, SQL Server, DuckDB | ClickHouse, Databricks, Snowflake, Redshift, Google Sheets, Pub/Sub, Kafka; Iceberg tables on object storage |
 
 The two index pages also say what the tests ran against:
 
@@ -225,22 +225,22 @@ The two index pages also say what the tests ran against:
 - **Emulator-tested**: local emulators only, as for S3 and Azure Blob Storage.
 - **Stand-ins only**: recording transports or loopback fakes.
 
-[Delivery is at-least-once](docs/reference/delivery-guarantees.md): data and state are committed together, a run that stops resumes from the last commit, and the `*_deduped` write modes keep one row for each key. Clyote works in runs: it is not a streaming platform, a hosted service or a graphical tool.
+[Delivery is at-least-once](https://github.com/clyote/clyote/blob/main/docs/reference/delivery-guarantees.md): data and state are committed together, a run that stops resumes from the last commit, and the `*_deduped` write modes keep one row for each key. Clyote works in runs: it is not a streaming platform, a hosted service or a graphical tool.
 
 ## Documentation
 
 | To | Read |
 |---|---|
-| Give a pipeline its keys | [`.env`, secret stores and expiry dates](docs/operations/pipeline-keys.md) |
-| Leave personal data out, or hash it | [Personal data](docs/operations/personal-data.md) |
-| Schedule it | [Cloud Run](docs/operations/cloud-run-scheduling.md), [Kubernetes](docs/operations/kubernetes.md), [Docker Compose](docs/operations/docker-compose.md), [orchestrators](docs/operations/orchestrators.md), [dbt](docs/operations/dbt.md) |
-| Watch it, and hear of a failure | [Observability](docs/operations/observability.md), [notifications](docs/operations/notify.md) |
-| Look something up | [Commands](docs/reference/cli.md), [manifest](docs/reference/clyote-manifest.md), [all pages](docs/README.md) |
-| Move to a newer version | [Upgrading](docs/operations/upgrading.md), [changelog](CHANGELOG.md) |
+| Give a pipeline its keys | [`.env`, secret stores and expiry dates](https://github.com/clyote/clyote/blob/main/docs/operations/pipeline-keys.md) |
+| Leave personal data out, or hash it | [Personal data](https://github.com/clyote/clyote/blob/main/docs/operations/personal-data.md) |
+| Schedule it | [Cloud Run](https://github.com/clyote/clyote/blob/main/docs/operations/cloud-run-scheduling.md), [Kubernetes](https://github.com/clyote/clyote/blob/main/docs/operations/kubernetes.md), [Docker Compose](https://github.com/clyote/clyote/blob/main/docs/operations/docker-compose.md), [orchestrators](https://github.com/clyote/clyote/blob/main/docs/operations/orchestrators.md), [dbt](https://github.com/clyote/clyote/blob/main/docs/operations/dbt.md) |
+| Watch it, and hear of a failure | [Observability](https://github.com/clyote/clyote/blob/main/docs/operations/observability.md), [notifications](https://github.com/clyote/clyote/blob/main/docs/operations/notify.md) |
+| Look something up | [Commands](https://github.com/clyote/clyote/blob/main/docs/reference/cli.md), [manifest](https://github.com/clyote/clyote/blob/main/docs/reference/clyote-manifest.md), [all pages](https://github.com/clyote/clyote/blob/main/docs/README.md) |
+| Move to a newer version | [Upgrading](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md), [changelog](https://github.com/clyote/clyote/blob/main/CHANGELOG.md) |
 
 ## Contributing
 
-Ask a question or share an idea in [Discussions](https://github.com/clyote/clyote/discussions), and report a bug as an [issue](https://github.com/clyote/clyote/issues/new/choose); [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, test and open a pull request. Report a vulnerability [in private](SECURITY.md). The project is run as [GOVERNANCE.md](GOVERNANCE.md) says, under a [Code of Conduct](CODE_OF_CONDUCT.md).
+Ask a question or share an idea in [Discussions](https://github.com/clyote/clyote/discussions), and report a bug as an [issue](https://github.com/clyote/clyote/issues/new/choose); [CONTRIBUTING.md](https://github.com/clyote/clyote/blob/main/CONTRIBUTING.md) explains how to build, test and open a pull request. Report a vulnerability [in private](https://github.com/clyote/clyote/blob/main/SECURITY.md). The project is run as [GOVERNANCE.md](https://github.com/clyote/clyote/blob/main/GOVERNANCE.md) says, under a [Code of Conduct](https://github.com/clyote/clyote/blob/main/CODE_OF_CONDUCT.md).
 
 Thank you to everyone who has contributed:
 
@@ -250,4 +250,4 @@ Thank you to everyone who has contributed:
 
 ## License
 
-[Apache-2.0](LICENSE), with [third-party notices](docs/compatibility/THIRD_PARTY_NOTICES.md). Much of the code was written by AI coding agents, directed and reviewed by the maintainer: [how the project began](GOVERNANCE.md#history).
+[Apache-2.0](https://github.com/clyote/clyote/blob/main/LICENSE), with [third-party notices](https://github.com/clyote/clyote/blob/main/docs/compatibility/THIRD_PARTY_NOTICES.md). Much of the code was written by AI coding agents, directed and reviewed by the maintainer: [how the project began](https://github.com/clyote/clyote/blob/main/GOVERNANCE.md#history).

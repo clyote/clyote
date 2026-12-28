@@ -16,7 +16,7 @@ No workflow starts these scripts: an operator runs one by hand. Those that reach
 | `cloud-proofs/item1-raw.sh` | A PokeAPI extract lands in Cloud Storage, and every object the commit pointer names is checked. |
 | `cloud-proofs/item2-cas.sh` | Two runs of one pipeline at once: one commits and the other is refused. |
 | `cloud-proofs/item3-view.sh` | A `clyote-view` pipeline reads the committed view of another one from Cloud Storage. |
-| `cloud-proofs/item4-pubsub.sh` | Pub/Sub push bodies sent to a local `clyote serve`. |
+| `cloud-proofs/item4-pubsub.sh` | Pub/Sub push bodies sent to a local `clyote serve pipeline`. |
 | `cloud-proofs/item5-rss.sh` | Memory of a derived read over a large segmented view. |
 | `cloud-proofs/selftest.sh` | Checks the proof scripts themselves, offline. |
 | `cloud-proofs/cadence-client.py` | Sends `POST /run` to a deployed service at a fixed interval and records each answer. |

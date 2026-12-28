@@ -8,7 +8,7 @@
 # path it created removes its own row and fails, and the publication ends before COMMIT when a path
 # holds more than one row. A publication that got no answer is not marked failed: it may still
 # commit, so the run reports an unknown outcome and the next run settles from the control table.
-# Experimental: `clyote repair` replaces or adds the rows of one window of an append stream in one
+# Experimental: `clyote repair pipeline` replaces or adds the rows of one window of an append stream in one
 # transaction with the repair's progress (see docs/reference/repair.md). The statements are tested; no
 # repair was run against a service.
 api_version: clyote/v1

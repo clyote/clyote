@@ -29,7 +29,7 @@ and, by default, every other command surface, each behind a feature:
 | `ops` | `clyote ops` | The operator commands |
 | `mcp` | `clyote mcp` | The MCP server |
 | `full` (default) | All four | |
-| `ops-http` | `ops`, with the HTTPS fetch of `clyote ops attachments sync` | That fetch: `ops` and `full` alone leave it out |
+| `ops-http` | `ops`, with the HTTPS fetch of `clyote ops attachments sync pipeline` | That fetch: `ops` and `full` alone leave it out |
 
 A slim build leaves `full` out
 (`--no-default-features --features http,gcs,localfs,secrets,otel-otlp`). A word whose surface is left
@@ -76,7 +76,7 @@ Each surface is also a package of its own (`clyote-transform-cli`, `clyote-enric
 | `iceberg` | `iceberg-rest` and `biglake`: every Iceberg catalog | Iceberg publication to any catalog |
 | `sheets` | `clyote-sheets`: the read-only Google Sheets source and the `sheets` destination (`type: sheets`; incremental append with a declared `control` location), with the ADC token provider `clyote-gcp-auth` and the cloud secret backend `secrets`; it does **not** add the GCS destination | Projects selecting the Google Sheets source family or the `sheets` destination |
 | `view` | `clyote-view`, the source family that reads another pipeline's committed view, in a GCS bucket (`gcs`) or a local directory (`localfs`), and emits the objects its cursor has not consumed; see [clyote-view source](../reference/sources/view.md) | Projects selecting the `view` source family |
-| `crash-points` | Test builds only: `clyote-core/crash-points`, the named crash points the emulator proofs of `clyote repair` use (`CLYOTE_TEST_ABORT_AT=repair_before_delete`); never part of a shipped build | Nothing: a shipped build reads no such variable |
+| `crash-points` | Test builds only: `clyote-core/crash-points`, the named crash points the emulator proofs of `clyote repair pipeline` use (`CLYOTE_TEST_ABORT_AT=repair_before_delete`); never part of a shipped build | Nothing: a shipped build reads no such variable |
 | `events` | The Pipeline's `output.events` block: one Pub/Sub event per row a committed GCS run wrote, after the commit (enables `gcs`, `clyote-pubsub` and the core `events` feature); see [destination events](../destination-events.md) | Projects that publish domain events after a run |
 | `otel` | OpenTelemetry instrumentation and context propagation | OpenTelemetry instrumentation |
 | `otel-otlp` (default) | Enables `otel` and adds OTLP/HTTP export for traces, metrics and logs when a base or signal endpoint is configured. See [observability](observability.md). | The exporter |
@@ -180,10 +180,10 @@ to the evidence. The `default` profile compiles the experimental destinations to
 
 ## Transform stages
 
-`clyote run` runs a Pipeline's `transform` stages as children of the transform surface (see
-[`clyote run` runs the stages](transform.md#clyote-run-runs-the-stages)). A `clyote` built without `transform`, with no
+`clyote run pipeline` runs a Pipeline's `transform` stages as children of the transform surface (see
+[`clyote run pipeline` runs the stages](transform.md#clyote-run-runs-the-stages)). A `clyote` built without `transform`, with no
 `clyote-transform` to find, refuses such a Pipeline in `validate` and `run`, before any request or store access
-(`CLY-COMPANION-NOT-FOUND`). `clyote run PIPELINE.STAGE` runs one stage alone.
+(`CLY-COMPANION-NOT-FOUND`). `clyote run pipeline PIPELINE.STAGE` runs one stage alone.
 `dev/scripts/check-transform-tree.sh` proves that neither `clyote-extract` nor a `clyote` built without
 `transform` lists `clyote-transform`, `clyote-transform-cli` or `datafusion`.
 
@@ -274,7 +274,7 @@ rotation applies to these references. Restart the process with the new value to
 rotate it.
 
 On your machine Clyote also looks for the names a Pipeline references in the `.env` of the project, the
-folder that holds `pipelines/`. A variable that is set wins. `clyote serve` never reads the file, and
+folder that holds `pipelines/`. A variable that is set wins. `clyote serve pipeline` never reads the file, and
 `CLYOTE_DOTENV=off` turns it off. The rules are in
 [secrets from `.env`](../reference/cli.md#secrets-from-env).
 
@@ -348,7 +348,7 @@ feature. It is never a panic and never a silent skip.
   CLY-TYPE-NOT-COMPILED [source] The api source type is not compiled into this build; rebuild with the Cargo feature `http`.
   ```
 
-- `serve` refuses to start. It prints `clyote serve configuration is invalid`
+- `serve` refuses to start. It prints `clyote serve pipeline configuration is invalid`
   first, then the diagnostics.
 - `run` also checks again, before its first lifecycle log, that the loaded
   configuration's source and destination adapters are compiled in.
@@ -375,7 +375,7 @@ that was declared not compiled is rejected. The code and message are built in
 `clyote ops` holds the operator commands `attachments`, `clean`, `export`, `flat-parts`, `history`, `iceberg` and `repartition`. They are a package of their own, so a `clyote` without `ops` compiles none of them. Its features select the pieces it needs, and the `clyote` package gives it those of its own list:
 
 - `gcs` (default): the GCS staging collector, the GCS control store, the attachment inventory and the repartition writers. Commands that require this feature report `CLY-COMMAND-NOT-COMPILED` when it is unavailable.
-- `local` (default): local directory cleanup through `ops clean --files`.
+- `local` (default): local directory cleanup through `ops clean pipeline --files`.
 - `http` (with `gcs`, on Unix): the HTTPS source fetch that `attachments sync` needs.
 - `duckdb`: the local DuckDB control store that `ops history audit` reads and `ops history index` writes for DuckDB Pipelines. A build without this feature refuses a DuckDB Pipeline with `CLY-TYPE-NOT-COMPILED`.
 - `postgres`: the PostgreSQL source, so a Pipeline that reads one loads. `clyote-transform` and `clyote enrich` take the same feature, for their stages and `query`.

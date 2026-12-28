@@ -132,7 +132,7 @@ name) from its deployment-and-pipeline-scoped target, the run fails before
 any provider effect with `CLY-BIGQUERY-TABLE-ADOPTION-REQUIRED`. This covers a changed `project`,
 `dataset`, or `table_prefix`. Clyote never renames, migrates, or silently
 re-points such a stream: keeping its cursor would move it onto an empty table
-and lose history. The only adoption step is `clyote reset state` for the
+and lose history. The only adoption step is `clyote reset state pipeline` for the
 stream. It clears the cursor and the committed table reference together, and
 the next run re-syncs into the deployment-and-pipeline-scoped table. The old
 table is left untouched.

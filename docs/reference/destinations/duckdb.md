@@ -15,7 +15,7 @@ Writes tables into one DuckDB database file. The release archives and images hav
 | Formats | none |
 | How a commit becomes visible | Transaction. One DuckDB transaction writes the rows, the state and the run record; the run record is added to the commit pointer in a separate step afterwards. |
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`, `apply`. See [schema drift](../schema-drift.md). |
-| `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `gate-test` job, against a DuckDB file. See [repair](../repair.md#evidence-per-destination). |
+| `clyote repair pipeline` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `gate-test` job, against a DuckDB file. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status`: yes. `reset state`: yes, through the control table. `ops clean`: no. `repartition`: no. |
 | Required settings | `path` |
@@ -42,11 +42,11 @@ When a file from an earlier run was expected, look at the path, and at the disk 
 
 ## Reading the rows
 
-After a load, `clyote run` prints the full path of the file and the command that shows the rows:
+After a load, `clyote run pipeline` prints the full path of the file and the command that shows the rows:
 
 ```sh
-clyote query pokemon "select * from pokemon limit 10"
-clyote export pokemon --jsonl --max-records 5
+clyote query pipeline pokemon "select * from raw.pokemon limit 10"
+clyote export pipeline pokemon --jsonl --max-records 5
 ```
 
 [`query`](../cli.md#clyote-query) and [`export`](../cli.md#clyote-export) open the file read only and read what the
@@ -85,13 +85,13 @@ A failure to publish after the extraction is durable releases the run for the ne
 
 ## Repair
 
-`clyote repair` works on the stream's table of this destination when its `write_mode` is `append` (with `--dedup replace`,
+`clyote repair pipeline` works on the stream's table of this destination when its `write_mode` is `append` (with `--dedup replace`,
 `skip_existing` or `when_changed`) or `append_deduped` (without `--dedup`: each window is merged by the stream's key);
 `overwrite` and `overwrite_deduped` are refused with `CLY-REPAIR-WRITE-MODE-UNSUPPORTED`. A window is one DuckDB
 transaction that replaces or adds the window's rows and records the repair's progress in the `clyote_control_objects`
 row of the pipeline. See [Repair on table destinations](../repair.md#repair-on-table-destinations) for what each `--dedup`
 does and what a failure leaves behind. Repair ran end to end against a DuckDB file in this repository's tests (a window,
-repetition, each `--dedup`, a resume after a kill, a failure at the source, `repair --abandon`, a lost commit
+repetition, each `--dedup`, a resume after a kill, a failure at the source, `repair pipeline --abandon`, a lost commit
 acknowledgement, a rolled-back commit, a bound a `DATE` column cannot hold, the quality checks of a window, and a plan of a table whose cursor column is text). The
 `gate-test` job runs these cases on every pull request ([evidence](../repair.md#evidence-per-destination)).
 

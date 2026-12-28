@@ -17,7 +17,7 @@ Incremental reads need a cursor: a stream declares a `cursor_field` ([database c
 | [`files`](files.md) | Parquet, CSV, JSON, JSONL, Avro, ORC and Excel objects under a local directory, `gs://`, `s3://` or `az://` prefix | `full_refresh`, `incremental` | none | Tested (a local directory, `gs://`); `s3://` and `az://` against emulators only | `files`, with `gcs`, `s3` or `azure` for a store |
 | [`view`](view.md) | Another pipeline's committed view; read by a transform stage | `incremental` | none | Tested | `view` |
 
-**What a build reads.** The release archives and images read every type on this page. A default build from source reads all of them but `duckdb`, which is a Cargo feature of its own, and a build without a feature refuses a Pipeline that uses the type with `CLY-TYPE-NOT-COMPILED` ([build features](../../operations/build-features.md)). A slim build without the transform and enrich stages also leaves out `files` and `view`. `view` is read only by the stages that `clyote run` runs.
+**What a build reads.** The release archives and images read every type on this page. A default build from source reads all of them but `duckdb`, which is a Cargo feature of its own, and a build without a feature refuses a Pipeline that uses the type with `CLY-TYPE-NOT-COMPILED` ([build features](../../operations/build-features.md)). A slim build without the transform and enrich stages also leaves out `files` and `view`. `view` is read only by the stages that `clyote run pipeline` runs.
 
 ## Cursor columns of database sources
 
@@ -88,25 +88,25 @@ extract:
       where: status <> 'draft' AND country IN ('BR', 'PT')
 ```
 
-The database runs the condition, in every read of the stream, so the other rows never leave it. `clyote check` tries the condition without reading rows, and finds a column that does not exist (`CLY-WHERE-REFUSED-BY-SOURCE`).
+The database runs the condition, in every read of the stream, so the other rows never leave it. `clyote check pipeline` tries the condition without reading rows, and finds a column that does not exist (`CLY-WHERE-REFUSED-BY-SOURCE`).
 
 **What you can write.** One condition in the SQL of the source: column names, values, comparisons, `AND`, `OR`, `NOT`, `IN`, `BETWEEN`, `LIKE`, `IS NULL`, `CASE`, `CAST` and a short list of plain functions, such as `lower`, `coalesce` and `now`. Text goes in single quotes. A subquery, a second statement, a comment, a placeholder, a backslash and a `table.column` name are refused with `CLY-WHERE-INVALID`, and the message names the rule. For more than that, read from a view.
 
-**With a cursor.** An incremental stream does not go back. A row that starts to match after the cursor passed it is not read, so if the condition is on a column that changes, use a cursor that moves with it, such as `updated_at`. After you change `where`, reset the state of the stream to read the older rows: `clyote reset state orders.orders`. A run that resumes a cursor under a `where` prints this as a warning.
+**With a cursor.** An incremental stream does not go back. A row that starts to match after the cursor passed it is not read, so if the condition is on a column that changes, use a cursor that moves with it, such as `updated_at`. After you change `where`, reset the state of the stream to read the older rows: `clyote reset state pipeline orders.orders`. A run that resumes a cursor under a `where` prints this as a warning.
 
 **Rows already written.** A row that stops matching is not read again, and is not removed from the destination: only a write that replaces the table (`write_mode: overwrite`) leaves it out.
 
 **Where it does not apply.** Change capture refuses `where`, because a row that stops matching would look unchanged. An API and files refuse it too (`CLY-WHERE-UNSUPPORTED`): use the parameters of the manifest, or a `transform` stage.
 
-`clyote show pipeline` and `clyote run --plan` print the condition. Logs, run records and the data do not hold it. With PostgreSQL and MySQL, a run with a `where` also reads in a session that cannot write.
+`clyote show pipeline` and `clyote run pipeline --plan` print the condition. Logs, run records and the data do not hold it. With PostgreSQL and MySQL, a run with a `where` also reads in a session that cannot write.
 
 ## Samples of a table
 
-`clyote sample` reads `--pages` pages of 512 rows of each stream of a database source, and asks the database for no more than that. It ends with success. With `--json`, `incomplete_sampling` says that a table holds more rows. `sample --all` reads every row, under the limits of the Pipeline.
+`clyote sample pipeline` reads `--pages` pages of 512 rows of each stream of a database source, and asks the database for no more than that. It ends with success. With `--json`, `incomplete_sampling` says that a table holds more rows. `sample pipeline --all-records` reads every row, under the limits of the Pipeline.
 
 ## Ready-made APIs
 
-The manifests of APIs are not inside the program: they are published in [clyote-sources](https://github.com/clyote/clyote-sources), and `clyote create pipeline <name> --source <id>` brings the one you name into your project ([versions](#versions-of-the-published-manifests)). `clyote list manifests` prints every one that is published; these are the first of them. They are all of the `api` type. **Experimental** means not proven against the live service, above all the signing in with a real account; `clyote show manifest <id>` says what a manifest reads and what it asks for.
+The manifests of APIs are not inside the program: they are published in [clyote-sources](https://github.com/clyote/clyote-sources), and `clyote create pipeline <name> --source <id>` brings the one you name into your project ([versions](#versions-of-the-published-manifests)). `clyote list sources` prints every one that is published; these are the first of them. They are all of the `api` type. **Experimental** means not proven against the live service, above all the signing in with a real account; `clyote show source <id>` says what a manifest reads and what it asks for.
 
 | Id | Reads | Sign-in | Stability |
 |---|---|---|---|
@@ -132,8 +132,8 @@ The public repository [clyote-sources](https://github.com/clyote/clyote-sources)
 
 **Downloading.** A Pipeline names one version, `manifest: official:<id>@<x.y.z>`, and the files of that version are in the project at `manifests/official/<id>/<x.y.z>/`. `clyote create pipeline <name> --source <id>` takes the newest version whose `min_clyote` the running Clyote meets and writes that line; `--source official:<id>@<version>` takes that one. A version the project lacks is brought by `create pipeline`, `validate`, `sample`, `check`, `run` and `publish config`, from the `main` branch of `clyote/clyote-sources`, or from the mirror `CLYOTE_SOURCES_URL` names. The size and the SHA-256 of each file are checked against the index before any is written, and `product.lock` keeps the digest of the manifest; see the [CLI reference](../cli.md#published-manifests).
 
-**What the project keeps.** Beside the files, `registry.json` holds what the index said of that id. Commit the folder and `product.lock`: from `registry.json` `create pipeline`, `validate` and `show manifest` say that a source is experimental, without the network. A published manifest is not edited; `clyote create manifest [name] --from official:<id>[@<version>]` [copies it](../cli.md#copying-a-published-manifest) into a manifest of your own, which no source needs. A project made by Clyote 0.1.0 or 0.1.1 holds a manifest that release shipped, at `manifests/<id>/`, and no `registry.json`; it runs as before, and what that release knew of it still applies.
+**What the project keeps.** Beside the files, `registry.json` holds what the index said of that id. Commit the folder and `product.lock`: from `registry.json` `create pipeline`, `validate` and `show source` say that a source is experimental, without the network. A published manifest is not edited; `clyote create source [name] --from official:<id>[@<version>]` [copies it](../cli.md#copying-a-published-manifest) into a manifest of your own, which no source needs. A project made by Clyote 0.1.0 or 0.1.1 holds a manifest that release shipped, at `manifests/<id>/`, and no `registry.json`; it runs as before, and what that release knew of it still applies.
 
-**Offline.** A project that has its manifests needs no network to validate or to run. Bringing one in, reading one the project lacks with `show manifest` and listing what is published do: with no network, `list manifests` lists what the project and the program have and says so, and the others stop and say what to do.
+**Offline.** A project that has its manifests needs no network to validate or to run. Bringing one in, reading one the project lacks with `show source` and listing what is published do: with no network, `list sources` lists what the project and the program have and says so, and the others stop and say what to do.
 
-`list manifests` shows the published versions of an id in `available` (`versions` with `--json`). The other source types (postgres, files and so on) have their manifest inside the program and no version of their own: `list manifests` shows them (except `view`) and `create pipeline --source TYPE` writes one into the project.
+`list sources` shows the published versions of an id in `available` (`versions` with `--json`). The other source types (postgres, files and so on) have their manifest inside the program and no version of their own: `list sources` shows them (except `view`) and `create pipeline --source TYPE` writes one into the project.

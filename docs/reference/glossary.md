@@ -20,7 +20,7 @@ One term for each concept. This page is a review rule: a change to a schema, a c
 | **run** | One execution of a pipeline. | invocation |
 | **attempt** | One try inside a run. | |
 | **run record** | The JSON record of a run, written in the destination. | run manifest |
-| **sample** | A few pages of each stream, read from a source into a folder of this machine, to look at rows. It is not all the data. `run --sample` takes one through a whole Pipeline ([Samples](cli.md#samples)). | |
+| **sample** | A few pages of each stream, read from a source into a folder of this machine, to look at rows. It is not all the data. `run pipeline --sample` takes one through a whole Pipeline ([Samples](cli.md#samples)). | |
 | **sample area** | The folder that holds the samples: `.clyote/samples/` of a project, or `samples/` of the user's own folder. | |
 | **config** | Two meanings, told apart by what stands beside the word. In a `source` or `destination` block: the values it is given, such as those a source gives to its manifest, validated by the manifest's `config_schema`. In **config location** and `publish config`: the files of a project that are published. | spec, connection specification; `--config` as a name for the pipeline a command takes |
 | **project** | The folder that holds `pipelines/`, `manifests/` and, when written, `settings.yaml`. `--dir` names it. **Bundle** is only for the files of a project in a bucket or in an image. | bundle for a folder on your machine |
@@ -28,7 +28,7 @@ One term for each concept. This page is a review rule: a change to a schema, a c
 | **config location** | Where commands read a project from when it is not the folder you are in: a folder, or the address it was published to. `--config-location` and `CLYOTE_CONFIG_LOCATION` name it. | |
 | **config version** | One numbered publication of a project at a config location. It never changes, and one of them is current. | release, revision |
 | **secret** | A sensitive value, always given by reference: `secrets` in the source, `secret: true` in the `config_schema`. | secret reference as the name of the field or of the concept, `secret_references` |
-| **transform stage** | One entry of the `transform` key of a `kind: pipeline` document, a map from stage id to stage: the streams it reads and the SQL files that `clyote run` runs over the pipeline's committed rows, one output table each. The stage id names its state. | |
+| **transform stage** | One entry of the `transform` key of a `kind: pipeline` document, a map from stage id to stage: the streams it reads and the SQL files that `clyote run pipeline` runs over the pipeline's committed rows, one output table each. The stage id names its state. | |
 | **enrich stage** | One entry of the `enrich` key of a `kind: pipeline` document, a map from stage id to stage: the stream it reads, the operations that `clyote enrich` runs over each input row and the output tables that hold the results. The stage id names its state. | |
 | **import** | To derive a draft manifest from an external description (`clyote create source NAME --from-openapi FILE`). | lower, overlay, adaptation, `manifest_policy`, legacy |
 

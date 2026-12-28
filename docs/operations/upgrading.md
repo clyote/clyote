@@ -2,6 +2,60 @@
 
 How to move a deployment to a newer Clyote and how to go back.
 
+## From 0.1.4 to 0.1.5
+
+Your Pipelines, documents, stored state and tables keep working, and no Pipeline starts over. What changes is how a
+command is written: verb, kind, name. The kind is `pipeline`, `source` or `project`.
+
+**A scheduled job needs no change to move to 0.1.5.** The former forms still work until 1.0, on the pipeline, with the
+same output and exit codes. At a terminal one dim line after the result gives the full form; a job does not get it.
+Write the new form in each job before you move to 1.0.
+
+| 0.1.4 | 0.1.5 |
+|---|---|
+| `clyote run NAME` | `clyote run pipeline NAME` |
+| `clyote run --all`, `clyote run -s A B` | `clyote run pipeline --all`, `clyote run pipeline -s A B` |
+| `clyote run --source ID --sample` | `clyote run source ID --sample` |
+| `clyote sample NAME` | `clyote sample pipeline NAME --no-keep` |
+| `clyote sample --source ID` | `clyote sample source ID --no-keep` |
+| `clyote check NAME` | `clyote check pipeline NAME` |
+| `clyote validate NAME` | `clyote validate pipeline NAME` (`clyote validate` alone still checks the project) |
+| `clyote status NAME` | `clyote status pipeline NAME` |
+| `clyote serve`, `clyote serve NAME` | `clyote serve pipeline`, `clyote serve pipeline NAME` |
+| `clyote serve --serve-project FILE` | `clyote serve project FILE` |
+| `clyote query NAME "SQL"` | `clyote query pipeline NAME "SQL"` |
+| `clyote query --source ID --sample "SQL"` | `clyote query source ID --sample "SQL"` |
+| `clyote export NAME --jsonl` | `clyote export pipeline NAME --jsonl` |
+| `clyote export --source ID --sample --jsonl` | `clyote export source ID --sample --jsonl` |
+| `clyote repair NAME.STREAM ...` | `clyote repair pipeline NAME.STREAM ...` |
+| `clyote reset state NAME` | `clyote reset state pipeline NAME` |
+| `clyote list streams NAME` (also `list runs`, `list repairs`, `show state`) | `clyote list streams pipeline NAME` (the same for the others) |
+| `clyote remove sample NAME`, `clyote remove sample --source ID` | `clyote remove sample pipeline NAME`, `clyote remove sample source ID` |
+| `clyote detect pagination ID`, `clyote infer schema ID` | `clyote detect pagination source ID`, `clyote infer schema source ID` |
+| `clyote create manifest`, `list manifests`, `show manifest ID` | `clyote create source`, `list sources`, `show source ID` |
+| `clyote create stage ... --select NAME` | `clyote create stage ... --pipeline NAME` |
+| `clyote ops <command> NAME` | `clyote ops <command> pipeline NAME` |
+| `clyote enrich <command> NAME` | `clyote enrich <command> pipeline NAME` |
+
+What to look at before you move:
+
+- **`sample` in its new form keeps the rows** on the machine, for 7 days ([samples](../reference/cli.md#samples)). A job
+  that uses it to check a source adds `--no-keep`. The former form keeps nothing, as before.
+- **A script that reads the lines a person reads** may find other text: the home folder is written as `~`, and a stage
+  says which folder it wrote. Read `--json`, whose paths are whole.
+- **Two stages of one kind that write one table are refused** (`CLY-STAGE-TABLE-TAKEN`). Run `clyote validate` with the
+  new version before the jobs take it, and give one table another name.
+- **A new stage names its table after the stage**, not `<stream>_clean`. Stages you have keep their tables. A script
+  that runs `create stage` and then reads the table by name gives it with `--transform-table`.
+- **A new Pipeline or source cannot be named** `source`, `pipeline`, `stage`, `project`, `destination` or `manifest`.
+  One you have keeps working.
+- **MCP tool names changed**: `list_manifests`, `show_manifest` and `create_manifest` are `list_sources`, `show_source`
+  and `create_source`. The server still answers the former names and no longer lists them, so a client that allows tools
+  by name asks again. In a project, `clyote mcp install <client> --project --force` replaces the skill file that teaches
+  the commands; give it the options you gave before.
+- **A landed file of a `local` destination** that an earlier release wrote is downloaded once more, for its content type.
+- **Going back to 0.1.4**: write the commands of the jobs the former way first. 0.1.4 does not know the new ones.
+
 ## From 0.1.3 to 0.1.4
 
 Your Pipelines keep their state and their cursors, and no Pipeline starts over. What changes is where the rows can

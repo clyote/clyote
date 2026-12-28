@@ -58,11 +58,11 @@ on a source whose manifest declares no `api_budget` (`CLY-SOURCE-BUDGET-GROUP-WI
 
 A group is shared within one process. It does not reach:
 
-- another `clyote serve` service, or another Cloud Run instance of the same service;
-- the run children of a single-pipeline `clyote serve`: each run is its own `clyote run` process;
+- another `clyote serve pipeline` service, or another Cloud Run instance of the same service;
+- the run children of a single-pipeline `clyote serve pipeline`: each run is its own `clyote run pipeline` process;
 - any other client of the same credential, such as another extractor.
 
-A serve project (`clyote serve --serve-project`, see [Cloud Run
+A serve project (`clyote serve project`, see [Cloud Run
 scheduling](cloud-run-scheduling.md#several-pipelines-in-one-service)) runs the runs of all its
 pipelines inside the serve process, so pipelines whose sources name one group share it there.
 

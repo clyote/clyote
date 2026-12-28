@@ -49,7 +49,7 @@ default; `FULL` adds the column names, and it applies to rows written after it i
 A refusal comes with the first row of the table that cannot be placed; a run that reads no row of
 the table passes. A change made while a run reads the log also ends the run without a new position.
 
-To go on after a refusal, run `clyote reset state <pipeline>.<stream>`: the next run takes
+To go on after a refusal, run `clyote reset state pipeline <pipeline>.<stream>`: the next run takes
 a new snapshot.
 
 One limit: with `MINIMAL` the columns are compared at two runs. A change that was made and undone between
@@ -75,7 +75,7 @@ delivered as a marker row with `_clyote_cdc_op` set to `t`, as PostgreSQL does. 
 - the server cannot send its binlog from the saved position (error 1236): the file was purged or
   the log was reset.
 
-To go on, run `clyote reset state <pipeline>.<stream>`: the next run takes a new snapshot.
+To go on, run `clyote reset state pipeline <pipeline>.<stream>`: the next run takes a new snapshot.
 
 The server also answers 1236 when a second reader connects with the same `server_id`, 1001 unless set. Give each capture
 pipeline its own, and then run again: no reset is needed.

@@ -73,7 +73,8 @@ transform:
           properties:
             id:
               type: integer
-          required: []
+          required:
+            - id
 
 enrich:
   tag:
@@ -89,7 +90,7 @@ enrich:
 
 ## Ask the data
 
-`clyote query pipeline NAME "SELECT status, count(*) AS n FROM orders GROUP BY status"` (experimental; the `query` tool) runs one SELECT over what is committed: each stream by its name, each table a stage writes by its table name. It reads every row and writes nothing. Use it for a count, a sum or a join: `export` and `sample` give a few rows, so never state a total from them. The `explore_data` prompt of the server starts from what a pipeline holds.
+`clyote query pipeline NAME "SELECT status, count(*) AS n FROM raw.orders GROUP BY status"` (experimental; the `query` tool) runs one SELECT over what is committed: a stream's table as `raw.NAME`, a stage's table as `transformed.NAME` or `enriched.NAME`; a name alone works where one table has it, and `query` with no SQL lists the tables. It reads every row and writes nothing. Use it for a count, a sum or a join: `export` and `sample` give a few rows, so never state a total from them. The `explore_data` prompt of the server starts from what a pipeline holds.
 
 ## When something fails
 

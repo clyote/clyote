@@ -127,7 +127,7 @@
       "maxLength": 512
     },
     "telemetry": {
-      "description": "Where clyote run, with its stages, and clyote serve send traces, metrics and logs when no OTEL_EXPORTER_OTLP_* endpoint is set.",
+      "description": "Where clyote run pipeline, with its stages, and clyote serve pipeline send traces, metrics and logs when no OTEL_EXPORTER_OTLP_* endpoint is set.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -191,7 +191,7 @@
       }
     },
     "log": {
-      "description": "The structured events of clyote run, with its stages, and clyote serve.",
+      "description": "The structured events of clyote run pipeline, with its stages, and clyote serve pipeline.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -241,7 +241,7 @@
       "type": "boolean"
     },
     "sample": {
-      "description": "Where `clyote run --sample` keeps the rows it samples, and for how long.",
+      "description": "Where `clyote run pipeline --sample` keeps the rows it samples, and for how long.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -259,7 +259,7 @@
       }
     },
     "serve": {
-      "description": "Where clyote serve listens and how many runs it holds, as its flags, which win over it.",
+      "description": "Where clyote serve pipeline listens and how many runs it holds, as its flags, which win over it.",
       "type": "object",
       "additionalProperties": false,
       "properties": {

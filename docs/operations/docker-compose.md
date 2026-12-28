@@ -1,6 +1,6 @@
-# Docker Compose: PostgreSQL and `clyote serve`
+# Docker Compose: PostgreSQL and `clyote serve pipeline`
 
-[`deploy/compose/`](../../deploy/compose/compose.yaml) runs PostgreSQL 17 and `clyote serve` from the published image. Nothing is built. The rows and the control records of Clyote are in one database, and no port is open outside the machine. A second profile adds Grafana with a dashboard of the runs.
+[`deploy/compose/`](../../deploy/compose/compose.yaml) runs PostgreSQL 17 and `clyote serve pipeline` from the published image. Nothing is built. The rows and the control records of Clyote are in one database, and no port is open outside the machine. A second profile adds Grafana with a dashboard of the runs.
 
 The example Pipeline, `orders`, loads the CSV files of [`project/data/`](../../deploy/compose/project/data/orders.csv) into the table `clyote_orders` every minute, one row for each order id.
 
@@ -31,7 +31,7 @@ Put another CSV file with the same columns into `project/data/`. The next run re
 | Service | Profile | What it does |
 | --- | --- | --- |
 | `postgres` | always | PostgreSQL 17 with the database `clyote`, the role `clyote` and the volume `postgres-data`. It publishes no port. |
-| `clyote` | always | `clyote serve --serve-project` over the folder `project/`, mounted read only. It keeps the schedule of each Pipeline and starts the runs. |
+| `clyote` | always | `clyote serve project` over the folder `project/`, mounted read only. It keeps the schedule of each Pipeline and starts the runs. |
 | `grafana-role` | `grafana` | Waits for the first run, creates the role `clyote_reader` and exits. |
 | `grafana` | `grafana` | Grafana on `http://127.0.0.1:3000` with the dashboard `Clyote runs`. |
 | `ollama` | `ollama` | A model server for an `enrich` stage. |
@@ -40,7 +40,7 @@ The images of PostgreSQL, Grafana and Ollama are pinned by digest, and Clyote by
 
 `clyote` shares the network of the `postgres` service (`network_mode: "service:postgres"`), so it reaches the database at `localhost`. That is deliberate: the PostgreSQL destination accepts `ssl_mode: disable` only for a loopback host. For a database at another host name, leave `ssl_mode` out and give the server a certificate, because the default is TLS with host name verification ([TLS](../reference/destinations/postgres.md#tls)).
 
-The address of `clyote serve` itself is on that loopback too, so it needs no token and nothing outside the two services reaches it.
+The address of `clyote serve pipeline` itself is on that loopback too, so it needs no token and nothing outside the two services reaches it.
 
 ## The passwords
 

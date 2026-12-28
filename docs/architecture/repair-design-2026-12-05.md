@@ -58,13 +58,13 @@ For every intent exactly one command applies. One sentence states each boundary.
 | Command | What it does near a repair | Boundary |
 | --- | --- | --- |
 | `runnel run` | Extracts from the live cursor onward and moves it. | `run` extracts what follows the live cursor and moves it; `repair` extracts a named range behind it and never moves it. |
-| `runnel run --max-runs` | Chains runs of a catch-up while windows remain (`runnel/cli/src/commands/run.rs:61`). | `--max-runs` continues a catch-up of the live cursor; `repair --max-runs` continues one repair, and neither command continues the other. |
-| `runnel dry-run` | Reads a bounded sample of the configured window and discards it (`runnel/cli/src/main.rs:59`). | `sample` checks that a pipeline works; `repair --plan` reports what a named range holds and never samples records. |
-| `runnel read` | Prints records from a given state and writes nothing (`runnel/cli/src/commands/read.rs:1`). | `read` shows records; `repair --plan --count source` shows counts per day and never prints a record. |
+| `runnel run --max-runs` | Chains runs of a catch-up while windows remain (`runnel/cli/src/commands/run.rs:61`). | `--max-runs` continues a catch-up of the live cursor; `repair pipeline --max-runs` continues one repair, and neither command continues the other. |
+| `runnel dry-run` | Reads a bounded sample of the configured window and discards it (`runnel/cli/src/main.rs:59`). | `sample` checks that a pipeline works; `repair pipeline --plan` reports what a named range holds and never samples records. |
+| `runnel read` | Prints records from a given state and writes nothing (`runnel/cli/src/commands/read.rs:1`). | `read` shows records; `repair pipeline --plan --count source` shows counts per day and never prints a record. |
 | `runnel state reset` | Clears the live cursor so the stream is extracted again from its start (`runnel/cli/src/commands/state.rs:22`). | `reset state` restarts the live cursor; a repair fills a range without touching it. |
 | `runnel status` | Describes one run by its run ID (`runnel/cli/src/commands/status.rs:9`). | `status` describes one run, a repair run included; `list repairs` describes repairs across their runs. |
 | `runnel-ops flat-parts` | Finishes publication, prunes and compacts the raw folder from the pointer (`runnel/ops/src/commands/flat_parts.rs:1`). | `flat-parts` lays out rows already committed, and `--adopt` commits files that already exist; `repair` commits rows it extracts from the source. |
-| `runnel-ops gc` | Deletes staged objects no commit references (`runnel/core/src/commit/gc.rs:1`). | `gc` deletes unreferenced staging; `repair --abandon` deletes nothing. |
+| `runnel-ops gc` | Deletes staged objects no commit references (`runnel/core/src/commit/gc.rs:1`). | `gc` deletes unreferenced staging; `repair pipeline --abandon` deletes nothing. |
 | `runnel-ops repartition` | Rewrites committed history under another date partitioning (`docs/operations/repartition.md`). | `repartition` rewrites rows already committed; a repair adds rows from the source. |
 | `runnel-enrich run --backfill` | Fills analysis fields that Runnel Enrich rows lack (`docs/operations/enrich.md:14`). | Runnel Enrich's `--backfill` computes missing derived fields; a repair extracts missing source rows. |
 
@@ -564,7 +564,7 @@ The requirements list, made precise:
    that reuses a number. Emulator variant with two processes.
 3. **Prune, compaction and collection after the repair.** Local and emulator. Day D holds parts 0 to 2, compacted
    into one file. A repair adds 2 rows to D. Run `--prune`: nothing deleted. Run `--compact`: the compacted file and
-   the new part merge; rows equal 3 parts' rows plus 2. Run `clyote ops clean`: only the staged objects of a failed attempt
+   the new part merge; rows equal 3 parts' rows plus 2. Run `clyote ops clean pipeline`: only the staged objects of a failed attempt
    are deleted. Assert the rows of D read through the pointer and through the raw folder are equal.
    A second case, which the main line's correction of unit 0 made pass (H, finding): a prune that reads the record while
    a repair's publication copies its parts; assert the parts survive and the record's `verified` matches the folder.
@@ -659,7 +659,7 @@ pub trait RepairDestination {
   the same statement.
 - **BigQuery** commits a checkpointed run's windows only with the run, so its repair would commit per run, not per
   window.
-- A destination that does not implement the port is refused by `repair --plan` and `repair` before anything is read,
+- A destination that does not implement the port is refused by `repair pipeline --plan` and `repair` before anything is read,
   with `RNL-REPAIR-DESTINATION-UNSUPPORTED`.
 
 ## Alternatives rejected
@@ -750,7 +750,7 @@ production code, M up to about 400, L above.
 | 5 | CLI: `repair`, `list`, `abandon`, with `--dedup none` only, text and JSON, exit codes. | new `runnel/cli/src/commands/repair.rs`, `runnel/cli/src/main.rs`, `common/runtime/src/result.rs` | L-12, L-13, CLI golden JSON | M |
 | 6 | Done: yield request: written by a live claim that meets a repair, read by the repair, chain wait. | `runnel/core/src/commit/run.rs`, `commit/repair.rs`, `runnel/cli/src/commands/repair.rs` | L-2, L-19 | M |
 | 7 | Deduplication read: key sets by projection from the view, memory charge, filter stage, `skip_existing` and `when_changed`. | new `common/formats/src/repair_keys.rs`, `common/formats/src/dedup.rs` (shared key extraction), sink filter in `runnel/core/src/execution/runner/` | L-9, L-10, L-11 | L |
-| 8 | Done for `--count metadata`: `repair --plan`: metadata, data and source counts, start date report, gaps, JSON. | `runnel/cli/src/commands/repair.rs`, `runnel/core/src/commit/view_segments.rs` (read use) | L-15 | M |
+| 8 | Done for `--count metadata`: `repair pipeline --plan`: metadata, data and source counts, start date report, gaps, JSON. | `runnel/cli/src/commands/repair.rs`, `runnel/core/src/commit/view_segments.rs` (read use) | L-15 | M |
 | 9 | Events: `repair` in `run.committed`; documentation of events. | `runnel/core/src/downstream_trigger.rs`, `runnel/core/src/events/publish.rs`, `docs/destination-events.md` | L-18 | S |
 | 10 | Adoption: inbox listing, checks, `--apply` commit, `--check-keys`. | `runnel/ops/src/commands/flat_parts.rs`, new `providers/gcp/gcs/src/flat_parts/adopt.rs` | L-20 | L |
 | 11 | MCP tools. | `runnel/mcp/…`, `docs/operations/mcp.md` | L-21 | S |
@@ -923,7 +923,7 @@ Unit 5 added `runnel repair plan|run|list|abandon`. What differs from the plan t
   created after it. A record that cannot be read leaves the request unsatisfied. This differs from the state contract in
   one detail: the contract also names `history`, whose entries carry no time, so only `active_run` and the terminal outcomes
   are read.
-- **The chain.** After a run that yielded, `repair --max-runs` waits (`wait_for_yield_satisfied`, polling every 2
+- **The chain.** After a run that yielded, `repair pipeline --max-runs` waits (`wait_for_yield_satisfied`, polling every 2
   seconds) until the request is satisfied, one deadline of the repair has passed or the command is cancelled, then claims
   again. A wait that ends by the deadline does not fail the chain: the next claim reports `pipeline_active` if the live run
   still holds the pipeline.

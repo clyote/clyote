@@ -40,7 +40,7 @@
       "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
     },
     "questions": {
-      "description": "Examples of what to ask of the data, written by the manifest's author as plain sentences. `show manifest` prints them, and an agent gets them as data.",
+      "description": "Examples of what to ask of the data, written by the manifest's author as plain sentences. `show source` prints them, and an agent gets them as data.",
       "type": "array",
       "maxItems": 10,
       "items": {
@@ -282,7 +282,7 @@
       }
     },
     "check": {
-      "description": "Streams exercised by `clyote check`.",
+      "description": "Streams exercised by `clyote check pipeline`.",
       "type": "object",
       "additionalProperties": false,
       "required": ["stream_names"],
@@ -384,7 +384,7 @@
             "$ref": "#/$defs/stream"
           },
           "check": {
-            "description": "What `clyote check` reads of this group: the first stream_count generated streams, or all of them.",
+            "description": "What `clyote check pipeline` reads of this group: the first stream_count generated streams, or all of them.",
             "type": "object",
             "additionalProperties": false,
             "properties": {
@@ -1178,7 +1178,7 @@
       ],
       "properties": {
         "form": {
-          "description": "How the records arrive: server-sent events, a long-lived response of newline-delimited JSON, WebSocket messages, a gRPC server stream (grpc; the stream's url is the endpoint, and the grpc block names the method), or webhook, where the sender posts them to a listener that `clyote run` starts (see docs/reference/streaming-webhooks.md).",
+          "description": "How the records arrive: server-sent events, a long-lived response of newline-delimited JSON, WebSocket messages, a gRPC server stream (grpc; the stream's url is the endpoint, and the grpc block names the method), or webhook, where the sender posts them to a listener that `clyote run pipeline` starts (see docs/reference/streaming-webhooks.md).",
           "enum": ["event_stream", "ndjson", "websocket", "webhook", "grpc"]
         },
         "webhook": { "$ref": "#/$defs/webhook" },

@@ -15,7 +15,7 @@ Do not do the same transformation in both.
 
 ## On a laptop
 
-This form needs the released `clyote` executable and dbt with its DuckDB adapter. The example reads the orders of a shop at `https://api.example.com/v1/`, an example address: put the address of your own API in `manifests/shop/manifest.yaml`. Clyote writes Parquet on your machine, `clyote export` writes one committed state as plain files, and dbt reads those files.
+This form needs the released `clyote` executable and dbt with its DuckDB adapter. The example reads the orders of a shop at `https://api.example.com/v1/`, an example address: put the address of your own API in `manifests/shop/manifest.yaml`. Clyote writes Parquet on your machine, `clyote export pipeline` writes one committed state as plain files, and dbt reads those files.
 
 The Pipeline:
 
@@ -42,8 +42,8 @@ The commands, in the folder of the project:
 
 ```sh
 pip install -r ../requirements-dbt.txt
-clyote run pipelines/orders/pipeline.yaml
-rm -rf export && clyote export pipelines/orders/pipeline.yaml --out export
+clyote run pipeline pipelines/orders/pipeline.yaml
+rm -rf export && clyote export pipeline pipelines/orders/pipeline.yaml --out export
 dbt build
 dbt show --select orders_by_day --limit 30
 ```
@@ -219,7 +219,7 @@ clyote_example:
 extract = BashOperator(
     task_id="extract",
     bash_command=(
-        "clyote run pipelines/orders/pipeline.yaml.extract "
+        "clyote run pipeline pipelines/orders/pipeline.yaml.extract "
         '--idempotency-key "$CLYOTE_KEY" --json'
     ),
     cwd=PROJECT_DIR,
@@ -237,7 +237,7 @@ extract >> build
 
 | What | Where |
 |---|---|
-| The laptop form: `clyote run`, `export`, `dbt build`, again after a second load with one more row, the row counts, and `dbt source freshness` once. A file on the loopback address takes the place of the example address | The job `dbt` of [`orchestrators.yml`](../../.github/workflows/orchestrators.yml), with a build of the default features |
+| The laptop form: `clyote run pipeline`, `export`, `dbt build`, again after a second load with one more row, the row counts, and `dbt source freshness` once. A file on the loopback address takes the place of the example address | The job `dbt` of [`orchestrators.yml`](../../.github/workflows/orchestrators.yml), with a build of the default features |
 | The DAG imports, `extract` runs before `dbt_build`, and its key renders | The job `airflow` |
 | The PostgreSQL and BigQuery forms, and the DAG against a warehouse | Not run |
 

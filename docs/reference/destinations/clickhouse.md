@@ -13,11 +13,11 @@
 | Formats | none |
 | How a commit becomes visible | Per-table swap. Each overwritten table is replaced by one `EXCHANGE TABLES`; nothing is atomic across the streams of a run. Publication markers are rows of `<table_prefix>_control`. |
 | Schema drift | typed columns: yes; additive: refused; removal: refused; widening: refused. See [schema drift](../schema-drift.md). |
-| `clyote repair` | No. `clyote repair` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
+| `clyote repair pipeline` | No. `clyote repair pipeline` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status`: reads the control table. `reset state`: not verified for this destination. `ops clean`: no. `repartition`: no. |
 | Required settings | `url`, `database`, `user_secret`, `password_secret` |
-| Against a live service | The three write modes, a repeated run and one interrupted publication ran against ClickHouse 25.8 in a container, in the [full sweep](../../operations/release-sweep.md). The sweep also runs one whole run of the destination, in `append`, with `date` and `date-time` columns, against 25.8 and 26.8. The cursor and `clyote run` did not run, and ClickHouse Cloud did not. See [What was run](#what-was-run). |
+| Against a live service | The three write modes, a repeated run and one interrupted publication ran against ClickHouse 25.8 in a container, in the [full sweep](../../operations/release-sweep.md). The sweep also runs one whole run of the destination, in `append`, with `date` and `date-time` columns, against 25.8 and 26.8. The cursor and `clyote run pipeline` did not run, and ClickHouse Cloud did not. See [What was run](#what-was-run). |
 
 
 > [!WARNING]
@@ -143,7 +143,7 @@ Against ClickHouse 25.8 in a container, with a table of one `Int64` and one `Str
   table with another layout with `append_layout_mismatch`, before any row is written.
 
 Against 25.8 and 26.8, one whole run of the destination (the run claim, the control table, staging
-and an `append`, not `clyote run`) with `date` and `date-time` columns, optional and required
+and an `append`, not `clyote run pipeline`) with `date` and `date-time` columns, optional and required
 (`dates_far_from_today_are_kept_or_named` in the same file): instants read back as sent, and dates
 outside 1900 to 2299 are handled as [above](#dates-outside-1900-to-2299).
 

@@ -13,7 +13,7 @@
 | Formats | none |
 | How a commit becomes visible | Transaction. One Data API `BatchExecuteStatement` carries the pointer update, the run receipt and each stream's `DELETE` and `INSERT ... SELECT`; the service runs a batch as one transaction. |
 | Schema drift | typed columns: yes; additive: `refuse`; removal: `refuse`; widening: `refuse`. See [schema drift](../schema-drift.md). |
-| `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Experimental: only a recording transport inside this repository has run it, never a Redshift cluster. See [repair](../repair.md#repair-on-table-destinations). |
+| `clyote repair pipeline` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Experimental: only a recording transport inside this repository has run it, never a Redshift cluster. See [repair](../repair.md#repair-on-table-destinations). |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status`: yes. `reset state`: yes, through the control table. `ops clean`: no. `repartition`: no. |
 | Required settings | `region`, `database`, `s3_bucket`, `iam_role_arn` |
@@ -97,7 +97,7 @@ The batch takes no parameter, so the pointer and the receipt travel as base64 te
 
 ## Repair (experimental)
 
-`clyote repair` works on the stream's table of this destination when its `write_mode` is `append`. A window is one
+`clyote repair pipeline` works on the stream's table of this destination when its `write_mode` is `append`. A window is one
 Data API batch, which the service runs as one transaction: the control table is locked, the pointer row of the
 pipeline moves by the window's progress, the rows of the window replace or join the table's as `--dedup` says,
 and the stream's staging table is emptied. The cursor column must be declared as a date, a `date-time` or a
@@ -108,7 +108,7 @@ cover the statements and how a window is composed, and the run-level tests of `a
 a repair through the runtime against an in-memory stand-in for the Data API (the order of a window's statements, the
 pointer fence, a lost answer, the re-run, the counts of the plan). They do not show how Redshift answers the
 statements. It stays experimental until a repair runs end to end against a Redshift cluster. No test through the
-binary covers a resume after a kill, `repair --abandon` or the repair's telemetry on this destination. `--dedup replace`
+binary covers a resume after a kill, `repair pipeline --abandon` or the repair's telemetry on this destination. `--dedup replace`
 refuses a window bound the cursor column cannot hold (`CLY-REPAIR-BOUND-UNREPRESENTABLE`, as on the other table
 destinations; a `DATE` column holds midnights only); the refusal runs against the stand-in, not through the binary.
 
@@ -119,7 +119,7 @@ destinations; a `DATE` column holds midnights only); the refusal runs against th
 
 ## Cursors and delivery
 
-A cursor the source proposed is written by the publication batch and by nothing else. It therefore advances exactly when the rows it covers were published, and a run that failed leaves the cursor where it was: the next run reads that range again. `clyote show state` and `clyote status` read the same control table.
+A cursor the source proposed is written by the publication batch and by nothing else. It therefore advances exactly when the rows it covers were published, and a run that failed leaves the cursor where it was: the next run reads that range again. `clyote show state pipeline` and `clyote status pipeline` read the same control table.
 
 When two runs of one pipeline both hold the pointer at one generation, the first batch to commit moves it. The second batch finds the pointer moved, its guard fails, the service rolls the batch back, and the run fails without changing a row or the cursor of the first.
 

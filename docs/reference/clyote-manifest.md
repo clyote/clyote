@@ -416,7 +416,7 @@ one window holds, or leave `reset` out and read in smaller windows with `increme
 
 A rule may carry `error_message`, what to tell the person when the response it matched ends the run. It is plain text that may read fields of that response and its headers, such as `{{ response.error }}`, `{{ response.errors[0].message }}` or `{{ headers['retry-after'] }}`. Nothing else is rendered: no filter, no `config` and never `response` as a whole. The command shows the message under the error, on a line `Source message:`, and `--json` in `source_message`: at most 300 characters, control characters replaced by spaces and the secrets of the run masked. A response may hold a value that [`protect`](../operations/personal-data.md#protect-a-field-before-it-is-written) covers, which no mask finds: when a selected stream of the Pipeline has `protect`, a message that reads the response or its headers is not shown, for any request of the run, and the error keeps its code. A message that is text alone is still shown. A refused token request or session login has no response of the stream to read: it shows the message of the first `fail` rule that names its status, when that message is text alone. When a field is not there or is not a single value, or the text holds anything else, the error is shown without a message. It is not stored in the run record or sent to telemetry, so a stored outcome answered again for the same idempotency key has none.
 
-`incremental.split_window` cuts a window between two moments one `granularity` apart, so it takes a `granularity` of fixed length above zero, such as `PT1S` or `P1D`: `validate manifest` refuses `PT0S` and a granularity in months. `incremental.split_window.failure_message` is shown the same way when a window the source refuses cannot be split any further (`CLY-EXECUTION-REQUEST-WINDOW-SPLIT-NO-PROGRESS`). It is at most 256 bytes of text alone, with no braces and no line break, so a Pipeline that has `protect` shows it too, and the secrets of the run are masked in it. It takes the place of the message of the `split_request_window` rule.
+`incremental.split_window` cuts a window between two moments one `granularity` apart, so it takes a `granularity` of fixed length above zero, such as `PT1S` or `P1D`: `validate source` refuses `PT0S` and a granularity in months. `incremental.split_window.failure_message` is shown the same way when a window the source refuses cannot be split any further (`CLY-EXECUTION-REQUEST-WINDOW-SPLIT-NO-PROGRESS`). It is at most 256 bytes of text alone, with no braces and no line break, so a Pipeline that has `protect` shows it too, and the secrets of the run are masked in it. It takes the place of the message of the `split_request_window` rule.
 
 `timeout_seconds` (1 to 300) bounds one attempt of a request, from the first byte sent to the last byte read; `timeout` bounds it in three parts: `connect_seconds` (the connection, 10 by default), `read_seconds` (the wait for the server's next bytes, none by default, so only the total applies) and `total_seconds` (one whole attempt; 300 is the default and the ceiling, and an attempt never outlasts what remains of the run). Give one of the two keys, never both. Both are defaults at the top of the document, inherited by every stream and by the `create` and `poll` requests of a job, and a stream (or job request) that gives either key replaces the top-level one. A timed-out attempt counts as no response and is retried like any other. `timeout` does not apply to the download of a file a `files` block names, which has its own limits.
 ```yaml
@@ -747,7 +747,7 @@ The list is one of:
 - `config_path`: the path of a list of objects in the Pipeline's config, such as `[boards]`.
 - `request`: a request (`path`, `params`, `headers`, `records_path`, `decoder`, `auth`, `retry`, `pagination`, as a stream has) whose records are the items. Clyote sends it when the Pipeline loads, before streams are selected, and a stream that cannot be listed stops the load.
 
-Discovery lists the generated streams beside the declared ones. Selection, cursors and state belong to each generated stream, as they do for a declared one. Nothing is generated beyond the engine's bounds: 256 streams in all, 256 texts of one template that read the item, 1 MiB of items and 16 MiB of definitions; a manifest declares at most 16 groups. `check.stream_count` is the number of generated streams `clyote check` reads (all of them when it is empty).
+Discovery lists the generated streams beside the declared ones. Selection, cursors and state belong to each generated stream, as they do for a declared one. Nothing is generated beyond the engine's bounds: 256 streams in all, 256 texts of one template that read the item, 1 MiB of items and 16 MiB of definitions; a manifest declares at most 16 groups. `check.stream_count` is the number of generated streams `clyote check pipeline` reads (all of them when it is empty).
 
 A selected stream whose item is no longer in the list is reported, never dropped without a word: the load stops with `CLY-STREAM-UNDECLARED` and `CLY-STREAM-DYNAMIC-INSTANCE-MISSING` at the place of the stream in the Pipeline's `streams`. A value of an item is data: a value that holds template syntax is refused (`CLY-MANIFEST-COMPONENT-UNSUPPORTED`) and never run. A key of the template cannot read the item; only the texts under a key can.
 
@@ -962,7 +962,7 @@ questions:
   - How many invoices are open, by currency?
 ```
 
-`questions` holds up to 10 plain sentences, of at most 200 characters, about what the data can answer. `clyote show manifest` prints them, and the MCP prompt `explore_data` gives them to an agent as data, not as instructions. `min_clyote` is the oldest Clyote that reads the manifest: an older one refuses it with `CLY-MANIFEST-CLYOTE-TOO-OLD`.
+`questions` holds up to 10 plain sentences, of at most 200 characters, about what the data can answer. `clyote show source` prints them, and the MCP prompt `explore_data` gives them to an agent as data, not as instructions. `min_clyote` is the oldest Clyote that reads the manifest: an older one refuses it with `CLY-MANIFEST-CLYOTE-TOO-OLD`.
 
 ### Integer cursors and one cursor for all partitions
 
@@ -1407,7 +1407,7 @@ cursor (no `pagination`, `partitions`, `body`, `job`, `files` or `streaming`, no
 out of `params`: the loader does not check `params` for one; see [Where a secret may be read](#where-a-secret-may-be-read)). The first request of a run sends the
 `ETag` of the response the last run committed as `If-None-Match` and its `Last-Modified` as
 `If-Modified-Since`, whichever the response carried. A `304 Not Modified` ends the read with no
-record and changes nothing: the checkpoint stays as it was, and `clyote run --json` lists the
+record and changes nothing: the checkpoint stays as it was, and `clyote run pipeline --json` lists the
 stream under `not_modified`. A `200` brings its own validators, which are stored with the stream's
 cursor in the same commit, together with a digest of the URL they answered, so a changed
 configuration value never sends them to another URL. A server that sends no validator, or answers
@@ -1471,8 +1471,8 @@ pagination:
 - A response header that appears more than once reaches `headers` joined with `, `, in the order it
   arrived. A header whose own values hold a comma (a date, a quoted string) cannot be told from
   two values; `Link` is parsed as a list and keeps each `rel`.
-- `clyote detect pagination` suggests a pagination from a sample of the API's responses, and
-  `clyote create manifest` does the same when it reads the API.
+- `clyote detect pagination source` suggests a pagination from a sample of the API's responses, and
+  `clyote create source` does the same when it reads the API.
   It is a heuristic: read what it proposes and run a `sample` before relying on it.
 
 ### Rotating refresh tokens

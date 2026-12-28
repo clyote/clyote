@@ -16,7 +16,7 @@ Each capability below has a native key, and the key is part of Clyote's contract
 |---|---|---|
 | Streams, namespaces and primary keys (one field, several fields, or a nested field) | `streams[]`: `name`, `namespace`, `primary_key` | [Golden examples](clyote-manifest.md#golden-examples) |
 | Configuration parameters as JSON Schema, with secrets marked `secret: true` | `config_schema` | [Example 1](clyote-manifest.md#1-shop-full-refresh-offset-pagination) |
-| The streams `clyote check` reads | `check.stream_names` | none |
+| The streams `clyote check pipeline` reads | `check.stream_names` | none |
 | Authentication: none, bearer token, API key (in a header, a query parameter or a JSON body field), HTTP basic | `auth.type`: `none`, `bearer`, `api_key`, `basic` | [Example 1](clyote-manifest.md#1-shop-full-refresh-offset-pagination) |
 | OAuth 2.0 client credentials, refresh token and password grants, with the token response field names, the client sent in the form or as HTTP Basic, and extra token request headers | `auth.type`: `oauth2_client_credentials`, `oauth2_refresh_token`, `oauth2_password`; `client_auth` (`body` or `basic`), `token_headers` | [Example 3](clyote-manifest.md#3-oauth2--parent-child-resolve) |
 | OAuth 2.0 signed JWT assertion for a token request (service accounts), with the scopes as a claim | `auth.type: oauth2_jwt_bearer` with `token_url`, `secret_key`, `algorithm`, `token_duration`, `jwt_headers`, `jwt_payload`, `scopes` | [A signed JWT for an access token](clyote-manifest.md#a-signed-jwt-for-an-access-token-oauth2_jwt_bearer) |
@@ -107,4 +107,4 @@ The native manifest is Clyote's contract. It has one raw component: `auth.type: 
 
 ## Authoring tools
 
-`clyote create manifest NAME --from-openapi FILE`, `clyote infer schema` and `clyote detect pagination` write and edit `kind: manifest` documents; the first does what the other two do when it can read the API.
+`clyote create source NAME --from-openapi FILE`, `clyote infer schema source` and `clyote detect pagination source` write and edit `kind: manifest` documents; the first does what the other two do when it can read the API.

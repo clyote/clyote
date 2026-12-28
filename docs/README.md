@@ -5,7 +5,7 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 ## Run
 
 - [Install](operations/install.md): `install.sh`, the systems it covers and what to do on the others.
-- [Run locally without a cloud account](operations/run-locally.md): a local directory destination, a `transform` stage over it, and `clyote export`. The [CLI reference](reference/cli.md#clyote-create-pipeline) has the flags of `create pipeline`, and the [GitHub manifest](https://github.com/clyote/clyote-sources/tree/main/github) is the manifest it uses.
+- [Run locally without a cloud account](operations/run-locally.md): a local directory destination, a `transform` stage over it, and `clyote export pipeline`. The [CLI reference](reference/cli.md#clyote-create-pipeline) has the flags of `create pipeline`, and the [GitHub manifest](https://github.com/clyote/clyote-sources/tree/main/github) is the manifest it uses.
 - [Extract and transform example](examples/shop-transform/README.md): a whole project: the orders of an example shop, a local directory and a `transform` stage.
 - [Give a pipeline its keys](operations/pipeline-keys.md): `.env` on your machine, Secret Manager and AWS Secrets Manager in the cloud, expiry dates, and what an agent sees over MCP.
 - [Discover and select streams from the terminal](operations/stream-selection.md)
@@ -90,7 +90,7 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 - [Repository layout](architecture/repository-layout.md) and [product layout and configuration boundaries](architecture/product-layout-decisions-2026-11-26.md)
 - [Native Clyote manifest (`kind: manifest`)](architecture/native-clyote-manifest-migration-2026-11-28.md) and [template engine architecture (MiniJinja seam)](architecture/minijinja-replacement-note.md)
 - [Date partitioning](architecture/date-partitioning.md) and [checkpointing partitioned streams](architecture/checkpoint-partitioned-streams-2026-11-23.md)
-- [Sub-minute pulls with `interval_seconds`](architecture/interval-loop-note.md) and [multi-pipeline hosting (`--serve-project`)](architecture/multi-pipeline-serve-2026-11-21.md)
+- [Sub-minute pulls with `interval_seconds`](architecture/interval-loop-note.md) and [multi-pipeline hosting (`serve project`)](architecture/multi-pipeline-serve-2026-11-21.md)
 - [Event publication for `append_deduped` and mid-run resume](architecture/events-delta-and-resume-note.md) and [retrying unready child partitions (`partition_retry`)](architecture/survey-memos-retry-2026-11-21.md)
 - [The idle run](architecture/idle-run-note.md), [incremental append-deduped](architecture/incremental-append-deduped-2026-11-21.md), [the run index](architecture/run-index-note.md), [window bounds in identity](architecture/window-bounds-in-identity-2026-11-24.md), [conditional requests for a stream that polls](architecture/conditional-get-note.md), [BigQuery-readable raw layout](architecture/bigquery-readable-raw-layout-2026-11-20.md), [the `clyote enrich` analysis operation](architecture/enrich-analysis-operation-2026-11-21.md) and the [history repair design](architecture/repair-design-2026-12-05.md)
 

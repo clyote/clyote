@@ -1,14 +1,14 @@
-# Multi-pipeline hosting (`runnel serve --serve-project`)
+# Multi-pipeline hosting (`runnel serve project`)
 
 *A dated record, written before the program had its present name: its codes, commands and paths have changed since.*
 
-`runnel serve --serve-project <serve.yaml>` hosts multiple Pipeline documents inside one long-lived process (for example on a VM, Kubernetes pod, or always-on Cloud Run service). Each pipeline runs on its own timer or immediately after another pipeline commits, while pipelines in the same `budget_group` share one in-process request-budget window.
+`runnel serve project <serve.yaml>` hosts multiple Pipeline documents inside one long-lived process (for example on a VM, Kubernetes pod, or always-on Cloud Run service). Each pipeline runs on its own timer or immediately after another pipeline commits, while pipelines in the same `budget_group` share one in-process request-budget window.
 
-Without `--serve-project`, `runnel serve --pipeline <path>` runs in single-pipeline mode using child processes and external scheduler triggers.
+Without a serve project, `runnel serve pipeline <path>` runs in single-pipeline mode using child processes and external scheduler triggers.
 
 ## Serve project document (`kind: serve`)
 
-The project file uses `api_version: runnel/v1`, `kind: serve`, validated against `schemas/runnel-serve.schema.json` by `runnel validate --serve-project <serve.yaml>` and at `runnel serve` startup:
+The project file uses `api_version: runnel/v1`, `kind: serve`, validated against `schemas/runnel-serve.schema.json` by `runnel validate project <serve.yaml>` and at `runnel serve` startup:
 
 ```yaml
 api_version: runnel/v1
@@ -54,7 +54,7 @@ Runnel pipelines execute in process via `run::execute` (`runnel/cli/src/commands
 
 A listed entry that names a stage of its Pipeline document's `transform` key runs as a `runnel-transform run --stage` child process (`runnel/cli/src/commands/serve/transform.rs`), keeping DataFusion out of the `runnel` binary:
 
-- `runnel validate --serve-project` invokes `runnel-transform validate` for each Runnel Transform entry (emitting `RNL-SERVE-TRANSFORM-MISSING` as a warning if `runnel-transform` is not installed; `runnel serve` refuses to start without it; invalid documents report `RNL-SERVE-TRANSFORM-INVALID`).
+- `runnel validate project` invokes `runnel-transform validate` for each Runnel Transform entry (emitting `RNL-SERVE-TRANSFORM-MISSING` as a warning if `runnel-transform` is not installed; `runnel serve` refuses to start without it; invalid documents report `RNL-SERVE-TRANSFORM-INVALID`).
 - The child consumes one global slot and one slot of its class, receives one run's memory share via `--memory-limit-bytes` and `RUNNEL_INSTANCE_MEMORY_BYTES`, receives any entry `sha256` via `RUNNEL_PIPELINE_CONFIG_SHA256`, and receives `SIGTERM` on shutdown.
 
 ## Scheduling, admission, and `after` chains
@@ -66,7 +66,7 @@ A listed entry that names a stage of its Pipeline document's `transform` key run
 
 ## HTTP routes
 
-| Route | Behavior in `--serve-project` mode |
+| Route | Behavior in `serve project` mode |
 | --- | --- |
 | `POST /run?pipeline=<id>` | Runs the named pipeline once under normal admission (`400 pipeline_required`, `404 pipeline_unknown`, `503 service_busy`). Cloud Scheduler headers do not start a nested interval loop. |
 | `POST /pubsub?pipeline=<id>` | Same pipeline selection and admission rules as `POST /run`, with Pub/Sub push answer formatting. |

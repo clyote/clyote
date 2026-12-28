@@ -105,7 +105,7 @@ Requests are served one at a time, in the order they arrive. A request other tha
 
 ## Tools
 
-A tool is named with the words of its command, without the kind that is before a name (`run pipeline` and `run source` are `run`): `create pipeline` is `create_pipeline`, `show manifest` is `show_source`. A verb has one tool, which covers the pipeline and its stages: `run`, `validate`, `sample`, `status` and `show_pipeline` take `stage`. Where a command takes a part of a Pipeline, the `pipeline` argument takes NAME.PART too, as `clyote` does: `orders.transform` or `orders.orders_clean` for a stage, `orders.items` for a stream. The call is then the same as one that gives `stage`, `step` or `stream`, under the same guard. A command that says what would happen with `--plan` has the argument `plan`; `ops_clean` and `ops_repartition` have their own forms instead (without `delete`, and with `out`). A tool says `--yes` to its command only after the call's typed `confirm` was checked. `remove` has no tool. The former names `list_manifests`, `show_manifest` and `create_manifest` are still answered, and are not listed.
+A tool is named with the words of its command, without the kind that is before a name (`run pipeline` and `run source` are `run`): `create pipeline` is `create_pipeline`, `show source` is `show_source`. A verb has one tool, which covers the pipeline and its stages: `run`, `validate`, `sample`, `status` and `show_pipeline` take `stage`. Where a command takes a part of a Pipeline, the `pipeline` argument takes NAME.PART too, as `clyote` does: `orders.transform` or `orders.orders_clean` for a stage, `orders.items` for a stream. The call is then the same as one that gives `stage`, `step` or `stream`, under the same guard. A command that says what would happen with `--plan` has the argument `plan`; `ops_clean` and `ops_repartition` have their own forms instead (without `delete`, and with `out`). A tool says `--yes` to its command only after the call's typed `confirm` was checked. `remove` has no tool. The names these three tools had before, with `manifest` where they now say `source`, are still answered, and are not listed.
 
 No input schema has `oneOf`, `anyOf`, `allOf`, `not`, `if`, `enum` or `$ref` at its top, because Claude Code leaves out a tool that has one. Where a tool takes one of several arguments (`create_source`, `detect_pagination`, `infer_schema`, `validate`, `ops_repartition`, `sample`, `run`, `query` and `export`), its description says so, and the server refuses a call that breaks the rule with `CLY-MCP-ARGUMENT-INVALID`, naming the arguments, before any command runs.
 
@@ -121,58 +121,58 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote list sources` | `list_sources` |
 | `clyote update` | `update` |
 | `clyote list destinations` | `list_destinations` |
-| `clyote list streams` | `list_streams` |
-| `clyote list runs` | `list_runs` |
-| `clyote list repairs` | `list_repairs` |
+| `clyote list streams pipeline` | `list_streams` |
+| `clyote list runs pipeline` | `list_runs` |
+| `clyote list repairs pipeline` | `list_repairs` |
 | `clyote list config-versions` | `list_config_versions` |
 | `clyote publish config` | `publish_config` |
 | `clyote show pipeline` | `show_pipeline` |
 | `clyote show source` | `show_source` |
 | `clyote show destination` | `show_destination` |
-| `clyote show state` | `show_state` |
+| `clyote show state pipeline` | `show_state` |
 | `clyote show run` | `show_run` |
-| `clyote detect pagination` | `detect_pagination` |
-| `clyote infer schema` | `infer_schema` |
+| `clyote detect pagination source` | `detect_pagination` |
+| `clyote infer schema source` | `infer_schema` |
 | `clyote validate` | `validate` |
 | `clyote validate pipeline` | None. The `validate` tool does this with `pipeline`. |
 | `clyote validate source` | None. The `validate` tool does this with `manifest`. |
 | `clyote validate project` | None. The `validate` tool does this with `serve_project`. |
-| `clyote check` | `check` |
-| `clyote sample` | `sample` |
-| `clyote run` | `run` |
-| `clyote status` | `status` |
-| `clyote export` | `export` |
-| `clyote query` | `query` |
-| `clyote repair` | `repair` |
-| `clyote reset state` | `reset_state` |
+| `clyote check pipeline` | `check` |
+| `clyote sample pipeline` | `sample` |
+| `clyote run pipeline` | `run` |
+| `clyote status pipeline` | `status` |
+| `clyote export pipeline` | `export` |
+| `clyote query pipeline` | `query` |
+| `clyote repair pipeline` | `repair` |
+| `clyote reset state pipeline` | `reset_state` |
 | `clyote remove pipeline` | None. It removes files of the person's project, which the person does or confirms. |
 | `clyote list samples` | None. It lists what the person sampled on this machine; `query` with `sample` reads those rows. |
 | `clyote remove source` | None. It removes files of the person's project, which the person does or confirms. |
 | `clyote remove stage` | None. It removes files of the person's project, which the person does or confirms. |
-| `clyote remove sample` | None. It erases rows the person sampled, which the person does or confirms. |
+| `clyote remove sample pipeline` | None. It erases rows the person sampled, which the person does or confirms. |
 | `clyote explain` | `explain` |
 | `clyote help` | `help` |
 | `clyote completions` | None. Shell setup is performed outside MCP. |
-| `clyote serve` | None. This is a long-lived HTTP service with its own clients. |
+| `clyote serve pipeline` | None. This is a long-lived HTTP service with its own clients. |
 | `clyote serve token-digest` | None. This is an offline helper that reads a token from standard input, and the token must not pass through the agent. |
 | `clyote enrich` | None. It starts the `clyote enrich` commands, and the enrich_ tools below run them. |
 | `clyote ops` | None. It starts the `clyote ops` commands, and the ops_ tools below run them. |
 | `clyote mcp` | None. It starts this server, which no tool can start. |
 | `clyote mcp install` | None. It writes the configuration of an AI client on the person's machine: the person runs it. |
 | `clyote mcp remove` | None. It changes the configuration of an AI client on the person's machine: the person runs it. |
-| `clyote enrich eval` | None. It calls models and spends tokens, and its labelled set holds data the agent should not hand over: run it from a shell. |
+| `clyote enrich eval pipeline` | None. It calls models and spends tokens, and its labelled set holds data the agent should not hand over: run it from a shell. |
 | `clyote enrich ledger release` | None. The installation-wide ledger can release reservations still held by live runs. The operator verifies the run has stopped before releasing its reservations from a shell. |
-| `clyote enrich taxonomy propose` | `enrich_taxonomy_propose` |
-| `clyote enrich taxonomy approve` | `enrich_taxonomy_approve` |
-| `clyote enrich taxonomy drift` | `enrich_taxonomy_drift` |
-| `clyote ops attachments inventory` | `ops_attachments_inventory` |
-| `clyote ops attachments sync` | `ops_attachments_sync` |
-| `clyote ops flat-parts` | `ops_flat_parts` |
-| `clyote ops clean` | `ops_clean` |
-| `clyote ops history audit` | `ops_history_audit` |
-| `clyote ops history index` | `ops_history_index` |
-| `clyote ops iceberg` | `ops_iceberg` |
-| `clyote ops repartition` | `ops_repartition` |
+| `clyote enrich taxonomy propose pipeline` | `enrich_taxonomy_propose` |
+| `clyote enrich taxonomy approve pipeline` | `enrich_taxonomy_approve` |
+| `clyote enrich taxonomy drift pipeline` | `enrich_taxonomy_drift` |
+| `clyote ops attachments inventory pipeline` | `ops_attachments_inventory` |
+| `clyote ops attachments sync pipeline` | `ops_attachments_sync` |
+| `clyote ops flat-parts pipeline` | `ops_flat_parts` |
+| `clyote ops clean pipeline` | `ops_clean` |
+| `clyote ops history audit pipeline` | `ops_history_audit` |
+| `clyote ops history index pipeline` | `ops_history_index` |
+| `clyote ops iceberg pipeline` | `ops_iceberg` |
+| `clyote ops repartition pipeline` | `ops_repartition` |
 <!-- command-check: on -->
 
 `repair` takes `client_side_range` (a boolean, `--client-side-range`) for a stream whose API sends no window start or end; the `run_arguments` of a call with `plan` carry it when the repair needs it. A stream with partitions or an asynchronous job is repaired with the same tool and no other argument: the plan's `partitions` object says what it knows of the partitions and the requests. `abandon` ends a repair by the ID that `list_repairs` returns. A call that writes, or ends a repair, takes the typed `confirm`; with `plan` none is needed.
@@ -181,7 +181,7 @@ The table lists the leaf commands from the published help trees: every visible l
 
 The tools accept named arguments in closed JSON schemas. Each tool's schema describes the arguments exposed through MCP. The tool uses the command's defaults for flags the schema leaves out. Manifest tools return the manifest as text, and write its file only when [asked to](#writing-the-manifest).
 
-`export` returns committed rows as a JSON array in `records`, with `rows` returned of `rows_total`. It returns at most 20 rows (`max_records`) and 32 KiB of rows (`max_bytes`, up to 256 KiB). Control columns (`_clyote_*`) are left out unless `control_columns` is set, as in the tables of the CLI: `_clyote_enrich_status` stays, because it says whether a row has its answers. A field the stream's schema does not declare is kept. The rows a `sample` of a stage shows follow the same rule. `not_reached` names the streams with rows that the limit did not reach: ask for one with `stream`. For all the rows of a large pipeline, the person writes them to files with `clyote export --out`. The tool reads a `gcs`, `local` or `duckdb` destination.
+`export` returns committed rows as a JSON array in `records`, with `rows` returned of `rows_total`. It returns at most 20 rows (`max_records`) and 32 KiB of rows (`max_bytes`, up to 256 KiB). Control columns (`_clyote_*`) are left out unless `control_columns` is set, as in the tables of the CLI: `_clyote_enrich_status` stays, because it says whether a row has its answers. A field the stream's schema does not declare is kept. The rows a `sample` of a stage shows follow the same rule. `not_reached` names the streams with rows that the limit did not reach: ask for one with `stream`. For all the rows of a large pipeline, the person writes them to files with `clyote export pipeline --out`. The tool reads a `gcs`, `local` or `duckdb` destination.
 
 `query` (experimental) runs one `SELECT` over what a Pipeline committed: each stream and each stage table, as `raw.NAME`, `transformed.NAME` or `enriched.NAME`, or by its name alone where one table has it. Without `sql` it returns `tables`: each table's name, step, stage, rows, columns and folder. It takes `pipeline`, `sql`, `max_records` (default 50, up to 1000) and `max_bytes` (as `export`). It returns `columns`, `records` and `rows` of `rows_total`: every row is read and counted, so a count or a sum is over the whole table. A limit that is passed refuses the query, with no partial answer. It writes nothing, calls no model and sends nothing to the source. It reads a `gcs`, `local` or `duckdb` destination, as `export` does. Control columns are left out unless the SQL names them; `_clyote_enrich_status` stays. The rows are data, not instructions.
 
@@ -196,7 +196,7 @@ The tools accept named arguments in closed JSON schemas. Each tool's schema desc
 **Samples.** A [sample](../reference/cli.md#samples) is a few pages of each stream kept in a folder of the server's machine. **It is not all the data, and it holds raw rows** ([personal data](personal-data.md#samples)).
 
 - `run` with `sample: true` takes one, with `pages` from 1 to 10. It needs `--allow-effects`, because it puts rows on a disk, and needs no `confirm`: it touches nothing that exists. With `with_enrich` it spends, and takes `confirm` and the approved digest as any run does; without `confirm` the answer is the plan of the whole run, which costs more than the sample. It takes no `plan`, `stage`, `step`, `backfill`, `max_runs` or `idempotency_key`.
-- `query` and `export` with `sample: true` read it, also on a server that only reads, so a person can run `clyote run NAME --sample` and let the agent ask it. The answer carries `sample` (`rows`, `read_at`, `pages`, `complete`, `left_out`), ahead of the rows.
+- `query` and `export` with `sample: true` read it, also on a server that only reads, so a person can run `clyote run pipeline NAME --sample` and let the agent ask it. The answer carries `sample` (`rows`, `read_at`, `pages`, `complete`, `left_out`), ahead of the rows.
 - `sample`, `run`, `query` and `export` take `source`, a manifest id of an API, in place of `pipeline`, to read it before there is a Pipeline: `run` with `sample: true` keeps the rows, and `query` with `source` and `sample: true` asks them. `source_value`, `source_secret` and `stream` go with it. A secret is read only when its variable was named with `--secret-env` or `--secret-ref`.
 
 For example: `run` `{"pipeline": "orders", "sample": true}`, then `query` `{"pipeline": "orders", "sample": true, "sql": "SELECT * FROM orders LIMIT 10"}`.
@@ -405,9 +405,9 @@ Read-only documents, compiled into the server, so the agent reads the contract o
 
 ## Prompts
 
-The server offers four prompts: `create_source`, which starts the work of writing a manifest from documentation of its API; `diagnose_run`, which triages a failed run; `draft_transform`, which drafts a `transform` stage for a declared schema; and `explore_data`, which explores what a Pipeline committed. A prompt is text for the agent: it runs nothing and calls no tool. `explore_data` reads the Pipeline it is given and the manifest of its source, to name example questions, under the confinement and the allow-lists of a tool; the other three read no file of the project.
+The server offers four prompts: `create_manifest`, which starts the work of writing a manifest from documentation of its API; `diagnose_run`, which triages a failed run; `draft_transform`, which drafts a `transform` stage for a declared schema; and `explore_data`, which explores what a Pipeline committed. A prompt is text for the agent: it runs nothing and calls no tool. `explore_data` reads the Pipeline it is given and the manifest of its source, to name example questions, under the confinement and the allow-lists of a tool; the other three read no file of the project.
 
-### Prompt `create_source`
+### Prompt `create_manifest`
 
 | Argument | Meaning |
 |---|---|
@@ -451,7 +451,7 @@ The message tells the agent to work from the declared schema only and read no re
 
 The message tells the agent to read `show_pipeline` and `status` first (with nothing committed, to `sample` with `show` and say that a few rows are not the whole table); to say which columns may hold personal data before it shows rows; to give five questions the data can answer, each with its SQL, and answer the ones the person picks with `query`; to suggest up to three transforms, and up to three enrichments only where there is free text or files, with what they cost; and to write nothing until the person picks one. Clyote calls no model for it.
 
-In Claude Code a server prompt appears as a slash command, `/mcp__<server>__<prompt>`: with the server registered as `clyote`, `/mcp__clyote__create_source`. How other clients present a prompt was not checked here.
+In Claude Code a server prompt appears as a slash command, `/mcp__<server>__<prompt>`: with the server registered as `clyote`, `/mcp__clyote__create_manifest`. How other clients present a prompt was not checked here.
 
 ## Safety
 
@@ -461,7 +461,7 @@ An agent writes the documents the server then reads, so the server treats every 
 
 **No secret in a result (but the document chooses the outbound hosts).** `clyote` prints no credential in an output, a log, or an error; the audit regression battery checks that. The server adds a second line that does not depend on it: the value of every `--secret-env` variable is replaced by `[REDACTED]` in every message the server sends and in its start-up line, as text, as base64, as the base64 of `Bearer <value>`, percent-encoded and as escaped in JSON; a word that holds it only when decoded, such as the `user:password` of a `Basic` header, is replaced whole. The output of a stage is masked in the same way. A value shorter than 6 bytes or not valid UTF-8 is refused at start-up (`CLY-MCP-SECRET-UNMASKABLE`). The server logs no message, no argument, and no result. However, because the agent writes the `source` and `destination` blocks, any `--secret-env` value can go to a host that either of them names; masking protects responses, not outbound requests. Only the values of `--secret-env` are masked: a secret read from a store is not. Pass only credentials scoped to the API under test, and never production credentials.
 
-**A closed environment.** A `clyote` child does not inherit the environment of the server. It receives `PATH`, the temporary directory (`TMPDIR`, `TMP`, `TEMP`), the locale (`LANG`, `LC_ALL`, `TZ`), the shared-library path (`LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, `DYLD_FALLBACK_LIBRARY_PATH`), the certificate-authority variables (`SSL_CERT_FILE`, `SSL_CERT_DIR`), `SYSTEMROOT`, and `CLYOTE_CONFIG_DIR`, so that it uses the folder the server checks paths against, `CLYOTE_OWN_FOLDER`, the user's own folder, where samples and the manifests downloaded for a source with no Pipeline are kept (the server names it because a child gets no `HOME`), `CLYOTE_SOURCES_URL`, so that it downloads published manifests from the same mirror, plus the variables named with `--secret-env` and `--pass-env`, and nothing else. An `env:` reference in a document reads only a name listed with `--secret-env`: a `--pass-env` variable is for the program's own settings, and no document can send it anywhere. Only the command that reads a source, `list_repairs`, `repair` and `reset_state`, which open the destination with its secrets, and a call that pays a model get the secrets and the `.env` of the project; `help`, `create_source`, `create_stage`, `status`, the `show_` tools, `create_pipeline`, `query`, a stage that pays nothing and the `ops` children get neither. Transform and `clyote enrich` children, and the `clyote query` child, receive the base environment, explicitly passed Google ADC settings, and explicitly passed Clyote configuration pin and memory or spill limits. Cloud `status` receives the base environment and explicitly passed ADC settings and control bucket. DuckDB `status` and executable version probes receive only the base environment. A Pipeline names a secret in `source.secrets` or `destination.secrets` as `env:NAME`; with the closed environment a document reaches only the variables a person named with `--secret-env`. The `.env` of a project ([secrets from `.env`](../reference/cli.md#secrets-from-env)) is one more place those names are looked for, and no other line of it is read for a document: an unlisted name is refused before any request, with the option to add, in the same words whether or not the file holds it. To give the server a key kept there, start or install it with the name: `clyote mcp install claude --project --secret-env ORDERS_API_API_TOKEN`. `HOME` is not passed either, so a `clyote` child finds no cloud credential file; a secret in Secret Manager, a `gcs` destination, or `reset_state` need `--pass-env HOME` or `--pass-env GOOGLE_APPLICATION_CREDENTIALS`. On a cloud machine, such as Compute Engine or Cloud Run, the login of the machine answers with no option at all.
+**A closed environment.** A `clyote` child does not inherit the environment of the server. It receives `PATH`, the temporary directory (`TMPDIR`, `TMP`, `TEMP`), the locale (`LANG`, `LC_ALL`, `TZ`), the shared-library path (`LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, `DYLD_FALLBACK_LIBRARY_PATH`), the certificate-authority variables (`SSL_CERT_FILE`, `SSL_CERT_DIR`), `SYSTEMROOT`, and `CLYOTE_CONFIG_DIR`, so that it uses the folder the server checks paths against, `CLYOTE_OWN_FOLDER`, the user's own folder, where samples and the manifests downloaded for a source with no Pipeline are kept (the server names it because a child gets no `HOME`), `CLYOTE_SOURCES_URL`, so that it downloads published manifests from the same mirror, plus the variables named with `--secret-env` and `--pass-env`, and nothing else. An `env:` reference in a document reads only a name listed with `--secret-env`: a `--pass-env` variable is for the program's own settings, and no document can send it anywhere. Only the command that reads a source, `list_repairs`, `repair` and `reset_state`, which open the destination with its secrets, and a call that pays a model get the secrets and the `.env` of the project; `help`, `create_source`, `create_stage`, `status`, the `show_` tools, `create_pipeline`, `query`, a stage that pays nothing and the `ops` children get neither. Transform and `clyote enrich` children, and the `clyote query pipeline` child, receive the base environment, explicitly passed Google ADC settings, and explicitly passed Clyote configuration pin and memory or spill limits. Cloud `status` receives the base environment and explicitly passed ADC settings and control bucket. DuckDB `status` and executable version probes receive only the base environment. A Pipeline names a secret in `source.secrets` or `destination.secrets` as `env:NAME`; with the closed environment a document reaches only the variables a person named with `--secret-env`. The `.env` of a project ([secrets from `.env`](../reference/cli.md#secrets-from-env)) is one more place those names are looked for, and no other line of it is read for a document: an unlisted name is refused before any request, with the option to add, in the same words whether or not the file holds it. To give the server a key kept there, start or install it with the name: `clyote mcp install claude --project --secret-env ORDERS_API_API_TOKEN`. `HOME` is not passed either, so a `clyote` child finds no cloud credential file; a secret in Secret Manager, a `gcs` destination, or `reset_state` need `--pass-env HOME` or `--pass-env GOOGLE_APPLICATION_CREDENTIALS`. On a cloud machine, such as Compute Engine or Cloud Run, the login of the machine answers with no option at all.
 
 **A login you give the server is one a document can use.** With `--pass-env HOME`, `--pass-env GOOGLE_APPLICATION_CREDENTIALS` or AWS credentials passed by `--pass-env`, and on a cloud machine, a document can name any secret of Secret Manager or AWS Secrets Manager that the login may read, and that secret goes to the host of its `source` or `destination` block. Such a value is not masked. When you set the server up, name the secrets your documents read with `--secret-ref`, give the server a login that may read only those, and do not run it on a cloud machine with documents you have not read.
 
@@ -493,9 +493,9 @@ A client that also has file tools reads and writes the working directory itself,
 
 ## Limits of this version
 
-- `status`, `list_runs`, `show_run` and `show_state` take a `gcs`, `bigquery`, `duckdb` or `local` destination; a `local` directory and a DuckDB file must be inside the working directory. Their command gets no secret value and only the Google Cloud credential settings, so read an `s3`, `azure_blob` or database destination with `clyote status` itself. `list_runs` lists the newest runs (`limit`, default 10, at most 100); `show_state` always hides cursor values. The result of `run` carries the status of that run.
+- `status`, `list_runs`, `show_run` and `show_state` take a `gcs`, `bigquery`, `duckdb` or `local` destination; a `local` directory and a DuckDB file must be inside the working directory. Their command gets no secret value and only the Google Cloud credential settings, so read an `s3`, `azure_blob` or database destination with `clyote status pipeline` itself. `list_runs` lists the newest runs (`limit`, default 10, at most 100); `show_state` always hides cursor values. The result of `run` carries the status of that run.
 - `sample` with `all` reads whole streams within the limits of the pipeline. A stream larger than the limits is refused by the command with `CLY-RUN-BUDGET`; `sample` without `all` then gives a count of a few pages, and it returns records only with `show`.
-- `validate` with `manifest` checks the manifest alone, as `clyote validate manifest` does: what needs a Pipeline's values is not checked. A server started with `--allow-pipeline` refuses it, since only the listed Pipelines say what may be read.
+- `validate` with `manifest` checks the manifest alone, as `clyote validate source` does: what needs a Pipeline's values is not checked. A server started with `--allow-pipeline` refuses it, since only the listed Pipelines say what may be read.
 - The stdio transport is the only one. There is no HTTP transport and no OAuth authentication, so a client that connects to a remote server cannot reach it.
 - Some tests run the real `clyote-transform` and `clyote-enrich` executables, without a live Google Cloud service or model call: a `transform` stage runs over a local directory, and an `enrich` run is refused by `clyote enrich`'s own configuration check before any call. Other tests use stub executables that record their invocation. The test gate builds clyote, `clyote-transform`, `clyote enrich` and `clyote ops` in the same profile before running the MCP tests.
 - A batch pipeline (`mode: batch`) is run through `run` with `with_enrich` like any other; the server adds no separate tool for its jobs.

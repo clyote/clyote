@@ -1,7 +1,7 @@
 # Source HTTP error conformance
 
-`cli/extract/tests/http_error_conformance.rs` exercises the actual `clyote
-read` executable, manifest loader, HTTP adapter, response decisions and record
+`cli/extract/tests/http_error_conformance.rs` exercises the actual `clyote`
+executable, manifest loader, HTTP adapter, response decisions and record
 decoder against a local HTTPS server. It requires only the `http` feature;
 DuckDB, cloud credentials, Postman and live provider access are unnecessary.
 The workspace CI test command discovers this suite automatically.
@@ -21,7 +21,7 @@ server has bounded reads and writes, closes connections, stops when its fixture
 is dropped, and removes its temporary files. Child CLI processes have an external
 30-second watchdog with both output pipes drained concurrently.
 
-Native `check --json` and `list streams --json`
+Native `check pipeline --json` and `list streams pipeline --json`
 cases verify structured failures through actual command boundaries; discovery
 uses a dynamic schema request. Connections closed before response headers test
 no-response retry exhaustion and recovery through the real HTTPS adapter,
@@ -152,7 +152,7 @@ query, never in a host, header or body) reaches no failure output. The URL-secre
 `cli/extract/tests/http_error_conformance/url_secret.rs` runs both secrets, read from `env:`
 references, through each failure class: HTTP 400, 401, 403, 404, 429, 500 and 503, a 302 whose
 `Location` names the request target, an undecodable 200, a DNS failure, a refused connection, a
-TLS error, a read timeout and a connect timeout. Each row runs `read` and `check --json`. The check fails on any copy of either secret in stdout or stderr: the raw
+TLS error, a read timeout and a connect timeout. Each row runs `read` and `check pipeline --json`. The check fails on any copy of either secret in stdout or stderr: the raw
 text, upper- and lower-case percent-encoding, form encoding, and the distinctive text of each
 secret. A companion test proves the check fails on each of those forms.
 The run outcome and its lifecycle line are not in this matrix: a destination that writes a run

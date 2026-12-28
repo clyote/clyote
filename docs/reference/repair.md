@@ -1,6 +1,6 @@
-# Repair a stream's history (`clyote repair`)
+# Repair a stream's history (`clyote repair pipeline`)
 
-> **Status:** `clyote repair` is stable on `gcs` (`staging` and `flat_parts`), `s3`, `azure_blob`, `local`, `duckdb`,
+> **Status:** `clyote repair pipeline` is stable on `gcs` (`staging` and `flat_parts`), `s3`, `azure_blob`, `local`, `duckdb`,
 > `postgres`, `mysql` and `mssql`: each has an end-to-end proof, listed in [Evidence per destination](#evidence-per-destination),
 > that the Gate runs on every pull request against a real server or an official emulator (never against a managed
 > cloud service). It is **experimental** on `snowflake` and `redshift`, which only in-repository fakes have
@@ -29,7 +29,7 @@ A repair never resets the live cursor, never runs the pipeline from zero, and ne
 ## Support by destination and operation
 
 This page calls the four things a repair does `plan`, `run`, `list` and `abandon`. They are
-`clyote repair --plan`, `clyote repair`, `clyote list repairs` and `clyote repair --abandon ID` (over MCP, the
+`clyote repair pipeline --plan`, `clyote repair pipeline`, `clyote list repairs pipeline` and `clyote repair pipeline --abandon ID` (over MCP, the
 tools `repair`, with `plan` or `abandon`, and `list_repairs`). A repair that stopped is resumed by running the
 same `run` again, which continues at the first window that is not committed; there is no separate command. A destination declares its repair
 once, in the `repair` block of its manifest and in its runtime, so every command takes part together or is refused
@@ -87,9 +87,9 @@ together: no destination plans a repair that it cannot run.
 
 ## Terms
 
-- **Live cursor.** The committed cursor of a stream. Each `clyote run` reads from it and moves it forward.
+- **Live cursor.** The committed cursor of a stream. Each `clyote run pipeline` reads from it and moves it forward.
 - **Catch-up.** The live cursor advancing from the start date to the present, over one or several runs
-  (`clyote run --max-runs`). It is part of the ordinary run.
+  (`clyote run pipeline --max-runs`). It is part of the ordinary run.
 - **Repair.** A named range `[from, to)` of one stream that lies behind the live cursor, extracted with its own
   state. It never moves the live cursor.
 - **Range.** The period of a repair. `from` is included and `to` is excluded. Both are instants on the stream's
@@ -107,7 +107,7 @@ The owner of the data now wants everything since `2025-10-01`. Edit `start_date`
 the pipeline, then ask for a plan. A repair never edits the document; it reads the start date from it.
 
 ```sh
-clyote repair example-items.items --plan
+clyote repair pipeline example-items.items --plan
 ```
 
 ```text
@@ -126,7 +126,7 @@ Days with few rows (below half of the median, 1180): 2026-03-13 (212), 2026-03-1
 Gaps: 2025-10-01T00:00:00Z to 2026-01-01T00:00:00Z; 2026-03-13T00:00:00Z to 2026-03-16T00:00:00Z.
 
 Run this repair with:
-  clyote repair example-items.items \
+  clyote repair pipeline example-items.items \
     --from 2025-10-01T00:00:00Z --to 2026-11-28T06:14:09Z --dedup skip_existing --step P1D
 ```
 
@@ -135,9 +135,9 @@ date, so the repair asks the API again for 424 days. To spend fewer requests, pl
 those:
 
 ```sh
-clyote repair example-items.items --plan \
+clyote repair pipeline example-items.items --plan \
   --from 2025-10-01T00:00:00Z --to 2026-01-01T00:00:00Z
-clyote repair example-items.items \
+clyote repair pipeline example-items.items \
   --from 2025-10-01T00:00:00Z --to 2026-01-01T00:00:00Z --dedup skip_existing --step P1D
 ```
 
@@ -150,7 +150,7 @@ date (`rows_before_start_date`), and they stay where they are.
 
 ## How a repair works
 
-1. `repair --plan` resolves the range and reads what the destination already holds. It writes nothing.
+1. `repair pipeline --plan` resolves the range and reads what the destination already holds. It writes nothing.
 2. `repair` takes the pipeline's lease, the same lease every run takes. A live run and a repair of one
    pipeline never write at the same time.
 3. Each window is read from the source with the window's own start and end, filtered to the range, compared
@@ -163,14 +163,14 @@ date (`rows_before_start_date`), and they stay where they are.
 
 ## Commands
 
-All four commands take the pipeline as `clyote run` does (by name or file, right after the command) and print text, or one JSON
+All four commands take the pipeline as `clyote run pipeline` does (by name or file, right after the command) and print text, or one JSON
 document with `--json`. Text and arguments name a stream by its name, or `namespace/name`. Exit codes are those
 of [the CLI reference](cli.md#exit-codes).
 
-### `clyote repair --plan`
+### `clyote repair pipeline --plan`
 
 ```text
-clyote repair <file>.<name> --plan
+clyote repair pipeline <file>.<name> --plan
     [--from <instant>] [--to <instant>] [--dedup replace|skip_existing|when_changed]
     [--step <duration>] [--allow-before-start-date] [--client-side-range]
     [--count metadata|data|source] [--low-ratio <number>] [--json]
@@ -230,10 +230,10 @@ How `--count metadata` reads the view:
 - The rows counted include the rows of earlier repairs. A view too large to list is refused with
   `view_materialization_limit_exceeded`.
 
-### `clyote repair`
+### `clyote repair pipeline`
 
 ```text
-clyote repair <file>.<name>
+clyote repair pipeline <file>.<name>
     --from <instant> --to <instant> [--dedup replace|skip_existing|when_changed] --step <duration>
     [--allow-before-start-date] [--client-side-range] [--max-runs <n>] [--yes] [--json]
     [--memory-limit-bytes <n>]
@@ -251,7 +251,7 @@ between runs of one repair; the next window starts at the last committed boundar
 
 - The Pipeline's `limits` (`limits.max_requests`, `limits.max_pages`, `limits.max_records`,
   `limits.max_partitions`, `limits.deadline_seconds` and the others), its `resources` block, and
-  `--memory-limit-bytes` mean what they mean for `clyote run`. A run reads at most
+  `--memory-limit-bytes` mean what they mean for `clyote run pipeline`. A run reads at most
   `limits.max_partitions` windows. Its deadline bounds how long it holds the pipeline's lease.
 - `--max-runs <n>` (1 to 1000, default 1) runs again, each run with its own deadline, while each run succeeds
   and windows remain. After a run that stopped for a live run, the next waits until the live run has run, or one
@@ -267,25 +267,25 @@ between runs of one repair; the next window starts at the last committed boundar
 Exit codes: 0 when the run succeeded or the repair was already complete; 2 when it was refused before the
 claim; 3 when the run started and failed, or found the pipeline active; 4 when it was cancelled.
 
-### `clyote list repairs`
+### `clyote list repairs pipeline`
 
 ```text
-clyote list repairs <file> [--json]
+clyote list repairs pipeline <file> [--json]
 ```
 
 Lists the open and complete repairs of the pipeline, with their progress, and the repair that holds the lease
 now, if any. Abandoned repairs are not listed; their runs stay in the history (`clyote show run <run-id>`).
 Exit 0, or 2 when the pipeline has no commit pointer (`pipeline_not_found`).
 
-### `clyote repair --abandon`
+### `clyote repair pipeline --abandon`
 
 ```text
-clyote repair <file> --abandon <id> [--plan] [--yes] [--json]
+clyote repair pipeline <file> --abandon <id> [--plan] [--yes] [--json]
 ```
 
 It asks first; without a terminal it needs `--yes`. `--plan` says which repair would end, and writes nothing.
 
-Ends a repair. Its committed windows stay committed: abandon removes no row of the view and no committed file. It does delete what the repair left that no view holds: the objects a replacing window superseded and had not yet deleted (see [Replacing the period](#replacing-the-period)), and the staged parts of windows that failed or were cut off before their commit (for a repair of an `append_deduped` stream `abandon` leaves the staged parts, because its merged views leave earlier parts out of the view while the history names them; [`clyote ops clean`](../operations/commit-pointer-archive.md) removes those that no view and no history names). The cleanup is best effort for the staged parts: what it could not delete is counted in `cleanup_failed` and stays in the store until it is removed. Its range no longer
+Ends a repair. Its committed windows stay committed: abandon removes no row of the view and no committed file. It does delete what the repair left that no view holds: the objects a replacing window superseded and had not yet deleted (see [Replacing the period](#replacing-the-period)), and the staged parts of windows that failed or were cut off before their commit (for a repair of an `append_deduped` stream `abandon` leaves the staged parts, because its merged views leave earlier parts out of the view while the history names them; [`clyote ops clean pipeline`](../operations/commit-pointer-archive.md) removes those that no view and no history names). The cleanup is best effort for the staged parts: what it could not delete is counted in `cleanup_failed` and stays in the store until it is removed. Its range no longer
 blocks an overlapping repair, and the same `run` command starts a new repair. Abandon is one conditional write of
 the commit pointer. It starts no run and writes no run record, and it needs an idle pipeline.
 
@@ -386,13 +386,13 @@ What a failure leaves behind:
 | When the run stops | The destination holds | A re-run |
 | --- | --- | --- |
 | Before the commit (the source failed, a read failed, memory ran out, the process was stopped) | The view as it was. At most a few unreferenced new parts. | Reads the window again and commits it. |
-| After the commit and before the delete | The new view. The superseded objects still exist, and the record names them. They are not in the view. | The next `repair` of the pipeline deletes them at its start; so does `repair --abandon`. |
+| After the commit and before the delete | The new view. The superseded objects still exist, and the record names them. They are not in the view. | The next `repair` of the pipeline deletes them at its start; so does `repair pipeline --abandon`. |
 | A delete that fails (storage error, no work time left) | The new view. The objects stay in the record. | The same: a later run or `abandon` deletes them. |
 
 - A delete that fails never fails the run: the window is committed. The run writes the warning event
   `clyote_repair_replace_deferred` and the record keeps the objects.
 - A repair that is already complete is answered without a run, so a process that died after the last window's
-  commit leaves its record until `repair --abandon` of that repair or the next run of the pipeline settles it.
+  commit leaves its record until `repair pipeline --abandon` of that repair or the next run of the pipeline settles it.
 - The delete removes an object only when the view does not hold it and only at the generation the record names.
 - The record holds at most 20,000 objects. A window that would supersede more fails before its commit.
 - The window's objects are read into memory to be rewritten, inside `--memory-limit-bytes`. A window whose mixed
@@ -428,14 +428,14 @@ What a failure leaves behind:
 - Turning `transform_before_filtering` on for a date partitioned stream changes the identity of its output: the
   next run is then refused with `CLY-COMMIT-APPEND-IDENTITY-MISMATCH`, and a repair with
   `CLY-REPAIR-IDENTITY-MISMATCH`. Set it in a Pipeline with a new id and a destination of its own, which loads the
-  stream again. `clyote reset state` releases the identity too, but the next run then reads the stream from its
+  stream again. `clyote reset state pipeline` releases the identity too, but the next run then reads the stream from its
   start and appends those rows beside the ones there.
 - A stream without date partitioning, a table included, is not refused. `plan` warns `add_fields_writes_cursor`
   and `run` says the same once: `replace` can keep a row twice or remove one. `transform_before_filtering: true`
   prevents it, and does not change the identity of such a stream. Where the source sends no cursor field of its
   own, each row is judged by the value `add_fields` wrote, as the destination holds it, so `replace` is right
   there despite the warning.
-- The rows a `replace` window removed are counted in `rows.removed` of `repair --json`, in the text line `Rows this run` and, as `rows_removed`, in the repair's totals (`list repairs`).
+- The rows a `replace` window removed are counted in `rows.removed` of `repair pipeline --json`, in the text line `Rows this run` and, as `rows_removed`, in the repair's totals (`list repairs`).
 - `plan` warns `period_replaced` for a `replace` repair: the rows the source returns for each window replace what the
   destination holds for that period, so a row it no longer returns is removed.
 - On a table destination the rows of the period are deleted and the window's rows inserted in one transaction. The
@@ -527,7 +527,7 @@ whose partitions share one cursor are repaired through the partitions the live r
   showed `clyote_partition_states_evicted` for the stream, do not use `replace`.
   `skip_existing` and `when_changed` delete nothing and run; they need a primary key and, on an object store,
   Parquet output. A stream without these cannot be repaired while its saved position is full. If a replacing repair
-  of the stream is open, abandon it first (`clyote repair --abandon`).
+  of the stream is open, abandon it first (`clyote repair pipeline --abandon`).
 - **Live cursors.** A repair never writes one: every partition's cursor, and the one of a stream with a shared
   cursor, is what the live run left.
 - **Limits.** The limits of a window (`--max-requests`, `--max-pages`, `--max-records`) count the window's
@@ -666,7 +666,7 @@ What a window does to the table, in the transaction that also records the window
 - The quality checks of the pipeline's stream run on a window's rows before its transaction begins, as they do
   on the object stores. A window that fails a check ends the run with `CLY-QUALITY-CHECK-FAILED`, commits nothing
   and leaves the table and the repair's progress as they were.
-- `rows.removed` of `repair --json` counts the rows a `--dedup replace` window removed from an object store. A
+- `rows.removed` of `repair pipeline --json` counts the rows a `--dedup replace` window removed from an object store. A
   table destination deletes the period's rows inside the window's transaction and does not count them: its
   `rows.removed` is 0, and `rows.written` counts the rows inserted.
 - A window for which the source returned no rows leaves the table as it is. A repair replaces a period with what
@@ -734,7 +734,7 @@ table ends in the same state; with `skip_existing` or `when_changed` the second 
   its next start, after at most one window of the repair.
 - A repair that finds a live run holding the lease fails with `pipeline_active`. Run it again later.
 - Two open repairs of one stream may not overlap (`CLY-REPAIR-OVERLAP`).
-- `clyote serve` does not start repairs. Start them from a shell or a job.
+- `clyote serve pipeline` does not start repairs. Start them from a shell or a job.
 
 ## What readers see
 
@@ -746,7 +746,7 @@ table ends in the same state; with `skip_existing` or `when_changed` the second 
   window's files and not the rest. A file never replaces another, and a name never changes its bytes.
 - **An external table over the raw folder**: the repaired rows appear in their days when the copy completes. A
   table that caches its file list shows them after its next refresh.
-- **Compaction**: `clyote ops flat-parts --compact` merges a closed day's files, the repair's files included,
+- **Compaction**: `clyote ops flat-parts pipeline --compact` merges a closed day's files, the repair's files included,
   into one file. During the merge, a reader that lists the folder can count the merged rows twice, never fewer.
 - **Events**: a repair commit announces its rows like any commit. Each written row has an event, and a skipped
   row has none. With `commit_notifications`, the `run.committed` event names the repair in its `repair` field.
@@ -755,7 +755,7 @@ table ends in the same state; with `skip_existing` or `when_changed` the second 
 ## Files produced elsewhere
 
 A repair reads the source again. There is no command that adds a Parquet file made outside Clyote to a stream. Do not
-put one in the raw folder: `clyote ops flat-parts --prune` and the hourly maintenance delete a file under a `part-…`
+put one in the raw folder: `clyote ops flat-parts pipeline --prune` and the hourly maintenance delete a file under a `part-…`
 name that is not in the stream's list.
 
 ## What is guaranteed
@@ -853,14 +853,14 @@ defined in `.github/workflows/gate.yml`.
 - Asynchronous job streams whose creation request sends the window.
 - `skip_existing` and `when_changed` on Parquet output only (an object store); a table destination takes them whatever its columns, with a primary key of top-level columns.
 - Windows are read one after the other, never in parallel.
-- `run.committed` event `repair` metadata and `clyote serve`-scheduled repairs are not in this release.
+- `run.committed` event `repair` metadata and `clyote serve pipeline`-scheduled repairs are not in this release.
 - At most 64 open or complete repairs per pipeline.
 
 ## JSON output
 
 Field names are stable. A field that has no value is `null`, never left out.
 
-### `repair --plan --json`
+### `repair pipeline --plan --json`
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -888,7 +888,7 @@ Field names are stable. A field that has no value is `null`, never left out.
 | `partitions` | object | Only for a stream with partitions: `known` (the count the manifest's lists give, or `null`), `parents`, `cursor_per_partition`, `asynchronous_job`, `windows_per_partition`, `requests_at_least` (or `null`) and `requests_bounded` (always `false`). |
 | `whole_range` | boolean | Only with `--client-side-range`: `true`. |
 
-### `repair --json`
+### `repair pipeline --json`
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -896,7 +896,7 @@ Field names are stable. A field that has no value is `null`, never left out.
 | `repair_status` | string | `open` or `complete`, after the run. |
 | `ran` | boolean | `false` when the repair was already complete and nothing ran. |
 | `run_id` | string or null | The run, or `null` when `ran` is `false`. |
-| `run_state` | string or null | `succeeded`, `failed`, `cancelled` or `unknown`, as `clyote run` reports it. |
+| `run_state` | string or null | `succeeded`, `failed`, `cancelled` or `unknown`, as `clyote run pipeline` reports it. |
 | `error_code` | string or null | The run's error code. |
 | `stopped_by` | string or null | `range_end`, `deadline`, `window_limit`, `yield`, `failure` or `cancelled`. A limit reached inside a window is a `failure`. |
 | `range` | object | `from` and `to`. |
@@ -905,21 +905,21 @@ Field names are stable. A field that has no value is `null`, never left out.
 | `done_through` | string | Every window ending at or before this instant is committed. |
 | `windows` | object | `committed_this_run`, `committed_total`, `total` and `remaining`. |
 | `rows` | object | This run's `written`, `skipped_existing`, `skipped_unchanged`, `outside_range`, `existing_without_key` and `removed` (the rows of a replaced period that the source no longer returned and the window's commit removed from the view; `0` unless `dedup` is `replace`). |
-| `checkpoint_outputs` | array | What this run committed window by window, as `clyote run --json` lists it: objects, or for a database table that a failed run wrote, the rows of each stream. |
+| `checkpoint_outputs` | array | What this run committed window by window, as `clyote run pipeline --json` lists it: objects, or for a database table that a failed run wrote, the rows of each stream. |
 | `run_record` | string or null | The URI of the run record. |
-| `publication_warnings` | array | As for `clyote run --json`. |
+| `publication_warnings` | array | As for `clyote run pipeline --json`. |
 | `warnings` | array | What the runs warned about, such as partitions a `replace` does not read again. Absent when there is nothing to say. |
 | `run_arguments` | object or null | The same arguments again, when windows remain; `null` when the repair is complete. |
 | `runs` | integer | With `--max-runs`, the runs this invocation made. |
 
-### `list repairs --json`
+### `list repairs pipeline --json`
 
 `{ "pipeline_id": …, "active_repair_id": … or null, "repairs": [ … ] }`. Each item of `repairs` has the fields
 of a repair entry in [the state contract](repair-state.md#a-repair-entry), except `key` and
 `live_cursor_at_creation`, plus `windows_total` (at the latest step) and `active` (whether its run holds the
 lease now). `stream` is the stream label.
 
-### `repair --abandon --json`
+### `repair pipeline --abandon --json`
 
 `{ "repair_id", "previous_status", "done_through", "windows_committed", "rows_written", "superseded_deleted", "orphan_parts_deleted", "cleanup_failed", "run_id" }`. `superseded_deleted` counts the recorded superseded objects deleted, `orphan_parts_deleted` the staged parts of unfinished windows, and `cleanup_failed` what could not be cleaned up. `run_id` is
 always `null`: an abandon is not a run.
@@ -930,10 +930,10 @@ always `null`: an abandon is not a run.
 
 | Tool | Command | Kind | Needs `--allow-effects` |
 | --- | --- | --- | --- |
-| `repair` with `plan` | `clyote repair … --plan --json` | Read-only; Network with `count: source` | No |
-| `repair` | `clyote repair … --json` | Write | Yes |
-| `list_repairs` | `clyote list repairs … --json` | Read-only | No |
-| `repair` with `abandon` | `clyote repair … --abandon ID --json` | Write | Yes |
+| `repair` with `plan` | `clyote repair pipeline … --plan --json` | Read-only; Network with `count: source` | No |
+| `repair` | `clyote repair pipeline … --json` | Write | Yes |
+| `list_repairs` | `clyote list repairs pipeline … --json` | Read-only | No |
+| `repair` with `abandon` | `clyote repair pipeline … --abandon ID --json` | Write | Yes |
 
 The command asks a person before every repair that writes or is ended, so `repair` without `plan` requires the MCP confirmation and uses one destructive call: `<pipeline id>:repair_replace:<stream>` for `dedup: replace`, `when_changed` or none, `<pipeline id>:repair:<stream>` for `skip_existing`, and `<pipeline id>:repair_abandon` with `abandon`. See [the MCP guard](../operations/mcp.md#the-guard).
 
@@ -956,7 +956,7 @@ The command asks a person before every repair that writes or is ended, so `repai
 | `CLY-REPAIR-BOUND-FROM-CONFIG` | A request template reads a configuration key that the cursor's start or end reads. | Send the window through `incremental.start_param` and `end_param`, or `stream_interval`. |
 | `CLY-REPAIR-STREAM-UNSUPPORTED` | The stream has a `files` block, switches between a full and an incremental branch, or belongs to a source that is not an API. | Not in this release. |
 | `CLY-REPAIR-WRITE-MODE-UNSUPPORTED` | The stream's write mode is not `append` or `append_deduped`. | Run the pipeline. |
-| `CLY-REPAIR-DEDUP-REQUIRED` | A repair of an `append` stream names no `--dedup` value where none can be defaulted. | Use `--dedup replace`, `skip_existing` or `when_changed`; `repair --plan` prints the value to use. |
+| `CLY-REPAIR-DEDUP-REQUIRED` | A repair of an `append` stream names no `--dedup` value where none can be defaulted. | Use `--dedup replace`, `skip_existing` or `when_changed`; `repair pipeline --plan` prints the value to use. |
 | `CLY-REPAIR-DEDUP-NOT-APPLICABLE` | Any `--dedup` value on an `append_deduped` stream, whose own rule decides which rows are written. | Leave `--dedup` out. |
 | `CLY-REPAIR-DESTINATION-UNSUPPORTED` | The destination cannot take part in a repair: this release repairs `gcs`, `local`, `s3`, `azure_blob`, `duckdb`, `postgres`, `mysql` and `mssql`, and, experimental, `snowflake` and `redshift`. The message names the destination type. | Run the pipeline; this destination is not repaired in this release. |
 | `CLY-REPAIR-CURSOR-COLUMN-TYPE` | `--dedup replace` on a table destination whose cursor column is not a date or a timestamp. | Use `--dedup skip_existing` or `--dedup when_changed` on a stream with a primary key, or declare the cursor column as a date or a timestamp. |
@@ -975,7 +975,7 @@ The command asks a person before every repair that writes or is ended, so `repai
 | `CLY-REPAIR-REPLACE-IGNORED` | `--dedup replace`: a partition or parent answered with an ignored error that is not a 404 or a 410. Nothing of the window was committed or deleted. | Run the repair again when the source answers, or use `--dedup skip_existing` or `when_changed`. If a partition or parent never answers, leave it out of the stream's list: `replace` then deletes its rows of the period. |
 | `CLY-REPAIR-REPLACE-READ` | `--dedup replace` on an object store: the objects that hold rows of a window's period could not be read. Nothing was committed or deleted. | Run the repair again once storage is readable. |
 | `CLY-REPAIR-CURSOR-MISSING` | A row of the window has no cursor value. | Fix the manifest's cursor field; nothing of the window was committed. |
-| `CLY-REPAIR-NOT-FOUND` | `abandon` names no repair of the pipeline. | Check the ID with `clyote list repairs`. |
+| `CLY-REPAIR-NOT-FOUND` | `abandon` names no repair of the pipeline. | Check the ID with `clyote list repairs pipeline`. |
 | `CLY-REPAIR-RUNNING` | `abandon` names a repair whose run holds the lease. | Cancel the run, or wait for it. |
 
 Run outcome codes (`pipeline_active`, `commit_outcome_unknown`, `lease_lost` and the others) keep their meaning.

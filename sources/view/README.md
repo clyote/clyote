@@ -1,6 +1,6 @@
 # view source
 
-Reads another pipeline's committed view. Only `clyote run` reads it.
+Reads another pipeline's committed view. Only `clyote run pipeline` reads it.
 
 Evidence: Tested.
 

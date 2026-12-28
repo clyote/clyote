@@ -7,7 +7,7 @@ you keep next to your source manifest.
 ## See what a source offers
 
 ```sh
-clyote list streams ./pipeline.yaml
+clyote list streams pipeline ./pipeline.yaml
 ```
 
 At a terminal the output is a table of the streams; with `--json`, or through a pipe, it lists every stream the manifest declares, including streams a dynamic

@@ -492,7 +492,7 @@ Appends and the snapshot summary:
   replacement at the origin), a snapshot without the digest, a manifest list that cannot be read, or a list whose
   files do not add up to the digest's count, sends the publication to the full listing, recorded as `overwrite`.
   A table's first snapshot is an append that lists every file. A publication that lists every file also writes a
-  `clyote_iceberg_full_listing` event with `table` and `reason`, which `clyote serve` forwards; see
+  `clyote_iceberg_full_listing` event with `table` and `reason`, which `clyote serve pipeline` forwards; see
   [run status and logs](../operations/run-status-and-logs.md).
 - A snapshot whose view gained no files still publishes: its new manifest is empty, and the earlier manifests stay.
 - Snapshot summary keys, beside the standard `operation`, `added-data-files`, `added-records`, `total-data-files`
@@ -613,7 +613,7 @@ See [Build features](../operations/build-features.md).
 
 Maintenance:
 
-- `clyote ops iceberg` (feature `iceberg-rest`, or `iceberg`) expires old snapshot references. It asks first, and needs
+- `clyote ops iceberg pipeline` (feature `iceberg-rest`, or `iceberg`) expires old snapshot references. It asks first, and needs
   `--yes` without a terminal; `--plan` says how many snapshots of each table would expire and commits nothing. It keeps the newest 20
   snapshots by sequence number (`--retain-snapshots`, at least 1) and every snapshot a ref names: `main`, other
   branches and tags. The count is the number of newest snapshots, so `main` counts among them when it is one of the

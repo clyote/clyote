@@ -15,7 +15,7 @@ Loads staged files into BigQuery tables with load jobs and one transaction scrip
 | Formats | none |
 | How a commit becomes visible | Transaction. One transaction script applies the table changes. Clyote saves the job intent first and publishes its own control state in a separate step after the job succeeds. |
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `refuse`; widening: `refuse`. See [schema drift](../schema-drift.md). |
-| `clyote repair` | No. `clyote repair` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
+| `clyote repair pipeline` | No. `clyote repair pipeline` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status`: yes. `reset state`: yes, through the control store. `ops clean`: no. `repartition`: no. |
 | Required settings | `project`, `dataset`, `location` |

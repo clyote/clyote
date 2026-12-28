@@ -1,6 +1,6 @@
 # Repartitioning committed objects
 
-`clyote ops repartition` rewrites one committed stream without requesting its records again from the source. It is an operator command, under `ops`. It reads the exact generations and digests in the commit pointer, writes new immutable files, then replaces the selected view through the existing lease and compare-and-swap protocol. Old objects remain retained. This operation does not advance the source cursor or reserve another metadata generation.
+`clyote ops repartition pipeline` rewrites one committed stream without requesting its records again from the source. It is an operator command, under `ops`. It reads the exact generations and digests in the commit pointer, writes new immutable files, then replaces the selected view through the existing lease and compare-and-swap protocol. Old objects remain retained. This operation does not advance the source cursor or reserve another metadata generation.
 
 Repartitioning supports the GCS destination with Avro or Parquet output, which always carries the `_clyote_*` control columns. A CSV, ORC or JSON Lines destination is refused with `repartition_target_unsupported`. Source and target must use the same format, append/overwrite mode, schema apart from the owned partition column, and destination namespace/prefix. The target configuration must specify `date_partitioning`. Empty views, format conversion, dynamic sources and ambiguous transformed/compacted history are not supported.
 
@@ -9,10 +9,10 @@ Repartitioning supports the GCS destination with Avro or Parquet output, which a
 Prepare a Pipeline document whose `output` block holds the desired `date_partitioning`, retaining the original `source` and `destination` blocks and the rest of the pipeline. The commands use offline configuration loading; they do not resolve source secrets or call the source API. They do read GCS control records, and apply writes GCS objects. Use the normal destination credentials for those storage operations.
 
 ```sh
-clyote ops repartition pipeline-with-date-policy.yaml.vehicles \
+clyote ops repartition pipeline pipeline-with-date-policy.yaml.vehicles \
   --plan --out repartition.json --json
 
-clyote ops repartition pipeline-with-date-policy.yaml \
+clyote ops repartition pipeline pipeline-with-date-policy.yaml \
   --from-plan repartition.json --yes --json
 ```
 

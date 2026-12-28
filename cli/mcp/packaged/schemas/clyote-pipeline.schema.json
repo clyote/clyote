@@ -218,7 +218,7 @@
           "pattern": "^(?!/)(?!.*/$)(?!.*//)(?!.*(^|/)\\.\\.?(/|$))[A-Za-z0-9._/-]{1,128}$"
         },
         "parallel": {
-          "description": "Optional: up to this many requests to the source at once and this many files written to the destination at once, one total, never above the manifest's declared maximum. Without it, the manifest's concurrency decides the reads and files are written one at a time. clyote run --parallel wins over it. It changes how fast a run goes, not what it writes.",
+          "description": "Optional: up to this many requests to the source at once and this many files written to the destination at once, one total, never above the manifest's declared maximum. Without it, the manifest's concurrency decides the reads and files are written one at a time. clyote run pipeline --parallel wins over it. It changes how fast a run goes, not what it writes.",
           "type": "integer",
           "minimum": 1,
           "maximum": 32
@@ -1010,7 +1010,7 @@
       }
     },
     "maintenance": {
-      "description": "Optional automatic maintenance of this pipeline's storage by clyote serve. Absent means off. Every interval_seconds the service deletes staged objects no committed view references once they are older than min_age_seconds, the run index objects no pointer reaches and, for layout flat_parts, published files outside the current list. A tick never starts while a run of the pipeline is active.",
+      "description": "Optional automatic maintenance of this pipeline's storage by clyote serve pipeline. Absent means off. Every interval_seconds the service deletes staged objects no committed view references once they are older than min_age_seconds, the run index objects no pointer reaches and, for layout flat_parts, published files outside the current list. A tick never starts while a run of the pipeline is active.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -1141,11 +1141,11 @@
       }
     },
     "enrich": {
-      "description": "Optional. The `enrich` stages of this Pipeline, a map from stage id to stage, each naming the stream it reads in input; `clyote run` runs them only with `--with-enrich`, and `clyote run --stage` runs one alone. The map is described by enrich.schema.json.",
+      "description": "Optional. The `enrich` stages of this Pipeline, a map from stage id to stage, each naming the stream it reads in input; `clyote run pipeline` runs them only with `--with-enrich`, and `clyote run pipeline --stage` runs one alone. The map is described by enrich.schema.json.",
       "$ref": "enrich.schema.json"
     },
     "transform": {
-      "description": "Optional. The `transform` stages of this Pipeline, a map from stage id to stage, each naming the streams it reads in inputs, and one SQL file (in sql, relative to this document) and one primary key (in primary_key) per output table. The map is described by transform-stage.schema.json; `clyote run` extracts and then runs them, and `clyote run --stage` runs one alone.",
+      "description": "Optional. The `transform` stages of this Pipeline, a map from stage id to stage, each naming the streams it reads in inputs, and one SQL file (in sql, relative to this document) and one primary key (in primary_key) per output table. The map is described by transform-stage.schema.json; `clyote run pipeline` extracts and then runs them, and `clyote run pipeline --stage` runs one alone.",
       "$ref": "transform-stage.schema.json"
     }
   },
