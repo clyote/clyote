@@ -19,6 +19,14 @@ pub(crate) struct ExportArgs {
     /// Export the tables a transform or enrich stage wrote, instead of the Pipeline's own streams.
     #[arg(long, value_name = "ID", hide = true)]
     pub(crate) stage: Option<String>,
+    /// The tables a part names: `raw`, `transformed` or `enriched`, or one table of it.
+    #[arg(
+        long,
+        value_name = "PART",
+        hide = true,
+        conflicts_with_all = ["stream", "stage"]
+    )]
+    pub(crate) tables: Option<String>,
     /// Write each committed part as a plain file, in its own format, under this directory,
     /// grouped in one folder per stream. Refuses to overwrite an existing file.
     #[arg(long, value_name = "DIR", conflicts_with = "jsonl")]
@@ -162,6 +170,9 @@ fn forward_to_ops(args: ExportArgs, of_source: Option<PathBuf>, globals: &Global
     }
     if let Some(stage) = args.stage {
         command.arg(format!("--stage={stage}"));
+    }
+    if let Some(tables) = args.tables {
+        command.arg(format!("--tables={tables}"));
     }
     if let Some(out) = args.out {
         command.arg("--out").arg(out);
