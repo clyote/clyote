@@ -418,7 +418,8 @@ fn collect(workspace: &Workspace, now_days: i64, delete: bool) -> LocalFilesGarb
         .collect_file_garbage(
             LocalFilesTarget {
                 pipeline_id: PIPELINE,
-                raw_path: PIPELINE,
+                // The folder the run claimed, as `ops clean --files` reads it from its record.
+                raw_path: "raw/source",
                 file_streams: &streams,
                 selected_keys: &selected,
                 data_root: None,
