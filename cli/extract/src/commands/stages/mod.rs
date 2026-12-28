@@ -598,7 +598,7 @@ impl Outcome<'_> {
             None if self.waiting => format!("{CLI} run pipeline {named} --plan"),
             None => match query {
                 Some(table) => super::run::query_command(path, table),
-                None => super::run::next_command(path, readable),
+                None => super::run::next_command(path, readable, super::run::queries()),
             },
         }
     }

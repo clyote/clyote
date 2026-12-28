@@ -27,7 +27,7 @@ use clyote_runtime::result::{self, Console, Process};
 use clyote_runtime::samples::{
     self as area, Key, PipelineFile, Place, Record, Refusal, Remembered, StreamCount,
 };
-use clyote_runtime::view;
+use clyote_runtime::{suggest, table_names, view};
 use serde_json::Value;
 
 use clyote_runtime::pipeline_arg::Part;
@@ -541,7 +541,10 @@ fn take(mut args: RunArgs, telemetry: &Telemetry, making: Making) -> u8 {
     let line = record.line();
     let said = record.to_json();
     let left_out = record.left_out.clone();
-    let table = noted.first().map(|stream| stream_label(&stream.key));
+    let table = noted.first().and_then(|first| {
+        let keys = noted.iter().map(|stream| stream.key.as_str());
+        table_names::raw(&first.key, keys, None)
+    });
     let until = record.read_at + TimeDelta::days(i64::from(place.keep_days));
     let incremental = noted.iter().any(|stream| stream.incremental);
     if let Err(refusal) = writing.finish(record) {
@@ -577,7 +580,7 @@ fn take(mut args: RunArgs, telemetry: &Telemetry, making: Making) -> u8 {
         )),
     }
     if let Some(table) = table {
-        let next = query_command(&named, &table);
+        let next = suggest::rows_of(&named, &table);
         if view::steps_on_stdout() {
             Process.out(&view::next_block(&next));
         } else {
@@ -609,22 +612,6 @@ fn show_rows(pipeline: &Path, folder: &Path, most: usize) -> Result<(), String> 
         Ok(status) if status.success() => Ok(()),
         Ok(_) => Err(unseen("they could not be read back.".to_owned())),
         Err(error) => Err(unseen(format!("{error}."))),
-    }
-}
-
-/// The command that asks the sample of `named` for the first rows of the stream `label`: the
-/// table has the name of the stream.
-fn query_command(named: &str, label: &str) -> String {
-    let table = label.rsplit('/').next().unwrap_or(label);
-    let plain = table.starts_with(|first: char| first.is_ascii_lowercase() || first == '_')
-        && table
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-    if plain {
-        format!("{CLI} query {named} --sample \"SELECT * FROM {table} LIMIT 10\"")
-    } else {
-        let table = table.replace('"', "\"\"").replace('\'', "'\\''");
-        format!("{CLI} query {named} --sample 'SELECT * FROM \"{table}\" LIMIT 10'")
     }
 }
 

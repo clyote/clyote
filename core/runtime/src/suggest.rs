@@ -70,6 +70,19 @@ pub fn query(asked: &str, select: &str) -> String {
     format!("{CLI} query {asked} {select}")
 }
 
+/// The command that reads a few rows of the table SQL calls `table`, of what the words `asked`
+/// name.
+#[must_use]
+pub fn rows_of(asked: &str, table: &str) -> String {
+    let sql = format!("SELECT * FROM {table} LIMIT 10");
+    let select = if sql.contains(['"', '$', '`', '\\', '!']) {
+        shell_word(&sql)
+    } else {
+        format!("\"{sql}\"")
+    };
+    query(asked, &select)
+}
+
 /// What `query` and `export` are asked about: a Pipeline, or the sample of a source. Every
 /// command that names one of them again is written here.
 #[derive(Clone, Copy, Debug)]
@@ -117,13 +130,7 @@ impl Asked<'_> {
     /// The command that reads a few rows of the table SQL calls `table`.
     #[must_use]
     pub fn rows_of(self, table: &str) -> String {
-        let sql = format!("SELECT * FROM {table} LIMIT 10");
-        let select = if sql.contains(['"', '$', '`', '\\', '!']) {
-            shell_word(&sql)
-        } else {
-            format!("\"{sql}\"")
-        };
-        query(&self.words(), &select)
+        rows_of(&self.words(), table)
     }
 
     /// The command that exports the tables `part` names: `transformed`, `raw.orders`.

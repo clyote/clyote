@@ -172,7 +172,9 @@ fn the_rows_of_a_sample_stay_in_its_area() {
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
     let printed = String::from_utf8_lossy(&output.stdout);
     assert!(
-        printed.contains("clyote query pipeline orders --sample \"SELECT * FROM orders LIMIT 10\""),
+        printed.contains(
+            "clyote query pipeline orders --sample \"SELECT * FROM raw.orders LIMIT 10\""
+        ),
         "{printed}"
     );
     assert!(

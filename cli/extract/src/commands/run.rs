@@ -47,7 +47,7 @@ mod ending;
 #[cfg(test)]
 use ending::from_here;
 use ending::{database_file, loaded_table, summary_lines, summary_steps, tables_folder};
-pub(super) use ending::{next_command, query_command, shown_place, status_argument};
+pub(super) use ending::{next_command, queries, query_command, shown_place, status_argument};
 
 #[derive(clap::Args)]
 pub(crate) struct RunArgs {
@@ -419,7 +419,7 @@ pub(super) fn extract_alone(args: &RunArgs, console: &mut dyn Console, host: &Ru
         .filter(|_| !args.sample)
         .and_then(|path| match (&tail.query, readable) {
             (Some(table), _) => Some(query_command(path, table)),
-            (None, readable) => readable.map(|readable| next_command(path, readable)),
+            (None, readable) => readable.map(|readable| next_command(path, readable, queries())),
         });
     tail.print(console, next);
     code
@@ -1107,7 +1107,7 @@ pub(super) fn extract(
                     return code;
                 }
                 if !args.json && outcome == "succeeded" {
-                    tail.query = loaded_table(&manifest);
+                    tail.query = loaded_table(&manifest, &loaded);
                 }
                 if view::for_people() && !args.json && outcome == "succeeded" {
                     tail.summary = Some(Summary {

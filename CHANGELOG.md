@@ -21,6 +21,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - `source` is the word for what `manifest` was in commands: `create source`, `list sources`, `show source`, `validate source`, `remove source`. `manifest` is still taken. The MCP tools `list_manifests`, `show_manifest` and `create_manifest` are `list_sources`, `show_source` and `create_source`; the former names are answered.
 - `create stage` names the default table after the stage, with `_` for `-`, not `<stream>_clean`. `validate` refuses two stages of one kind that write one table (`CLY-STAGE-TABLE-TAKEN`).
 - `clyote run pipeline NAME.raw` (or `.transformed`, `.enriched`) is refused with the step to run.
+- A run whose rows can be read ends with `Next: clyote query pipeline NAME`, which lists the tables, where it named `export`. The next commands that read one table name it as that list does: `raw.orders`.
 - A new pipeline or source cannot be named `source`, `pipeline`, `stage`, `project`, `destination` or `manifest`. One that is there keeps working.
 - The lines a person reads write the home folder as `~`, as `create pipeline` does. JSON, JSON logs, the commands to copy and refusals keep the whole path.
 - A run that publishes files reads each object it staged back once, before it makes it visible, and not again for the run record. A replayed run, and a recovery that has to rebuild the run record, still verify.
