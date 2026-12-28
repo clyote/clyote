@@ -10,7 +10,7 @@ pub(super) fn plan_or_yes(plan: bool) -> OsString {
 
 /// The words of `clyote ops <verb> --json`; the Pipeline of the call ends them.
 pub(super) fn ops_words(verb: &str) -> Vec<OsString> {
-    words(&[verb, "--json"])
+    words(&[verb, "pipeline", "--json"])
 }
 
 pub(super) fn ops_run(
@@ -69,7 +69,7 @@ pub(super) fn ops_iceberg(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["iceberg"]);
+    let mut argv = words(&["iceberg", "pipeline"]);
     arguments.flag("retain_snapshots", "--retain-snapshots", &mut argv);
     argv.push(plan_or_yes(
         arguments.value("plan") == Some(&Value::Bool(true)),
@@ -124,7 +124,7 @@ pub(super) fn ops_history_index(
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
     let enabled = |name| arguments.value(name) == Some(&Value::Bool(true));
-    let mut argv = words(&["history", "index", "--json"]);
+    let mut argv = words(&["history", "index", "pipeline", "--json"]);
     arguments.flag("timeout_seconds", "--timeout-seconds", &mut argv);
     arguments.flag("collect", "--collect", &mut argv);
     arguments.flag("remove", "--remove", &mut argv);
@@ -145,7 +145,7 @@ pub(super) fn repair(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["repair", "--json"]);
+    let mut argv = words(&["repair", "pipeline", "--json"]);
     for name in [
         "from",
         "to",

@@ -14,7 +14,7 @@ pub(super) fn validate(
     let (word, file) = if !project.as_os_str().is_empty() {
         ("project", Some(project))
     } else if !manifest.as_os_str().is_empty() {
-        ("manifest", Some(manifest))
+        ("source", Some(manifest))
     } else {
         ("pipeline", None)
     };
@@ -144,7 +144,13 @@ pub(super) fn list_streams(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    source_command(server, id, admitted, &["list", "streams"], Vec::new())
+    source_command(
+        server,
+        id,
+        admitted,
+        &["list", "streams", "pipeline"],
+        Vec::new(),
+    )
 }
 
 pub(super) fn sample(
@@ -154,7 +160,7 @@ pub(super) fn sample(
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
     if arguments.value("all") == Some(&Value::Bool(true)) {
-        let mut argv = words(&["sample", "--all"]);
+        let mut argv = words(&["sample", "pipeline", "--all-records"]);
         let state = admitted.path("state");
         if !state.as_os_str().is_empty() {
             argv.push(path_flag("--state", state));
@@ -180,14 +186,23 @@ pub(super) fn sample(
         )
         .into());
     }
-    let mut argv = words(&["sample", "--json"]);
+    let source = arguments.text("source");
+    let kind = if source.is_some() {
+        "source"
+    } else {
+        "pipeline"
+    };
+    // The tool keeps nothing: `run` with `sample` is the one that does.
+    let mut argv = words(&["sample", kind, "--json", "--no-keep"]);
     for name in ["pages", "show", "stream"] {
         arguments.flag(name, &format!("--{name}"), &mut argv);
     }
-    if arguments.text("source").is_some() {
-        for name in ["source", "source_value", "source_secret"] {
+    if let Some(source) = source {
+        for name in ["source_value", "source_secret"] {
             arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
         }
+        argv.push("--".into());
+        argv.push(source.into());
         return Ok(report(clyote(server, id, admitted, argv)?, Shape::Json));
     }
     let input = admitted.path("input");
@@ -454,7 +469,7 @@ pub(super) fn status(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["status", "--json"]);
+    let mut argv = words(&["status", "pipeline", "--json"]);
     name_part(&mut argv, arguments, admitted, &["stage"]);
     let environment = stage_environment(arguments, ChildEnvironment::Status { cloud: true });
     let captured = clyote_with(server, id, admitted, environment, argv)?;
@@ -467,7 +482,7 @@ pub(super) fn list_runs(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["list", "runs", "--json"]);
+    let mut argv = words(&["list", "runs", "pipeline", "--json"]);
     arguments.flag("limit", "--limit", &mut argv);
     name_pipeline(&mut argv, admitted);
     pointer_command(server, id, admitted, argv)
@@ -482,7 +497,7 @@ pub(super) fn show_run(
     let mut argv = words(&["show", "run", "--json"]);
     let pipeline = admitted.pipeline();
     if !pipeline.as_os_str().is_empty() {
-        argv.push(path_flag("--select", pipeline));
+        argv.push(path_flag("--pipeline", pipeline));
     }
     argv.push("--".into());
     let file = admitted.path("run");
@@ -502,7 +517,7 @@ pub(super) fn show_state(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["show", "state", "--json", "--redact-cursors"]);
+    let mut argv = words(&["show", "state", "pipeline", "--json", "--redact-cursors"]);
     name_pipeline(&mut argv, admitted);
     pointer_command(server, id, admitted, argv)
 }
@@ -550,7 +565,7 @@ pub(super) fn create_stage(
             .inside(directory, taxonomy, &pointer("enrich_taxonomy"))?;
     }
     let mut argv = words(&["create", "stage", "--json"]);
-    argv.push(path_flag("--select", path));
+    argv.push(path_flag("--pipeline", path));
     for name in STAGE_OPTIONS {
         // The stream a stage reads is `--stream` for both kinds of stage.
         let flag = match *name {

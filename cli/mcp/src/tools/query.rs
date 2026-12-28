@@ -39,13 +39,20 @@ pub(super) fn query(
 /// read by no shell and is never taken for a flag. With `source` there is no Pipeline: the one
 /// word is the SQL.
 fn command(arguments: &Arguments<'_>, pipeline: &OsStr, sql: &str) -> Vec<OsString> {
-    let mut argv = words(&["query", "--json"]);
+    let source = arguments.text("source");
+    let kind = if source.is_some() {
+        "source"
+    } else {
+        "pipeline"
+    };
+    let mut argv = words(&["query", kind, "--json"]);
     let rows = arguments.number("max_records").unwrap_or(DEFAULT_ROWS);
     argv.push(OsString::from(format!("--show={rows}")));
     arguments.flag("sample", "--sample", &mut argv);
-    arguments.flag("source", "--source", &mut argv);
     argv.push("--".into());
-    if !pipeline.is_empty() {
+    if let Some(source) = source {
+        argv.push(source.into());
+    } else if !pipeline.is_empty() {
         argv.push(pipeline.into());
     }
     argv.push(sql.into());
@@ -143,6 +150,7 @@ mod tests {
             ),
             words(&[
                 "query",
+                "pipeline",
                 "--json",
                 "--show=2",
                 "--",
@@ -160,11 +168,12 @@ mod tests {
             command(&arguments, OsStr::new(""), "SELECT 1"),
             words(&[
                 "query",
+                "source",
                 "--json",
                 "--show=50",
                 "--sample",
-                "--source=orders-api",
                 "--",
+                "orders-api",
                 "SELECT 1",
             ])
         );

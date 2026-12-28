@@ -22,33 +22,7 @@ pub(super) fn run(
     let pinned = (enrich && !plan)
         .then(|| approved_enrich(server, admitted.pipeline()))
         .transpose()?;
-    // `--quiet` keeps the progress events of the run out of the result; errors still come.
-    let mut argv = words(&["run", "--json", "--quiet"]);
-    for name in ["backfill", "parallel"] {
-        arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
-    }
-    // `step: enrich` names the stages that spend and is confirmed as `with_enrich` is, so the
-    // command is given both.
-    if enrich {
-        argv.push("--with-enrich".into());
-    }
-    if plan {
-        argv.push("--plan".into());
-    } else {
-        arguments.flag("max_runs", "--max-runs", &mut argv);
-        arguments.flag("idempotency_key", "--idempotency-key", &mut argv);
-        // The plan a spending call is answered with is that of the real run, so only a call
-        // that runs takes these.
-        arguments.flag("sample", "--sample", &mut argv);
-        arguments.flag("pages", "--pages", &mut argv);
-    }
-    if arguments.text("source").is_some() {
-        for name in ["source", "source_value", "source_secret", "stream"] {
-            arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
-        }
-    } else {
-        name_part(&mut argv, arguments, admitted, &["stage", "step"]);
-    }
+    let argv = run_words(arguments, admitted, enrich, plan);
     let mut command = command_for(server, &server.clyote, ChildEnvironment::Clyote);
     name_stage_tools(server, &mut command);
     if let Some(pin) = &pinned {
@@ -74,6 +48,54 @@ pub(super) fn run(
 /// `clyote enrich taxonomy propose`, which calls a paid model and so follows [`run`]: without the
 /// typed confirmation the call is the plan and no model is asked; with it, the operator must have
 /// approved the Pipeline's digest, and the command is pinned to those bytes.
+/// The words of the `clyote run` that answers a call. A source is admitted only with `sample`, and
+/// this says `--sample` for it in any case: without it `run source` would make a pipeline, which
+/// is the person's or `create_pipeline`'s to do.
+fn run_words(
+    arguments: &Arguments<'_>,
+    admitted: &Admitted,
+    enrich: bool,
+    plan: bool,
+) -> Vec<OsString> {
+    if let Some(source) = arguments.text("source") {
+        let mut argv = words(&["run", "source", "--json", "--quiet", "--sample"]);
+        for name in [
+            "parallel",
+            "pages",
+            "source_value",
+            "source_secret",
+            "stream",
+        ] {
+            arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
+        }
+        argv.push("--".into());
+        argv.push(source.into());
+        return argv;
+    }
+    // `--quiet` keeps the progress events of the run out of the result; errors still come.
+    let mut argv = words(&["run", "pipeline", "--json", "--quiet"]);
+    for name in ["backfill", "parallel"] {
+        arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
+    }
+    // `step: enrich` names the stages that spend and is confirmed as `with_enrich` is, so the
+    // command is given both.
+    if enrich {
+        argv.push("--with-enrich".into());
+    }
+    if plan {
+        argv.push("--plan".into());
+    } else {
+        arguments.flag("max_runs", "--max-runs", &mut argv);
+        arguments.flag("idempotency_key", "--idempotency-key", &mut argv);
+        // The plan a spending call is answered with is that of the real run, so only a call
+        // that runs takes these.
+        arguments.flag("sample", "--sample", &mut argv);
+        arguments.flag("pages", "--pages", &mut argv);
+    }
+    name_part(&mut argv, arguments, admitted, &["stage", "step"]);
+    argv
+}
+
 pub(super) fn taxonomy_propose(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -87,7 +109,7 @@ pub(super) fn taxonomy_propose(
     let pinned = (!plan)
         .then(|| approved_enrich(server, admitted.pipeline()))
         .transpose()?;
-    let mut argv = words(&["taxonomy", "propose", "--json"]);
+    let mut argv = words(&["taxonomy", "propose", "pipeline", "--json"]);
     for name in ["operation", "name", "version", "sample_size"] {
         arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
     }
@@ -133,7 +155,7 @@ pub(super) fn reset_state(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["reset", "state"]);
+    let mut argv = words(&["reset", "state", "pipeline"]);
     argv.push(
         if arguments.value("plan") == Some(&Value::Bool(true)) {
             "--plan"

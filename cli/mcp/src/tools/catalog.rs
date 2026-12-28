@@ -1065,7 +1065,7 @@ pub(crate) const TOOLS: &[Tool] = &[
         Class::Read,
         true,
         Some(Companion::Ops),
-        ["attachments", "inventory"],
+        ["attachments", "inventory", "pipeline"],
         [
             DESTINATION_PIPELINE,
             required("stream", Kind::Text, "Stream name."),
@@ -1093,7 +1093,7 @@ pub(crate) const TOOLS: &[Tool] = &[
         Class::Writes("writes_destination"),
         true,
         Some(Companion::Ops),
-        ["attachments", "sync"],
+        ["attachments", "sync", "pipeline"],
         [
             DESTINATION_PIPELINE,
             required("stream", Kind::Text, "Stream name."),
@@ -1178,7 +1178,7 @@ pub(crate) const TOOLS: &[Tool] = &[
         Class::Read,
         true,
         Some(Companion::Ops),
-        ["history", "audit"],
+        ["history", "audit", "pipeline"],
         [DESTINATION_PIPELINE, TIMEOUT],
         ["pipeline"],
         ["--json"]
@@ -1278,7 +1278,7 @@ pub(crate) const TOOLS: &[Tool] = &[
         },
         false,
         Some(Companion::Enrich),
-        ["taxonomy", "approve"],
+        ["taxonomy", "approve", "pipeline"],
         [
             COMPANION_PIPELINE,
             STAGE,
@@ -1301,7 +1301,7 @@ pub(crate) const TOOLS: &[Tool] = &[
         Class::Writes("writes_destination"),
         true,
         Some(Companion::Enrich),
-        ["taxonomy", "drift"],
+        ["taxonomy", "drift", "pipeline"],
         [
             COMPANION_PIPELINE,
             STAGE,

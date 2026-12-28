@@ -226,7 +226,7 @@ fn manifest_helper(
     }
     let manifest = admitted.path("manifest");
     if manifest.as_os_str().is_empty() {
-        argv.push(path_flag("--select", admitted.pipeline()));
+        argv.push(path_flag("--pipeline", admitted.pipeline()));
     } else {
         // A manifest named alone gets the values of this call and no other. The directory of the
         // project is the file itself, which holds no Pipeline whose secrets could be taken.
@@ -295,7 +295,7 @@ pub(super) fn infer_schema(
         arguments,
         id,
         admitted,
-        &["infer", "schema"],
+        &["infer", "schema", "source"],
         &[
             ("stream", "--stream"),
             ("max_pages", "--max-pages"),
@@ -315,7 +315,7 @@ pub(super) fn detect_pagination(
         arguments,
         id,
         admitted,
-        &["detect", "pagination"],
+        &["detect", "pagination", "source"],
         &[("stream", "--stream"), ("max_requests", "--max-requests")],
     )
 }
