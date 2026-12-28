@@ -32,12 +32,12 @@ fn help_text_matches_dash_dash_help_and_completions_stay_in_sync() {
         &["list"][..],
         &["check"][..],
         &["create"][..],
-        &["create", "manifest"][..],
+        &["create", "source"][..],
         &["reset"][..],
         &["reset", "state"][..],
         &["validate"][..],
         &["validate", "pipeline"][..],
-        &["validate", "manifest"][..],
+        &["validate", "source"][..],
         &["help"][..],
     ] {
         let mut help_args = vec!["help"];
@@ -167,7 +167,7 @@ fn help_json_subtree_filtering_and_unknown_help_path() {
         paths,
         vec![
             vec!["create", "pipeline"],
-            vec!["create", "manifest"],
+            vec!["create", "source"],
             vec!["create", "stage"]
         ]
     );
@@ -294,10 +294,10 @@ fn golden_help_json() {
     // No default: it follows the folder one is in.
     assert_eq!(dir["default"], Value::Null);
 
-    let import = find(&["create", "manifest"]);
+    let import = find(&["create", "source"]);
     assert_eq!(import["effect"], "writes_files");
 
-    let run = find(&["run"]);
+    let run = find(&["run", "pipeline"]);
     assert_eq!(run["effect"], "writes_destination");
     assert_eq!(
         run["takes_documents"],
@@ -323,10 +323,10 @@ fn golden_help_json() {
         );
     }
 
-    let state_reset = find(&["reset", "state"]);
+    let state_reset = find(&["reset", "state", "pipeline"]);
     assert_eq!(state_reset["effect"], "changes_state");
 
-    let show_state = find(&["show", "state"]);
+    let show_state = find(&["show", "state", "pipeline"]);
     assert!(
         show_state["conflicts"]
             .as_array()
@@ -337,14 +337,14 @@ fn golden_help_json() {
     // `validate` takes the kind as a word: its own position is out of the help.
     for (path, value_name) in [
         (&["validate", "pipeline"][..], "PIPELINE"),
-        (&["validate", "manifest"][..], "MANIFEST"),
+        (&["validate", "source"][..], "SOURCE"),
         (&["validate", "project"][..], "FILE"),
     ] {
         let word = find(path);
         assert_eq!(word["effect"], "none", "{path:?}");
         assert_eq!(word["arguments"][0]["value_name"], value_name, "{path:?}");
     }
-    // Of its own, `validate` takes one name: a pipeline's.
+    // Of its own, `validate` takes no name: a name has its kind in front of it.
     let validate = find(&["validate"]);
     let positions: Vec<&str> = validate["arguments"]
         .as_array()
@@ -353,7 +353,7 @@ fn golden_help_json() {
         .filter(|argument| !argument["positional"].is_null())
         .filter_map(|argument| argument["value_name"].as_str())
         .collect();
-    assert_eq!(positions, ["PIPELINE"]);
+    assert!(positions.is_empty(), "{positions:?}");
 }
 
 #[test]
@@ -361,9 +361,9 @@ fn missing_argument_unknown_argument_and_missing_verb_name_the_help_path() {
     // Missing required argument on nested and top-level commands.
     for (args, expected_path) in [
         (&["show", "destination"][..], "show destination"),
-        (&["show", "manifest"][..], "show manifest"),
-        (&["reset", "state"][..], "reset state"),
-        (&["create", "manifest"][..], "create manifest"),
+        (&["show", "manifest"][..], "show source"),
+        (&["reset", "state"][..], "reset state pipeline"),
+        (&["create", "manifest"][..], "create source"),
         (&["explain"][..], "explain"),
     ] {
         let out = clyote(args);
@@ -417,12 +417,13 @@ fn missing_argument_unknown_argument_and_missing_verb_name_the_help_path() {
 
     // Missing verb on every group prints its verbs with one line each, exits 64, and names help.
     for (group, verbs) in [
-        ("create", &["pipeline", "manifest", "stage"][..]),
+        ("create", &["pipeline", "source", "stage"][..]),
         (
             "list",
             &[
                 "pipelines",
-                "manifests",
+                "sources",
+                "samples",
                 "destinations",
                 "streams",
                 "runs",
@@ -431,7 +432,7 @@ fn missing_argument_unknown_argument_and_missing_verb_name_the_help_path() {
         ),
         (
             "show",
-            &["pipeline", "manifest", "destination", "state", "run"][..],
+            &["pipeline", "source", "destination", "state", "run"][..],
         ),
         ("detect", &["pagination"][..]),
         ("infer", &["schema"][..]),
