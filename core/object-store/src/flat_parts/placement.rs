@@ -110,6 +110,22 @@ pub fn published_folders<C: CommitControlPort + ?Sized>(
         .collect()
 }
 
+/// Where the table of `stream` lies below the destination's bucket or directory, by its record:
+/// `[<prefix>/]data/<folder>/<table>/`. `None` when no publication placed it.
+pub fn published_table<C: CommitControlPort + ?Sized>(
+    control: &mut C,
+    pipeline_id: &str,
+    stream: &FlatStream,
+    prefix: &str,
+    raw_path: &str,
+    timeout: Duration,
+) -> Option<String> {
+    match read_state(control, pipeline_id, stream, timeout) {
+        Ok((state, Some(_))) => Some(state.folder(prefix, raw_path, &stream.dir)),
+        _ => None,
+    }
+}
+
 /// The folder of its own that the record of one of `streams` names.
 pub fn published_home<C: CommitControlPort + ?Sized>(
     control: &mut C,

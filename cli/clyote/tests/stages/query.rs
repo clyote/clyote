@@ -89,6 +89,40 @@ fn a_query_answers_from_every_committed_row_and_writes_nothing() {
     );
     assert_eq!(first["truncated"], true, "{first}");
 
+    // The parts of the Pipeline are the schemas of the SQL.
+    assert_eq!(
+        answer(
+            &bundle,
+            "SELECT count(*) AS n FROM raw.items JOIN transformed.species USING (id)"
+        )["records"],
+        json!([{"n": 2}])
+    );
+    let (code, stderr) = refused(&bundle, "SELECT * FROM transform.species");
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.contains("SELECT * FROM transformed.species LIMIT 10"),
+        "{stderr}"
+    );
+
+    // With no SELECT the tables are listed, each with its folder.
+    let (code, stdout, stderr) = bundle.typed(&["query", PIPELINE]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    let list: Value = serde_json::from_str(stdout.trim()).expect("one document");
+    let tables = list["tables"].as_array().expect("tables");
+    let names: Vec<&str> = tables.iter().filter_map(|t| t["name"].as_str()).collect();
+    assert_eq!(
+        names,
+        ["raw.items", "transformed.species", "enriched.species_notes"],
+        "{list}"
+    );
+    assert_eq!(tables[0]["rows"], 2, "{list}");
+    assert_eq!(tables[1]["rows"], 2, "{list}");
+    assert!(tables[2]["rows"].is_null(), "{list}");
+    for table in &tables[..2] {
+        let folder = table["folder"].as_str().expect("a folder");
+        assert!(Path::new(folder).is_dir(), "{list}");
+    }
+
     let (code, stderr) = refused(&bundle, "SELECT * FROM species_notes");
     assert_eq!(code, Some(2), "{stderr}");
     assert!(

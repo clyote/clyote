@@ -18,6 +18,7 @@ use clyote_object_store::flat_parts::{
     Area, EmptyPart, FlatPartsOutcome, FlatPartsTarget, FlatStream, NAME_TAKEN,
     PublishedObjectPort, StreamPublication, declares_empty_part, declares_flat_parts,
     flat_parts_pending, place_in_data_folder, publish_flat_parts, published_prefix,
+    published_table,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -339,6 +340,45 @@ pub(crate) fn table_address(loaded: &ValidatedConfiguration, folder: &str, dir: 
         return base.join(table).display().to_string();
     }
     format!("{}{table}", uri_root(loaded))
+}
+
+/// Where a person finds the table of the stream `key`, which the run `pipeline_id` of `loaded`
+/// committed; `None` when no data folder holds it.
+pub fn published_address<C: CommitControlPort + ?Sized>(
+    control: &mut C,
+    loaded: &ValidatedConfiguration,
+    pipeline_id: &str,
+    key: &str,
+    timeout: Duration,
+) -> Option<String> {
+    let dir = loaded.raw_names().remove(key).unwrap_or_else(|| {
+        let (namespace, name): (Option<String>, String) =
+            serde_json::from_str(key).unwrap_or_default();
+        clyote_core::raw_names::default_raw_name(namespace.as_deref(), &name)
+    });
+    let stream = FlatStream {
+        key: key.to_owned(),
+        dir,
+        empty_part: None,
+        home: None,
+    };
+    let prefix = loaded
+        .plan
+        .destination()
+        .map_or("", |destination| destination.prefix.as_str());
+    let table = published_table(
+        control,
+        pipeline_id,
+        &stream,
+        prefix,
+        &loaded.raw_path(),
+        timeout,
+    )?;
+    #[cfg(feature = "localfs")]
+    if let Some(base) = local_base(loaded) {
+        return Some(base.join(table).display().to_string());
+    }
+    Some(format!("{}{table}", uri_root(loaded)))
 }
 
 /// The address of the owner marker of the folder `folder`: the object `marker` of the delivery
