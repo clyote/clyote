@@ -652,15 +652,19 @@ fn the_first_run_reads_only_its_own_pointer_before_it_takes_the_lease() {
         scenario.prefix()
     );
     // Its pointer, the records of the output contract version of its own data, its location
-    // record and the record of its published tables; and the marker of the data folder of its
-    // source, which says whose it is. Nothing of another pipeline, and nothing is there yet.
+    // record, the records of its published tables and of the folder they are in; and the markers
+    // of the data folder of its source, which say whose it is. Nothing of another pipeline, and
+    // nothing is there yet.
     let markers = format!("{}/_clyote/control/owners/", scenario.prefix());
+    let beside_tables = format!("{}/_clyote/owners/", scenario.prefix());
     let own = |object: &str| {
         object.starts_with(&markers)
+            || object.starts_with(&beside_tables)
             || object.strip_prefix(&control).is_some_and(|rest| {
                 rest.ends_with("/commit-pointer.json")
                     || rest.contains("/output-contract/v")
                     || rest.contains("/flat-parts/")
+                    || rest.ends_with("/flat-parts-folder.json")
             })
     };
     assert!(

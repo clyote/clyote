@@ -63,7 +63,8 @@ impl Workspace {
     }
 
     fn files(&self) -> PathBuf {
-        self.store().join(format!("data/raw/memos/_files/{STREAM}"))
+        self.store()
+            .join(format!("data/{PIPELINE}/_files/{STREAM}"))
     }
 }
 

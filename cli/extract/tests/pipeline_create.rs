@@ -1898,6 +1898,8 @@ impl AtTheKey {
                 "--destination-value",
                 "format=jsonl",
             ])
+            // A job is asked nothing: these tests are a person at a terminal.
+            .env_remove("CI")
             .stdin(Stdio::from(terminal.slave.try_clone().unwrap()))
             .stdout(Stdio::null())
             .stderr(Stdio::piped())

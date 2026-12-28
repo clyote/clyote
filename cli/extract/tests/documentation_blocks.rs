@@ -53,7 +53,8 @@ fn around(destination: &Value) -> Value {
         "kind": "pipeline",
         "id": "destination-example",
         "source": {"manifest": "shop", "network": {"allow_hosts": ["stub.example.com"]}},
-        "streams": [{"name": "orders"}],
+        "streams": [{"name": "orders", "sync_mode": "full_refresh"}],
+        "output": {"write_mode": "append"},
         "destination": destination,
     })
 }

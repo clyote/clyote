@@ -615,7 +615,11 @@ fn create_outside_a_project_writes_in_ones_own_folder_and_run_works_from_there()
     done(at_home(&world, &url, &create));
     assert!(world.here().join("pipelines/here/pipeline.yaml").is_file());
     let text = said(&done(at_home(&world, &url, &["list", "pipelines"])));
-    assert!(text.contains("here") && !text.contains("orders"), "{text}");
+    // The first column names the Pipeline; `orders` is also the stream of this one.
+    assert!(
+        text.contains("here") && !text.lines().any(|line| line.starts_with("orders")),
+        "{text}"
+    );
 }
 
 #[test]

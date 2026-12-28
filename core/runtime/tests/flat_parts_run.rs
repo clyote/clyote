@@ -984,7 +984,8 @@ fn a_checkpoint_publication_cut_after_one_copy_is_finished_with_one_name_per_row
         &loaded,
         "next",
         30,
-        vec![(200, json!({"items": []}))],
+        // One for each window up to the clock of this run.
+        vec![(200, json!({"items": []})); 3],
     )
     .unwrap();
     publish(&bucket, &loaded, &next);

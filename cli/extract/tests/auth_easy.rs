@@ -949,7 +949,7 @@ fn a_secret_of_the_env_file_is_read_for_a_remote_destination_and_said() {
     });
     // `sample` reads the source alone: the destination is not reached.
     let before = api.requests();
-    let text = failed(&project.run(&["sample", "orders"], &[]));
+    let text = succeeded(&project.run(&["sample", "orders"], &[]));
     assert!(text.contains(&format!("From .env: {VARIABLE} (")), "{text}");
     no_key_in(&text);
     assert!(api.requests() > before, "{text}");
@@ -958,7 +958,7 @@ fn a_secret_of_the_env_file_is_read_for_a_remote_destination_and_said() {
         (&["sample", "orders", "--quiet"][..], &[][..]),
         (&["sample", "orders"][..], &[(VARIABLE, KEY)][..]),
     ] {
-        let text = failed(&project.run(arguments, environment));
+        let text = succeeded(&project.run(arguments, environment));
         assert!(!text.contains("From .env"), "{arguments:?}: {text}");
     }
 }
