@@ -213,6 +213,12 @@ fn sql_is_one_word() {
         .to_vec();
     let said = rewrite(&line, "clyote", &tree(), CLYOTE, &|_| false).unwrap_err();
     assert!(said.contains("name the pipeline"), "{said}");
+    // With no SQL the tables are listed, and a path with a space is still a path.
+    let line: Vec<OsString> = ["clyote", "query", "pipeline", "My Data/pipeline.yaml"]
+        .map(OsString::from)
+        .to_vec();
+    let found = rewrite(&line, "clyote", &tree(), CLYOTE, &|_| false).unwrap();
+    assert_eq!(found.args, line);
 }
 
 #[test]
