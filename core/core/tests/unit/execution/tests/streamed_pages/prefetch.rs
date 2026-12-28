@@ -959,13 +959,14 @@ fn an_api_budget_wait_is_slept_after_the_write_never_before_it() {
 
 #[test]
 fn a_page_is_not_asked_ahead_on_memory_that_is_not_free() {
-    // The page written holds its read-ahead of 4 MiB: that much more and half the budget free do
-    // not fit in 12 MiB.
-    let small = paged_plan(offsets(), PAGE as usize, 12 << 20, |_| {});
+    // The read-ahead of 4 MiB and half the budget free do not fit in 8 MiB next to the page
+    // being written.
+    let small = paged_plan(offsets(), PAGE as usize, 8 << 20, |_| {});
     let run = plain(&small, 12, true, UNEXPECTED);
     assert_eq!(run.requests_at_write, [1, 2, 3]);
     assert_eq!(run.result.unwrap().report.memory.rejections, 0);
-    let enough = paged_plan(offsets(), PAGE as usize, 32 << 20, |_| {});
+    // They fit in 12 MiB: a response may be 8 MiB, and only the read-ahead of it is taken.
+    let enough = paged_plan(offsets(), PAGE as usize, 12 << 20, |_| {});
     let run = plain(&enough, 12, true, EXPECTED);
     assert_eq!(run.requests_at_write[..2], [2, 3]);
 }
