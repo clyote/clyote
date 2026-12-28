@@ -7,6 +7,17 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Changed
+
+- The lines a person reads write the home folder as `~`, as `create pipeline` does. JSON, JSON logs, the commands to copy and refusals keep the whole path.
+- A stage says where it wrote: `Stage orders-transform (transform): succeeded, 468 row(s) written to data/transformed/shop/.` Its `run --json` result lists `table_folders`. A destination without data folders says what it said before.
+- `create manifest NAME --from` takes what `--source` takes: a manifest of the project first, then a published one (`ID`, `ID@VERSION` or `official:ID`); it asked for `official:ID`. So does `from` of MCP's `create_manifest`. A copy of a manifest of the project needs a name of its own.
+
+### Fixed
+
+- The documentation and the Pipeline schema say where the tables of `extract` and of the stages lie, with and without `raw_path` or `path`.
+- A sample finished a moment before is no longer refused as replaced while another process of the same command still holds its lock.
+
 ## [0.1.4] - 2026-12-28
 
 Coming from 0.1.3? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-013-to-014) first.
