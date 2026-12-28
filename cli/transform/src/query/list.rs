@@ -3,6 +3,7 @@
 //! the folder it lies in. Nothing is run over the rows, and nothing is written.
 
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::path::Path;
 use std::sync::PoisonError;
 
@@ -73,15 +74,17 @@ pub(super) fn list(
                 held(table, loaded, &loaded.pipeline_id, key, asked, &mut opened)
             }
             Place::Stage { tool, id } => {
-                let at = (tool.key(), id.as_str());
-                if !stages.contains_key(&at) {
-                    let stage = load::load_stage(Some(path), *tool, Some(id), register)
-                        .map_err(Failure::Load)?;
-                    stages.insert(at, stage);
-                }
+                // Each stage is loaded once, for its first table.
+                let stage = match stages.entry((tool.key(), id.as_str())) {
+                    Entry::Occupied(loaded) => loaded.into_mut(),
+                    Entry::Vacant(slot) => slot.insert(
+                        load::load_stage(Some(path), *tool, Some(id), register)
+                            .map_err(Failure::Load)?,
+                    ),
+                };
                 let pipeline_id = format!("{id}--{}", table.name);
                 let key = clyote_core::commit::stream_key(None, &table.name);
-                held(table, &stages[&at], &pipeline_id, &key, asked, &mut opened)
+                held(table, stage, &pipeline_id, &key, asked, &mut opened)
             }
         };
         let held = match held {
@@ -251,7 +254,7 @@ fn grouped(count: u64) -> String {
     let digits = count.to_string();
     let mut grouped = String::new();
     for (at, digit) in digits.chars().enumerate() {
-        if at > 0 && (digits.len() - at) % 3 == 0 {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
             grouped.push(',');
         }
         grouped.push(digit);
