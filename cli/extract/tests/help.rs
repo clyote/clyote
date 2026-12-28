@@ -465,7 +465,7 @@ fn missing_argument_unknown_argument_and_missing_verb_name_the_help_path() {
         ),
         (
             &["check", "--no-such-flag", "--json"][..],
-            serde_json::json!(["check"]),
+            serde_json::json!(["check", "pipeline"]),
         ),
         (&["--json", "show"][..], serde_json::json!(["show"])),
         (&["--json", "no-such-command"][..], serde_json::json!([])),
