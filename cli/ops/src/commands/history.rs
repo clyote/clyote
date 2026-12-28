@@ -31,12 +31,25 @@ pub(crate) struct HistoryArgs {
 #[derive(clap::Subcommand)]
 enum HistoryCommand {
     /// Verify the pointer and complete archive chain, without changing stored state.
-    Audit(HistoryAuditArgs),
+    Audit(AuditVerb),
     /// Build the run index of the archive chain in one walk and swap the pointer to it; with
     /// --remove, write the pointer back without the index (both refused while a run holds the
     /// lease); with --collect, delete the objects under the pipeline's run-index/ prefix that the
     /// pointer's index does not reach and that are older than a safety age. --plan writes nothing.
-    Index(HistoryIndexArgs),
+    Index(IndexVerb),
+}
+
+clyote_runtime::of_a_pipeline! {
+    /// Verify the pointer and complete archive chain, without changing stored state.
+    AuditVerb, AuditKind, HistoryAuditArgs
+}
+
+clyote_runtime::of_a_pipeline! {
+    /// Build the run index of the archive chain in one walk and swap the pointer to it; with
+    /// --remove, write the pointer back without the index (both refused while a run holds the
+    /// lease); with --collect, delete the objects under the pipeline's run-index/ prefix that the
+    /// pointer's index does not reach and that are older than a safety age. --plan writes nothing.
+    IndexVerb, IndexKind, HistoryIndexArgs
 }
 
 #[derive(clap::Args)]
@@ -149,8 +162,8 @@ fn finish_missing(json: bool, message: &str) -> ExitCode {
 
 pub(crate) fn history(args: HistoryArgs) -> ExitCode {
     match args.command {
-        HistoryCommand::Audit(args) => audit(args),
-        HistoryCommand::Index(args) => index(args),
+        HistoryCommand::Audit(verb) => audit(verb.into_args()),
+        HistoryCommand::Index(verb) => index(verb.into_args()),
     }
 }
 

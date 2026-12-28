@@ -31,7 +31,8 @@
     {
       "path": [
         "attachments",
-        "inventory"
+        "inventory",
+        "pipeline"
       ],
       "about": "Inspect attachment metadata in one pinned committed stream; does not copy files",
       "takes_documents": [
@@ -164,7 +165,8 @@
     {
       "path": [
         "attachments",
-        "sync"
+        "sync",
+        "pipeline"
       ],
       "about": "Copy observed attachments from a pinned committed stream",
       "takes_documents": [
@@ -350,7 +352,8 @@
     },
     {
       "path": [
-        "flat-parts"
+        "flat-parts",
+        "pipeline"
       ],
       "about": "Finish the flat parts publication of a `layout: flat_parts` pipeline; --prune deletes stray names",
       "takes_documents": [
@@ -436,7 +439,8 @@
     },
     {
       "path": [
-        "clean"
+        "clean",
+        "pipeline"
       ],
       "about": "Remove staged objects, raw files or cache entries nothing references",
       "takes_documents": [
@@ -573,7 +577,8 @@
     {
       "path": [
         "history",
-        "audit"
+        "audit",
+        "pipeline"
       ],
       "about": "Verify the pointer and complete archive chain, without changing stored state",
       "takes_documents": [
@@ -628,7 +633,8 @@
     {
       "path": [
         "history",
-        "index"
+        "index",
+        "pipeline"
       ],
       "about": "Build the run index of the archive chain in one walk and swap the pointer to it; with --remove, write the pointer back without the index (both refused while a run holds the lease); with --collect, delete the objects under the pipeline's run-index/ prefix that the pointer's index does not reach and that are older than a safety age. --plan writes nothing",
       "takes_documents": [
@@ -757,7 +763,8 @@
     },
     {
       "path": [
-        "iceberg"
+        "iceberg",
+        "pipeline"
       ],
       "about": "Expire old snapshot references of the Iceberg tables a destination publishes",
       "takes_documents": [
@@ -826,7 +833,8 @@
     },
     {
       "path": [
-        "repartition"
+        "repartition",
+        "pipeline"
       ],
       "about": "Rewrite a committed object stream from a saved plan, without reading the source",
       "takes_documents": [

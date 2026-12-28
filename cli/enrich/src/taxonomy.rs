@@ -45,13 +45,13 @@ pub enum TaxonomyCommand {
     /// The draft `v<N>.draft.yaml` is written to the destination's store, create-only: a second
     /// propose for the same version changes nothing and pays nothing. Exit codes: 0 done, 2 refused
     /// before any call (invalid documents, no text to sample), 3 the model or the store failed.
-    Propose(Box<ProposeArgs>),
+    Propose(ProposeVerb),
     /// Check an edited draft, stamp it approved and write the approved taxonomy file. With
     /// `on_version_change: reclassify` also write the backfill pipeline stub of a stage that reads
     /// a view or files source, else name the `--backfill` run. Exit codes: 0 done, 2 refused (the
     /// draft is invalid, or the file in the repository is as new or newer), 3 a file could not be
     /// written.
-    Approve(Box<ApproveArgs>),
+    Approve(ApproveVerb),
     /// Check whether the active taxonomy still covers the items: sum the stats of the committed runs
     /// over the window and, with at least `min_items` items and an `other` share above the
     /// threshold, write the draft `v<N+1>.draft.yaml` (create-only, never active), seeded with the
@@ -59,7 +59,35 @@ pub enum TaxonomyCommand {
     /// when the destination has `events`. A repeat changes nothing. Exit codes: 0 checked, 2 refused
     /// (invalid documents, no approved taxonomy yet), 3 the store failed or the event could not be
     /// sent after the draft was written.
-    Drift(Box<DriftArgs>),
+    Drift(DriftVerb),
+}
+
+clyote_runtime::of_a_pipeline! {
+    /// Draft a taxonomy from a deterministic sample of the texts a smart classification reads.
+    /// The draft `v<N>.draft.yaml` is written to the destination's store, create-only: a second
+    /// propose for the same version changes nothing and pays nothing. Exit codes: 0 done, 2 refused
+    /// before any call (invalid documents, no text to sample), 3 the model or the store failed.
+    pub ProposeVerb, ProposeKind, Box<ProposeArgs>
+}
+
+clyote_runtime::of_a_pipeline! {
+    /// Check an edited draft, stamp it approved and write the approved taxonomy file. With
+    /// `on_version_change: reclassify` also write the backfill pipeline stub of a stage that reads
+    /// a view or files source, else name the `--backfill` run. Exit codes: 0 done, 2 refused (the
+    /// draft is invalid, or the file in the repository is as new or newer), 3 a file could not be
+    /// written.
+    pub ApproveVerb, ApproveKind, Box<ApproveArgs>
+}
+
+clyote_runtime::of_a_pipeline! {
+    /// Check whether the active taxonomy still covers the items: sum the stats of the committed runs
+    /// over the window and, with at least `min_items` items and an `other` share above the
+    /// threshold, write the draft `v<N+1>.draft.yaml` (create-only, never active), seeded with the
+    /// current labels and the model's suggestions, and announce it with a `taxonomy.proposed` event
+    /// when the destination has `events`. A repeat changes nothing. Exit codes: 0 checked, 2 refused
+    /// (invalid documents, no approved taxonomy yet), 3 the store failed or the event could not be
+    /// sent after the draft was written.
+    pub DriftVerb, DriftKind, Box<DriftArgs>
 }
 
 /// The documents of a pipeline, as every `clyote enrich` command names them.
@@ -91,9 +119,18 @@ impl TaxonomyCommand {
     /// The documents the command reads, and whether it prints JSON.
     pub fn documents(&mut self) -> (&mut Documents, bool) {
         match self {
-            Self::Propose(args) => (&mut args.documents, args.json),
-            Self::Approve(args) => (&mut args.documents, args.json),
-            Self::Drift(args) => (&mut args.documents, args.json),
+            Self::Propose(verb) => {
+                let args = verb.args_mut();
+                (&mut args.documents, args.json)
+            }
+            Self::Approve(verb) => {
+                let args = verb.args_mut();
+                (&mut args.documents, args.json)
+            }
+            Self::Drift(verb) => {
+                let args = verb.args_mut();
+                (&mut args.documents, args.json)
+            }
         }
     }
 
@@ -111,9 +148,9 @@ impl TaxonomyCommand {
 pub fn taxonomy(command: &TaxonomyCommand) -> ExitCode {
     let console = &mut Process;
     ExitCode::from(match command {
-        TaxonomyCommand::Propose(args) => propose::execute(args, console),
-        TaxonomyCommand::Approve(args) => approve::execute(args, console),
-        TaxonomyCommand::Drift(args) => drift::execute(args, console),
+        TaxonomyCommand::Propose(verb) => propose::execute(verb.args(), console),
+        TaxonomyCommand::Approve(verb) => approve::execute(verb.args(), console),
+        TaxonomyCommand::Drift(verb) => drift::execute(verb.args(), console),
     })
 }
 

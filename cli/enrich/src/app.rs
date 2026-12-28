@@ -20,6 +20,7 @@ use crate::validate::{ValidateArgs, validate};
 use clap::{CommandFactory, Parser, Subcommand};
 use clyote_core::product;
 use clyote_runtime::cli as bootstrap;
+use clyote_runtime::grammar;
 use clyote_runtime::panic_hook;
 use clyote_runtime::pipeline_arg::{PipelineName, Takes};
 use clyote_runtime::telemetry::{CommandTelemetry, observed};
@@ -45,6 +46,22 @@ struct Cli {
     quiet: bool,
     #[command(subcommand)]
     command: Command,
+}
+
+/// What `eval` takes after the word `pipeline`.
+#[derive(clap::Args)]
+struct EvalOf {
+    #[command(flatten)]
+    name: PipelineName,
+    #[command(flatten)]
+    args: Box<EvalArgs>,
+}
+
+clyote_runtime::of_a_pipeline! {
+    /// Run one operation of a stage over a small labelled set for two or more models, and print each
+    /// model's agreement with the labels and what it cost. This calls the models and counts against the
+    /// token limits; it writes no output table.
+    EvalVerb, EvalKind, EvalOf
 }
 
 #[derive(Subcommand)]
@@ -98,12 +115,7 @@ enum Command {
     /// Run one operation of a stage over a small labelled set for two or more models, and print each
     /// model's agreement with the labels and what it cost. This calls the models and counts against the
     /// token limits; it writes no output table.
-    Eval {
-        #[command(flatten)]
-        name: PipelineName,
-        #[command(flatten)]
-        args: Box<EvalArgs>,
-    },
+    Eval(EvalVerb),
     // The child that `clyote ops clean --cache` starts; it is not typed by a person.
     #[command(
         hide = true,
@@ -150,7 +162,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
     use clyote_runtime::help::{CommandAnnotation as Ann, Effect, Reach};
     &[
         Ann {
-            path: &["eval"],
+            path: &["eval", "pipeline"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::Spends,
             effect_flags: &[],
@@ -166,7 +178,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             unavailable_feature: None,
         },
         Ann {
-            path: &["taxonomy", "propose"],
+            path: &["taxonomy", "propose", "pipeline"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::Spends,
             effect_flags: &[],
@@ -174,7 +186,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             unavailable_feature: None,
         },
         Ann {
-            path: &["taxonomy", "approve"],
+            path: &["taxonomy", "approve", "pipeline"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::WritesFiles,
             effect_flags: &[],
@@ -182,7 +194,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             unavailable_feature: None,
         },
         Ann {
-            path: &["taxonomy", "drift"],
+            path: &["taxonomy", "drift", "pipeline"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::Spends,
             effect_flags: &[],
@@ -222,21 +234,21 @@ const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
         },
     ),
     (&["describe"], observed("clyote.enrich.describe")),
-    (&["eval"], CommandTelemetry::Own),
+    (&["eval", "pipeline"], CommandTelemetry::Own),
     (
         &["ledger", "release"],
         observed("clyote.enrich.ledger.release"),
     ),
     (
-        &["taxonomy", "propose"],
+        &["taxonomy", "propose", "pipeline"],
         observed("clyote.enrich.taxonomy.propose"),
     ),
     (
-        &["taxonomy", "approve"],
+        &["taxonomy", "approve", "pipeline"],
         observed("clyote.enrich.taxonomy.approve"),
     ),
     (
-        &["taxonomy", "drift"],
+        &["taxonomy", "drift", "pipeline"],
         observed("clyote.enrich.taxonomy.drift"),
     ),
     (&["completions"], CommandTelemetry::Skipped),
@@ -254,6 +266,20 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     {
         return code;
     }
+    // A command written without the kind of its name is read as it was.
+    let args = match grammar::rewrite(
+        &args,
+        product::command::ENRICH,
+        &Cli::command(),
+        grammar::ENRICH,
+        &grammar::is_local_pipeline,
+    ) {
+        Ok(rewritten) => {
+            grammar::keep(&rewritten, product::command::ENRICH);
+            rewritten.args
+        }
+        Err(message) => return grammar::refuse(&message, &args),
+    };
     let cli = match bootstrap::parse_cli::<Cli>(&args) {
         Ok(cli) => cli,
         Err(code) => return code,
@@ -269,7 +295,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     let telemetry = bootstrap::command_telemetry(Cli::command(), COMMAND_TELEMETRY, &args);
     // Said before the exporters of the guard above end.
     let _dotenv = clyote_runtime::dotenv_note::SaidAtEnd;
-    bootstrap::run_observed(telemetry, || dispatch(cli))
+    grammar::said_in_full(bootstrap::run_observed(telemetry, || dispatch(cli)))
 }
 
 /// The command, inside the span of the wrapper in [`run`] when `COMMAND_TELEMETRY` observes it.
@@ -303,7 +329,8 @@ fn dispatch(cli: Cli) -> ExitCode {
                 Err(code) => code,
             }
         }
-        Command::Eval { name, mut args } => {
+        Command::Eval(verb) => {
+            let EvalOf { name, mut args } = verb.into_args();
             let quiet = args.json || cli.quiet;
             let taken = Takes::Stage(&mut args.stage);
             match name.apply_to(&mut args.pipeline, taken, "enrich eval", quiet) {

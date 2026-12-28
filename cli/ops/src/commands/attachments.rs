@@ -19,9 +19,19 @@ pub(crate) struct AttachmentsArgs {
 #[derive(clap::Subcommand)]
 enum AttachmentsCommand {
     /// Inspect attachment metadata in one pinned committed stream; does not copy files.
-    Inventory(InventoryArgs),
+    Inventory(InventoryVerb),
     /// Copy observed attachments from a pinned committed stream.
-    Sync(SyncArgs),
+    Sync(SyncVerb),
+}
+
+clyote_runtime::of_a_pipeline! {
+    /// Inspect attachment metadata in one pinned committed stream; does not copy files.
+    InventoryVerb, InventoryKind, InventoryArgs
+}
+
+clyote_runtime::of_a_pipeline! {
+    /// Copy observed attachments from a pinned committed stream.
+    SyncVerb, SyncKind, SyncArgs
 }
 
 #[derive(clap::Args)]
@@ -136,14 +146,16 @@ impl InventoryArgs {
 
 pub(crate) fn attachments(args: AttachmentsArgs, json: bool) -> ExitCode {
     let result = match args.command {
-        AttachmentsCommand::Inventory(mut args) => {
+        AttachmentsCommand::Inventory(verb) => {
+            let mut args = verb.into_args();
             match args.locate("ops attachments inventory", json) {
                 Ok(()) => inventory(args),
                 Err(code) => Ok(code),
             }
         }
         #[cfg(all(feature = "gcs", feature = "http", unix))]
-        AttachmentsCommand::Sync(mut args) => {
+        AttachmentsCommand::Sync(verb) => {
+            let mut args = verb.into_args();
             match args.inventory.locate("ops attachments sync", json) {
                 Ok(()) => sync(args),
                 Err(code) => Ok(code),
