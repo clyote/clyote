@@ -270,7 +270,8 @@ pub(crate) fn no_such_database(id: &str) -> Option<String> {
                 .filter(|known| !matches!(*known, "files" | "sheets"))
                 .collect();
             return Some(format!(
-                "Clyote does not read {id}. Databases it reads: {}.",
+                "{} does not read {id}. Databases it reads: {}.",
+                clyote_core::product::DISPLAY_NAME,
                 read.join(", ")
             ));
         }

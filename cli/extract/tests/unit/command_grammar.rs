@@ -380,12 +380,12 @@ const NOT_ASKING: &[&str] = &["enrich", "ops"];
 /// Commands that change something and lack `--plan` or `--yes`: which, and why.
 const WITHOUT: &[(&str, &[&str], &str)] = &[
     (
-        "ops attachments sync",
+        "ops attachments sync pipeline",
         &["--plan", "--yes"],
         "copies the attachments of one pinned generation, as `run` copies rows: it deletes nothing",
     ),
     (
-        "ops flat-parts",
+        "ops flat-parts pipeline",
         &["--plan"],
         "what it would copy, delete or merge is known only by doing it; --prune and --compact ask",
     ),

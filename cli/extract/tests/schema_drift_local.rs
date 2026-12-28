@@ -767,7 +767,7 @@ fn a_cursor_change_is_not_drift_and_the_run_continues_and_names_the_change() {
     );
     let action = warned[0]["action"].as_str().unwrap();
     assert!(
-        action.contains("clyote repair <pipeline.yaml>.<stream> --plan"),
+        action.contains("clyote repair pipeline <pipeline.yaml>.<stream> --plan"),
         "{action}"
     );
     assert!(action.contains("clyote reset state"), "{action}");

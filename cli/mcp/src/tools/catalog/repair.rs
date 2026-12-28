@@ -104,7 +104,7 @@ pub(super) const LIST_REPAIRS: Tool = command_tool!(
     Class::Read,
     true,
     None,
-    ["list", "repairs"],
+    ["list", "repairs", "pipeline"],
     [DESTINATION_PIPELINE],
     ["pipeline"],
     ["--json"]

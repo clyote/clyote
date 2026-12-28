@@ -253,7 +253,7 @@ pub(super) fn check(
     if !unasked.is_empty() {
         extra.push("--no-models".into());
     }
-    let mut reply = source_command(server, id, admitted, &["check"], extra)?;
+    let mut reply = source_command(server, id, admitted, &["check", "pipeline"], extra)?;
     say_unasked(&mut reply.body, &unasked);
     Ok(reply)
 }

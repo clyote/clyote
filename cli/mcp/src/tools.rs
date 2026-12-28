@@ -1842,7 +1842,7 @@ mod tests {
                 let words: Vec<&str> = call.lines().collect();
                 for line in refused_by_the_tree(golden, &words) {
                     // Hidden from help, and still taken: see `UNLISTED`.
-                    if line != "`create manifest` has no --from-registry" {
+                    if line != "`create source` has no --from-registry" {
                         wrong.insert(format!("{}: {line}", tool.name));
                     }
                 }
