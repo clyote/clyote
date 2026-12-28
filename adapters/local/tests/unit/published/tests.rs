@@ -43,7 +43,8 @@ impl Folder {
         walk(&self.0.join("data"), "", "", usize::MAX, &mut found).unwrap();
         let mut files = found
             .into_iter()
-            .filter(|file| !file.path.ends_with(OWNER_FILE))
+            // The owners of the folders and the `.gitignore` of `data/` are no table's files.
+            .filter(|file| !file.path.ends_with(OWNER_FILE) && file.path != ".gitignore")
             .map(|file| {
                 let text = fs::read_to_string(self.0.join("data").join(&file.path)).unwrap();
                 (by_number(&file.path), text)

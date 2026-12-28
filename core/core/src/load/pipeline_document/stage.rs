@@ -416,13 +416,14 @@ pub(super) fn check_table_folders(
         Some((outer, inner))
     });
     if let Some((outer, inner)) = inside {
+        const CODE: &str = "CLY-DESTINATION-PATH-INVALID";
         crate::errln!(
-            "CLY-DESTINATION-PATH-INVALID: the table folder {}/ lies inside the table folder {}/.",
+            "{CODE}: the table folder {}/ lies inside the table folder {}/.",
             inner.folder,
             outer.folder
         );
         errors.push(diagnostic(
-            "CLY-DESTINATION-PATH-INVALID",
+            CODE,
             "destination",
             "/path",
             "The folder of one table lies inside the folder of another: change a path or a raw_name.",

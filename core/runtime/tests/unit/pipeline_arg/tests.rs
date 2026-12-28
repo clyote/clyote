@@ -131,9 +131,15 @@ fn a_file_is_used_as_written() {
     let scratch = Scratch::new("files");
     scratch.write("project/orders");
     let places = scratch.places();
+    // The project here is above the folder the test runs in: its file is named through it.
     assert_eq!(
         select(&places, Some("orders")),
-        Selection::Named(Path::new("./orders").to_path_buf())
+        Selection::Named(places.project.join("orders"))
+    );
+    // A file of the current folder is this one.
+    assert_eq!(
+        select(&places, Some("Cargo.toml")),
+        Selection::Named(Path::new("./Cargo.toml").to_path_buf())
     );
     for file in [
         "pipeline.yaml",
@@ -324,7 +330,8 @@ fn a_project_holds_pipelines_or_a_manifest() {
     let file = |folder: &str, path: &str| {
         let path = root.join(folder).join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, "made up\n").unwrap();
+        let version = clyote_core::product::document::API_VERSION;
+        std::fs::write(path, format!("api_version: {version}\n")).unwrap();
     };
     file("other", "manifests/readme.txt");
     file("other", "src/main.rs");
@@ -340,6 +347,11 @@ fn a_project_holds_pipelines_or_a_manifest() {
         file(folder, held);
         assert!(is_project(&root.join(folder)), "{held}");
     }
+    // The `manifests/` folder of another program says nothing.
+    let other = root.join("theirs/manifests/app");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("manifest.yaml"), "api_version: apps/v1\n").unwrap();
+    assert!(!is_project(&root.join("theirs")), "another program's");
     std::fs::remove_dir_all(&root).unwrap();
 }
 
