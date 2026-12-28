@@ -7,9 +7,11 @@ use super::{Area, PublishedObjectPort, published_prefix};
 use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, parse_pointer_object, pointer_path,
 };
+use clyote_core::execution::DATA_DIRECTORY;
 use clyote_core::execution::ObjectPort;
 use clyote_core::raw_names::{
-    MarkerOp, RawFolderClaim, STAGE_TABLES, owner_marker_path, split_step, step_folder,
+    ENRICHED_STEP, MarkerOp, RawFolderClaim, STAGE_TABLES, STREAMS_STEP, TRANSFORMED_STEP,
+    owner_marker_path, split_step, step_folder,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -135,13 +137,27 @@ impl<D: PublishedObjectPort + ?Sized> MarkerPort for Published<'_, D> {
 }
 
 /// The name of the marker beside the tables for the table `dir` of the folder `folder`. It is
-/// named after the folder the table has in the bucket, however that was chosen, and it is
-/// lower case, so that two folders which are one on macOS and Windows meet in one marker.
+/// named after the folder the table has in the bucket, however that was chosen.
 #[must_use]
 pub fn delivery_marker(prefix: &str, folder: &str, dir: &str) -> String {
-    let table = published_prefix("", Area::Data, folder, dir).to_ascii_lowercase();
+    let table = published_prefix("", Area::Data, folder, dir);
+    marker_name(prefix, table.trim_end_matches('/'))
+}
+
+/// The marker of the folder `table`, an address below `prefix`. With no prefix, the folders
+/// before `data/<step>/` are read as one, so that a `path` which spells out a prefix and a
+/// Pipeline with that prefix meet in one marker, and neither reads outside its own prefix. The
+/// name below the root is lower case, so that two folders which are one on macOS and Windows
+/// meet in one marker.
+fn marker_name(prefix: &str, table: &str) -> String {
+    let spelled = [STREAMS_STEP, TRANSFORMED_STEP, ENRICHED_STEP]
+        .iter()
+        .filter_map(|step| table.find(&format!("/{DATA_DIRECTORY}/{step}/")))
+        .min()
+        .filter(|_| prefix.trim_matches('/').is_empty());
+    let (prefix, below) = spelled.map_or((prefix, table), |at| (&table[..at], &table[at + 1..]));
     let root = clyote_core::commit::hidden_area::hidden_root(prefix);
-    format!("{root}/owners/{}.json", table.trim_end_matches('/'))
+    format!("{root}/owners/{}.json", below.to_ascii_lowercase())
 }
 
 /// Who claims.
@@ -306,12 +322,11 @@ fn free_above<C: CommitControlPort + ?Sized>(
         .split('/')
         .filter(|segment| !segment.is_empty())
         .collect::<Vec<_>>();
-    let root = clyote_core::commit::hidden_area::hidden_root(claimant.prefix);
     let above = (1..=segments.len())
         .map(|length| segments[..length].join("/"))
         .collect::<Vec<_>>();
     for table in &above {
-        let name = format!("{root}/owners/{}.json", table.to_ascii_lowercase());
+        let name = marker_name(claimant.prefix, table);
         // These lie outside the folders an identity limited to its own may read: what cannot
         // be read refuses nobody.
         if let Ok(Some(marker)) = markers.marker(&name, MarkerOp::Read, timeout) {
@@ -319,25 +334,6 @@ fn free_above<C: CommitControlPort + ?Sized>(
         }
     }
     Ok(())
-}
-
-/// The names a marker of the same table has when its folder was chosen the other way: a `path`
-/// that spells out a prefix has its marker at the root of the bucket, and a prefix keeps its own
-/// below it.
-fn other_roots(prefix: &str, folder: &str, dir: &str) -> Vec<String> {
-    let table = published_prefix(prefix, Area::Data, folder, dir).to_ascii_lowercase();
-    let table = table.trim_end_matches('/');
-    let hidden = clyote_core::commit::hidden_area::hidden_root("");
-    if !prefix.trim_matches('/').is_empty() {
-        return vec![format!("{hidden}/owners/{table}.json")];
-    }
-    table
-        .match_indices("/data/")
-        .map(|(at, _)| {
-            let root = clyote_core::commit::hidden_area::hidden_root(&table[..at]);
-            format!("{root}/owners/{}.json", &table[at + 1..])
-        })
-        .collect()
 }
 
 /// Claim the folder `folder` for every `(stream key, table)` of `names`. Nothing is written
@@ -422,22 +418,6 @@ pub fn claim_folder<C: CommitControlPort + ?Sized>(
             {
                 for owner in owner_of(&below)?.as_array().into_iter().flatten() {
                     around(control, claimant, owner, &table, "a table below it", gone)?;
-                }
-            }
-        }
-        if found.is_none() {
-            for elsewhere in other_roots(claimant.prefix, folder, dir) {
-                // Read only, and passed over where the identity may not read there.
-                let Ok(Some(marker)) = markers.marker(&elsewhere, MarkerOp::Read, timeout) else {
-                    continue;
-                };
-                let owner = owner_of(&marker)?;
-                if text(&owner, "pipeline_id") != claimant.pipeline_id {
-                    return Err(RawFolderClaim::Owned {
-                        folder: table,
-                        owner_pipeline: text(&owner, "pipeline_id").to_owned(),
-                        owner_stream: text(&owner, "stream").to_owned(),
-                    });
                 }
             }
         }

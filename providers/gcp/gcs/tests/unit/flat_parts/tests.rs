@@ -2721,6 +2721,15 @@ fn a_marker_is_named_after_the_folder_however_it_was_chosen() {
     let mut markers = Markers::default();
     claim_in(&mut markers, "a", false, "raw/stripe", &["charges"]).unwrap();
     claim_in(&mut markers, "b", false, "/data/raw/stripe", &["charges"]).unwrap_err();
+    // A `path` that spells out a prefix meets the Pipeline that has that prefix.
+    assert_eq!(
+        claim::delivery_marker("Warehouse", "raw/stripe", "charges"),
+        claim::delivery_marker("", "/Warehouse/data/raw/stripe", "charges")
+    );
+    assert_eq!(
+        claim::delivery_marker("", "/Warehouse/data/raw/stripe", "Charges"),
+        "Warehouse/_clyote/owners/data/raw/stripe/charges.json"
+    );
 }
 
 #[test]
