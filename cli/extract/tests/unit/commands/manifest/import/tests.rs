@@ -11,13 +11,13 @@ fn a_written_manifest_ends_by_naming_the_next_command_for_where_it_went() {
         home.contains("create pipeline orders --source orders`"),
         "{home}"
     );
-    assert!(home.contains("detect pagination orders`"), "{home}");
+    assert!(home.contains("detect pagination source orders`"), "{home}");
     assert!(!home.contains("copy it to"), "{home}");
 
     let bundle = next_step(Path::new("shop/manifests/orders/manifest.yaml"), "orders");
     assert!(bundle.contains("--source orders --dir shop`"), "{bundle}");
     assert!(
-        bundle.contains("detect pagination orders --dir shop`"),
+        bundle.contains("detect pagination source orders --dir shop`"),
         "{bundle}"
     );
 

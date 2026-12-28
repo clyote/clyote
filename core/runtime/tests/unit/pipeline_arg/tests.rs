@@ -226,12 +226,12 @@ fn a_pipeline_that_never_ran_has_one_sentence() {
     assert_eq!(
         never_ran("orders", None, None),
         "nothing is committed yet for pipeline orders: no run has written to its destination. \
-         Run `clyote run orders` first."
+         Run `clyote run pipeline orders` first."
     );
     assert_eq!(
         never_ran("orders", Some("gs://bucket/_clyote/"), None),
         "nothing is committed yet for pipeline orders: no run has written to \
-         gs://bucket/_clyote/. Run `clyote run orders` first, or check the destination in the \
+         gs://bucket/_clyote/. Run `clyote run pipeline orders` first, or check the destination in the \
          Pipeline."
     );
     assert_eq!(shell_word("a b"), "'a b'");
@@ -254,9 +254,7 @@ fn a_name_not_found_says_which_folders_were_searched() {
 
 #[test]
 fn a_name_that_is_a_source_is_answered_with_the_commands_for_the_source() {
-    let steps = "Try it:\n  clyote run --source pokeapi --sample\nOr load it:\n  \
-                 clyote create pipeline pokeapi --source pokeapi --destination local\n  \
-                 clyote run pokeapi";
+    let steps = "Try it:\n  clyote sample source pokeapi\nOr load it:\n  clyote run source pokeapi";
     assert_eq!(
         unknown_message("pokeapi", &[], Some(Known::Source)),
         format!("no pipeline named `pokeapi`.\n`pokeapi` is a source.\n{steps}")

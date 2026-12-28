@@ -1177,6 +1177,7 @@ fn serve_of_the_settings_counts_only_where_the_words_say_nothing() {
     args.given = crate::given_to_serve(&words(&[
         "clyote",
         "serve",
+        "pipeline",
         "orders",
         "--port=8080",
         "--max-active-runs",
@@ -1187,7 +1188,7 @@ fn serve_of_the_settings_counts_only_where_the_words_say_nothing() {
         (args.bind.as_deref(), args.port, args.max_active_runs),
         (Some("127.0.0.1"), 8080, 1)
     );
-    let given = crate::given_to_serve(&words(&["clyote", "serve", "orders"]));
+    let given = crate::given_to_serve(&words(&["clyote", "serve", "pipeline", "orders"]));
     assert!(!given.port && !given.max_active_runs);
 }
 
@@ -2820,7 +2821,7 @@ fn a_cadence_serve_does_not_keep_is_said_with_who_would_keep_it() {
     let scheduled = serde_json::json!({"schedule": "* * * * *"});
     let note = unkept_cadence(&scheduled, false).unwrap();
     assert!(
-        note.contains("`schedule` is not kept here") && note.contains("serve --serve-project"),
+        note.contains("`schedule` is not kept here") && note.contains("serve project FILE"),
         "{note}"
     );
     let zoned = serde_json::json!({
@@ -2835,7 +2836,7 @@ fn a_cadence_serve_does_not_keep_is_said_with_who_would_keep_it() {
     let note = unkept_cadence(&scheduled, true).unwrap();
     assert!(
         note.contains("`interval_seconds` repeats runs only within")
-            && note.contains("serve --serve-project"),
+            && note.contains("serve project FILE"),
         "{note}"
     );
     assert_eq!(unkept_cadence(&serde_json::json!({}), false), None);

@@ -6028,13 +6028,13 @@ fn a_run_ends_with_its_rows_time_destination_and_next_command() {
             (&rows, &BTreeMap::new()),
             Duration::from_millis(3240),
             ("local", "/data"),
-            Some("clyote status orders".to_owned()),
+            Some("clyote status pipeline orders".to_owned()),
         ),
         [
             "  items: 200 rows",
             "  users: 1 row",
             "Finished in 3.2 s. Destination: local /data.",
-            "Next: clyote status orders",
+            "Next: clyote status pipeline orders",
         ]
     );
     assert_eq!(
@@ -6129,11 +6129,11 @@ fn the_next_command_after_a_run_shows_the_rows_where_export_can_read_them() {
     };
     assert_eq!(
         next_command(path, summary("local", 3).readable()),
-        "clyote export orders.yaml --max-records 10"
+        "clyote export pipeline orders.yaml --max-records 10"
     );
     assert_eq!(
         next_command(path, summary("postgres", 3).readable()),
-        "clyote status orders.yaml"
+        "clyote status pipeline orders.yaml"
     );
 }
 

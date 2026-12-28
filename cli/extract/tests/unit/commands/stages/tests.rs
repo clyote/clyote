@@ -187,10 +187,10 @@ fn a_run_with_stages_ends_once_after_the_last_stage_line_with_what_comes_next() 
         lines,
         [
             "Stage species (transform): succeeded, tables written with 2 row(s) in all.",
-            "Not run: enrich stage notes calls a model, which costs money. See the calls and the cost with `clyote run orders.notes --plan`, then run with --with-enrich.",
+            "Not run: enrich stage notes calls a model, which costs money. See the calls and the cost with `clyote run pipeline orders.notes --plan`, then run with --with-enrich.",
             "  items: 2 rows",
             "Finished in 60.0 s. Destination: local /data.",
-            "Next: clyote run orders --plan",
+            "Next: clyote run pipeline orders --plan",
             "Warning: the response said there is more.",
         ]
     );
@@ -199,9 +199,9 @@ fn a_run_with_stages_ends_once_after_the_last_stage_line_with_what_comes_next() 
     assert_eq!(code, EXIT_SUCCESS);
     // A build with no local directory destination cannot export it, so it names `status`.
     let next = if cfg!(feature = "localfs") {
-        "Next: clyote export orders --max-records 10"
+        "Next: clyote export pipeline orders --max-records 10"
     } else {
-        "Next: clyote status orders"
+        "Next: clyote status pipeline orders"
     };
     assert_eq!(lines[3], next, "{lines:?}");
 
@@ -210,7 +210,7 @@ fn a_run_with_stages_ends_once_after_the_last_stage_line_with_what_comes_next() 
     assert_eq!(code, EXIT_RUN_FAILED);
     assert_eq!(
         lines[lines.len() - 2],
-        "Next: clyote run orders.species",
+        "Next: clyote run pipeline orders.species",
         "{lines:?}"
     );
 
@@ -297,7 +297,7 @@ fn a_stage_that_reads_a_waiting_stage_waits_with_it() {
         [
             "Stage notes (enrich): waiting for a taxonomy: kind. Nothing was read or written.".to_owned(),
             format!(
-                "Stage notes needs approved labels for kind: {CLI} enrich taxonomy propose orders.notes --operation kind (it ends with the approve command)."
+                "Stage notes needs approved labels for kind: {CLI} enrich taxonomy propose pipeline orders.notes --operation kind (it ends with the approve command)."
             ),
             "Stage summary (transform): not run: it reads stage notes, which waits for a taxonomy and has written nothing yet.".to_owned(),
             "Stage report (transform): not run: it reads stage summary, which waits for a taxonomy and has written nothing yet.".to_owned(),

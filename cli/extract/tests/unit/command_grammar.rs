@@ -102,11 +102,17 @@ const SHARED: &[&str] = &[
 
 /// Where one of them is written another way: `--stream NAME=PATH` declares a stream of a new
 /// manifest.
-const WRITTEN_APART: &[(&str, &str)] = &[("create manifest", "--stream")];
+const WRITTEN_APART: &[(&str, &str)] = &[("create source", "--stream")];
 
 /// Commands whose second word is spelled like a verb and is in the grammar's table: one run,
 /// taking the server out of a client, and one sample.
-const THINGS: &[&str] = &["show run", "mcp remove", "remove sample"];
+const THINGS: &[&str] = &[
+    "show run",
+    "mcp remove",
+    "remove sample",
+    "remove sample pipeline",
+    "remove sample source",
+];
 
 /// The commands whose position is not the pipeline, so only `--pipeline` or `-s` names it.
 const NAMES_ANOTHER: &[&str] = &[
@@ -310,7 +316,7 @@ fn the_pipeline_is_named_by_position_and_one_way() {
                 assert!(
                     matches!(
                         argument["value_name"].as_str(),
-                        Some("PIPELINE" | "MANIFEST" | "STAGE" | "DESTINATION")
+                        Some("PIPELINE" | "SOURCE" | "STAGE" | "DESTINATION")
                     ),
                     "`{path}`: {argument}"
                 );
@@ -364,9 +370,12 @@ fn plan_is_the_only_option_that_writes_nothing() {
 /// The effects of a command that changes what is stored.
 const CHANGES: &[&str] = &["writes_destination", "changes_state", "deletes"];
 
-/// `run` and `serve` are what writes; `create` asks its own questions and overwrites nothing
-/// without `--force`; `enrich` and `ops` alone only start the commands below them.
-const NOT_ASKING: &[&str] = &["run", "serve", "enrich", "ops"];
+/// `run` and `serve` are what writes, whatever is named after them; `create` asks its own questions
+/// and overwrites nothing without `--force`.
+const WRITES_BY_NAME: &[&str] = &["run", "serve"];
+
+/// `enrich` and `ops` alone only start the commands below them.
+const NOT_ASKING: &[&str] = &["enrich", "ops"];
 
 /// Commands that change something and lack `--plan` or `--yes`: which, and why.
 const WITHOUT: &[(&str, &[&str], &str)] = &[
@@ -391,7 +400,11 @@ fn a_command_that_changes_something_has_a_plan_and_asks() {
             .effects
             .iter()
             .any(|effect| CHANGES.contains(&effect.as_str()));
-        if !changes || NOT_ASKING.contains(&path.as_str()) || entry.words[0] == "create" {
+        if !changes
+            || NOT_ASKING.contains(&path.as_str())
+            || WRITES_BY_NAME.contains(&entry.words[0].as_str())
+            || entry.words[0] == "create"
+        {
             continue;
         }
         let missing: Vec<&str> = ["--plan", "--yes"]

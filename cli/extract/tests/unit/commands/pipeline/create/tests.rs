@@ -494,7 +494,7 @@ fn a_terminal_is_asked_for_the_name_the_source_and_the_destination() {
         text.contains("pipelines/support/pipeline.yaml  connects tickets to local"),
         "{text}"
     );
-    assert!(text.contains(" sample support\n"), "{text}");
+    assert!(text.contains(" sample pipeline support\n"), "{text}");
     assert!(text.contains("\nNext in "), "{text}");
     assert!(!text.contains("after a look"), "{text}");
     // What else was written is said on one line.
@@ -516,7 +516,7 @@ fn a_terminal_is_asked_for_the_name_the_source_and_the_destination() {
         before.ends_with("  TICKETS_API_KEY  (source api_key)\n"),
         "{text}"
     );
-    assert!(next.ends_with(" run support\n"), "{text}");
+    assert!(next.ends_with(" run pipeline support\n"), "{text}");
     let command = done.equivalent.expect("the equivalent command is printed");
     assert!(
         command.starts_with("clyote create pipeline support --source tickets"),

@@ -75,16 +75,3 @@ fn every_command_of_a_hint_parses() {
         assert!(Cli::try_parse_from(words(command)).is_ok(), "{command}");
     }
 }
-
-#[test]
-fn print_the_tree_for_the_golden() {
-    let tree = clyote_runtime::help::build_tree(
-        &<crate::Cli as clap::CommandFactory>::command(),
-        crate::COMMAND_ANNOTATIONS,
-    )
-    .unwrap_or_else(|errors| panic!("{}", errors.join("\n")));
-    panic!(
-        "GOLDEN-extract>>>{}<<<GOLDEN-extract",
-        serde_json::to_string(&tree).expect("a tree serializes")
-    );
-}

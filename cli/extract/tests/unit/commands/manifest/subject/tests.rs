@@ -214,7 +214,7 @@ fn the_more_pages_hint_names_the_manifest_by_position_and_finds_the_same_file() 
     }
     .message("orders");
     assert!(
-        warning.ends_with("Run `clyote detect pagination orders --stream refunds`."),
+        warning.ends_with("Run `clyote detect pagination source orders --stream refunds`."),
         "{warning}"
     );
     // With a second reader the manifest alone would not take this Pipeline's secret.
@@ -224,5 +224,5 @@ fn the_more_pages_hint_names_the_manifest_by_position_and_finds_the_same_file() 
     let mut args = detected(&words);
     args.name_pipeline("detect pagination", false).unwrap();
     assert_eq!(open(&args, false).unwrap().pipeline_file, Some(pipeline));
-    assert_eq!(detect_words(None), "MANIFEST");
+    assert_eq!(detect_words(None), "SOURCE");
 }
