@@ -18,10 +18,18 @@
 //! * Nothing is waited for: no token is fetched, no API budget is slept for, and the memory and
 //!   the response bytes are taken only if they are free now.
 //!
-//! So a write that fails leaves at most one request whose answer nobody reads. The thread is
-//! joined on every exit.
+//! The rate-limit headers of the answer reach the API budget when they arrive, so a `429` pauses
+//! the other members of a `budget_group` at once; everything else is judged when the page loop
+//! takes the answer. The body is read ahead up to the plan's body prefetch, and a longer one
+//! stays on its connection, from which its reader takes the rest.
+//!
+//! So a write that fails leaves at most one request whose answer nobody reads. The end of a
+//! window waits at most [`SETTLE_WAIT`] for that answer and then leaves the thread to end by
+//! itself: the thread owns all it uses, and the response bytes and the memory it holds stay
+//! counted until it ends.
 
 use super::super as execution;
+use super::super::budget::{ApiBudget, BudgetState};
 use super::Runner;
 use super::read_window::{PageEnd, Window};
 use crate::expression::Context;
@@ -29,7 +37,7 @@ use execution::auth::{AuthReceipt, CachedAuthorization, RequestAuth};
 use execution::concurrency::{ResponseReservation, try_shared_response_capacity};
 use execution::pagination::{PageResponse, PageState, Pagination};
 use execution::{
-    CancellationPort, Clock, ExecutionError, HttpPort, HttpRequest, HttpResponse,
+    CancellationPort, Clock, ExecutionError, ExecutionPlan, HttpPort, HttpRequest, HttpResponse,
     HttpStreamResponse, MemoryPermit, Mode, RecordSink, Result, StatusClass, Stream,
     TransportCause, safe_url, take_transport_cause,
 };
@@ -37,7 +45,7 @@ use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::sync::{
-    Arc,
+    Arc, Mutex, PoisonError,
     atomic::{AtomicBool, Ordering},
 };
 use std::thread::JoinHandle;
@@ -45,29 +53,32 @@ use std::time::{Duration, Instant};
 
 /// How often a wait for an answer on its way looks at cancellation and the lease.
 const POLL: Duration = Duration::from_millis(2);
+/// The longest the end of a window waits for the answer of a page it will not read: well within
+/// what a host gives a cancelled run to record itself.
+const SETTLE_WAIT: Duration = Duration::from_secs(1);
 const CHUNK_BYTES: usize = 64 * 1024;
 
 /// What a runner holds of a page it has asked for ahead.
 #[derive(Default)]
 pub(in crate::execution) struct Slot {
     pending: Option<Pending>,
-    /// A request was not the one foreseen: no other page is asked for ahead.
+    /// A request was not the one foreseen, or a page was longer than what is read ahead: no other
+    /// page is asked for ahead.
     off: bool,
 }
 
 struct Pending {
     /// The request as the page loop builds it, before it is authorized: what must be asked next.
     built: HttpRequest,
-    reservation: ResponseReservation<'static>,
-    held: MemoryPermit,
     authorization: Option<AuthReceipt>,
     flight: Flight,
 }
 
-/// The thread of one request. Dropping it gives the answer up and waits for the thread to end.
+/// The thread of one request. Dropping it gives the answer up and leaves the thread to end by
+/// itself.
 struct Flight {
     given_up: Arc<AtomicBool>,
-    thread: Option<JoinHandle<Fetched>>,
+    thread: Option<JoinHandle<Option<Fetched>>>,
 }
 
 impl Flight {
@@ -75,10 +86,15 @@ impl Flight {
         self.thread.as_ref().is_none_or(JoinHandle::is_finished)
     }
 
+    /// The body of an answer nobody will read is not read any further.
+    fn give_up(&self) {
+        self.given_up.store(true, Ordering::Release);
+    }
+
     fn join(&mut self) -> Result<Fetched> {
         let thread = self.thread.take().ok_or(ExecutionError::Http)?;
         match thread.join() {
-            Ok(fetched) => Ok(fetched),
+            Ok(fetched) => fetched.ok_or(ExecutionError::Http),
             Err(panic) => std::panic::resume_unwind(panic),
         }
     }
@@ -86,11 +102,52 @@ impl Flight {
 
 impl Drop for Flight {
     fn drop(&mut self) {
-        if let Some(thread) = self.thread.take() {
-            self.given_up.store(true, Ordering::Release);
-            // Nothing is made of a panic here: the answer was not wanted.
-            let _ = thread.join();
-        }
+        self.give_up();
+    }
+}
+
+/// What the thread is handed once the request is counted: it sends nothing before that.
+struct Order {
+    request: HttpRequest,
+    reservation: ResponseReservation<'static>,
+    held: MemoryPermit,
+    quota: Option<Quota>,
+}
+
+/// What the thread needs to apply the headers of its answer to the run's API budget.
+struct Quota {
+    budget: ApiBudget,
+    state: Arc<Mutex<BudgetState>>,
+    /// The run's clock and the wall clock when the request was sent.
+    sent_at: Duration,
+    sent_wall_millis: i64,
+}
+
+impl Quota {
+    /// Apply the headers of an answer that took `after` to arrive.
+    fn apply(
+        &self,
+        request: &HttpRequest,
+        status: u16,
+        headers: &BTreeMap<String, String>,
+        after: Duration,
+    ) {
+        let response = HttpResponse {
+            status,
+            headers: headers.clone(),
+            body: Vec::new(),
+        };
+        let after_millis = i64::try_from(after.as_millis()).unwrap_or(i64::MAX);
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .update_response(
+                Some(&self.budget),
+                request,
+                &response,
+                self.sent_at.saturating_add(after),
+                self.sent_wall_millis.saturating_add(after_millis),
+            );
     }
 }
 
@@ -98,6 +155,8 @@ impl Drop for Flight {
 struct Fetched {
     /// The request as it was sent.
     request: HttpRequest,
+    reservation: ResponseReservation<'static>,
+    held: MemoryPermit,
     answer: Result<Answer>,
     /// Why there was no answer, which the transport says on the thread that sent.
     cause: Option<TransportCause>,
@@ -108,9 +167,19 @@ struct Fetched {
 struct Answer {
     status: u16,
     headers: BTreeMap<String, String>,
+    /// The start of the body.
     body: Vec<u8>,
-    /// The failure of a body that stopped before its end.
-    broken: Option<std::io::Error>,
+    tail: Tail,
+}
+
+/// What is left of a body after its read ahead.
+enum Tail {
+    /// The read ahead reached the end.
+    Ended,
+    /// The body may be longer than the read ahead: the rest is on the open connection.
+    Open(Box<dyn Read + Send>),
+    /// The body stopped before its end.
+    Broken(std::io::Error),
 }
 
 /// An answer that takes the place of a send.
@@ -123,47 +192,72 @@ pub(super) struct Taken {
     pub(super) duration: Duration,
 }
 
-/// A body already read, with the memory it is charged and the failure it ended in, if any.
+/// A body as the thread left it: the bytes read ahead, charged until they are handed over, and
+/// what is left of it.
 struct ReadBody {
-    bytes: std::io::Cursor<Vec<u8>>,
-    broken: Option<std::io::Error>,
-    _held: MemoryPermit,
+    ahead: std::io::Cursor<Vec<u8>>,
+    held: Option<MemoryPermit>,
+    tail: Tail,
 }
 
 impl Read for ReadBody {
     fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
-        let count = self.bytes.read(out)?;
-        if count == 0
-            && !out.is_empty()
-            && let Some(error) = self.broken.take()
-        {
-            return Err(error);
+        if out.is_empty() {
+            return Ok(0);
         }
-        Ok(count)
+        let count = self.ahead.read(out)?;
+        if count > 0 {
+            if self.ahead.position() >= self.ahead.get_ref().len() as u64 {
+                // Whoever reads the page holds them from here.
+                self.ahead = std::io::Cursor::default();
+                drop(self.held.take());
+            }
+            return Ok(count);
+        }
+        match std::mem::replace(&mut self.tail, Tail::Ended) {
+            Tail::Ended => Ok(0),
+            Tail::Open(mut rest) => {
+                let read = rest.read(out);
+                self.tail = Tail::Open(rest);
+                read
+            }
+            Tail::Broken(error) => Err(error),
+        }
     }
 }
 
-/// The body, up to one byte more than `max_bytes`, so that the reader of it sees an overrun.
-fn read_whole(
+/// The first `cap` bytes of `body`, and what is left of it. The vector never has room for more
+/// than `cap`.
+fn read_ahead_of(
     mut body: Box<dyn Read + Send>,
-    max_bytes: usize,
+    cap: usize,
     given_up: &AtomicBool,
-) -> (Vec<u8>, Option<std::io::Error>) {
-    let mut bytes = Vec::new();
-    let mut chunk = vec![0; CHUNK_BYTES];
-    while bytes.len() <= max_bytes {
+) -> (Vec<u8>, Tail) {
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut chunk = vec![0; CHUNK_BYTES.min(cap)];
+    while bytes.len() < cap {
         if given_up.load(Ordering::Acquire) {
-            return (bytes, Some(std::io::Error::other("the page was given up")));
+            let gone = std::io::Error::other("the page was given up");
+            return (bytes, Tail::Broken(gone));
         }
-        let wanted = chunk.len().min((max_bytes - bytes.len()).saturating_add(1));
+        let wanted = chunk.len().min(cap - bytes.len());
         match body.read(&mut chunk[..wanted]) {
-            Ok(0) => break,
-            Ok(count) => bytes.extend_from_slice(&chunk[..count]),
+            Ok(0) => return (bytes, Tail::Ended),
+            Ok(count) => {
+                let needed = bytes.len() + count;
+                if needed > bytes.capacity() {
+                    let room = needed
+                        .checked_next_power_of_two()
+                        .map_or(cap, |room| room.min(cap));
+                    bytes.reserve_exact(room - bytes.len());
+                }
+                bytes.extend_from_slice(&chunk[..count]);
+            }
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(error) => return (bytes, Some(error)),
+            Err(error) => return (bytes, Tail::Broken(error)),
         }
     }
-    (bytes, None)
+    (bytes, Tail::Open(body))
 }
 
 fn same_request(a: &HttpRequest, b: &HttpRequest) -> bool {
@@ -174,19 +268,11 @@ fn same_request(a: &HttpRequest, b: &HttpRequest) -> bool {
         && a.json_rpc_id == b.json_rpc_id
 }
 
-impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_, '_, '_, H, C, S> {
-    /// Whether the pages of `window` may be asked for ahead (see the module notes).
-    pub(super) fn may_prefetch(&self, window: &Window<'_>) -> bool {
-        let stream = window.stream;
-        matches!(self.mode, Mode::Extract)
-            && !self.parallel_worker
-            && !window.parent
-            && !window.auxiliary
-            && !window.schema_sample
-            && window.repair.is_none()
-            && self.plan.repair.is_none()
-            && !self.prefetch.off
-            && self.plan.rotating_keys.is_empty()
+impl ExecutionPlan {
+    /// Whether nothing in the declaration of `stream`, the stream at `index`, keeps its pages
+    /// from being asked for ahead (see the module notes).
+    pub(in crate::execution) fn allows_prefetch(&self, stream: &Stream, index: usize) -> bool {
+        self.rotating_keys.is_empty()
             && !stream.conditional_get
             && !matches!(stream.auth.as_ref(), Some(RequestAuth::TokenPool(_)))
             && stream
@@ -201,7 +287,22 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 .pagination
                 .as_ref()
                 .is_some_and(Pagination::counts_positions)
-            && self.plan.file_landing.of(window.index).is_none()
+            && self.file_landing.of(index).is_none()
+    }
+}
+
+impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_, '_, '_, H, C, S> {
+    /// Whether the pages of `window` may be asked for ahead (see the module notes).
+    pub(super) fn may_prefetch(&self, window: &Window<'_>) -> bool {
+        matches!(self.mode, Mode::Extract)
+            && !self.parallel_worker
+            && !window.parent
+            && !window.auxiliary
+            && !window.schema_sample
+            && window.repair.is_none()
+            && self.plan.repair.is_none()
+            && !self.prefetch.off
+            && self.plan.allows_prefetch(window.stream, window.index)
     }
 
     /// Ask for the page after `page`, read from the position `from`, if the paginator says there
@@ -276,9 +377,13 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             self.limits.total_bytes,
         )?;
         let max_bytes = reservation.amount();
+        let cap = self.plan.body_prefetch_bytes.min(max_bytes);
+        if cap == 0 {
+            return None;
+        }
         let memory = Arc::clone(self.usage.memory());
         // Half the budget stays free for what writing this page takes.
-        let held = memory.try_acquire_leaving(max_bytes, memory.limit() / 2)?;
+        let held = memory.try_acquire_leaving(cap, memory.limit() / 2)?;
         let CachedAuthorization::Ready(authorization) = self
             .try_authorize_cached(stream.auth.as_ref(), &mut request)
             .ok()?
@@ -289,33 +394,25 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .remaining()
             .ok()?
             .min(request.transport.attempt_ceiling());
-        let now = self.clock.elapsed();
-        if self
-            .budget
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .try_acquire_call(self.plan.budget.as_ref(), &request, now)
-            .is_some()
-        {
-            return None;
-        }
-        if let (Some(observer), Some(group)) =
-            (&self.plan.request_observer, self.plan.budget_group())
-        {
-            observer.budget_group_request(group);
-        }
-        self.usage.reserve_request(self.limits.requests).ok()?;
-        self.report.requests += 1;
         let given_up = Arc::new(AtomicBool::new(false));
         let stop = Arc::clone(&given_up);
+        let (order, orders) = std::sync::mpsc::sync_channel::<Order>(1);
         #[cfg(feature = "otel")]
         let (metric_stream, trace) = (
             stream.metric_stream.clone(),
             opentelemetry::Context::current(),
         );
+        // Started before anything is counted: a thread that cannot start sends nothing.
         let thread = std::thread::Builder::new()
             .name("page-ahead".into())
-            .spawn(move || {
+            .spawn(move || -> Option<Fetched> {
+                // Nothing is sent unless the page loop hands the request over.
+                let Order {
+                    request,
+                    reservation,
+                    mut held,
+                    quota,
+                } = orders.recv().ok()?;
                 #[cfg(feature = "otel")]
                 let _trace = trace.attach();
                 let started = Instant::now();
@@ -335,27 +432,62 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 };
                 let duration = started.elapsed();
                 let cause = take_transport_cause();
+                if let (Ok(response), Some(quota)) = (&response, &quota) {
+                    quota.apply(&request, response.status, &response.headers, duration);
+                }
                 let answer = response.map(|response| {
-                    let (body, broken) = read_whole(response.body, max_bytes, &stop);
+                    let (body, tail) = read_ahead_of(response.body, cap, &stop);
+                    held.shrink_to(body.capacity());
                     Answer {
                         status: response.status,
                         headers: response.headers,
                         body,
-                        broken,
+                        tail,
                     }
                 });
-                Fetched {
+                Some(Fetched {
                     request,
+                    reservation,
+                    held,
                     answer,
                     cause,
                     duration,
-                }
+                })
+            })
+            .ok()?;
+        let now = self.clock.elapsed();
+        if self
+            .budget
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .try_acquire_call(self.plan.budget.as_ref(), &request, now)
+            .is_some()
+        {
+            return None;
+        }
+        if let (Some(observer), Some(group)) =
+            (&self.plan.request_observer, self.plan.budget_group())
+        {
+            observer.budget_group_request(group);
+        }
+        self.usage.reserve_request(self.limits.requests).ok()?;
+        self.report.requests += 1;
+        let quota = self.plan.budget.clone().map(|budget| Quota {
+            budget,
+            state: Arc::clone(&self.budget),
+            sent_at: now,
+            sent_wall_millis: self.clock.now().timestamp_millis(),
+        });
+        order
+            .send(Order {
+                request,
+                reservation,
+                held,
+                quota,
             })
             .ok()?;
         Some(Pending {
             built,
-            reservation,
-            held,
             authorization,
             flight: Flight {
                 given_up,
@@ -377,48 +509,71 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         if !same_request(&pending.built, request) {
             self.prefetch.off = true;
             self.prefetch.pending = Some(pending);
-            self.settle_unused_prefetch(&stream.metric_stream);
+            self.settle_unused_prefetch(&stream.metric_stream, false);
             return Ok(None);
         }
         while !pending.flight.answered() {
-            self.before_effect()?;
+            if let Err(error) = self.before_effect() {
+                // The window's end settles it: it was a request like any other.
+                self.prefetch.pending = Some(pending);
+                return Err(error);
+            }
             std::thread::sleep(POLL);
         }
-        let fetched = pending.flight.join()?;
-        let mut held = pending.held;
-        let sent = fetched.answer.map(|answer| {
-            held.shrink_to(answer.body.len());
-            HttpStreamResponse {
-                status: answer.status,
-                headers: answer.headers,
-                body: Box::new(ReadBody {
-                    bytes: std::io::Cursor::new(answer.body),
-                    broken: answer.broken,
-                    _held: held,
-                }),
-            }
+        let Fetched {
+            request,
+            reservation,
+            held,
+            answer,
+            cause,
+            duration,
+        } = pending.flight.join()?;
+        // The rest of a longer body waited on an open connection while the page before it was
+        // written, and its timeout ran on: pages of this size are asked for in their turn.
+        if matches!(&answer, Ok(answer) if matches!(answer.tail, Tail::Open(_))) {
+            self.prefetch.off = true;
+        }
+        let sent = answer.map(|answer| HttpStreamResponse {
+            status: answer.status,
+            headers: answer.headers,
+            body: Box::new(ReadBody {
+                ahead: std::io::Cursor::new(answer.body),
+                held: Some(held),
+                tail: answer.tail,
+            }),
         });
         Ok(Some(Taken {
-            request: fetched.request,
-            reservation: pending.reservation,
+            request,
+            reservation,
             authorization: pending.authorization,
             sent,
-            cause: fetched.cause,
-            duration: fetched.duration,
+            cause,
+            duration,
         }))
     }
 
     /// Count the answer nobody will read, if one is on its way: it was a request like any other,
-    /// with its bytes and what its headers say of the API's budget.
-    pub(super) fn settle_unused_prefetch(&mut self, stream: &str) {
+    /// with its bytes. An answer that does not come within [`SETTLE_WAIT`] is left to its thread
+    /// and not counted beyond the request. With `give_up` the body is not read any further.
+    pub(super) fn settle_unused_prefetch(&mut self, stream: &str, give_up: bool) {
         let Some(mut pending) = self.prefetch.pending.take() else {
             return;
         };
-        if self
-            .cancellation
-            .is_some_and(CancellationPort::is_cancelled)
-        {
-            pending.flight.given_up.store(true, Ordering::Release);
+        if give_up {
+            pending.flight.give_up();
+        }
+        let began = Instant::now();
+        while !pending.flight.answered() {
+            if self
+                .cancellation
+                .is_some_and(CancellationPort::is_cancelled)
+            {
+                pending.flight.give_up();
+            }
+            if began.elapsed() >= SETTLE_WAIT {
+                return;
+            }
+            std::thread::sleep(POLL);
         }
         let Ok(fetched) = pending.flight.join() else {
             return;
@@ -444,17 +599,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             return;
         };
         let read = answer.body.len();
-        if read <= pending.reservation.amount() {
-            pending.reservation.consume(read);
-        }
+        fetched.reservation.consume(read);
         self.report.response_bytes += read;
-        self.update_budget(
-            &fetched.request,
-            &HttpResponse {
-                status: answer.status,
-                headers: answer.headers,
-                body: Vec::new(),
-            },
-        );
     }
 }

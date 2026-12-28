@@ -75,7 +75,7 @@ form. `manifest` is taken where a command says `source`.
 | `clyote status pipeline [name]` | The last run of a pipeline. | nothing |
 | `clyote export pipeline [name] --jsonl\|--out DIR` | Committed records, printed or written to files ([below](#clyote-export)); with `--sample`, those of a [sample](#samples). | `--out` |
 | `clyote export source <id> --sample --jsonl\|--out DIR` | The rows of the [sample](#samples) of a source. | `--out` |
-| `clyote query pipeline NAME "SELECT ..."` | One SELECT over the committed tables ([below](#clyote-query), experimental); with `--sample`, over a [sample](#samples). | nothing |
+| `clyote query pipeline NAME ["SELECT ..."]` | One SELECT over the committed tables, or with no SQL their list ([below](#clyote-query), experimental); with `--sample`, over a [sample](#samples). | nothing |
 | `clyote query source <id> --sample "SELECT ..."` | The same over the [sample](#samples) of a source. | nothing |
 | `clyote repair pipeline <pipeline>.<stream> --from A --to B` | Extracts a past period again; `--plan` says what it would do, `--abandon ID` ends one repair. | the destination |
 | `clyote reset state pipeline <pipeline>.<stream>` | Releases the committed state of one stream. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. `clyote reset state pipeline <pipeline> --start-over` starts the whole Pipeline over after its control records moved or were lost. | the state |
@@ -1257,13 +1257,17 @@ clyote export pipeline pipeline.yaml --jsonl --max-records 5
 # Export committed Parquet, Avro, CSV, ORC or JSON Lines parts as plain files, grouped in one folder per stream
 clyote export pipeline pipeline.yaml --out ./exported
 
-# Print what a transform or enrich stage wrote
+# Print the tables of the transform stages, or one table of them
+clyote export pipeline orders.transformed --jsonl
+clyote export pipeline orders.transformed.orders_transform --out ./exported
+
+# Print what one stage wrote
 clyote export pipeline orders.tag --jsonl
 ```
 
 | Flag | Contract |
 |---|---|
-| `PIPELINE[.PART]` (argument or `-s`) | The Pipeline's name or the path to its document. `.stream` limits the export to one committed stream (its name, `namespace/name`, or raw stream key); an unknown stream exits 64 and lists the streams that exist. `.stage` exports the tables a transform or enrich stage wrote instead of the Pipeline's own streams. |
+| `PIPELINE[.PART]` (argument or `-s`) | The Pipeline's name or the path to its document. `.raw`, `.transformed` and `.enriched` name the tables the extraction, the transform stages and the enrich stages wrote, and `.transformed.TABLE` one of them. Without a part the raw records are exported, and one line names the tables left out and the command that adds them (`left_out` with `--json`). `.stream` limits the export to one committed stream (its name, `namespace/name`, or raw stream key); an unknown stream exits 64 and lists the streams that exist. `.stage` exports the tables a transform or enrich stage wrote instead of the Pipeline's own streams. |
 | `--stream TABLE` | With `pipeline.stage`, one table the stage writes. |
 | `--out DIR` | Write each committed part as a plain `.parquet`, `.avro`, `.csv`, `.orc` or `.jsonl` file under `<DIR>/<stream>/part-NNNNNNNN.<ext>` and print a summary (streams, parts, bytes, and committed records; add `--json` for JSON summary output). Refuses to overwrite an existing file (exits 2). Mutually exclusive with `--jsonl`. |
 | `--jsonl` | Decode committed records and print them as JSON Lines on standard output in a stable order (streams sorted by label, parts in committed view order, rows in file order). Nothing else is written to standard output in this mode. Mutually exclusive with `--out`. A terminal without `--jsonl` or `--out` gets the rows as a table without the control columns; a pipe or a file needs one of the two. |
@@ -1277,20 +1281,22 @@ output directory outside the local store.
 
 ### clyote query
 
-Experimental. One `SELECT` over the tables a Pipeline has committed: each selected stream by its name, and each table a
-`transform` or `enrich` stage writes by its table name. For a `duckdb` destination the name of the table in the database
+Experimental. One `SELECT` over the tables a Pipeline has committed: each selected stream as `raw.NAME`, and each table a
+`transform` or `enrich` stage writes as `transformed.NAME` or `enriched.NAME`. A name alone works where one table has it.
+Without SQL the tables are listed. For a `duckdb` destination the name of the table in the database
 works too (`clyote_pokemon` beside `pokemon`); when two tables fit one name, the exact name wins. It reads every row, so a count or a sum is over the whole table.
 It writes nothing, takes no lease, moves no cursor, calls no model and sends nothing to the source.
 
 ```sh
-clyote query pipeline orders "SELECT status, count(*) AS n FROM orders GROUP BY status ORDER BY n DESC"
+clyote query pipeline orders
+clyote query pipeline orders "SELECT status, count(*) AS n FROM raw.orders GROUP BY status ORDER BY n DESC"
 clyote query pipeline orders --file question.sql
 ```
 
 | Argument | Contract |
 |---|---|
 | `PIPELINE` | Required. The pipeline's name, or the path to its document; also as `-s PIPELINE`. |
-| `SQL` | One `SELECT`, under the SQL rules of a [transform stage](../operations/transform.md): no DDL, no file or network access. Without it and without `--file`, the command names the tables there are to ask, gives one example and exits 64. |
+| `SQL` | One `SELECT`, under the SQL rules of a [transform stage](../operations/transform.md): no DDL, no file or network access. Without it and without `--file`, the tables are listed: each with its rows, columns, step and folder, or the command that commits it, then one command that asks. In a pipe or with `--json` the list is `{"tables": [...]}`. |
 | `--file FILE` | Read the `SELECT` from a file of at most 1 MiB, in place of `SQL`. |
 | `--show N` | The most rows to print (default `50`). Every row is still read and counted. |
 

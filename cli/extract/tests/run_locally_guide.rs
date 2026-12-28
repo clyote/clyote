@@ -333,7 +333,7 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
         "the stage the guide shows is not in the file:\n{pipeline}"
     );
     assert_eq!(
-        scratch.document("pipelines/github-issues/sql/issues_clean.sql"),
+        scratch.document("pipelines/github-issues/sql/github_issues_transform.sql"),
         blocks(derived, "sql")[0]
     );
 

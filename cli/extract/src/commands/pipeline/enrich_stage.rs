@@ -3,6 +3,7 @@
 //! and the token limit. The output declares no schema: the engine computes its columns from the
 //! operations.
 use super::create::quote;
+use super::transform_stage::{default_table, unused_table};
 use super::{Built, Problem, StageTable, StreamInfo, key_example};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -350,10 +351,11 @@ pub(super) fn build(
         .operation
         .clone()
         .unwrap_or_else(|| "classification".to_owned());
-    let table = flags
-        .table
-        .clone()
-        .unwrap_or_else(|| format!("{}_enriched", read.name));
+    let table = flags.table.clone().unwrap_or_else(|| {
+        let named = default_table(&id, read.name, false)
+            .unwrap_or_else(|| format!("{}_enriched", read.name));
+        unused_table(&named, &flags.stage_tables)
+    });
     let mut classification = Map::new();
     let mut audio: Option<Value> = None;
     let input = flags.input.as_deref().ok_or_else(|| {

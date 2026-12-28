@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use clap::Subcommand;
 use clyote_core::execution::CancellationPort;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
-use clyote_runtime::pipeline_arg::{PipelineName, Refused, Selector, Takes};
+use clyote_runtime::pipeline_arg::{PipelineName, Places, Refused, Selector, Takes, split};
 
 use super::check::CheckArgs;
 use super::execute::{ExecutionArgs, SampleArgs};
@@ -228,6 +228,9 @@ pub(crate) struct ExportVerb {
 #[derive(Subcommand)]
 pub(crate) enum ExportKind {
     /// Write a pipeline's committed records to files, or print them.
+    ///
+    /// NAME alone writes the raw records and names the tables it left out. NAME.raw,
+    /// NAME.transformed and NAME.enriched name tables, whole or one: NAME.transformed.TABLE.
     Pipeline {
         #[command(flatten)]
         name: PipelineName,
@@ -256,8 +259,8 @@ pub(crate) struct QueryVerb {
 pub(crate) enum QueryKind {
     /// Ask a pipeline's committed tables in SQL, writing nothing.
     ///
-    /// Experimental: one SELECT over the streams of the pipeline and the tables its stages
-    /// write. It reads all of each table it names, or refuses.
+    /// Experimental: one SELECT over raw.TABLE, transformed.TABLE and enriched.TABLE; with no
+    /// SQL the tables are listed. It reads all of each table it names, or refuses.
     Pipeline(QueryArgs),
     /// Ask the rows kept of a source with no pipeline in SQL, writing nothing.
     #[command(alias = "manifest")]
@@ -465,7 +468,11 @@ pub(crate) fn export(verb: ExportVerb, globals: &super::export::Globals<'_>) -> 
             args.source = Some(source);
             super::export::run_source(&PipelineName::default(), args, globals)
         }
-        ExportKind::Pipeline { name, mut args } => {
+        ExportKind::Pipeline { mut name, mut args } => {
+            match tables_named(&mut name, &args, globals.json) {
+                Ok(tables) => args.tables = args.tables.or(tables),
+                Err(code) => return code,
+            }
             let taken = Takes::StageOrStream(&mut args.stage, &mut args.stream);
             match name.apply_to(&mut args.pipeline, taken, "export", globals.json) {
                 Ok(()) => super::export::run(args, globals),
@@ -473,6 +480,55 @@ pub(crate) fn export(verb: ExportVerb, globals: &super::export::Globals<'_>) -> 
             }
         }
     }
+}
+
+/// Takes the part of `name` that names tables, `raw`, `transformed` or `enriched`, whole or one
+/// table of it, off the word that has it: the Pipeline is then named as a whole, and the part
+/// is what to export. A stage or a stream of that very name is read as before, and so is a part
+/// beside `--stage` or `--stream`.
+fn tables_named(
+    name: &mut PipelineName,
+    args: &ExportArgs,
+    json: bool,
+) -> Result<Option<String>, ExitCode> {
+    let values = name.values();
+    let [value] = values.as_slice() else {
+        return Ok(None);
+    };
+    if args.pipeline.is_some() || args.stage.is_some() || args.stream.is_some() {
+        return Ok(None);
+    }
+    let places = Places::of_values(&values, json)?;
+    let known = places.pipelines();
+    let (written, part) = split(&places, &known, value);
+    let Some(part) = part.filter(|part| {
+        let word = part.split('.').next();
+        matches!(word, Some("raw" | "transformed" | "enriched"))
+    }) else {
+        return Ok(None);
+    };
+    let path = known
+        .get(written)
+        .cloned()
+        .unwrap_or_else(|| PathBuf::from(written));
+    // A Pipeline that cannot be read is refused where its name is resolved.
+    let document = clyote_core::read_document_value(&path, "pipeline").unwrap_or_default();
+    let taken = ["transform", "enrich"]
+        .iter()
+        .any(|step| document[step].get(part).is_some())
+        || document["streams"]
+            .as_array()
+            .is_some_and(|streams| streams.iter().any(|stream| stream["name"] == part));
+    if taken {
+        return Ok(None);
+    }
+    let (written, part) = (written.to_owned(), part.to_owned());
+    if name.name.is_some() {
+        name.name = Some(written);
+    } else {
+        name.selector.select = vec![written];
+    }
+    Ok(Some(part))
 }
 
 /// `query pipeline` and `query source`.

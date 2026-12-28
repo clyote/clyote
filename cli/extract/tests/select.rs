@@ -129,6 +129,16 @@ fn a_command_of_one_pipeline_refuses_two_and_a_part_it_does_not_take() {
         stream.all()
     );
 
+    let tables = project.run(&["run", "orders.raw"]);
+    assert_eq!(tables.code, Some(64), "{}", tables.all());
+    assert!(
+        tables.stderr.contains(
+            "`raw` names tables; the step is `extract`: clyote run pipeline orders.extract"
+        ),
+        "{}",
+        tables.all()
+    );
+
     let flag = project.run(&["run", "orders", "--stream", "pokemon"]);
     assert_eq!(flag.code, Some(64), "{}", flag.all());
     assert!(

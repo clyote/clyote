@@ -12,15 +12,19 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - `clyote run source NAME` loads a source into this machine: it makes the pipeline of that name when there is none, writing to `local`, and runs it.
 - `clyote sample source NAME` and `clyote sample pipeline NAME` show rows and keep them on this machine, say until when and the command that deletes them, and print the `clyote query` line. `--no-keep` keeps nothing. The MCP `sample` tool keeps nothing.
 - `clyote check source NAME` reaches a source with no pipeline, and `clyote list samples` lists the samples kept on this machine.
+- SQL names tables as `raw.NAME`, `transformed.NAME` and `enriched.NAME`; a name alone works where one table has it. `clyote query pipeline NAME` with no SQL lists the tables with their rows, columns, step and folder, and the MCP `query` tool does the same with no `sql`.
+- `clyote export pipeline NAME.raw`, `NAME.transformed` and `NAME.enriched` export those tables, whole or one (`NAME.transformed.TABLE`). An export of `NAME` alone names the tables it left out.
 
 ### Changed
 
 - Commands read verb, kind, name: a name always has its kind in front of it (`run pipeline orders`, `show source mysql`, `ops clean pipeline orders`). The former forms (`run orders`, `sample --source pokeapi`, `serve --serve-project FILE`) do what they did, on the pipeline, with the same output and exit codes; at a terminal one dim line gives the full form. They go at 1.0.
 - `source` is the word for what `manifest` was in commands: `create source`, `list sources`, `show source`, `validate source`, `remove source`. `manifest` is still taken. The MCP tools `list_manifests`, `show_manifest` and `create_manifest` are `list_sources`, `show_source` and `create_source`; the former names are answered.
+- `create stage` names the default table after the stage, with `_` for `-`, not `<stream>_clean`. `validate` refuses two stages of one kind that write one table (`CLY-STAGE-TABLE-TAKEN`).
+- `clyote run pipeline NAME.raw` (or `.transformed`, `.enriched`) is refused with the step to run.
 - A new pipeline or source cannot be named `source`, `pipeline`, `stage`, `project`, `destination` or `manifest`. One that is there keeps working.
 - The lines a person reads write the home folder as `~`, as `create pipeline` does. JSON, JSON logs, the commands to copy and refusals keep the whole path.
-- A run that publishes files reads each object it staged back once, before it makes it visible, and not again for the run record. A replayed run, a recovery and `status` verify as before.
-- A run that reads pages by number or offset asks for the next page before it writes the last batch of the one it has, so the two waits overlap. The rows, the requests and the saved state are the same; a run whose write fails may have sent one request whose answer it never reads. A token or next-page address the source gives is followed after the write, as before.
+- A run that publishes files reads each object it staged back once, before it makes it visible, and not again for the run record. A replayed run, and a recovery that has to rebuild the run record, still verify.
+- A run that reads pages by number or offset asks for the next page before it writes the last batch of the one it has, so the two waits overlap. The rows, the requests and the saved state are the same; a run whose write fails may have sent one request whose answer it never reads, and it waits at most about a second for that answer. A token or next-page address the source gives is followed after the write, as before.
 - A stage says where it wrote: `Stage orders-transform (transform): succeeded, 468 row(s) written to data/transformed/shop/.` Its `run --json` result lists `table_folders`. A destination without data folders says what it said before.
 - `create source NAME --from` takes what `--source` takes: a manifest of the project first, then a published one (`ID`, `ID@VERSION` or `official:ID`); it asked for `official:ID`. So does `from` of MCP's `create_source`. A copy of a manifest of the project needs a name of its own.
 

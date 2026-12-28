@@ -118,6 +118,10 @@ tiberius = { package = "tiberius-ng", version = "0.13.2", default-features = fal
 tokio = { workspace = true, features = ["net"] }
 tokio-util = { version = "0.7", features = ["compat"] }
 
+# The terminal `tests/stages/query.rs` reads a list of tables at.
+[target.'cfg(unix)'.dev-dependencies]
+nix = { version = "0.32", default-features = false, features = ["term"] }
+
 [lints]
 workspace = true
 

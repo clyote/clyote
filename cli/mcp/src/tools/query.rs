@@ -1,7 +1,7 @@
-//! `query`: one SELECT over the committed tables of a pipeline. The command reads every row the
-//! SQL asks for and counts them. This keeps the rows inside a size bound, leaves out the columns
-//! the writer adds unless the SQL names them (by the rule of `export`, so `_clyote_enrich_status`
-//! stays), and says how many of how many are here.
+//! `query`: one SELECT over the committed tables of a pipeline, or, with none, the list of them.
+//! The command reads every row the SQL asks for and counts them. This keeps the rows inside a size
+//! bound, leaves out the columns the writer adds unless the SQL names them (by the rule of
+//! `export`, so `_clyote_enrich_status` stays), and says how many of how many are here.
 use std::ffi::{OsStr, OsString};
 
 use clyote_runtime::table::leave_out_control_columns;
@@ -22,14 +22,14 @@ pub(super) fn query(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let sql = arguments.text("sql").unwrap_or_default();
+    let sql = arguments.text("sql");
     let argv = command(arguments, admitted.pipeline().as_os_str(), sql);
     // Only committed tables are read, so the command gets no credential of a source.
     let captured = clyote_with(server, id, admitted, ChildEnvironment::Companion, argv)?;
     let mut reply = command_report(captured);
     shape(
         &mut reply,
-        sql,
+        sql.unwrap_or_default(),
         arguments.number("max_bytes").unwrap_or(DEFAULT_BYTES),
     );
     Ok(reply)
@@ -37,8 +37,8 @@ pub(super) fn query(
 
 /// The words of the `clyote query` that answers a call. The SQL is one word after `--`, so it is
 /// read by no shell and is never taken for a flag. With `source` there is no Pipeline: the one
-/// word is the SQL.
-fn command(arguments: &Arguments<'_>, pipeline: &OsStr, sql: &str) -> Vec<OsString> {
+/// word is the SQL. With no SQL the command lists the tables.
+fn command(arguments: &Arguments<'_>, pipeline: &OsStr, sql: Option<&str>) -> Vec<OsString> {
     let source = arguments.text("source");
     let kind = if source.is_some() {
         "source"
@@ -55,12 +55,13 @@ fn command(arguments: &Arguments<'_>, pipeline: &OsStr, sql: &str) -> Vec<OsStri
     } else if !pipeline.is_empty() {
         argv.push(pipeline.into());
     }
-    argv.push(sql.into());
+    argv.extend(sql.map(OsString::from));
     argv
 }
 
-/// Lift what the command printed into `columns`, `records` and `rows_total`. A result past the
-/// server's limit of output is cut and arrives with no document, so there is nothing to lift.
+/// Lift what the command printed into `columns`, `records` and `rows_total`, or, of a list, into
+/// `tables`. A result past the server's limit of output is cut and arrives with no document, so
+/// there is nothing to lift.
 fn shape(reply: &mut Reply, sql: &str, max_bytes: u64) {
     if reply.is_error {
         return;
@@ -68,6 +69,18 @@ fn shape(reply: &mut Reply, sql: &str, max_bytes: u64) {
     let Some(body) = reply.body.as_object_mut() else {
         return;
     };
+    if body
+        .get("output")
+        .is_some_and(|output| output["tables"].is_array())
+    {
+        let mut output = body.remove("output").unwrap_or_default();
+        for key in ["sample", "tables"] {
+            if let Some(value) = output.get_mut(key).map(Value::take) {
+                body.insert(key.to_owned(), value);
+            }
+        }
+        return;
+    }
     let Some((names, printed, total)) = body.get("output").and_then(|output| {
         Some((
             output.get("columns")?.as_array()?.clone(),
@@ -146,7 +159,7 @@ mod tests {
             command(
                 &arguments,
                 OsStr::new("pipeline.yaml"),
-                "--file=x; SELECT 1"
+                Some("--file=x; SELECT 1")
             ),
             words(&[
                 "query",
@@ -165,7 +178,7 @@ mod tests {
         let given = json!({"sample": true, "source": "orders-api"});
         let arguments = Arguments(given.as_object().unwrap());
         assert_eq!(
-            command(&arguments, OsStr::new(""), "SELECT 1"),
+            command(&arguments, OsStr::new(""), Some("SELECT 1")),
             words(&[
                 "query",
                 "source",
@@ -185,6 +198,36 @@ mod tests {
         }));
         shape(&mut result, "SELECT id FROM orders", DEFAULT_BYTES);
         assert_eq!(result.body["sample"], json!({"rows": 1, "complete": false}));
+    }
+
+    #[test]
+    fn with_no_sql_the_command_lists_the_tables_and_the_list_is_lifted() {
+        let given = json!({});
+        let arguments = Arguments(given.as_object().unwrap());
+        assert_eq!(
+            command(&arguments, OsStr::new("pipeline.yaml"), None),
+            words(&[
+                "query",
+                "pipeline",
+                "--json",
+                "--show=50",
+                "--",
+                "pipeline.yaml"
+            ])
+        );
+        let mut result = reply(json!({
+            "tables": [{"name": "raw.items", "rows": 2}],
+            "sample": {"rows": 2},
+        }));
+        shape(&mut result, "", DEFAULT_BYTES);
+        assert_eq!(
+            result.body,
+            json!({
+                "exit_code": 0,
+                "tables": [{"name": "raw.items", "rows": 2}],
+                "sample": {"rows": 2},
+            })
+        );
     }
 
     #[test]

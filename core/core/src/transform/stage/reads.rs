@@ -17,6 +17,44 @@ pub struct Replacement {
     pub refuse_empty: bool,
 }
 
+/// Refuses a table name that two stages of one tool write: SQL reads it as `transformed.<table>`
+/// or `enriched.<table>`, which has to be one table. `validate` asks this and a run does not, so a
+/// Pipeline that runs today goes on running.
+pub fn check_tables_written_once(pipeline: &Value, errors: &mut Vec<Diagnostic>) {
+    for (tool, part) in [(Tool::Transform, "transformed"), (Tool::Enrich, "enriched")] {
+        let mut writers = std::collections::BTreeMap::new();
+        for entry in stages(pipeline, tool) {
+            for table in entry
+                .value
+                .get("outputs")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+                .map(|(table, _)| table)
+            {
+                let Some(first) = writers.insert(table.clone(), entry.id) else {
+                    continue;
+                };
+                errors.push(problem(
+                    "CLY-STAGE-TABLE-TAKEN",
+                    at(
+                        tool,
+                        entry.id,
+                        &format!("/outputs/{}", pointer_segment(table)),
+                    ),
+                    crate::dynamic_message(
+                        format!(
+                            "Stages `{first}` and `{}` both write `{part}.{table}`: give one of the tables another name.",
+                            entry.id
+                        ),
+                        "Two stages write one table: give one of the tables another name.",
+                    ),
+                ));
+            }
+        }
+    }
+}
+
 /// A stage that replaces its tables reads only what one commit rewrites whole: streams of this
 /// Pipeline's own extraction written with overwrite. `destination` is the extraction's merged
 /// destination, `Null` when the Pipeline has none.

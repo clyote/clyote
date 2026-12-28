@@ -49,7 +49,7 @@ const JSONL_BATCH_SIZE: usize = 256;
 #[cfg(any(feature = "local", feature = "gcs"))]
 const TABLE_STREAM_RECORDS: usize = 10;
 
-#[derive(clap::Args)]
+#[derive(clap::Args, Clone)]
 pub(crate) struct ExportArgs {
     /// The Pipeline document, as `run` takes it.
     #[arg(long, value_name = "PATH")]
@@ -61,6 +61,9 @@ pub(crate) struct ExportArgs {
     /// Export the tables a transform or enrich stage wrote, instead of the Pipeline's own streams.
     #[arg(long, value_name = "ID")]
     stage: Option<String>,
+    /// The tables a part names: `raw`, `transformed` or `enriched`, or one table of it.
+    #[arg(long, hide = true, value_name = "PART", conflicts_with_all = ["stream", "stage"])]
+    tables: Option<String>,
     /// Write each committed part as a plain file, in its own format, under this directory,
     /// grouped in one folder per stream. Refuses to overwrite an existing file.
     #[arg(
@@ -87,6 +90,10 @@ pub(crate) struct ExportArgs {
     /// What that sample holds, once it is open.
     #[arg(skip)]
     sample: Option<Record>,
+    /// The tables of the stages, when the Pipeline alone was named.
+    #[cfg(any(feature = "local", feature = "gcs"))]
+    #[arg(skip)]
+    left_out: Option<parts::LeftOut>,
 }
 
 impl ExportArgs {
@@ -236,11 +243,15 @@ fn supported_destination_types() -> &'static [&'static str] {
 
 #[cfg(any(feature = "local", feature = "gcs"))]
 fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
+    let given = args;
     let refused = |failure: clyote_core::ValidationFailure| {
         let code = clyote_runtime::load::operator_configuration_code(&failure);
-        fail_with_diagnostics(args, json, code, &failure.0)
+        fail_with_diagnostics(given, json, code, &failure.0)
     };
     let loaded = super::load_pipeline(Some(&args.pipeline)).map_err(refused)?;
+    let document = clyote_core::read_document_value(&args.pipeline, "pipeline").map_err(refused)?;
+    let parts::Resolved { args, more } = parts::resolve(args, &loaded, &document, json)?;
+    let args = &args;
     // The ID the person named: a stage's own tables are committed under other ones.
     let pipeline_id = loaded.pipeline_id.clone();
     // The commit pointers to read: the Pipeline's own, or one for each table of a stage.
@@ -250,8 +261,6 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
             (loaded, pipelines)
         }
         Some(stage) => {
-            let document =
-                clyote_core::read_document_value(&args.pipeline, "pipeline").map_err(refused)?;
             let tool = Tool::ALL
                 .into_iter()
                 .find(|tool| {
@@ -263,7 +272,15 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
             // A stage the file does not hold is refused here.
             let loaded =
                 clyote_core::load_stage(&args.pipeline, tool, Some(stage)).map_err(refused)?;
-            let pipelines = stage_pipelines(&document[tool.key()][stage], stage, args, json)?;
+            let mut pipelines = stage_pipelines(&document[tool.key()][stage], stage, args, json)?;
+            for other in &more {
+                pipelines.extend(stage_pipelines(
+                    &document[tool.key()][other],
+                    other,
+                    args,
+                    json,
+                )?);
+            }
             (loaded, pipelines)
         }
     };
@@ -724,6 +741,26 @@ fn say_what_was_left(streams: &[StreamRows], table: bool, sample: Option<&Record
     }
 }
 
+/// Says on standard error which tables the rows are not of.
+#[cfg(any(feature = "local", feature = "gcs"))]
+fn say_left_out(left: Option<&parts::LeftOut>, json: bool) {
+    let Some(left) = left else {
+        return;
+    };
+    if json {
+        eprintln!(
+            "{}",
+            serde_json::json!({
+                "severity": "INFO",
+                "message": left.message,
+                "left_out": left.tables,
+            })
+        );
+    } else {
+        eprintln!("{}", table::clean(&left.message));
+    }
+}
+
 #[cfg(any(feature = "local", feature = "gcs"))]
 fn part_format(object_path: &str, default_format: DestinationFormat) -> DestinationFormat {
     if object_path.ends_with(".parquet") {
@@ -846,7 +883,7 @@ fn say_exported(
     out: &Path,
     reports: &[serde_json::Value],
     (parts, bytes, records): (u64, u64, u64),
-    sample: Option<&Record>,
+    args: &ExportArgs,
     json: bool,
 ) {
     let say = clyote_runtime::result::print_line;
@@ -861,8 +898,11 @@ fn say_exported(
                 "records": records,
             },
         });
-        if let Some(sample) = sample {
+        if let Some(sample) = &args.sample {
             report["sample"] = sample.to_json();
+        }
+        if let Some(left) = &args.left_out {
+            report["left_out"] = serde_json::json!(left.tables);
         }
         say(&report.to_string());
         return;
@@ -882,6 +922,9 @@ fn say_exported(
         reports.len(),
         out.display(),
     ));
+    if let Some(left) = &args.left_out {
+        say(&clyote_runtime::table::clean(&left.message));
+    }
 }
 
 /// Check existing ancestors even when the requested directory does not exist yet.
@@ -1119,7 +1162,7 @@ fn export_to_directory<S: CommitControlPort>(
     }
 
     let totals = (total_parts, total_bytes, total_records);
-    say_exported(out, &stream_reports, totals, args.sample.as_ref(), json);
+    say_exported(out, &stream_reports, totals, args, json);
 
     Ok(ExitCode::from(EXIT_SUCCESS))
 }
@@ -1360,9 +1403,12 @@ fn finish_rows(
         }
     }
     say_what_was_left(streams, args.table, args.sample.as_ref(), json);
+    say_left_out(args.left_out.as_ref(), json);
     Ok(ExitCode::from(EXIT_SUCCESS))
 }
 
+#[cfg(any(feature = "local", feature = "gcs"))]
+mod parts;
 #[cfg(any(feature = "local", feature = "gcs"))]
 mod tables;
 #[cfg(any(feature = "local", feature = "gcs"))]

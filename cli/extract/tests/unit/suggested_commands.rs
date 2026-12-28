@@ -33,6 +33,13 @@ fn words(line: &str) -> Vec<String> {
     words
 }
 
+const fn orders() -> suggest::Asked<'static> {
+    suggest::Asked::Pipeline {
+        name: "orders",
+        sample: false,
+    }
+}
+
 #[test]
 fn every_suggested_command_parses() {
     let texts = [
@@ -46,6 +53,15 @@ fn every_suggested_command_parses() {
         suggest::query("pipeline orders", "\"SELECT * FROM orders LIMIT 10\""),
         suggest::name_the_kind("pokeapi", "here"),
         suggest::help(),
+        orders().list(),
+        orders().rows_of("transformed.orders_clean"),
+        orders().rows_of("raw.\"sales/items\""),
+        orders().run(None, false),
+        orders().run(Some("orders-clean"), false),
+        orders().run(Some("orders-notes"), true),
+        orders().export("transformed"),
+        suggest::Asked::Source("pokeapi").list(),
+        suggest::Asked::Source("pokeapi").run(None, false),
     ];
     let commands: Vec<&str> = texts
         .iter()

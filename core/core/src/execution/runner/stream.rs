@@ -209,6 +209,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 } else {
                     None
                 };
+                let asked_ahead = ahead.is_some();
                 let (reservation, authorization, pooled, sent, duration) = if let Some(taken) =
                     ahead
                 {
@@ -380,6 +381,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     Some((pool, index)) => {
                         self.update_pooled_budget(pool, index, &request, &response);
                     }
+                    // Its headers reached the budget when they arrived (see `prefetch`).
+                    None if asked_ahead => {}
                     None => self.update_budget(&request, &response),
                 }
                 // Only numeric response metadata is safe before the response and work bounds.

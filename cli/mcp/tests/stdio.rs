@@ -1668,7 +1668,7 @@ fn the_prompts_create_manifest_and_explore_data_can_be_followed() {
     let plan = answer(&mut session, "create_stage", stage);
     let added = text(&plan["output"]["content"]);
     assert!(
-        added.contains("items_clean") && !added.contains("recent"),
+        added.contains("shop_transform") && !added.contains("recent"),
         "{added}"
     );
     answer(
@@ -1685,7 +1685,7 @@ fn the_prompts_create_manifest_and_explore_data_can_be_followed() {
     let cleaned = answer(
         &mut session,
         "query",
-        json!({"pipeline": pipeline, "sql": "SELECT * FROM items_clean LIMIT 5"}),
+        json!({"pipeline": pipeline, "sql": "SELECT * FROM shop_transform LIMIT 5"}),
     );
     assert_eq!(cleaned["rows_total"], rows["rows_total"], "{cleaned}");
     answer(
