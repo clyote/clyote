@@ -11,6 +11,7 @@
 //!   to `http` is refused. A credential is dropped once the origin changes.
 //! * The result is one of the eight [`FileStatus`] values with a [`FileReason`]. A single file
 //!   never fails the run: only a sink failure or a cancellation is an `Err`.
+//! * A run that is stopped reads no further block of the body and waits out no retry.
 //! * The download URL is a [`SensitiveUrl`]. No URL, header or provider body reaches an error,
 //!   a `Debug` output or a log.
 use crate::attachments::SensitiveUrl;
@@ -23,6 +24,7 @@ use crate::insecure_http::InsecureHttpHosts;
 use crate::mapping::file_columns::FileStatus;
 use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 mod origin;
@@ -455,30 +457,57 @@ enum StreamFailure {
     Oversize,
     Truncated,
     Timeout,
+    /// The run was stopped.
+    Stopped,
+}
+
+/// What ends the landing of one file early: the file's own deadline, or the run being stopped.
+#[derive(Clone, Copy)]
+struct Limit<'a> {
+    deadline: Instant,
+    stop: &'a AtomicBool,
+}
+
+/// How long a back-off sleeps between two looks at whether the run was stopped.
+const STOP_TICK: Duration = Duration::from_millis(20);
+
+/// Wait `wait` before a retry, or less when the run is stopped.
+fn back_off(wait: Duration, stop: &AtomicBool) -> Result<(), ExecutionError> {
+    let started = Instant::now();
+    loop {
+        if stop.load(Ordering::Acquire) {
+            return Err(ExecutionError::Cancelled);
+        }
+        let left = wait.saturating_sub(started.elapsed());
+        if left.is_zero() {
+            return Ok(());
+        }
+        std::thread::sleep(left.min(STOP_TICK));
+    }
 }
 
 /// Counts, hashes and bounds the body as the sink reads it. Errors it returns carry no text of
 /// the transport's error, which may name the URL.
-struct BodyReader {
+struct BodyReader<'a> {
     inner: Box<dyn Read + Send>,
     hasher: BodyDigest,
     size: u64,
     cap: u64,
     expected: Option<u64>,
-    deadline: Instant,
+    limit: Limit<'a>,
     failure: Option<StreamFailure>,
     complete: bool,
     empty_at_eof: bool,
 }
 
-impl BodyReader {
+impl BodyReader<'_> {
     fn fail(&mut self, failure: StreamFailure, kind: ErrorKind) -> std::io::Error {
         self.failure.get_or_insert(failure);
         std::io::Error::new(kind, "file download failed")
     }
 }
 
-impl Read for BodyReader {
+impl Read for BodyReader<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         if let Some(failure) = self.failure {
             let kind = if failure == StreamFailure::Timeout {
@@ -488,7 +517,10 @@ impl Read for BodyReader {
             };
             return Err(std::io::Error::new(kind, "file download failed"));
         }
-        if Instant::now() >= self.deadline {
+        if self.limit.stop.load(Ordering::Acquire) {
+            return Err(self.fail(StreamFailure::Stopped, ErrorKind::Other));
+        }
+        if Instant::now() >= self.limit.deadline {
             return Err(self.fail(StreamFailure::Timeout, ErrorKind::TimedOut));
         }
         let limit = buffer.len().min(READ_CHUNK);
@@ -559,6 +591,27 @@ pub fn fetch_file(
     request: &FileRequest,
     run_deadline: Option<Instant>,
 ) -> Result<FileOutcome, ExecutionError> {
+    fetch_file_until(
+        http,
+        sink,
+        policy,
+        request,
+        run_deadline,
+        &AtomicBool::new(false),
+    )
+}
+
+/// [`fetch_file`] for a run that may be stopped while the file lands: once `stop` is set, no
+/// further block of the body is read, no retry is waited for, and a file that had not landed ends
+/// in [`ExecutionError::Cancelled`].
+pub(crate) fn fetch_file_until(
+    http: &mut dyn HttpPort,
+    sink: &mut dyn FileSink,
+    policy: &FileFetchPolicy,
+    request: &FileRequest,
+    run_deadline: Option<Instant>,
+    stop: &AtomicBool,
+) -> Result<FileOutcome, ExecutionError> {
     let started = Instant::now();
     if run_deadline
         .is_some_and(|deadline| deadline.saturating_duration_since(started) < policy.timeouts.file)
@@ -601,7 +654,10 @@ pub fn fetch_file(
             None,
         ));
     }
-    let deadline = started + policy.timeouts.file;
+    let limit = Limit {
+        deadline: started + policy.timeouts.file,
+        stop,
+    };
     let mut attempts = 0_u32;
     loop {
         attempts += 1;
@@ -611,7 +667,7 @@ pub fn fetch_file(
             policy,
             request,
             url.expose(),
-            deadline,
+            limit,
             replacement.as_ref(),
         )?;
         let (outcome, retry_after) = match attempt {
@@ -626,7 +682,7 @@ pub fn fetch_file(
         let wait = retry_after.map_or(policy.retry_delay, |after| {
             after.min(policy.max_retry_after)
         });
-        let fits = deadline.saturating_duration_since(Instant::now()) > wait;
+        let fits = limit.deadline.saturating_duration_since(Instant::now()) > wait;
         if attempts > policy.retries || !fits {
             return outcome.map_err(ExecutionError::FileLanding);
         }
@@ -634,7 +690,7 @@ pub fn fetch_file(
             sink.retrying(FileStage::Seal, attempts, policy.retries + 1);
         }
         // A retry-after longer than the cap is not honoured by waiting longer.
-        std::thread::sleep(wait);
+        back_off(wait, stop)?;
     }
 }
 
@@ -907,7 +963,7 @@ fn attempt_once(
     policy: &FileFetchPolicy,
     request: &FileRequest,
     first_url: &str,
-    deadline: Instant,
+    limit: Limit<'_>,
     replacement: Option<&ExistingFile>,
 ) -> Result<Attempt, ExecutionError> {
     let refused = |reason| Attempt::Done(FileOutcome::refused(FileStatus::Skipped, reason, None));
@@ -945,8 +1001,8 @@ fn attempt_once(
         if hops == 0 && !request.headers.is_empty() && !credentialed {
             return Ok(refused(FileReason::OriginRefused));
         }
-        let Some(remaining) =
-            Some(deadline.saturating_duration_since(Instant::now())).filter(|left| !left.is_zero())
+        let Some(remaining) = Some(limit.deadline.saturating_duration_since(Instant::now()))
+            .filter(|left| !left.is_zero())
         else {
             return Ok(retryable(FileOutcome::refused(
                 FileStatus::Failed,
@@ -999,7 +1055,7 @@ fn attempt_once(
                 &response.headers,
             ));
         }
-        return stream_body(sink, policy, request, response, deadline, replacement);
+        return stream_body(sink, policy, request, response, limit, replacement);
     }
 }
 
@@ -1008,7 +1064,7 @@ fn stream_body(
     policy: &FileFetchPolicy,
     request: &FileRequest,
     response: crate::execution::HttpStreamResponse,
-    deadline: Instant,
+    limit: Limit<'_>,
     replacement: Option<&ExistingFile>,
 ) -> Result<Attempt, ExecutionError> {
     let status = Some(response.status);
@@ -1053,7 +1109,7 @@ fn stream_body(
         size: 0,
         cap: policy.max_file_bytes,
         expected: expected.filter(|_| !encoded),
-        deadline,
+        limit,
         failure: None,
         complete: false,
         empty_at_eof: false,
@@ -1078,10 +1134,7 @@ fn stream_body(
             )));
         }
         Err(_) => {
-            return Ok(stream_failure(
-                body.failure.expect("reader records its failure"),
-                status,
-            ));
+            return stream_failure(body.failure.expect("reader records its failure"), status);
         }
     }
     let Some(content_type) = content_type else {
@@ -1092,7 +1145,7 @@ fn stream_body(
         content_type: &content_type,
         expected_bytes: expected,
         max_bytes: policy.max_file_bytes,
-        timeout: deadline.saturating_duration_since(Instant::now()),
+        timeout: limit.deadline.saturating_duration_since(Instant::now()),
     };
     let write_failed =
         |error: FileSinkError| landing_fault(CODE_WRITE_FAILED, &request.name, sink_reason(error));
@@ -1104,7 +1157,7 @@ fn stream_body(
         }
     };
     if let Some(failure) = body.failure {
-        return Ok(stream_failure(failure, status));
+        return stream_failure(failure, status);
     }
     match created {
         Ok(created) if body.complete => {
@@ -1149,18 +1202,19 @@ fn stream_body(
     }
 }
 
-fn stream_failure(failure: StreamFailure, status: Option<u16>) -> Attempt {
+fn stream_failure(failure: StreamFailure, status: Option<u16>) -> Result<Attempt, ExecutionError> {
     let (file_status, reason) = match failure {
+        StreamFailure::Stopped => return Err(ExecutionError::Cancelled),
         StreamFailure::Oversize => (FileStatus::Skipped, FileReason::TooLarge),
         StreamFailure::Truncated => (FileStatus::Failed, FileReason::Truncated),
         StreamFailure::Timeout => (FileStatus::Failed, FileReason::Timeout),
     };
     let outcome = FileOutcome::refused(file_status, reason, status);
-    if file_status == FileStatus::Failed {
+    Ok(if file_status == FileStatus::Failed {
         retryable(outcome)
     } else {
         Attempt::Done(outcome)
-    }
+    })
 }
 
 fn reuse_after_race(

@@ -19,6 +19,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 - The documentation and the Pipeline schema say where the tables of `extract` and of the stages lie, with and without `raw_path` or `path`.
 - A sample finished a moment before is no longer refused as replaced while another process of the same command still holds its lock.
+- A stop signal while files land ends the program at the next block of the upload, without waiting for the rest of the file or for a retry.
 
 ## [0.1.4] - 2026-12-28
 
