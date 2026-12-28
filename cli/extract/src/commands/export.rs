@@ -30,11 +30,11 @@ pub(crate) struct ExportArgs {
     /// Write each committed part as a plain file, in its own format, under this directory,
     /// grouped in one folder per stream. Refuses to overwrite an existing file.
     #[arg(long, value_name = "DIR", conflicts_with = "jsonl")]
-    out: Option<PathBuf>,
+    pub(crate) out: Option<PathBuf>,
     /// Decode committed records and print them as JSON Lines on standard output. A terminal
     /// without --jsonl or --out prints a table; a pipe or a file needs one of the two.
     #[arg(long, conflicts_with = "out")]
-    jsonl: bool,
+    pub(crate) jsonl: bool,
     /// The most records `--jsonl` prints (default: 100). In a terminal's table, the most of each
     /// stream (default: 10).
     #[arg(long, value_name = "N", conflicts_with = "out")]
@@ -42,7 +42,7 @@ pub(crate) struct ExportArgs {
     /// Export the rows `sample` kept, not what runs committed: all there is of a source with no
     /// pipeline.
     #[arg(long)]
-    sample: bool,
+    pub(crate) sample: bool,
     /// The source of `export source`; none for a Pipeline.
     #[arg(skip)]
     pub(crate) source: Option<String>,

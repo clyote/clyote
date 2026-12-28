@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use super::{PipelineName, Places, Selection, refuse_unknown, select};
 use crate::exit::EXIT_USAGE;
+use crate::suggest::Asked;
 
 const CLI: &str = clyote_core::product::command::CLI;
 
@@ -37,8 +38,9 @@ pub enum Takes<'a> {
     Stage(&'a mut Option<String>),
     /// One stream: the slot of `--stream`.
     Stream(&'a mut Option<String>),
-    /// One stage or one stream. A stream beside a stage is a table of that stage.
-    StageOrStream(&'a mut Option<String>, &'a mut Option<String>),
+    /// One stage or one stream. A stream beside a stage is a table of that stage. The text is the
+    /// options of `export` that a command for the tables of every stage keeps.
+    StageOrStream(&'a mut Option<String>, &'a mut Option<String>, &'a str),
 }
 
 /// A part of a pipeline.
@@ -278,6 +280,35 @@ pub fn choose(places: &Places, values: &[String]) -> Result<Vec<Chosen>, Refused
         .collect())
 }
 
+/// Whether one export reads the tables of every stage of `tool` together: none writes to a
+/// destination of its own, all place their tables alike, and no two write a table of one name. A
+/// stage with no table takes no part.
+#[must_use]
+pub fn one_export_reads(document: &Value, tool: Tool) -> bool {
+    let mut tables = std::collections::BTreeSet::new();
+    let mut places = Vec::new();
+    for entry in stages(document, tool) {
+        let Some(outputs) = entry.value["outputs"]
+            .as_object()
+            .filter(|outputs| !outputs.is_empty())
+        else {
+            continue;
+        };
+        if !outputs.keys().all(|table| tables.insert(table.as_str())) {
+            return false;
+        }
+        places.push((
+            entry.value.get("destination"),
+            entry.value.pointer("/output/prefix"),
+            entry.value.pointer("/output/raw_path"),
+        ));
+    }
+    places.len() < 2
+        || places
+            .iter()
+            .all(|place| place.0.is_none() && (place.1, place.2) == (places[0].1, places[0].2))
+}
+
 fn document_of(path: &Path) -> Value {
     clyote_core::documents::read_document_value(path, "pipeline").unwrap_or(Value::Null)
 }
@@ -307,7 +338,8 @@ fn fill(takes: Takes<'_>, chosen: &Chosen, command: &str) -> Result<(), String> 
         *slot = Some(value.to_owned());
         Ok(())
     };
-    let only = |tool: Tool| -> Result<String, String> {
+    // `all` is the command that takes every stage of the tool at once, when there is one.
+    let only = |tool: Tool, all: Option<String>| -> Result<String, String> {
         let document = document_of(&chosen.path);
         let ids: Vec<&str> = stages(&document, tool)
             .into_iter()
@@ -321,12 +353,14 @@ fn fill(takes: Takes<'_>, chosen: &Chosen, command: &str) -> Result<(), String> 
                 tool.key()
             )),
             many => Err(format!(
-                "`{written}` names {} stages: name one ({}).",
+                "`{written}` names {} stages: name one ({}).{}",
                 many.len(),
                 many.iter()
                     .map(|id| format!("{}.{id}", chosen.name))
                     .collect::<Vec<_>>()
-                    .join(", ")
+                    .join(", "),
+                all.map(|all| format!("\nTheir tables together: {all}"))
+                    .unwrap_or_default()
             )),
         }
     };
@@ -338,16 +372,28 @@ fn fill(takes: Takes<'_>, chosen: &Chosen, command: &str) -> Result<(), String> 
         )),
         Takes::Stage(slot) => match found {
             Part::Stage(id) | Part::Word(id) => put(slot, id),
-            Part::Tool(tool) => put(slot, &only(*tool)?),
+            Part::Tool(tool) => put(slot, &only(*tool, None)?),
             Part::Extract | Part::Stream(_) => Err(no_stage()),
         },
         Takes::Stream(slot) => match found {
             Part::Stream(name) | Part::Word(name) => put(slot, name),
             Part::Extract | Part::Tool(_) | Part::Stage(_) => Err(no_stream()),
         },
-        Takes::StageOrStream(stage, stream) => match found {
+        Takes::StageOrStream(stage, stream, options) => match found {
             Part::Stage(id) => put(stage, id),
-            Part::Tool(tool) => put(stage, &only(*tool)?),
+            Part::Tool(tool) => {
+                let tables = match tool {
+                    Tool::Transform => "transformed",
+                    Tool::Enrich => "enriched",
+                };
+                let asked = Asked::Pipeline {
+                    name: &chosen.name,
+                    sample: false,
+                };
+                let all = format!("{}{options}", asked.export(tables));
+                let all = one_export_reads(&document_of(&chosen.path), *tool).then_some(all);
+                put(stage, &only(*tool, all)?)
+            }
             Part::Stream(name) | Part::Word(name) => {
                 if stage.is_some() {
                     return Err(format!(

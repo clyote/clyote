@@ -8,7 +8,9 @@ use std::process::ExitCode;
 use clap::Subcommand;
 use clyote_core::execution::CancellationPort;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
-use clyote_runtime::pipeline_arg::{PipelineName, Places, Refused, Selector, Takes, split};
+use clyote_runtime::pipeline_arg::{
+    PipelineName, Places, Refused, Selector, Takes, shell_word, split,
+};
 
 use super::check::CheckArgs;
 use super::execute::{ExecutionArgs, SampleArgs};
@@ -473,13 +475,32 @@ pub(crate) fn export(verb: ExportVerb, globals: &super::export::Globals<'_>) -> 
                 Ok(tables) => args.tables = args.tables.or(tables),
                 Err(code) => return code,
             }
-            let taken = Takes::StageOrStream(&mut args.stage, &mut args.stream);
+            let options = kept_options(&args);
+            let taken = Takes::StageOrStream(&mut args.stage, &mut args.stream, &options);
             match name.apply_to(&mut args.pipeline, taken, "export", globals.json) {
                 Ok(()) => super::export::run(args, globals),
                 Err(code) => code,
             }
         }
     }
+}
+
+/// The options of this `export` that a command offered in its place keeps: the sample it reads
+/// and where it writes.
+fn kept_options(args: &ExportArgs) -> String {
+    let mut kept = String::new();
+    if args.sample {
+        kept.push_str(" --sample");
+    }
+    if let Some(out) = &args.out {
+        kept.push_str(&format!(
+            " --out {}",
+            shell_word(&out.display().to_string())
+        ));
+    } else if args.jsonl {
+        kept.push_str(" --jsonl");
+    }
+    kept
 }
 
 /// Takes the part of `name` that names tables, `raw`, `transformed` or `enriched`, whole or one
