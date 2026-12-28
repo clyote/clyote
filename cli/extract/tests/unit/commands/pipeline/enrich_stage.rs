@@ -80,7 +80,7 @@ fn the_stage_written_declares_no_output_schema() {
         .iter()
         .find(|(key, _)| key == "outputs")
         .expect("the outputs");
-    let output = &outputs["pokemon_enriched"];
+    let output = &outputs["pokemon_enrich"];
     assert!(output.get("operations").is_some(), "{output}");
     assert!(output.get("schema").is_none(), "{output}");
 }
@@ -203,7 +203,7 @@ fn the_table_of_a_stage_is_read_with_its_columns_and_its_key() {
             .iter()
             .find(|(key, _)| key == "outputs")
             .expect("the outputs");
-        assert_eq!(outputs["clean_enriched"]["primary_key"], json!(["name"]));
+        assert_eq!(outputs["raw_enrich"]["primary_key"], json!(["name"]));
     }
 
     let Err(problem) = build_with(&flags("first:clean", "size")) else {
