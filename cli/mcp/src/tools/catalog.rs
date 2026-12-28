@@ -412,7 +412,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "transform_table",
                 Kind::Texts { max: 16 },
-                "The output tables, each `TABLE=RELATION`. Default `<stream>_clean`.",
+                "The output tables, each `TABLE=RELATION`. Default the stage's name with `_`.",
             ),
             optional(
                 "transform_key",
@@ -442,7 +442,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "enrich_table",
                 Kind::Text,
-                "The output table. Default `<stream>_enriched`.",
+                "The output table. Default the stage's name with `_`.",
             ),
             optional(
                 "enrich_key",
