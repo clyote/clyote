@@ -48,7 +48,7 @@ pub(crate) const TABLE: &[Row] = &[
     row("pipeline", "show pipeline", "PIPELINE", "what it selects and checks"),
     row("pipeline", "validate pipeline", "PIPELINE", "check its documents, offline"),
     row("pipeline", "check pipeline", "PIPELINE", "reach its source and destination"),
-    row("pipeline", "sample pipeline", "PIPELINE", "see a few rows, commit nothing"),
+    row("pipeline", "run pipeline", "PIPELINE --sample", "see a few rows, commit nothing"),
     row("pipeline", "run pipeline", "PIPELINE", "extract, then run its stages"),
     row("pipeline", "serve pipeline", "PIPELINE", "run it on requests over HTTP"),
     row("pipeline", "status pipeline", "PIPELINE", "its last run"),
@@ -64,7 +64,7 @@ pub(crate) const TABLE: &[Row] = &[
     row("pipeline", "create stage", "STAGE --pipeline PIPELINE --kind transform", "add a stage"),
     row("pipeline", "remove stage", "STAGE --pipeline PIPELINE --plan", "remove a stage"),
     row("pipeline", "remove pipeline", "PIPELINE --plan", "remove its file, not its data"),
-    row("pipeline", "remove sample pipeline", "PIPELINE --plan", "remove what `sample pipeline` kept"),
+    row("pipeline", "remove sample pipeline", "PIPELINE --plan", "remove what its sample kept"),
     row("pipeline", "detect pagination source", "SOURCE --pipeline PIPELINE", "find how a stream pages, with its values"),
     row("pipeline", "infer schema source", "SOURCE --pipeline PIPELINE", "read the schemas from a sample, with its values"),
     row("pipeline", "ops clean pipeline", "PIPELINE --plan", "remove what nothing references"),
@@ -90,7 +90,7 @@ pub(crate) const TABLE: &[Row] = &[
     row("source", "infer schema source", "SOURCE", "read the schemas from a sample"),
     row("source", "create pipeline", "PIPELINE --source SOURCE --destination DESTINATION", "use it in a pipeline"),
     row("source", "remove source", "SOURCE --plan", "remove one that no pipeline uses"),
-    row("source", "sample source", "SOURCE", "see a few rows, with no pipeline"),
+    row("source", "run source", "SOURCE --sample", "see a few rows, with no pipeline"),
     row("source", "run source", "SOURCE", "load it into this machine"),
     row("source", "query source", "SOURCE --sample 'SQL'", "ask the sample of it"),
     row("source", "export source", "SOURCE --sample --out DIR", "write that sample to files"),
@@ -99,7 +99,7 @@ pub(crate) const TABLE: &[Row] = &[
     row("stage", "create stage", "STAGE --pipeline PIPELINE --kind transform", "make one"),
     row("stage", "show pipeline", "PIPELINE.transform.STAGE", "what one does"),
     row("stage", "validate pipeline", "PIPELINE.transform.STAGE", "check one, offline"),
-    row("stage", "sample pipeline", "PIPELINE.transform.STAGE", "what one would write"),
+    row("stage", "run pipeline", "PIPELINE.transform.STAGE --sample", "what one would write"),
     row("stage", "run pipeline", "PIPELINE.transform.STAGE", "run one alone"),
     row("stage", "serve pipeline", "PIPELINE.transform.STAGE --rules FILE", "run one after an upstream run"),
     row("stage", "status pipeline", "PIPELINE.transform.STAGE", "the last run of one"),
@@ -209,6 +209,17 @@ fn answer(kind: &str, typed: &[String]) -> String {
             "`{kind}` is no command: `{CLI} help {listed}` lists what works on a {listed}."
         );
     };
+    // `sample` is taught as `run` with `--sample`.
+    if verb == "sample" {
+        let rest: String = typed[1..]
+            .iter()
+            .filter(|word| *word != listed)
+            .map(|word| format!(" {}", shell_word(word)))
+            .collect();
+        return format!(
+            "`{kind} {verb}` is no command. Write `{CLI} run {listed}{rest} --sample`."
+        );
+    }
     let of_verb: Vec<&Row> = TABLE
         .iter()
         .filter(|entry| {

@@ -87,10 +87,12 @@ pub(crate) struct RunArgs {
         value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..),
     )]
     pub(super) pages: Option<usize>,
+    #[command(flatten)]
+    pub(super) trial: super::execute::TrialArgs,
     /// The folder of the sample being made, which the stages' children are given.
     #[arg(skip)]
     pub(super) sample_folder: Option<PathBuf>,
-    /// The source `run source` or `sample source` named; none for a Pipeline.
+    /// The source `run source --sample` named; none for a Pipeline.
     #[arg(skip)]
     pub(super) from: super::samples::source::SourceArgs,
     /// The rows of each stream `sample` shows of those it keeps.
@@ -99,8 +101,9 @@ pub(crate) struct RunArgs {
     /// Run one stage alone, over what is committed: no extraction.
     #[arg(long, value_name = "NAME", hide = true)]
     pub(super) stage: Option<String>,
-    /// The streams of a source; a Pipeline's run reads every stream it selects.
-    #[arg(long, value_name = "NAME", hide = true)]
+    /// With --sample: show this one stream alone, NAME or NAMESPACE/NAME, and keep nothing. A run
+    /// reads every stream the Pipeline selects.
+    #[arg(long, value_name = "NAME")]
     pub(super) stream: Vec<String>,
     /// Run every pipeline of the project, one after the other. Asks at a terminal and needs --yes
     /// elsewhere.
@@ -296,6 +299,7 @@ impl RunArgs {
             with_enrich: false,
             sample: false,
             pages: None,
+            trial: super::execute::TrialArgs::default(),
             sample_folder: None,
             from: super::samples::source::SourceArgs::default(),
             look: None,
@@ -336,13 +340,21 @@ impl RunArgs {
             .iter()
             .all(|part| matches!(part, Part::Extract | Part::Tool(Tool::Transform)));
         let from_source = self.from.source.is_some();
-        if from_source && (self.all || self.stage.is_some() || self.with_enrich) {
+        if !self.sample
+            && let Some(why) = self.trial.without_sample()
+        {
+            Some(why)
+        } else if self.all && self.trial.looks_only() {
+            Some(
+                "`--no-keep`, `--all-records`, `--input`, `--record` and `--replay` are for one pipeline: leave `--all` out.",
+            )
+        } else if from_source && (self.all || self.stage.is_some() || self.with_enrich) {
             Some("a source read with no Pipeline takes no `--all`, `--stage` or `--with-enrich`.")
         } else if self.yes && !self.all && !from_source {
             Some(YES_ALONE)
         } else if !self.stream.is_empty() && !from_source {
             Some(
-                "`run` cannot run one stream alone yet: it reads every stream the Pipeline selects. `sample pipeline NAME --stream NAME` reads one.",
+                "`run` cannot run one stream alone yet: it reads every stream the Pipeline selects. `run pipeline NAME --sample --stream NAME` reads one.",
             )
         } else if self.pages.is_some() && !self.sample {
             Some("`--pages` goes with `--sample`: a run reads everything.")
@@ -367,6 +379,25 @@ impl RunArgs {
             )
         } else if !self.backfill.is_empty() && !matches!(self.parts.as_slice(), [Part::Stage(_)]) {
             Some("`--backfill` fills fields of one enrich stage: name it as PIPELINE.STAGE.")
+        } else {
+            None
+        }
+    }
+
+    /// Why rows that are only shown, not kept, cannot be asked together with these options.
+    pub(super) fn only_shown_refusal(&self) -> Option<&'static str> {
+        let of_a_run = self.plan
+            || self.idempotency_key.is_some()
+            || self.max_runs != 1
+            || !self.backfill.is_empty()
+            || self.parallel.is_some()
+            || self.with_enrich;
+        if self.stream.len() > 1 {
+            Some("rows that are only shown come from one stream or from all: give one `--stream`.")
+        } else if of_a_run {
+            Some(
+                "rows that are only shown, as with `--no-keep`, `--record`, `--stream` or a stage, take no `--plan`, `--idempotency-key`, `--max-runs`, `--backfill`, `--parallel` or `--with-enrich`.",
+            )
         } else {
             None
         }

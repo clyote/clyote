@@ -113,7 +113,7 @@ pub(crate) fn list(dir: &Path, json: bool) -> ExitCode {
     }
     if samples.is_empty() {
         clyote_runtime::outln!(
-            "No sample is kept on this machine. Make one: `{CLI} sample source pokeapi`."
+            "No sample is kept on this machine. Make one: `{CLI} run source pokeapi --sample`."
         );
         return ExitCode::from(EXIT_SUCCESS);
     }
@@ -283,10 +283,10 @@ pub(super) fn folder_of(path: &Path, json: bool) -> Result<(PathBuf, Option<Path
     let named = super::stages::quoted_text(&clyote_runtime::pipeline_arg::shown(&path));
     let message = match old {
         Some(read_at) => format!(
-            "{named} has no sample to read: the last one, of {}, is too old. Make one: `{CLI} sample pipeline {named}`.",
+            "{named} has no sample to read: the last one, of {}, is too old. Make one: `{CLI} run pipeline {named} --sample`.",
             read_at.format("%Y-%m-%d")
         ),
-        None => format!("{named} has no sample. Make one: `{CLI} sample pipeline {named}`."),
+        None => format!("{named} has no sample. Make one: `{CLI} run pipeline {named} --sample`."),
     };
     Err(Refusal::new(area::NOT_FOUND, message).exit(json))
 }
@@ -478,6 +478,7 @@ fn take(mut args: RunArgs, telemetry: &Telemetry, making: Making) -> u8 {
     let look = args
         .look
         .take()
+        .or(args.trial.show)
         .or_else(|| (!clyote_runtime::grammar::was_old()).then_some(SHOWN_ROWS));
     // Who looks sees the rows before any stage, so that a stage that fails hides none of them.
     let stages_after = look.is_some() && !json && transforms;
@@ -630,7 +631,7 @@ fn in_place(document: &Value, path: &Path, shown: &Path) -> Option<Refusal> {
     Some(Refusal::new(
         area::IN_PLACE,
         format!(
-            "This Pipeline reads a {source} source, which its stages read whole: a sample cannot cut it into pages. `{CLI} sample pipeline {pipeline}.{stage}` shows what a stage gives."
+            "This Pipeline reads a {source} source, which its stages read whole: a sample cannot cut it into pages. `{CLI} run pipeline {pipeline}.{stage} --sample` shows what a stage gives."
         ),
     ))
 }

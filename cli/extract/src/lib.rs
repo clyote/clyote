@@ -54,7 +54,7 @@ pub(crate) const HELP_GROUPS: &[(&str, &[&str])] = &[
         "Describe",
         &["create", "remove", "list", "show", "detect", "infer"],
     ),
-    ("Check", &["validate", "check", "sample"]),
+    ("Check", &["validate", "check"]),
     ("Run", &["run", "serve", "status"]),
     ("Share", &["publish"]),
     ("Data", &["export", "query", "repair", "reset"]),
@@ -68,9 +68,9 @@ const GLOBAL: &str = "Global options";
 /// What `clyote` alone prints: where to start, as the installer says it.
 const START: &str = "\
 Start here:
-  clyote sample source pokeapi      look at a source's rows, no pipeline needed
-  clyote create pipeline <name>     say where the data comes from and where it goes
-  clyote run pipeline <name>        load the data
+  clyote run source pokeapi --sample  look at a source's rows, no pipeline needed
+  clyote create pipeline <name>       say where the data comes from and where it goes
+  clyote run pipeline <name>          load the data
 
 All commands: clyote --help
 Documentation: https://clyote.com/docs/";
@@ -172,6 +172,8 @@ enum Command {
     /// Reach what a pipeline or a source connects to, writing no data.
     Check(CheckVerb),
     /// Show rows of a pipeline or a source, and keep them to ask here.
+    // What `run` with `--sample` does, taken still and taught nowhere.
+    #[command(hide = true)]
     Sample(SampleVerb),
     /// Run a pipeline, or load a source into this machine.
     Run(RunVerb),
@@ -519,22 +521,6 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             path: &["check", "source"],
             takes_documents: &["source_manifest:reads"],
             effect: Effect::None,
-            effect_flags: &[("--record", Effect::WritesFiles)],
-            reaches: &[Reach::Source, Reach::Registry],
-            unavailable_feature: None,
-        },
-        Ann {
-            path: &["sample", "pipeline"],
-            takes_documents: &["pipeline:reads", "source_manifest:reads"],
-            effect: Effect::WritesFiles,
-            effect_flags: &[("--record", Effect::WritesFiles)],
-            reaches: &[Reach::Source, Reach::Registry],
-            unavailable_feature: None,
-        },
-        Ann {
-            path: &["sample", "source"],
-            takes_documents: &["source_manifest:reads"],
-            effect: Effect::WritesFiles,
             effect_flags: &[("--record", Effect::WritesFiles)],
             reaches: &[Reach::Source, Reach::Registry],
             unavailable_feature: None,

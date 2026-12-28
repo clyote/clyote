@@ -11,9 +11,10 @@ use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::{
     PipelineName, Places, Refused, Selector, Takes, shell_word, split,
 };
+use clyote_runtime::result::Process;
 
 use super::check::CheckArgs;
-use super::execute::{ExecutionArgs, SampleArgs};
+use super::execute::{ExecutionArgs, SampleArgs, Trial, TrialArgs};
 use super::export::ExportArgs;
 use super::query::QueryArgs;
 use super::read::ReadArgs;
@@ -147,6 +148,8 @@ pub(crate) struct RunSourceArgs {
         value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..),
     )]
     pages: Option<usize>,
+    #[command(flatten)]
+    trial: TrialArgs,
     /// Make up to this many requests to the source at once, and write this many files at once.
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..=32))]
     parallel: Option<u32>,
@@ -242,7 +245,7 @@ pub(crate) enum ExportKind {
     /// Write the rows kept of a source with no pipeline to files, or print them.
     #[command(alias = "manifest")]
     Source {
-        /// The source, as `sample source` named it.
+        /// The source, as `run source --sample` named it.
         #[arg(value_name = "SOURCE")]
         source: String,
         #[command(flatten)]
@@ -318,7 +321,7 @@ pub(crate) fn check(verb: CheckVerb, json: bool) -> ExitCode {
     }
 }
 
-/// `sample pipeline` and `sample source`; `global` is `--json` before the command.
+/// The hidden `sample` command; `global` is `--json` before the command.
 pub(crate) fn sample(verb: SampleVerb, global: bool) -> ExitCode {
     match verb.kind {
         SampleKind::Source {
@@ -336,33 +339,43 @@ pub(crate) fn sample(verb: SampleVerb, global: bool) -> ExitCode {
         }
         SampleKind::Pipeline { name, mut args } => {
             let json = args.execution.json || global;
-            let taken = Takes::Stage(&mut args.stage);
-            if let Err(code) = name.apply_to(&mut args.execution.pipeline, taken, "sample", json) {
-                return code;
-            }
-            if let Some(message) = args.stage_refusal() {
-                return Refused::Said(message.to_owned()).print(json);
-            }
-            if args.all {
-                return super::read::read(ReadArgs {
-                    pipeline: args.execution.pipeline,
-                    state: args.state,
-                });
-            }
-            if args.execution.pipeline.is_none()
-                && !json
-                && let Some(code) = super::first_use::nothing_to_sample()
-            {
-                return code;
-            }
             args.execution.json = json;
-            sample_pipeline(*args, json)
+            let keeping = RunArgs::of_look(json, args.pages(), args.shown_rows());
+            sample_of_pipeline(&name, *args, keeping)
         }
     }
 }
 
+/// The command the sample of a pipeline is named by in what is said of it.
+const SAMPLED: &str = "run pipeline --sample";
+
+/// The sample of the pipeline `name` names; `keeping` is the run that keeps its rows.
+fn sample_of_pipeline(name: &PipelineName, mut args: SampleArgs, keeping: RunArgs) -> ExitCode {
+    let json = args.execution.json;
+    let taken = Takes::Stage(&mut args.stage);
+    if let Err(code) = name.apply_to(&mut args.execution.pipeline, taken, SAMPLED, json) {
+        return code;
+    }
+    if let Some(message) = args.stage_refusal() {
+        return Refused::Said(message.to_owned()).print(json);
+    }
+    if args.all {
+        return super::read::read(ReadArgs {
+            pipeline: args.execution.pipeline,
+            state: args.state,
+        });
+    }
+    if args.execution.pipeline.is_none()
+        && !json
+        && let Some(code) = super::first_use::nothing_to_sample()
+    {
+        return code;
+    }
+    sample_pipeline(args, keeping, json)
+}
+
 /// The look at a pipeline: its rows kept where that can be done, else shown and not kept.
-fn sample_pipeline(args: SampleArgs, json: bool) -> ExitCode {
+fn sample_pipeline(args: SampleArgs, keeping: RunArgs, json: bool) -> ExitCode {
     let Some(path) = args.execution.pipeline.clone() else {
         // The refusal says which pipelines there are.
         return super::execute::sample(args, json);
@@ -381,7 +394,7 @@ fn sample_pipeline(args: SampleArgs, json: bool) -> ExitCode {
         }
         return super::execute::sample(args, json);
     }
-    let mut run = RunArgs::of_look(json, args.pages(), args.shown_rows());
+    let mut run = keeping;
     run.pipeline = Some(path);
     super::run::run(PipelineName::default(), run)
 }
@@ -398,7 +411,7 @@ fn sample_source_kept(args: SampleArgs, json: bool) -> ExitCode {
 /// `run pipeline` and `run source`.
 pub(crate) fn run(verb: RunVerb, global: bool) -> ExitCode {
     match verb.kind {
-        RunKind::Pipeline { name, args } => super::run::run(name, *args),
+        RunKind::Pipeline { name, args } => run_pipeline(name, *args),
         RunKind::Source(mut args) => {
             args.json |= global;
             run_source(*args)
@@ -406,11 +419,99 @@ pub(crate) fn run(verb: RunVerb, global: bool) -> ExitCode {
     }
 }
 
+/// `run pipeline`. With `--sample` it is what `sample` did: the rows are kept where
+/// that can be done, and a part, or an option that only shows rows, shows them and keeps none.
+fn run_pipeline(name: PipelineName, mut args: RunArgs) -> ExitCode {
+    // A run, a sample of every pipeline, and `run NAME --sample` as it was written before the
+    // kind was part of it are the run's own.
+    let as_before = clyote_runtime::grammar::was_old() && args.trial.without_sample().is_none();
+    if !args.sample || args.all || name.values().len() > 1 || as_before {
+        return super::run::run(name, args);
+    }
+    let json = args.json;
+    let part = match names_a_part(&name, json) {
+        Ok(part) => part,
+        Err(code) => return code,
+    };
+    let only_shown =
+        args.trial.looks_only() || args.stage.is_some() || part || !args.stream.is_empty();
+    if only_shown && let Some(message) = args.only_shown_refusal() {
+        return super::parallel::usage(&mut Process, json, message);
+    }
+    let sample: SampleArgs = Trial {
+        pipeline: args.pipeline.take(),
+        json,
+        pages: args.pages,
+        yes: args.yes,
+        stream: args.stream.pop(),
+        stage: args.stage.take(),
+        from: SourceArgs::default(),
+        args: args.trial.clone(),
+    }
+    .into();
+    // `--yes` answers nothing here, as it answered nothing to `sample`.
+    args.yes = false;
+    sample_of_pipeline(&name, sample, args)
+}
+
+/// Whether the word that names the pipeline names a part of it too.
+fn names_a_part(name: &PipelineName, json: bool) -> Result<bool, ExitCode> {
+    let values = name.values();
+    let [value] = values.as_slice() else {
+        return Ok(false);
+    };
+    let places = Places::of_values(&values, json)?;
+    // `raw`, `transformed` and `enriched` name tables: the run says which step writes them.
+    Ok(split(&places, &places.pipelines(), value)
+        .1
+        .is_some_and(|part| {
+            let first = part.split('.').next();
+            !matches!(first, Some("raw" | "transformed" | "enriched"))
+        }))
+}
+
+/// `run source NAME --sample` with an option that keeps nothing: the rows are only shown.
+fn look_at_source(args: RunSourceArgs) -> ExitCode {
+    let json = args.json;
+    if args.all || args.with_enrich || args.stage.is_some() || args.parallel.is_some() {
+        let message = "rows of a source that are only shown take no `--all`, `--stage`, \
+                       `--parallel` or `--with-enrich`.";
+        return super::parallel::usage(&mut Process, json, message);
+    }
+    if args.stream.len() > 1 {
+        let message = "rows that are only shown come from one stream or from all: give one \
+                       `--stream`.";
+        return super::parallel::usage(&mut Process, json, message);
+    }
+    let mut stream = args.stream;
+    let sample: SampleArgs = Trial {
+        pipeline: None,
+        json,
+        pages: args.pages,
+        yes: args.yes,
+        stream: stream.pop(),
+        stage: None,
+        from: SourceArgs::of(args.source, args.values),
+        args: args.trial,
+    }
+    .into();
+    super::samples::source::look(sample, json)
+}
+
 /// `run source NAME`: the pipeline of that name that loads it into this machine, made when there
 /// is none, and then run.
 fn run_source(args: RunSourceArgs) -> ExitCode {
     let json = args.json;
+    if !args.sample
+        && let Some(message) = args.trial.without_sample()
+    {
+        return Refused::Said(message.to_owned()).print(json);
+    }
+    if args.sample && args.trial.looks_only() {
+        return look_at_source(args);
+    }
     let mut run = RunArgs::unasked(json);
+    run.trial = args.trial.clone();
     run.sample = args.sample;
     run.pages = args.pages;
     run.parallel = args.parallel;

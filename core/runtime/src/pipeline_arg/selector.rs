@@ -415,7 +415,7 @@ const READS_THE_DOCUMENT_ONLY: [&str; 6] = [
     "enrich validate",
     "list streams",
     "show pipeline",
-    "sample",
+    "run pipeline --sample",
 ];
 
 impl PipelineName {

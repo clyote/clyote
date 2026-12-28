@@ -251,16 +251,27 @@ pub fn rewrite(
     if let Some(found) = kind {
         names.remove(0);
         if !verb.kinds.contains(&found) {
+            // `sample` is taught as `run` with `--sample`.
+            let (verb_words, flag) = if named == "sample" {
+                ("run", " --sample")
+            } else {
+                (named.as_str(), "")
+            };
             let next = names
                 .first()
                 .map(|&at| typed(at))
                 .filter(|name| is_pipeline(name))
                 .map_or_else(
                     || format!("See the pipelines: `{cli} list pipelines`."),
-                    |name| format!("Write `{cli} {named} pipeline {}`.", shell_word(name)),
+                    |name| {
+                        format!(
+                            "Write `{cli} {verb_words} pipeline {}{flag}`.",
+                            shell_word(name)
+                        )
+                    },
                 );
             return Err(format!(
-                "`{cli} {named}` works on {}. {next}",
+                "`{cli} {verb_words}{flag}` works on {}. {next}",
                 default.a_thing()
             ));
         }
@@ -595,14 +606,37 @@ pub fn keep(rewritten: &Rewritten, cli: &str) {
         || std::env::var_os(clyote_core::product::env::QUIET).is_some();
     if rewritten.old && !quiet && std::io::stdout().is_terminal() && std::io::stderr().is_terminal()
     {
-        let words: Vec<String> = rewritten
-            .args
-            .iter()
-            .skip(1)
-            .map(|word| shell_word(&word.to_string_lossy()))
-            .collect();
-        let _ = OWED.set(format!("{cli} {}", words.join(" ")));
+        let _ = OWED.set(full_form(cli, &rewritten.args));
     }
+}
+
+/// The command of `args`, the program name first, as the full form says it. `sample` is taught as
+/// `run` with `--sample`, where `--all` is every Pipeline and not every record.
+fn full_form(cli: &str, args: &[OsString]) -> String {
+    let mut words: Vec<String> = args
+        .iter()
+        .skip(1)
+        .map(|word| word.to_string_lossy().into_owned())
+        .collect();
+    let sample = words
+        .windows(2)
+        .position(|pair| pair[0] == "sample" && Kind::of(&pair[1]).is_some())
+        .filter(|&at| !words[..at].iter().any(|word| word == "remove"));
+    if let Some(at) = sample {
+        "run".clone_into(&mut words[at]);
+        for word in &mut words[at..] {
+            if word == "--all" {
+                "--all-records".clone_into(word);
+            }
+        }
+        let end = words
+            .iter()
+            .position(|word| word == "--")
+            .unwrap_or(words.len());
+        words.insert(end, "--sample".to_owned());
+    }
+    let words: Vec<String> = words.iter().map(|word| shell_word(word)).collect();
+    format!("{cli} {}", words.join(" "))
 }
 
 /// The words of this process after the program's name, in the new form: what a command that runs

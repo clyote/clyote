@@ -42,7 +42,7 @@ pub fn name_the_kind(asked: &str, looked_in: &str) -> String {
 /// Reads a few rows of the source `asked`, with no Pipeline.
 #[must_use]
 pub fn sample_source(asked: &str) -> String {
-    format!("{CLI} sample source {}", shell_word(asked))
+    format!("{CLI} run source {} --sample", shell_word(asked))
 }
 
 /// Says what the source `name` reads and asks for.
@@ -60,8 +60,8 @@ pub fn list_sources() -> String {
 /// Runs the Pipeline `name`, or takes a sample of it.
 #[must_use]
 pub fn run_pipeline(name: &str, sample: bool) -> String {
-    let verb = if sample { "sample" } else { "run" };
-    format!("{CLI} {verb} pipeline {}", shell_word(name))
+    let sample = if sample { " --sample" } else { "" };
+    format!("{CLI} run pipeline {}{sample}", shell_word(name))
 }
 
 /// Asks `select`, already quoted, of `asked`: the words that name a Pipeline or a sample.
@@ -107,12 +107,15 @@ impl Asked<'_> {
     }
 
     /// The command that makes these rows: the extraction, or the stage `stage`, which calls a
-    /// model when it `enriches`.
+    /// model when it `enriches`. A sample is made of the whole Pipeline: a stage alone is shown
+    /// and not kept.
     #[must_use]
     pub fn run(self, stage: Option<&str>, enriches: bool) -> String {
         match self {
             Self::Pipeline { name, sample } => {
-                let part = stage.map_or_else(|| name.to_owned(), |stage| format!("{name}.{stage}"));
+                let part = stage
+                    .filter(|_| !sample)
+                    .map_or_else(|| name.to_owned(), |stage| format!("{name}.{stage}"));
                 let sample = if sample { " --sample" } else { "" };
                 let model = if enriches { " --with-enrich" } else { "" };
                 format!("{CLI} run pipeline {}{sample}{model}", shell_word(&part))
