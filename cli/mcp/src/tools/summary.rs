@@ -1664,7 +1664,10 @@ mod tests {
             reply.body["next"].as_str().unwrap().to_owned()
         };
         let refused = after("remote.yaml", "timed_out");
-        assert!(refused.contains("status remote.yaml`"), "{refused}");
+        assert!(
+            refused.contains("status pipeline remote.yaml`"),
+            "{refused}"
+        );
         assert!(refused.starts_with("Do not run again yet"), "{refused}");
         assert_eq!(
             after("local.yaml", "ok"),
