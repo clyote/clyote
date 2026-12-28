@@ -5,9 +5,14 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 
+#[path = "support/registry.rs"]
+mod registry;
+
 fn clyote(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(args)
+        // An unknown word is looked for among the published manifests.
+        .env(registry::VARIABLE, registry::url())
         .output()
         .expect("clyote binary runs")
 }

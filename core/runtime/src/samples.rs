@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use clyote_core::candidate;
@@ -631,7 +632,12 @@ pub fn open(folder: &Path, pipeline: Option<&Path>) -> Result<Opened, Refusal> {
         io::ErrorKind::NotFound => replaced(),
         _ => cannot(&lock_path, "be opened", &error),
     })?;
-    let lock = match lock.try_lock_shared() {
+    let taken = if record.is_some() {
+        lock_of_finished(&lock)
+    } else {
+        lock.try_lock_shared()
+    };
+    let lock = match taken {
         // Nobody is making it and it was never finished, or lost what says that it is a sample.
         Ok(()) if record.is_none() => {
             return Err(Refusal::new(
@@ -683,6 +689,21 @@ pub fn open(folder: &Path, pipeline: Option<&Path>) -> Result<Opened, Refusal> {
         held,
         _lock: lock,
     })
+}
+
+/// Takes the lock of a finished sample to read it. A child that another thread of its maker forks
+/// holds the lock for a moment after the sample was finished, so a held lock is asked for again for
+/// about 100 ms.
+fn lock_of_finished(lock: &File) -> Result<(), TryLockError> {
+    let until = Instant::now() + Duration::from_millis(100);
+    loop {
+        match lock.try_lock_shared() {
+            Err(TryLockError::WouldBlock) if Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            taken => return taken,
+        }
+    }
 }
 
 /// Refuses anything below `folder` that is no file or folder of its own. A folder that is not

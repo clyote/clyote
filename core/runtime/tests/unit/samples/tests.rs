@@ -463,6 +463,21 @@ fn a_path_written_in_sample_json_is_never_read() {
     assert!(!opened.record.unwrap().pipeline_changed);
 }
 
+/// A child of another thread holds the lock of a sample just finished for a moment.
+#[test]
+fn a_lock_held_for_a_moment_does_not_refuse_a_finished_sample() {
+    let scratch = Scratch::new();
+    let folder = finished(&scratch, 1);
+    let held = File::open(folder.join(LOCK)).unwrap();
+    held.try_lock().unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        drop(held);
+    });
+    open(&folder, Some(&scratch.pipeline())).unwrap();
+    release.join().unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn a_pipe_in_the_area_is_refused_and_not_waited_for() {
