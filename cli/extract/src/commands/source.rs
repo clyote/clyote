@@ -257,6 +257,28 @@ pub(crate) fn not_built(id: &str) -> Option<String> {
         })
 }
 
+/// What to say of a database that no source type reads, or that is read under another name;
+/// `None` for any other id. Asked once the registry has no source of the id either.
+pub(crate) fn no_such_database(id: &str) -> Option<String> {
+    let written = match id {
+        "postgresql" => "postgres",
+        "sqlserver" => "mssql",
+        "sqlite" | "sqlite3" | "oracle" | "mariadb" | "db2" | "cassandra" | "mongodb"
+        | "snowflake" | "redshift" | "clickhouse" => {
+            let read: Vec<&str> = built_types()
+                .map(|(known, _)| known)
+                .filter(|known| !matches!(*known, "files" | "sheets"))
+                .collect();
+            return Some(format!(
+                "Clyote does not read {id}. Databases it reads: {}.",
+                read.join(", ")
+            ));
+        }
+        _ => return None,
+    };
+    Some(format!("No source is named {id}: write {written}."))
+}
+
 /// Whether this binary ships a manifest under `id`: a source type it reads.
 pub(crate) fn ships(id: &str) -> bool {
     built_types().any(|(known, _)| known == id)
@@ -1022,9 +1044,18 @@ fn described(id: &str, dir: &Path) -> Result<SourceManifest, String> {
     }
     match published(id) {
         Ok(published) => Ok(SourceManifest::downloaded(&published)),
-        Err(refusal) if refusal.code == "CLY-SOURCE-PULL-ID-UNKNOWN" => {
-            Err(not_found(&refusal.near))
-        }
+        Err(refusal) if refusal.code == "CLY-SOURCE-PULL-ID-UNKNOWN" => Err(no_such_database(id)
+            .map_or_else(
+                || not_found(&refusal.near),
+                |message| {
+                    clyote_core::diagnostic_text_line(
+                        "CLY-MANIFEST-NOT-FOUND",
+                        "source",
+                        &message,
+                        "",
+                    )
+                },
+            )),
         Err(refusal) => Err(refusal.line()),
     }
 }
@@ -1124,3 +1155,7 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
     print_questions(&questions);
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/commands/source/tests.rs"]
+mod tests;

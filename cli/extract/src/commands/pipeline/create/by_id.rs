@@ -153,7 +153,7 @@ fn published(
                     ));
                     version
                 }
-                _ => return Err(not_published(refusal)),
+                _ => return Err(not_published(&id, refusal)),
             },
         },
     };
@@ -177,7 +177,8 @@ fn published(
     } else {
         let published = match fetched {
             Some(published) => published,
-            None => source::published(&format!("{id}@{}", taken.version)).map_err(not_published)?,
+            None => source::published(&format!("{id}@{}", taken.version))
+                .map_err(|refusal| not_published(&id, refusal))?,
         };
         check_files(dir, &taken, &published)?;
         let manifest = SourceManifest::downloaded(&published);
@@ -290,9 +291,19 @@ fn check_version(id: &str, version: &str) -> Result<(), Vec<Problem>> {
 
 /// Why the published manifest of the source could not be had. An id the registry does not list
 /// names no manifest.
-fn not_published(refusal: source_index::Refusal) -> Vec<Problem> {
+fn not_published(id: &str, refusal: source_index::Refusal) -> Vec<Problem> {
     if refusal.code == "CLY-SOURCE-PULL-ID-UNKNOWN" {
-        return no_such_manifest(&refusal.near);
+        return source::no_such_database(id).map_or_else(
+            || no_such_manifest(&refusal.near),
+            |message| {
+                vec![Problem::new(
+                    "CLY-MANIFEST-NOT-FOUND",
+                    "source",
+                    "/extract/source",
+                    message,
+                )]
+            },
+        );
     }
     vec![Problem::new(
         refusal.code,
