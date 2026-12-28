@@ -54,9 +54,17 @@ pub(super) fn success(name: &str) -> Option<Success> {
                     }),
                 ),
                 ("rows_total", counter()),
+                (
+                    "tables",
+                    json!({
+                        "type": "array",
+                        "items": {"type": "object"},
+                        "description": "With no `sql`: each table's name in SQL, step, stage, rows (null when not committed), columns and folder."
+                    }),
+                ),
                 ("sample", sampled()),
             ],
-            &["columns", "records", "rows_total"],
+            &[],
         ),
         "check" => document(execution_report()),
         "list_runs" => document(status()),
