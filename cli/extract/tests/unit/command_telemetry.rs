@@ -43,7 +43,14 @@ fn an_observed_command_is_named_by_its_path_with_a_closed_class() {
             start_failure_class,
         } = telemetry
         {
-            let expected = format!("clyote.{}", path.join(".").replace('-', "_"));
+            // `source` was `manifest`, and an operation keeps the name it had: `validate` had
+            // one for each kind.
+            let expected = match path {
+                ["validate", "source"] => "clyote.validate.manifest".to_owned(),
+                ["validate", kind] => format!("clyote.validate.{kind}"),
+                _ => clyote_runtime::telemetry::operation_name("clyote", path)
+                    .replace(".source", ".manifest"),
+            };
             assert_eq!(*operation, expected);
             assert!(
                 START_FAILURE_CLASSES.contains(start_failure_class),
@@ -57,7 +64,12 @@ fn an_observed_command_is_named_by_its_path_with_a_closed_class() {
 fn only_the_commands_with_their_own_telemetry_or_none_are_left_out() {
     assert_eq!(
         leaves(|telemetry| *telemetry == CommandTelemetry::Own),
-        ["run", "serve"]
+        [
+            "run pipeline",
+            "run source",
+            "serve pipeline",
+            "serve project"
+        ]
     );
     assert_eq!(
         leaves(|telemetry| *telemetry == CommandTelemetry::Skipped),
@@ -65,17 +77,19 @@ fn only_the_commands_with_their_own_telemetry_or_none_are_left_out() {
             "completions",
             "enrich",
             "explain",
-            "export",
+            "export pipeline",
+            "export source",
             "help",
             "mcp",
             "ops",
-            "query"
+            "query pipeline",
+            "query source"
         ]
     );
-    // Every other visible leaf is observed: all but the two own and the eight skipped (those
+    // Every other visible leaf is observed: all but the four own and the ten skipped (those
     // that hand the process to another surface, which does its own telemetry, among them).
     let observed = leaves(|telemetry| matches!(telemetry, CommandTelemetry::Observed { .. }));
-    assert_eq!(observed.len(), COMMAND_ANNOTATIONS.len() - 10);
+    assert_eq!(observed.len(), COMMAND_ANNOTATIONS.len() - 14);
 }
 
 #[test]
@@ -116,10 +130,20 @@ fn the_invoked_command_is_the_one_clap_selects() {
         ["validate"]
     );
     assert_eq!(
-        path(&["clyote", "show", "state", "--pipeline", "p.yaml"]),
-        ["show", "state"]
+        path(&[
+            "clyote",
+            "show",
+            "state",
+            "pipeline",
+            "--pipeline",
+            "p.yaml"
+        ]),
+        ["show", "state", "pipeline"]
     );
-    assert_eq!(path(&["clyote", "list", "repairs"]), ["list", "repairs"]);
+    assert_eq!(
+        path(&["clyote", "list", "repairs", "pipeline"]),
+        ["list", "repairs", "pipeline"]
+    );
     assert!(path(&["clyote", "no-such-command"]).is_empty());
 
     let named = |words: &[&str]| telemetry_of(&invoked_path(&args(words)));
@@ -131,7 +155,14 @@ fn the_invoked_command_is_the_one_clap_selects() {
         })
     );
     assert_eq!(
-        named(&["clyote", "show", "state", "--pipeline", "p.yaml"]),
+        named(&[
+            "clyote",
+            "show",
+            "state",
+            "pipeline",
+            "--pipeline",
+            "p.yaml"
+        ]),
         Some(&CommandTelemetry::Observed {
             operation: "clyote.show.state",
             start_failure_class: "other",

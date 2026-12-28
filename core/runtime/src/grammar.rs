@@ -55,6 +55,44 @@ impl Kind {
     }
 }
 
+/// A command of `clyote ops` or `clyote enrich`, whose kind comes before the name as everywhere:
+/// `$verb` is the command without it, and `$args` what it takes after the word `pipeline`.
+#[macro_export]
+macro_rules! of_a_pipeline {
+    ($(#[$doc:meta])* $visibility:vis $verb:ident, $kind:ident, $args:ty) => {
+        #[derive(::clap::Args)]
+        #[command(disable_help_subcommand = true, arg_required_else_help = true)]
+        $visibility struct $verb {
+            #[command(subcommand)]
+            kind: $kind,
+        }
+
+        #[derive(::clap::Subcommand)]
+        enum $kind {
+            $(#[$doc])*
+            Pipeline($args),
+        }
+
+        #[allow(dead_code)]
+        impl $verb {
+            fn args(&self) -> &$args {
+                let $kind::Pipeline(args) = &self.kind;
+                args
+            }
+
+            fn args_mut(&mut self) -> &mut $args {
+                let $kind::Pipeline(args) = &mut self.kind;
+                args
+            }
+
+            fn into_args(self) -> $args {
+                let $kind::Pipeline(args) = self.kind;
+                args
+            }
+        }
+    };
+}
+
 /// A command whose name has a kind in front of it.
 #[derive(Debug)]
 pub struct Verb {
@@ -125,7 +163,6 @@ pub const OPS: &[Verb] = &[
 /// The commands of `clyote enrich`.
 pub const ENRICH: &[Verb] = &[
     verb(&["eval"], PIPELINE),
-    verb(&["ledger", "release"], PIPELINE),
     verb(&["taxonomy", "propose"], PIPELINE),
     verb(&["taxonomy", "approve"], PIPELINE),
     verb(&["taxonomy", "drift"], PIPELINE),
@@ -135,9 +172,13 @@ pub const ENRICH: &[Verb] = &[
 /// written: `run` is `run pipeline`. A command that takes no kind stays as it is.
 #[must_use]
 pub fn written(command: &str) -> String {
-    CLYOTE
+    let (verbs, words) = [("ops ", OPS), ("enrich ", ENRICH)]
+        .into_iter()
+        .find_map(|(surface, verbs)| Some((verbs, command.strip_prefix(surface)?)))
+        .unwrap_or((CLYOTE, command));
+    verbs
         .iter()
-        .find(|verb| verb.words.join(" ") == command)
+        .find(|verb| verb.words.join(" ") == words)
         .map_or_else(
             || command.to_owned(),
             |verb| format!("{command} {}", verb.kinds[0].word()),
@@ -562,6 +603,15 @@ pub fn say_full_form() {
             view::painted(&format!("Full form: {command}"), view::Tone::Dim, true)
         );
     }
+}
+
+/// `code`, after the full form of a command written without the kind of its name.
+#[must_use]
+pub fn said_in_full(code: ExitCode) -> ExitCode {
+    if code == ExitCode::SUCCESS {
+        say_full_form();
+    }
+    code
 }
 
 /// Hands this process over to `command`. When the full form is owed, it is run and waited for

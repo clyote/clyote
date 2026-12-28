@@ -652,7 +652,7 @@ pub fn in_use(place: &Place) -> Result<Vec<Listed>, Refusal> {
             expired,
         });
     }
-    listed.sort_by(|left, right| right.record.read_at.cmp(&left.record.read_at));
+    listed.sort_by_key(|listed| std::cmp::Reverse(listed.record.read_at));
     Ok(listed)
 }
 

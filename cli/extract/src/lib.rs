@@ -1007,7 +1007,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
         );
         // Said before the exporters of the guard above end.
         let _dotenv = clyote_runtime::dotenv_note::SaidAtEnd;
-        return said_in_full(clyote_runtime::cli::run_observed(telemetry, || {
+        return grammar::said_in_full(clyote_runtime::cli::run_observed(telemetry, || {
             dispatch(cli)
         }));
     }
@@ -1021,15 +1021,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     });
     // Said before the log export above ends.
     let _dotenv = clyote_runtime::dotenv_note::SaidAtEnd;
-    said_in_full(dispatch(cli))
-}
-
-/// `code`, after the full form of a command written without the kind of its name.
-fn said_in_full(code: ExitCode) -> ExitCode {
-    if code == ExitCode::SUCCESS {
-        grammar::say_full_form();
-    }
-    code
+    grammar::said_in_full(dispatch(cli))
 }
 
 /// Which options of `serve` the words gave: clap fills the others with their defaults, which

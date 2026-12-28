@@ -38,7 +38,21 @@ pub type CommandTable = [(&'static [&'static str], CommandTelemetry)];
 /// prefix and the path with dots, and `_` for `-` (`clyote ops` + `flat-parts` is
 /// `clyote.ops.flat_parts`).
 pub fn operation_name(prefix: &str, path: &[&str]) -> String {
-    format!("{prefix}.{}", path.join(".").replace('-', "_"))
+    use crate::grammar::{CLYOTE, ENRICH, Kind, OPS};
+    // The kind of a name is no part of what a command does: the operation keeps its name.
+    let words = match path.split_last() {
+        Some((last, rest))
+            if Kind::of(last).is_some()
+                && [CLYOTE, OPS, ENRICH]
+                    .into_iter()
+                    .flatten()
+                    .any(|verb| verb.words == rest) =>
+        {
+            rest
+        }
+        _ => path,
+    };
+    format!("{prefix}.{}", words.join(".").replace('-', "_"))
 }
 
 /// The subcommand names `args` select in `command`, outermost first, as Clap resolves them (an

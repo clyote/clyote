@@ -105,11 +105,11 @@ fn other(
     let written = block(pipeline, "source").map_or_else(String::new, Value::to_string);
     let config = block(pipeline, "source").and_then(|source| source.get("config"));
     let same_values = values.iter().all(|given| {
-        let Some((name, value)) = given.split_once('=') else {
+        let (Some((name, value)), Some(config)) = (given.split_once('='), config) else {
             return false;
         };
         name.split('.')
-            .try_fold(config?, |held, part| held.get(part))
+            .try_fold(config, |held, part| held.get(part))
             .is_some_and(|held| {
                 held.as_str()
                     .map_or_else(|| held.to_string(), str::to_owned)
@@ -169,9 +169,9 @@ pub(super) fn pipeline_of(
 ) -> Result<Made, ExitCode> {
     let (values, secrets) = values.given();
     check_address(asked, json)?;
-    let name = name_of(asked);
+    let name = pipeline_name(asked);
     let refused = |message: String| Err(Refused::Said(message).print(json));
-    if openapi::is_address(asked) {
+    if openapi::is_address(asked) || crate::commands::create::is_reserved(&name) {
         return refused(format!(
             "an address has no name to give the pipeline: make it under one you choose.\n  \
              {CLI} create pipeline {} --source {} --destination local",
@@ -244,6 +244,17 @@ pub(super) fn pipeline_of(
             "Read everything again: {CLI} run pipeline {quoted}"
         )),
     })
+}
+
+/// The name `run source` gives the Pipeline: the source's, and of a `manifest.yaml` the name of
+/// its folder, which is the name of the source.
+fn pipeline_name(asked: &str) -> String {
+    let path = Path::new(asked);
+    let folder = path
+        .file_name()
+        .filter(|file| *file == "manifest.yaml" || *file == "manifest.yml")
+        .and_then(|_| path.parent()?.file_name()?.to_str());
+    name_of(folder.unwrap_or(asked))
 }
 
 /// `Reading 2 streams: a, b`.
