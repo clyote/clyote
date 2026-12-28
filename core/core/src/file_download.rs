@@ -76,7 +76,8 @@ pub const CODE_SINK_UNAVAILABLE: &str = "CLY-FILES-SINK-UNAVAILABLE";
 ///   read once, bounded by [`MAX_FILE_BYTES_LIMIT`], and its `bytes` column is the stored size.
 ///
 /// Neither value sends a request to the media link of an object that exists: the record's link is
-/// never fetched, and nothing is compared with it.
+/// never fetched, and nothing is compared with it. The one exception is an object with no record
+/// of its type, in a sink that keeps one ([`FileSink::completes_content_type`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ReuseExisting {
     #[default]
@@ -315,7 +316,9 @@ pub trait FileSink {
         false
     }
 
-    /// Record the digest of a completed upload.
+    /// Record the digest of a completed upload. For a sink that
+    /// [`completes_content_type`](Self::completes_content_type), also of an object that was there
+    /// already, with an empty `content_type` when the type is not known.
     ///
     /// # Errors
     /// [`FileSinkError::Integrity`] when the stored object does not match. With
@@ -329,6 +332,13 @@ pub trait FileSink {
         bytes: u64,
         content_type: &str,
     ) -> Result<FileObject, FileSinkError>;
+
+    /// Whether this sink can hold an object with neither digest nor content type recorded, and
+    /// takes both from [`Self::seal`] for that object later. Such an object is downloaded once
+    /// more for its type.
+    fn completes_content_type(&self) -> bool {
+        false
+    }
 
     /// The calls the sink repeated inside its own calls since this was last asked, each said once.
     /// A sink with no repeats of its own keeps the default.
@@ -568,6 +578,13 @@ fn retryable(outcome: FileOutcome) -> Attempt {
     }
 }
 
+/// The bytes of a download that came through whole.
+struct Downloaded<'a> {
+    sha256: String,
+    bytes: u64,
+    content_type: &'a str,
+}
+
 /// Fetch one file into `sink`.
 ///
 /// An object already at `request.name` is `reused` and makes no source call: with its recorded
@@ -627,7 +644,17 @@ pub(crate) fn fetch_file_until(
     })?;
     let replacement = match existing {
         Some(existing) if existing.bytes == 0 => Some(existing),
-        Some(existing) => return reuse_existing(sink, policy, &request.name, existing),
+        Some(existing) => {
+            let unrecorded = existing.sha256.is_none() && existing.content_type.is_none();
+            if unrecorded && sink.completes_content_type() {
+                let limit = Limit {
+                    deadline: started + policy.timeouts.file,
+                    stop,
+                };
+                return download_for_type(http, sink, policy, request, existing, limit);
+            }
+            return reuse_existing(sink, policy, &request.name, existing);
+        }
         None => None,
     };
     let Some(url) = &request.url else {
@@ -644,10 +671,7 @@ pub(crate) fn fetch_file_until(
             None,
         ));
     }
-    if !request.headers.is_empty()
-        && (request.credential_origin.is_none()
-            || request.headers.keys().any(|name| forbidden_header(name)))
-    {
+    if headers_refused(request) {
         return Ok(FileOutcome::refused(
             FileStatus::Skipped,
             FileReason::OriginRefused,
@@ -692,6 +716,47 @@ pub(crate) fn fetch_file_until(
         // A retry-after longer than the cap is not honoured by waiting longer.
         back_off(wait, stop)?;
     }
+}
+
+/// Whether the request's headers may not be sent: a credential with no origin to go to, or a
+/// header a caller may not set.
+fn headers_refused(request: &FileRequest) -> bool {
+    !request.headers.is_empty()
+        && (request.credential_origin.is_none()
+            || request.headers.keys().any(|name| forbidden_header(name)))
+}
+
+/// An object the sink holds with nothing recorded about it, landed before its sink kept a record
+/// or by a run that stopped before the seal, is downloaded once more. The create is refused,
+/// because the object is there, and its type is recorded (see [`reuse_after_race`]). A download
+/// that does not come through leaves the object reused as it is, for a later run to ask again.
+fn download_for_type(
+    http: &mut dyn HttpPort,
+    sink: &mut dyn FileSink,
+    policy: &FileFetchPolicy,
+    request: &FileRequest,
+    existing: ExistingFile,
+    limit: Limit<'_>,
+) -> Result<FileOutcome, ExecutionError> {
+    let url = request
+        .url
+        .as_ref()
+        .filter(|_| existing.bytes <= policy.max_file_bytes && !headers_refused(request));
+    let Some(url) = url else {
+        return reuse_existing(sink, policy, &request.name, existing);
+    };
+    let outcome = match attempt_once(http, sink, policy, request, url.expose(), limit, None)? {
+        Attempt::Done(outcome) | Attempt::Retry { outcome, .. } => outcome,
+        Attempt::RetrySeal(fault) => return Err(ExecutionError::FileLanding(fault)),
+    };
+    // `stored`: the object was gone by the time of the create, and has landed anew.
+    if matches!(outcome.status, FileStatus::Reused | FileStatus::Stored) {
+        return Ok(outcome);
+    }
+    let mut kept = reuse_existing(sink, policy, &request.name, existing)?;
+    // A token the run may refresh earns its retry here too.
+    kept.credential_rejected = outcome.credential_rejected;
+    Ok(kept)
 }
 
 /// The object's key below its stream directory. The name is `raw/<raw_path>/_files/<stream>/<key>`,
@@ -1184,8 +1249,14 @@ fn stream_body(
             }
         }
         Err(FileSinkError::Exists) => {
-            // Another writer won the create. Treat the object as step one does.
-            reuse_after_race(sink, policy, &request.name, status)
+            // Another writer won the create, or the object is the one this download is for.
+            // Treat the object as step one does.
+            let downloaded = body.complete.then(|| Downloaded {
+                sha256: body.hasher.finalize_hex(),
+                bytes: body.size,
+                content_type: &content_type,
+            });
+            reuse_after_race(sink, policy, &request.name, status, downloaded)
         }
         Err(FileSinkError::Integrity) => Ok(Attempt::Done(FileOutcome::refused(
             FileStatus::Failed,
@@ -1222,11 +1293,35 @@ fn reuse_after_race(
     policy: &FileFetchPolicy,
     name: &str,
     status: Option<u16>,
+    downloaded: Option<Downloaded<'_>>,
 ) -> Result<Attempt, ExecutionError> {
     let Some(mut outcome) = reuse(sink, policy, name)? else {
         return Err(landing_fault(CODE_WRITE_FAILED, name, "object_vanished"));
     };
     outcome.http_status = status;
+    if let Some(downloaded) = downloaded
+        && sink.completes_content_type()
+        && outcome.content_type.is_none()
+        && let Some(object) = outcome.object.take()
+    {
+        // An object of other bytes has no type this download can vouch for: it is recorded
+        // without one, so that it is not downloaded again.
+        let same = object.sha256 == downloaded.sha256 && object.bytes == downloaded.bytes;
+        let created = CreatedFile {
+            path: object.path,
+            generation: object.generation,
+        };
+        let sealed = sink
+            .seal(
+                &created,
+                &object.sha256,
+                object.bytes,
+                if same { downloaded.content_type } else { "" },
+            )
+            .map_err(|error| landing_fault(CODE_WRITE_FAILED, name, sink_reason(error)))?;
+        outcome.content_type.clone_from(&sealed.content_type);
+        outcome.object = Some(sealed);
+    }
     Ok(Attempt::Done(outcome))
 }
 
