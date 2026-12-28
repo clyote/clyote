@@ -193,7 +193,7 @@ cargo build --release --locked -p clyote --no-default-features --features local
 # 3. Validate the Pipeline and the manifest offline.
 ./target/release/clyote validate pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml
 
-# 4. Read a few sample pages and check them against the schema. Writes nothing.
+# 4. Read a few sample pages and check them against the schema. The destination is not written to.
 ./target/release/clyote sample pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml
 
 # 5. Load the issues of rust-lang/log into github-issues-duckdb.duckdb, beside the Pipeline.

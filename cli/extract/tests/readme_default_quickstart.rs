@@ -187,11 +187,13 @@ fn the_whole_quickstart_works_as_written_against_github() {
     let scratch = Scratch::new();
     let stdout = succeeded(&scratch.run(&quickstart(), None));
     assert!(
-        stdout.lines().any(|line| line.starts_with("Read ")),
+        stdout
+            .lines()
+            .any(|line| line.starts_with("Sample, not all the data: ")),
         "{stdout}"
     );
     assert!(
-        stdout.contains("Nothing was written. The destination was not checked."),
+        stdout.contains("The destination of the Pipeline was not written to."),
         "{stdout}"
     );
     assert!(
