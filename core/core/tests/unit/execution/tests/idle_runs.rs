@@ -591,7 +591,7 @@ fn a_run_with_data_writes_what_it_wrote_before_the_idle_path() {
         Ops {
             reads: 12,
             writes: 4,
-            output_reads: 2
+            output_reads: 1
         }
     );
     // The commit, run and pointer records hold the cursor identity of a checkpoint: the meaning of
@@ -663,6 +663,45 @@ fn golden_digests() -> BTreeMap<String, (String, u64)> {
     .into_iter()
     .map(|(path, digest, generation)| (path.to_owned(), (digest.to_owned(), generation)))
     .collect()
+}
+
+#[test]
+fn a_successful_run_reads_each_published_object_once() {
+    let loaded = loaded_streams("once", &["items", "others"]);
+    let mut store = Counting::default();
+    let page = (200, json!({"items": data("2026-09-05")}));
+    let (manifest, _) = run_with(
+        &loaded,
+        &mut store,
+        "first",
+        &mut Http::new(vec![page.clone(), page]),
+        &mut At(start()),
+        &NeverCancelled,
+    )
+    .unwrap();
+    assert_eq!(manifest.outputs.len(), 2);
+    // Before the pointer swap, and not again for the run manifest.
+    assert_eq!(store.take().output_reads, 2);
+}
+
+#[test]
+fn a_replayed_run_and_a_recovery_read_the_published_objects_again() {
+    let loaded = loaded("rebuilt");
+    let mut store = Counting::default();
+    let (manifest, _) = run(&loaded, &mut store, "first", data("2026-09-05")).unwrap();
+    // The instance stopped between the pointer swap and the run manifest.
+    let written = store.objects.remove("runs/test/first.json").unwrap().bytes;
+    store.take();
+    let (replayed, reused) = run(&loaded, &mut store, "first", json!([])).unwrap();
+    assert!(reused);
+    assert_eq!(replayed, manifest);
+    assert_eq!(store.take().output_reads, 1);
+    assert_eq!(store.objects["runs/test/first.json"].bytes, written);
+    // The next run recovers it before its own claim.
+    store.objects.remove("runs/test/first.json");
+    run(&loaded, &mut store, "second", json!([])).unwrap();
+    assert_eq!(store.take().output_reads, 1);
+    assert_eq!(store.objects["runs/test/first.json"].bytes, written);
 }
 
 #[test]
