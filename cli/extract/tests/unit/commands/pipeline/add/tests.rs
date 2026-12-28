@@ -160,7 +160,7 @@ fn the_next_step_names_the_pipeline_the_sql_file_and_the_sample() {
     assert!(
         transform.contains("edit ./pipelines/pokemon/sql/pokemon.sql")
             && transform.contains(" validate pipeline pokemon`")
-            && transform.contains(" sample pipeline pokemon.pokemon-transform`"),
+            && transform.contains(" run pipeline pokemon.pokemon-transform --sample`"),
         "{transform}"
     );
     let enrich = next_step(&done(&[]));

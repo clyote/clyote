@@ -304,7 +304,7 @@ fn a_files_source_with_a_stage_has_no_sample() {
     assert_eq!(output.status.code(), Some(2), "{}", said(&output));
     assert!(
         said(&output).contains("CLY-SAMPLE-IN-PLACE")
-            && said(&output).contains("clyote sample pipeline orders.totals"),
+            && said(&output).contains("clyote run pipeline orders.totals --sample"),
         "{}",
         said(&output)
     );

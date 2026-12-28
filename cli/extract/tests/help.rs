@@ -634,7 +634,7 @@ fn clyote_alone_says_where_to_start_and_a_word_people_reach_for_names_its_comman
     assert_eq!(alone.status.code(), Some(64));
     let said = stderr(&alone);
     for line in [
-        "clyote sample source pokeapi",
+        "clyote run source pokeapi --sample",
         "clyote create pipeline <name>",
         "clyote run pipeline <name>",
         "All commands: clyote --help",

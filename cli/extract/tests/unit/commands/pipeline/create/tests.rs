@@ -494,7 +494,7 @@ fn a_terminal_is_asked_for_the_name_the_source_and_the_destination() {
         text.contains("pipelines/support/pipeline.yaml  connects tickets to local"),
         "{text}"
     );
-    assert!(text.contains(" sample pipeline support\n"), "{text}");
+    assert!(text.contains(" run pipeline support --sample\n"), "{text}");
     assert!(text.contains("\nNext in "), "{text}");
     assert!(!text.contains("after a look"), "{text}");
     // What else was written is said on one line.

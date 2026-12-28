@@ -165,7 +165,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "A destination id `list destinations` shows as available; `local` when none is given and nothing is asked. `none` writes a Pipeline that only reads: `validate`, `check`, `sample` and `list streams`"
+          "help": "A destination id `list destinations` shows as available; `local` when none is given and nothing is asked. `none` writes a Pipeline that only reads: `validate`, `check`, `run --sample` and `list streams`"
         },
         {
           "long": "--source-value",
@@ -957,7 +957,7 @@
         "remove",
         "sample"
       ],
-      "about": "Remove the rows `sample` kept of a pipeline or of a source, or all of them",
+      "about": "Remove the rows a sample kept of a pipeline or of a source, or all of them",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1081,7 +1081,7 @@
           "value_type": "string",
           "required": true,
           "repeatable": false,
-          "help": "The source, as `sample source` named it"
+          "help": "The source, as `run source --sample` named it"
         },
         {
           "long": "--dir",
@@ -2174,316 +2174,6 @@
     },
     {
       "path": [
-        "sample",
-        "pipeline"
-      ],
-      "about": "Show the rows a pipeline reads, and keep them to ask on this machine",
-      "takes_documents": [
-        "pipeline:reads",
-        "source_manifest:reads"
-      ],
-      "effect": "writes_files",
-      "effect_flags": {
-        "--record": "writes_files"
-      },
-      "reaches": [
-        "source",
-        "registry"
-      ],
-      "arguments": [
-        {
-          "positional": "name",
-          "value_name": "PIPELINE",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Its name or its file; not needed when there is only one pipeline"
-        },
-        {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
-          "long": "--json",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Print the report as JSON"
-        },
-        {
-          "long": "--record",
-          "value_name": "RECORD",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Write the requests and answers of this run to a new folder, without a credential in them. The folder holds the records the source returned: use a test account"
-        },
-        {
-          "long": "--replay",
-          "value_name": "REPLAY",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Serve this run from a folder made with `--record`, with no network; an unmatched request fails"
-        },
-        {
-          "long": "--pages",
-          "value_name": "N",
-          "value_type": "integer",
-          "default": "1",
-          "required": false,
-          "repeatable": false,
-          "help": "Pages to read from each stream",
-          "minimum": 1
-        },
-        {
-          "long": "--yes",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Never ask for a value"
-        },
-        {
-          "long": "--show",
-          "value_name": "N",
-          "value_type": "integer",
-          "required": false,
-          "repeatable": false,
-          "help": "Show this many of the first rows of each stream. Records can hold personal data"
-        },
-        {
-          "long": "--no-keep",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Keep no rows: only show them"
-        },
-        {
-          "long": "--all-records",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Read every record of every selected stream and print them with the state reached. Nothing is kept"
-        },
-        {
-          "long": "--state",
-          "value_name": "FILE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "With --all-records: the state an earlier full read printed, to read on from it"
-        },
-        {
-          "long": "--stream",
-          "value_name": "NAME",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Read this one stream alone: NAME or NAMESPACE/NAME"
-        },
-        {
-          "long": "--input",
-          "value_name": "FILE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "For a stage, run its SQL over this local file instead of the committed rows"
-        }
-      ],
-      "conflicts": [
-        [
-          "--all-records",
-          "--pages"
-        ],
-        [
-          "--all-records",
-          "--record"
-        ],
-        [
-          "--all-records",
-          "--replay"
-        ],
-        [
-          "--all-records",
-          "--show"
-        ],
-        [
-          "--all-records",
-          "--stream"
-        ],
-        [
-          "--record",
-          "--replay"
-        ],
-        [
-          "--select",
-          "name"
-        ]
-      ]
-    },
-    {
-      "path": [
-        "sample",
-        "source"
-      ],
-      "about": "Show the rows of a source with no pipeline, and keep them to ask on this machine",
-      "takes_documents": [
-        "source_manifest:reads"
-      ],
-      "effect": "writes_files",
-      "effect_flags": {
-        "--record": "writes_files"
-      },
-      "reaches": [
-        "source",
-        "registry"
-      ],
-      "arguments": [
-        {
-          "positional": "source",
-          "value_name": "SOURCE",
-          "value_type": "string",
-          "required": true,
-          "repeatable": false,
-          "help": "A source id `list sources` shows, `official:id@x.y.z`, an OpenAPI document or the URL of one list of an API"
-        },
-        {
-          "long": "--source-value",
-          "value_name": "NAME=VALUE",
-          "value_type": "key_value",
-          "required": false,
-          "repeatable": true,
-          "help": "A non-secret value of the source, NAME=VALUE. Repeatable"
-        },
-        {
-          "long": "--source-secret",
-          "value_name": "NAME=REFERENCE",
-          "value_type": "key_value",
-          "required": false,
-          "repeatable": true,
-          "help": "A secret of the source, given as a reference: NAME=env:VARIABLE. Repeatable"
-        },
-        {
-          "long": "--json",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Print the report as JSON"
-        },
-        {
-          "long": "--record",
-          "value_name": "RECORD",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Write the requests and answers of this run to a new folder, without a credential in them. The folder holds the records the source returned: use a test account"
-        },
-        {
-          "long": "--replay",
-          "value_name": "REPLAY",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Serve this run from a folder made with `--record`, with no network; an unmatched request fails"
-        },
-        {
-          "long": "--pages",
-          "value_name": "N",
-          "value_type": "integer",
-          "default": "1",
-          "required": false,
-          "repeatable": false,
-          "help": "Pages to read from each stream",
-          "minimum": 1
-        },
-        {
-          "long": "--yes",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Never ask for a value"
-        },
-        {
-          "long": "--show",
-          "value_name": "N",
-          "value_type": "integer",
-          "required": false,
-          "repeatable": false,
-          "help": "Show this many of the first rows of each stream. Records can hold personal data"
-        },
-        {
-          "long": "--no-keep",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Keep no rows: only show them"
-        },
-        {
-          "long": "--all-records",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Read every record of every selected stream and print them with the state reached. Nothing is kept"
-        },
-        {
-          "long": "--state",
-          "value_name": "FILE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "With --all-records: the state an earlier full read printed, to read on from it"
-        },
-        {
-          "long": "--stream",
-          "value_name": "NAME",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Read this one stream alone: NAME or NAMESPACE/NAME"
-        },
-        {
-          "long": "--input",
-          "value_name": "FILE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "For a stage, run its SQL over this local file instead of the committed rows"
-        }
-      ],
-      "conflicts": [
-        [
-          "--all-records",
-          "--pages"
-        ],
-        [
-          "--all-records",
-          "--record"
-        ],
-        [
-          "--all-records",
-          "--replay"
-        ],
-        [
-          "--all-records",
-          "--show"
-        ],
-        [
-          "--all-records",
-          "--stream"
-        ],
-        [
-          "--record",
-          "--replay"
-        ]
-      ]
-    },
-    {
-      "path": [
         "run",
         "pipeline"
       ],
@@ -2496,6 +2186,44 @@
         "source",
         "destination",
         "registry"
+      ],
+      "conflicts": [
+        [
+          "--all",
+          "--select"
+        ],
+        [
+          "--all",
+          "name"
+        ],
+        [
+          "--all-records",
+          "--pages"
+        ],
+        [
+          "--all-records",
+          "--record"
+        ],
+        [
+          "--all-records",
+          "--replay"
+        ],
+        [
+          "--all-records",
+          "--show"
+        ],
+        [
+          "--idempotency-key",
+          "--plan"
+        ],
+        [
+          "--record",
+          "--replay"
+        ],
+        [
+          "--select",
+          "name"
+        ]
       ],
       "arguments": [
         {
@@ -2581,6 +2309,68 @@
           "minimum": 1
         },
         {
+          "long": "--show",
+          "value_name": "N",
+          "value_type": "integer",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: show this many of the first rows of each stream. Records can hold personal data"
+        },
+        {
+          "long": "--no-keep",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: keep no rows, only show them"
+        },
+        {
+          "long": "--all-records",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: read every record of every selected stream and print them with the state reached. Nothing is kept"
+        },
+        {
+          "long": "--state",
+          "value_name": "FILE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample --all-records: the state an earlier full read printed, to read on from it"
+        },
+        {
+          "long": "--input",
+          "value_name": "FILE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample, for a stage: run its SQL over this local file instead of the committed rows"
+        },
+        {
+          "long": "--record",
+          "value_name": "DIR",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: write the requests and answers to a new folder, without a credential in them. The folder holds the records the source returned: use a test account"
+        },
+        {
+          "long": "--replay",
+          "value_name": "DIR",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: serve it from a folder made with `--record`, with no network; an unmatched request fails"
+        },
+        {
+          "long": "--stream",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": true,
+          "help": "With --sample: show this one stream alone, NAME or NAMESPACE/NAME, and keep nothing. A run reads every stream the Pipeline selects"
+        },
+        {
           "long": "--all",
           "value_type": "boolean",
           "required": false,
@@ -2625,24 +2415,6 @@
           "repeatable": false,
           "help": "Port of the webhook listener. Required for a pipeline that declares a webhook stream; 0 lets the system choose, and the chosen port is in the `clyote_webhook_listening` event. `clyote serve` refuses 0: it restarts the listener, and each restart would pick another port"
         }
-      ],
-      "conflicts": [
-        [
-          "--all",
-          "--select"
-        ],
-        [
-          "--all",
-          "name"
-        ],
-        [
-          "--idempotency-key",
-          "--plan"
-        ],
-        [
-          "--select",
-          "name"
-        ]
       ]
     },
     {
@@ -2660,6 +2432,28 @@
         "source",
         "destination",
         "registry"
+      ],
+      "conflicts": [
+        [
+          "--all-records",
+          "--pages"
+        ],
+        [
+          "--all-records",
+          "--record"
+        ],
+        [
+          "--all-records",
+          "--replay"
+        ],
+        [
+          "--all-records",
+          "--show"
+        ],
+        [
+          "--record",
+          "--replay"
+        ]
       ],
       "arguments": [
         {
@@ -2723,6 +2517,60 @@
           "repeatable": false,
           "help": "With --sample: the pages to read from each stream [default: 1]",
           "minimum": 1
+        },
+        {
+          "long": "--show",
+          "value_name": "N",
+          "value_type": "integer",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: show this many of the first rows of each stream. Records can hold personal data"
+        },
+        {
+          "long": "--no-keep",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: keep no rows, only show them"
+        },
+        {
+          "long": "--all-records",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: read every record of every selected stream and print them with the state reached. Nothing is kept"
+        },
+        {
+          "long": "--state",
+          "value_name": "FILE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample --all-records: the state an earlier full read printed, to read on from it"
+        },
+        {
+          "long": "--input",
+          "value_name": "FILE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample, for a stage: run its SQL over this local file instead of the committed rows"
+        },
+        {
+          "long": "--record",
+          "value_name": "DIR",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: write the requests and answers to a new folder, without a credential in them. The folder holds the records the source returned: use a test account"
+        },
+        {
+          "long": "--replay",
+          "value_name": "DIR",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: serve it from a folder made with `--record`, with no network; an unmatched request fails"
         },
         {
           "long": "--parallel",
@@ -3058,7 +2906,7 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Export the rows `sample` kept, not what runs committed: all there is of a source with no pipeline"
+          "help": "Export the rows a sample kept, not what runs committed: all there is of a source with no pipeline"
         }
       ],
       "conflicts": [
@@ -3099,7 +2947,7 @@
           "value_type": "string",
           "required": true,
           "repeatable": false,
-          "help": "The source, as `sample source` named it"
+          "help": "The source, as `run source --sample` named it"
         },
         {
           "long": "--stream",
@@ -3137,7 +2985,7 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Export the rows `sample` kept, not what runs committed: all there is of a source with no pipeline"
+          "help": "Export the rows a sample kept, not what runs committed: all there is of a source with no pipeline"
         }
       ],
       "conflicts": [
@@ -3212,7 +3060,7 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Ask the rows `sample pipeline` kept, not what its runs committed"
+          "help": "Ask the rows `run pipeline --sample` kept, not what its runs committed"
         }
       ],
       "conflicts": [
@@ -3243,7 +3091,7 @@
           "value_type": "string",
           "required": true,
           "repeatable": false,
-          "help": "The source, as `sample source` named it"
+          "help": "The source, as `run source --sample` named it"
         },
         {
           "positional": "sql",
@@ -3274,7 +3122,7 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "The rows `sample source` kept: all there is of a source with no pipeline"
+          "help": "The rows `run source --sample` kept: all there is of a source with no pipeline"
         }
       ],
       "conflicts": [

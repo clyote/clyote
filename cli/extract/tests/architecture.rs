@@ -14,6 +14,9 @@ use std::path::{Path, PathBuf};
 // The direction of the dependencies between the member crates, read from `cargo metadata`.
 #[path = "architecture/dependency_direction.rs"]
 mod dependency_direction;
+// No text of the program teaches `clyote sample`.
+#[path = "architecture/sample_form.rs"]
+mod sample_form;
 
 const MAX_NON_TEST_LINES: usize = 1_500;
 

@@ -2,7 +2,7 @@ use std::ffi::OsString;
 
 use clap::{Arg, ArgAction, Command};
 
-use super::{CLYOTE, rewrite, written};
+use super::{CLYOTE, full_form, rewrite, written};
 
 /// A tree of the shape of the program's: enough of it to read options by their arity.
 fn tree() -> Command {
@@ -226,4 +226,22 @@ fn a_command_that_takes_a_kind_says_which_when_none_is_written() {
     assert_eq!(written("run"), "run pipeline");
     assert_eq!(written("reset state"), "reset state pipeline");
     assert_eq!(written("show pipeline"), "show pipeline");
+}
+
+#[test]
+fn the_full_form_of_a_sample_is_a_run() {
+    let said = |line: &str| full_form("clyote", &words(line));
+    assert_eq!(
+        said("clyote sample source pokeapi"),
+        "clyote run source pokeapi --sample"
+    );
+    assert_eq!(
+        said("clyote sample pipeline orders --all"),
+        "clyote run pipeline orders --all-records --sample"
+    );
+    // The samples that are removed are the noun.
+    assert_eq!(
+        said("clyote remove sample pipeline orders"),
+        "clyote remove sample pipeline orders"
+    );
 }
