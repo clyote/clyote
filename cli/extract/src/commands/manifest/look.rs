@@ -431,9 +431,10 @@ impl Looked {
         if !view::for_steps() || plan {
             return line;
         }
-        let shown = target.display().to_string();
+        let shown = clyote_core::home::shown(target);
         let bundle = super::import::bundle_words(target, id);
-        let file = quote(&shown);
+        // In a command a person copies the path is whole: `~` does not open inside quotes.
+        let file = quote(&target.display().to_string());
         let (name, dir) = bundle
             .as_ref()
             .map_or((file.as_str(), ""), |dir| (id, dir.as_str()));
@@ -479,7 +480,7 @@ impl Looked {
             }
             return format!("{planned} It would be a draft. {}", left.join(" "));
         }
-        let shown = target.display();
+        let shown = clyote_core::home::shown(target);
         if !left.is_empty() {
             return format!("Wrote {shown} as a draft. {}", left.join(" "));
         }

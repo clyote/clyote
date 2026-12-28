@@ -152,6 +152,34 @@ pub fn config_root() -> PathBuf {
     Folders::of_process().config_root()
 }
 
+/// `path` as a person reads it: from `~` when it is under the home folder, else whole. It is for a
+/// line written for a person: JSON, events a program reads and files keep the whole path.
+#[must_use]
+pub fn shown(path: &Path) -> String {
+    below_home(path, std::env::var_os("HOME").as_deref())
+}
+
+/// [`shown`] with `home` as the home folder. The root of the file system counts as none.
+fn below_home(path: &Path, home: Option<&std::ffi::OsStr>) -> String {
+    let whole = path.display().to_string();
+    let Some(below) = home
+        .filter(|home| {
+            Path::new(home)
+                .parent()
+                .is_some_and(|above| !above.as_os_str().is_empty())
+        })
+        .and_then(|home| path.strip_prefix(home).ok())
+    else {
+        return whole;
+    };
+    let mut text = format!("~/{}", below.display());
+    // The address of a folder ends in `/`, which the part below the home folder loses.
+    if whole.ends_with('/') && !text.ends_with('/') {
+        text.push('/');
+    }
+    text
+}
+
 #[cfg(test)]
 #[path = "../tests/unit/home_tests.rs"]
 mod tests;

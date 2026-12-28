@@ -291,7 +291,10 @@ fn manifest_word(name: Option<String>, json: bool) -> Result<u8, u8> {
         None if manifests.len() == 1 => {
             let (id, path) = manifests.pop_first().expect("one manifest");
             if !json {
-                eprintln!("Using manifest `{id}` ({}).", path.display());
+                eprintln!(
+                    "Using manifest `{id}` ({}).",
+                    clyote_core::home::shown(&path)
+                );
             }
             path
         }
@@ -441,7 +444,10 @@ fn bundle(json: bool) -> u8 {
         && let Some((id, path)) = manifests.pop_first()
     {
         if !json {
-            eprintln!("Using manifest `{id}` ({}).", path.display());
+            eprintln!(
+                "Using manifest `{id}` ({}).",
+                clyote_core::home::shown(&path)
+            );
         }
         return validate_manifest(&path, json);
     }
@@ -452,7 +458,10 @@ fn bundle(json: bool) -> u8 {
         && let Some((name, path)) = pipelines.pop_first()
     {
         if !json {
-            eprintln!("Using pipeline `{name}` ({}).", path.display());
+            eprintln!(
+                "Using pipeline `{name}` ({}).",
+                clyote_core::home::shown(&path)
+            );
         }
         return validate(Some(&path), json, None);
     }

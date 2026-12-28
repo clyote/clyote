@@ -75,7 +75,7 @@ pub(super) fn plan_summary(done: &Done, document: &str) -> String {
     let place = if done.dir == Path::new(".") {
         String::new()
     } else {
-        format!(" in {}", done.dir.display())
+        format!(" in {}", project_dir::shown(&done.dir))
     };
     let files: String = done
         .files
@@ -243,7 +243,7 @@ pub(super) fn summary(done: &Done) -> String {
     let place = if done.dir == Path::new(".") || done.own {
         String::new()
     } else {
-        format!(" in {}", done.dir.display())
+        format!(" in {}", project_dir::shown(&done.dir))
     };
     let chosen = chosen_lines(done);
     let setting = config_location::setting();
@@ -308,7 +308,7 @@ pub(super) fn summary_steps(done: &Done) -> String {
     let place = if done.dir == Path::new(".") || done.own {
         String::new()
     } else {
-        format!(" in {}", done.dir.display())
+        format!(" in {}", project_dir::shown(&done.dir))
     };
     let setting = config_location::setting();
     let (target, why) = called(setting.as_deref(), &done.dir, name, pipeline);

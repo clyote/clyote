@@ -223,7 +223,10 @@ fn bring(bundle: &Path, official: &Official) -> Result<(), Diagnostic> {
     }
     match download::bring(bundle, official) {
         Ok(()) => {
-            let folder = shown(bundle, &official.folder());
+            let mut folder = shown(bundle, &official.folder());
+            if clyote_runtime::view::for_people() {
+                folder = clyote_core::home::shown(Path::new(&folder));
+            }
             let notice = format!("Downloaded {} into {folder}/.", official.key());
             clyote_runtime::log::emit(&serde_json::json!({
                 "severity": "INFO",

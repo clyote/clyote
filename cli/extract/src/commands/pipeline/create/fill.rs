@@ -412,7 +412,10 @@ pub(super) fn to_fill_lines(done: &Done) -> String {
         let env = clyote_core::secrets::dotenv::file_of(&done.dir);
         format!("`{}`", crate::commands::project_dir::shown(&env))
     } else {
-        format!("`.env` in {}", done.dir.display())
+        format!(
+            "`.env` in {}",
+            crate::commands::project_dir::shown(&done.dir)
+        )
     };
     let values: String = done
         .to_fill

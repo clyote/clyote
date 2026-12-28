@@ -743,9 +743,10 @@ fn stored_in(place: &str, pipeline_id: &str) -> String {
             }
         });
     match published {
-        Some(folder) => format!("Stored in: {}", folder.display()),
+        Some(folder) => format!("Stored in: {}", clyote_core::home::shown(&folder)),
         None => format!(
-            "Stored in: {place} (`{} export` writes the rows out as files)",
+            "Stored in: {} (`{} export` writes the rows out as files)",
+            clyote_core::home::shown(std::path::Path::new(place)),
             clyote_core::product::binary::CLI
         ),
     }

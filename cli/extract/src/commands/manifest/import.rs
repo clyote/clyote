@@ -155,7 +155,7 @@ pub(crate) fn closing(target: &Path, id: &str) -> String {
     if !clyote_runtime::view::for_steps() {
         return next_step(target, id);
     }
-    let shown = target.display().to_string();
+    let shown = project_dir::shown(target);
     let next = match bundle_words(target, id) {
         Some(dir) => format!("{CLI} create pipeline {id} --source {id}{dir}"),
         None => format!(
@@ -182,7 +182,7 @@ pub(crate) fn next_step(target: &Path, id: &str) -> String {
     );
     format!(
         "Wrote {}. Next: {copy}run `{CLI} create pipeline {id} --source {id}{dir}`. If the API answers in pages, then `{CLI} detect pagination {id}{dir}`.",
-        target.display()
+        project_dir::shown(target)
     )
 }
 

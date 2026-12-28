@@ -1290,7 +1290,10 @@ fn print_run_result(
         |manifest| {
             let mut lines = result::describe_outputs(manifest).lines;
             let made = if new_database { " (new file)" } else { "" };
-            lines.extend(database.map(|path| format!("DuckDB file: {path}{made}")));
+            lines.extend(database.map(|path| {
+                let path = clyote_core::home::shown(std::path::Path::new(path));
+                format!("DuckDB file: {path}{made}")
+            }));
             lines.extend(schema_changes.iter().map(|change| {
                 format!(
                     "Schema change applied ({}): {}",

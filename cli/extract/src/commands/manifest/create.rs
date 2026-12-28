@@ -239,7 +239,7 @@ pub(crate) fn deliver(
 
 /// What a plan says of its file, after the manifest it printed.
 pub(crate) fn planned(target: &Path, force: bool) -> String {
-    let shown = target.display();
+    let shown = clyote_core::home::shown(target);
     if target.exists() && !force {
         format!("Nothing was written. {shown} exists: replacing it needs --force.")
     } else {

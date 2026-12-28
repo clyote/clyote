@@ -82,8 +82,7 @@ pub(super) fn summary_lines(
     let destination = if place.is_empty() {
         kind.to_owned()
     } else {
-        let current = std::env::current_dir().ok();
-        format!("{kind} {}", from_here(place, current.as_deref()))
+        format!("{kind} {}", shown_place(place))
     };
     lines.push(format!(
         "Finished in {:.1} s. Destination: {destination}.",
@@ -117,6 +116,14 @@ pub(super) fn summary_steps((rows, since): Streams<'_>, lines: Vec<String>) -> V
         }
     }
     steps
+}
+
+/// `place` as a person reads it: relative below the current folder, from `~` below the home
+/// folder, and as it is otherwise.
+pub(in crate::commands) fn shown_place(place: &str) -> String {
+    let current = std::env::current_dir().ok();
+    let near = from_here(place, current.as_deref());
+    clyote_core::home::shown(std::path::Path::new(&near))
 }
 
 /// `place` as a person standing in `current` would type it: relative when it is a directory

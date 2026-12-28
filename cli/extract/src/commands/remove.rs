@@ -166,7 +166,7 @@ impl Sampled {
     }
 
     fn shown(&self) -> String {
-        let folder = self.folder().display();
+        let folder = project_dir::shown(self.folder());
         match self {
             Self::One { .. } => format!("the sample in {folder}"),
             Self::Every(_) => format!("every sample in {folder}"),
@@ -345,10 +345,7 @@ fn summary(removal: &Removal, would: bool) -> String {
         }
     };
     let shown = |paths: &[PathBuf]| -> Vec<String> {
-        paths
-            .iter()
-            .map(|path| path.display().to_string())
-            .collect()
+        paths.iter().map(|path| project_dir::shown(path)).collect()
     };
     let mut gone: Vec<String> = shown(&removal.delete);
     gone.extend(removal.lines.iter().cloned());
@@ -896,7 +893,7 @@ fn unpin(removal: &mut Removal, base: &Path, key: String) -> Result<(), Refusal>
     if without_pin(&path, &key)?.is_some() {
         removal
             .lines
-            .push(format!("the pin of {key} in {}", path.display()));
+            .push(format!("the pin of {key} in {}", project_dir::shown(&path)));
         removal.unpin = Some(Unpin { path, key });
     }
     Ok(())

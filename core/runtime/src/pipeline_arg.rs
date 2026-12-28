@@ -96,7 +96,8 @@ impl PipelineName {
             Selection::Named(path) => *pipeline = Some(path),
             Selection::Only { name, path } => {
                 if !json {
-                    eprintln!("Using pipeline `{name}` ({}).", path.display());
+                    let path = clyote_core::home::shown(&path);
+                    eprintln!("Using pipeline `{name}` ({path}).");
                 }
                 *pipeline = Some(path);
             }
@@ -809,7 +810,8 @@ pub fn say_project_above() {
     if let Some(project) = project_root()
         && !project.as_os_str().is_empty()
     {
-        clyote_core::errln!("notice: acting on the project at {}.", project.display());
+        let project = clyote_core::home::shown(&project);
+        clyote_core::errln!("notice: acting on the project at {project}.");
     }
 }
 

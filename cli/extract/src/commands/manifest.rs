@@ -229,7 +229,7 @@ pub(super) fn already_declared(stream: &str, what: &str) -> String {
 pub(super) fn say_written(written: Option<std::path::PathBuf>) {
     match written {
         Some(path) => {
-            let shown = path.display().to_string();
+            let shown = clyote_core::home::shown(&path);
             clyote_runtime::view::step("Wrote", &shown, "", &format!("Wrote {shown}"));
         }
         None => eprintln!("Nothing was written."),

@@ -122,16 +122,7 @@ pub(crate) fn of_source(asked: &str, here: PathBuf) -> PathBuf {
     }
 }
 
-/// The folder of one's own as a person reads it, from `~` when it is under the home folder.
-pub(crate) fn shown(folder: &Path) -> String {
-    std::env::var_os("HOME")
-        .filter(|home| !home.is_empty())
-        .and_then(|home| folder.strip_prefix(home).ok().map(Path::to_path_buf))
-        .map_or_else(
-            || folder.display().to_string(),
-            |below| format!("~/{}", below.display()),
-        )
-}
+pub(crate) use clyote_core::home::shown;
 
 /// Makes the folder of one's own, for its owner alone, before the first file is written there.
 pub(crate) fn make_own() -> std::io::Result<()> {

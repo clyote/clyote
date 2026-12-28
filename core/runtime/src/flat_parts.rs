@@ -477,7 +477,10 @@ fn say_folder(publication: &StreamPublication, folder: &str) {
         "WARNING"
     };
     if crate::view::for_people() {
-        if crate::log::enabled(severity) {
+        let shown = clyote_core::home::shown(std::path::Path::new(folder));
+        if crate::log::enabled(severity)
+            && let Some(line) = folder_line(publication, &shown)
+        {
             clyote_core::errln!("{line}");
         }
     } else {

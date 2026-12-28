@@ -142,10 +142,10 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
                 clyote_runtime::outln!(
                     "Nothing was written. Without --plan this adds stage {} to {}:\n{lines}",
                     done.stage,
-                    done.pipeline.display()
+                    clyote_core::home::shown(&done.pipeline)
                 );
                 for file in &done.files {
-                    clyote_runtime::outln!("and writes {}", file.display());
+                    clyote_runtime::outln!("and writes {}", clyote_core::home::shown(file));
                 }
                 if done.replaces_tables {
                     clyote_runtime::outln!("{REPLACED_TABLES}");
@@ -155,7 +155,8 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
                     eprintln!("warning: {warning}");
                 }
                 if clyote_runtime::view::steps_on_stdout() {
-                    let added = format!("stage {} to {}", done.stage, done.pipeline.display());
+                    let file = clyote_core::home::shown(&done.pipeline);
+                    let added = format!("stage {} to {file}", done.stage);
                     clyote_runtime::outln!(
                         "{}\n\n  {}",
                         clyote_runtime::view::step_line_out("Added", &added, ""),
@@ -165,7 +166,7 @@ pub(crate) fn run(mut args: AddArgs, json: bool) -> ExitCode {
                     clyote_runtime::outln!(
                         "Added stage {} to {}.\n{}",
                         done.stage,
-                        done.pipeline.display(),
+                        clyote_core::home::shown(&done.pipeline),
                         next_step(&done)
                     );
                 }
@@ -225,7 +226,7 @@ fn next_step(done: &Done) -> String {
     let sql: Vec<String> = done
         .files
         .iter()
-        .map(|file| directory.join(file).display().to_string())
+        .map(|file| clyote_core::home::shown(&directory.join(file)))
         .collect();
     if sql.is_empty() {
         format!(
