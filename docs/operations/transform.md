@@ -395,7 +395,7 @@ extract:
     manifest: gcs
     config:
       bucket: example-lake
-      path: bronze/shop
+      path: first/shop
       format: parquet
   # source, streams and output
 
@@ -405,7 +405,7 @@ transform:
       manifest: gcs
       config:
         bucket: example-lake
-        path: silver/shop
+        path: second/shop
         format: parquet
     # inputs and outputs
 
@@ -415,12 +415,12 @@ enrich:
       manifest: gcs
       config:
         bucket: example-lake
-        path: gold/shop
+        path: third/shop
         format: parquet
     # input, model, budget and outputs
 ```
 
-The tables are then `bronze/shop/orders/`, `silver/shop/orders_clean/` and `gold/shop/orders_enriched/`, with one
+The tables are then `first/shop/orders/`, `second/shop/orders_clean/` and `third/shop/orders_enriched/`, with one
 `_clyote/` at the root of the bucket. A stage that names no destination of its own takes the one of `extract`, and
 its tables go to `<path>/transformed/<table>/` or `<path>/enriched/<table>/`.
 
