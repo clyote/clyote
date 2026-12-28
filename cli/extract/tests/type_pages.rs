@@ -664,7 +664,7 @@ fn the_repair_row_of_each_destination_page_states_what_the_manifest_declares() {
             !page.contains("--dedup none"),
             "{id}: `--dedup none` was renamed `replace`"
         );
-        let row = fact_row(&page, "`clyote repair`");
+        let row = fact_row(&page, "`clyote repair pipeline`");
         let status = declared_repair_status(&id);
         if status == REPAIR_REFUSED {
             assert!(row.starts_with("No"), "{id}: {row}");

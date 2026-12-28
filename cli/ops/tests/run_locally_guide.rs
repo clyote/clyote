@@ -92,6 +92,8 @@ fn the_export_commands_of_the_guide_run_against_the_pipeline_it_shows() {
         // `clyote export NAME` finds the Pipeline of that name and hands its file to the ops command as
         // `--pipeline`.
         let mut arguments: Vec<&str> = line.split_whitespace().skip(1).collect();
+        // The kind is for `clyote`: the ops command takes the file alone.
+        assert_eq!(arguments.remove(1), "pipeline", "{line}");
         assert_eq!(arguments[1], "github-issues", "{line}");
         arguments[1] = "pipelines/github-issues/pipeline.yaml";
         arguments.insert(1, "--pipeline");

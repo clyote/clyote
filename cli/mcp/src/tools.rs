@@ -1552,6 +1552,11 @@ mod tests {
             let mut fields = line.trim_matches('|').split('|').map(str::trim);
             // A row writes the command with its kind; the trees are read without it, so is the row.
             let path = fields.next().unwrap().trim_matches('`');
+            // `run pipeline --sample` is the row of the tool `sample`: the kind goes, the flag stays.
+            let (path, flag) = match path.strip_suffix(" --sample") {
+                Some(path) => (path, " --sample"),
+                None => (path, ""),
+            };
             let words: Vec<&str> = path.split(' ').collect();
             let of_binary = match words.get(1) {
                 Some(&("enrich" | "ops" | "mcp")) if words.len() > 2 => 2,
@@ -1559,7 +1564,7 @@ mod tests {
             };
             let binary = words[..of_binary].join(" ");
             let words = without_kind(&binary, words[of_binary..].to_vec());
-            let path = format!("{binary} {}", words.join(" "));
+            let path = format!("{binary} {}{flag}", words.join(" "));
             let entry = fields.next().unwrap();
             assert!(
                 rows.insert(path.clone(), entry).is_none(),
@@ -1588,8 +1593,13 @@ mod tests {
                 if !seen.insert(command.clone()) {
                     continue;
                 }
+                // `sample` is what `run` does with `--sample`, and has no row of its own.
+                let written = match command.as_str() {
+                    "clyote sample" => "clyote run --sample",
+                    other => other,
+                };
                 let row = rows
-                    .remove(command.as_str())
+                    .remove(written)
                     .unwrap_or_else(|| panic!("{command} is missing from docs/operations/mcp.md"));
                 let verb = path.join("_").replace('-', "_");
                 let (prefix, companion) = match binary {
