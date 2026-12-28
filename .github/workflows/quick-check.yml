@@ -62,3 +62,8 @@ jobs:
         run: dev/scripts/install-ci-duckdb.sh "$DUCKDB_LIB_DIR"
       - name: Unit tests and architecture guards
         run: dev/scripts/gate.sh unit
+      - name: Temporary red proof of the end-to-end test
+        if: ${{ !cancelled() }}
+        run: >-
+          cargo test --locked -p clyote --features clyote-extract/duckdb,clyote-extract/bigquery,clyote-extract/postgres,clyote-extract/iceberg
+          --test integration stages::files::
