@@ -280,7 +280,7 @@ fn the_address_of_a_list_is_looked_at_and_sampled_with_no_pipeline() {
 
     let output = done(with_certificate(&["run", "--source", &address, "--sample"]));
     let text = said(&output);
-    assert!(text.contains("query --source"), "{text}");
+    assert!(text.contains("query source "), "{text}");
     assert!(text.contains("No destination was written to."), "{text}");
     assert!(world.files().is_empty());
 

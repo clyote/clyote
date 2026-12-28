@@ -535,7 +535,7 @@ fn a_pipeline_without_a_transform_block_fails_and_names_clyote_run() {
         findings[0]["message"]
             .as_str()
             .unwrap()
-            .contains("`clyote run`")
+            .contains("`clyote run pipeline`")
     );
     // The same diagnostic `clyote-transform run` gives.
     let run = transform(

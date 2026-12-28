@@ -59,7 +59,7 @@ fn maintain(args: &[&str]) -> Output {
 
 #[test]
 fn iceberg_maintain_help_states_the_retained_default() {
-    let output = maintain(&["--help"]);
+    let output = maintain(&["pipeline", "--help"]);
     assert!(output.status.success());
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(text.contains("--retain-snapshots"), "{text}");
@@ -70,7 +70,7 @@ fn iceberg_maintain_help_states_the_retained_default() {
 fn iceberg_maintain_help_says_the_retained_count_includes_main_when_main_is_newest() {
     // The code keeps the newest N snapshots in total, and `main` is one of them when it is the
     // newest. It also keeps every ref's snapshot. "Besides `main`" said N more than that.
-    let output = maintain(&["--help"]);
+    let output = maintain(&["pipeline", "--help"]);
     let text = String::from_utf8_lossy(&output.stdout);
     let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(!flat.contains("besides `main`"), "{flat}");

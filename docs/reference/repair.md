@@ -944,7 +944,7 @@ The command asks a person before every repair that writes or is ended, so `repai
 | `CLY-REPAIR-WINDOW-INVALID` | `from` or `to` does not parse, or `from` is not before `to`. | Give two instants, `from` first. |
 | `CLY-REPAIR-WINDOW-UNALIGNED` | `from` or `to` cannot be written exactly in the cursor's format. | Use the instants the message names. |
 | `CLY-REPAIR-BEFORE-START-DATE` | `from` is before the stream's start date. | Move the start date earlier, or add `--allow-before-start-date`. |
-| `CLY-REPAIR-NO-LIVE-CURSOR` | The stream has no committed cursor. | Run the pipeline with `clyote run`; a repair only fills behind the live cursor. |
+| `CLY-REPAIR-NO-LIVE-CURSOR` | The stream has no committed cursor. | Run the pipeline with `clyote run pipeline`; a repair only fills behind the live cursor. |
 | `CLY-REPAIR-TO-AHEAD-OF-CURSOR` | `to` is after the live cursor, or the live cursor moved back (a state reset) below an open repair's `to`. | Use the live cursor as `to`, or abandon the repair. |
 | `CLY-REPAIR-STEP-INVALID` | `--step` does not parse, is not positive, is longer than the manifest's step, is not a whole number of the cursor's granularity, would begin a window at an instant the cursor's format cannot write, or cuts more than 100000 windows. | Use the manifest's step or a divisor of it, or a shorter range. |
 | `CLY-REPAIR-CURSOR-FORMAT-COARSER` | The cursor's request format is coarser than a format the stream can read, so the end the request sends leaves a tail no request asks for. | Write the cursor in the finest format the stream reads, or drop the finer one. |

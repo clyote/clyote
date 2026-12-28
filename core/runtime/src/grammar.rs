@@ -234,8 +234,11 @@ pub fn rewrite(
             .trim()
             .contains(char::is_whitespace);
     // Not beside an option that names the pipeline, or asks for every one: the word is the kind
-    // then, as a command passes its pipeline to another.
+    // then, as a command passes its pipeline to another. Nor where the word was a word already,
+    // as `validate manifest`.
+    let was_a_word = named == "validate" && first != Some("source");
     if kind.is_some()
+        && !was_a_word
         && !words.selects()
         && !words.has("--all")
         && (words.positionals.len() == 1 || sql_next)

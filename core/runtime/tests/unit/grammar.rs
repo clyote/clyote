@@ -178,6 +178,11 @@ fn a_pipeline_named_like_a_kind_is_still_reached() {
         Ok(("clyote status pipeline source".to_owned(), true))
     );
     new("clyote run source");
+    // `validate` had its words before there was any other.
+    assert_eq!(
+        of("clyote validate pipeline", &["pipeline"]),
+        Ok(("clyote validate pipeline".to_owned(), false))
+    );
     // Beside an option that names the pipeline, or asks for every one, the word stays the kind.
     for line in [
         "clyote run pipeline --pipeline pipelines/pipeline.yaml",

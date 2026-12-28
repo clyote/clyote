@@ -1006,7 +1006,7 @@ fn the_texts_of_the_tools_use_the_glossary() {
         violations.extend(vocabulary::banned_terms(&name, &text));
         violations.extend(vocabulary::restricted_name(&name, &text, |_| false));
         let arguments = match prompt_name {
-            "create_source" => json!({"name": "orders-api"}),
+            "create_manifest" => json!({"name": "orders-api"}),
             "diagnose_run" => json!({"code": "CLY-SYNC-MODE-INVALID"}),
             "draft_transform" => json!({"input": "orders", "schema": "id:int64"}),
             "explore_data" => json!({"pipeline": "orders"}),
@@ -1528,7 +1528,7 @@ fn the_prompts_create_manifest_and_explore_data_can_be_followed() {
 
     prompt(
         &mut session,
-        "create_source",
+        "create_manifest",
         json!({"name": "shop"}),
         &[
             "create_source",
@@ -2606,7 +2606,7 @@ fn the_companion_tools_refuse_a_document_or_a_type_they_do_not_take_before_they_
     session.finish();
     let invoked = std::fs::read_to_string(dir.join("bin/clyote-invoked.txt")).unwrap();
     for word in [
-        "run --json",
+        "run pipeline --json",
         "enrich-pipeline.yaml.enrich.derived-items",
         "--with-enrich",
         "--max-runs=3",
