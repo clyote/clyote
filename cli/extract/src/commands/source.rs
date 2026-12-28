@@ -561,6 +561,67 @@ pub(crate) fn pull_command(
     )
 }
 
+/// `create manifest NAME --from ID` where the project holds ID: its files in `folder` copied
+/// under `NAME`, in the report of a copy of a published manifest.
+#[cfg(feature = "http")]
+pub(crate) fn copy_command(
+    folder: &Path,
+    from: &str,
+    name: &str,
+    dir: &Path,
+    replace: bool,
+    plan: bool,
+    json: bool,
+) -> ExitCode {
+    finish(
+        source_pull::copy_held(folder, from, name, dir, replace, plan)
+            .map(|copied| {
+                let origin = format!("manifests/{from}");
+                let next = format!("This copy is yours. A Pipeline reads it with `manifest: {name}`.");
+                if json {
+                    let mut report = copied.to_json();
+                    report["from"] = json!(origin);
+                    report["next"] = json!(next);
+                    if plan {
+                        report["plan"] = json!(true);
+                    }
+                    outln!(
+                        "{}",
+                        serde_json::to_string_pretty(&report).expect("a copy report serializes")
+                    );
+                    return;
+                }
+                let done = match (copied.unchanged, plan, copied.replaced) {
+                    (true, ..) => format!("manifests/{name} already is this copy of {origin}; nothing was written"),
+                    (false, true, true) => format!("Would replace manifests/{name} with a copy of {origin}; nothing was written"),
+                    (false, true, false) => format!("Would copy {origin} into manifests/{name}; nothing was written"),
+                    (false, false, true) => format!("replaced manifests/{name} with a copy of {origin}"),
+                    (false, false, false) => format!("copied {origin} into manifests/{name}"),
+                };
+                outln!("{done}\n{next}");
+            })
+            .map_err(|refusal| refusal.line()),
+    )
+}
+
+#[cfg(not(feature = "http"))]
+pub(crate) fn copy_command(
+    _folder: &Path,
+    _from: &str,
+    _name: &str,
+    _dir: &Path,
+    _replace: bool,
+    _plan: bool,
+    json: bool,
+) -> ExitCode {
+    clyote_runtime::exit::command_not_compiled(
+        clyote_core::product::binary::CLI,
+        "create manifest --from",
+        "http",
+        json,
+    )
+}
+
 fn finish(result: Result<(), String>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::from(EXIT_SUCCESS),

@@ -521,11 +521,40 @@ fn a_copy_of_a_version_the_project_lacks_is_downloaded_into_your_manifest_only()
             &mirror.url(),
             &project,
             &[
-                "create", "manifest", "--dir", ".", "other", "--from", "items",
+                "create", "manifest", "--dir", ".", "other", "--from", "Items!",
             ],
         ),
         "CLY-SOURCE-PULL-ARGUMENT-INVALID",
     );
+    // A plain id means the manifest of the project, which needs another name to be copied.
+    done(clyote(
+        &mirror.url(),
+        &project,
+        &[
+            "create", "manifest", "--dir", ".", "second", "--from", "mine",
+        ],
+    ));
+    assert!(
+        project
+            .read("manifests/second/manifest.yaml")
+            .contains("id: second\n")
+    );
+    refused(
+        &clyote(
+            &mirror.url(),
+            &project,
+            &["create", "manifest", "--dir", ".", "--from", "mine"],
+        ),
+        "CLY-MANIFEST-CREATE-FILE-EXISTS",
+    );
+    // With no such manifest in the project it is the published one.
+    done(clyote(
+        &mirror.url(),
+        &project,
+        &[
+            "create", "manifest", "--dir", ".", "third", "--from", "items",
+        ],
+    ));
 }
 
 /// With no name the copy keeps the id, and `--from-registry` of 0.1.x means the same.

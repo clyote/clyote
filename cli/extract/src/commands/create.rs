@@ -62,11 +62,12 @@ pub(crate) struct ManifestArgs {
         ]
     )]
     from_registry: bool,
-    /// Copy a published manifest, `official:ID` or `official:ID@VERSION`, into one of your own,
-    /// to edit it. MANIFEST names the copy, else it keeps the id. Never needed to use a source.
+    /// Copy a manifest into one of your own, to edit it: SOURCE is what `--source` takes, a
+    /// manifest of the project first, then a published one (ID, ID@VERSION or official:ID).
+    /// MANIFEST names the copy, else it keeps the id. Never needed to use a source.
     #[arg(
         long,
-        value_name = "official:ID[@VERSION]",
+        value_name = "SOURCE",
         conflicts_with_all = [
             "from_registry", "from_openapi", "base_url", "stream", "records_path", "param",
             "header", "primary_key", "auth", "auth_header", "auth_param", "documentation", "out",
@@ -100,7 +101,7 @@ pub(crate) struct ManifestArgs {
 }
 
 impl ManifestArgs {
-    /// Whether this command copies a published manifest, with telemetry of its own.
+    /// Whether this command copies a manifest, with telemetry of its own.
     pub(crate) fn copies_published(&self) -> bool {
         self.from.is_some() || self.published().is_some()
     }
@@ -170,7 +171,7 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
         return source::pull_command(argument, None, &dir, args.flags.force, args.plan, json);
     }
     if let Some(reference) = args.from.as_deref() {
-        return copy_published(reference, &args, &dir, json);
+        return copy_of(reference, &args, &dir, json);
     }
     let nothing = args
         .name_alone()
@@ -266,9 +267,48 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
     }
 }
 
-/// `create manifest [MANIFEST] --from official:ID[@VERSION]`: what `--from-registry ID` does, and
-/// under another name when one is given.
-fn copy_published(reference: &str, args: &ManifestArgs, dir: &Path, json: bool) -> ExitCode {
+/// What the text of `--from` names, as `--source` reads it.
+#[derive(Debug, PartialEq, Eq)]
+enum CopyOf {
+    /// A manifest of the project, by the path of its file.
+    Project(String),
+    /// A published manifest, `ID` or `ID@VERSION`.
+    Published(String),
+    SourceType,
+    Invalid,
+}
+
+/// Reads the text of `--from`; `held` is the file of the manifest of the project with an id.
+fn named_by_from(reference: &str, held: impl Fn(&str) -> Option<String>) -> CopyOf {
+    match official::source_name(reference) {
+        SourceName::Official(one) => CopyOf::Published(format!("{}@{}", one.id, one.version)),
+        SourceName::Unversioned(id) => CopyOf::Published(id),
+        // `official:` with nothing readable after it.
+        _ if reference.starts_with(official::PREFIX) => CopyOf::Invalid,
+        // A plain id means the project's file, also when one is published.
+        _ => {
+            if let Some(path) = held(reference) {
+                return CopyOf::Project(path);
+            }
+            let (id, version) = reference
+                .split_once('@')
+                .map_or((reference, None), |(id, version)| (id, Some(version)));
+            if source::source_type(id).is_some() {
+                CopyOf::SourceType
+            } else if source_index::is_id(id)
+                && version.is_none_or(|text| source_index::Version::parse(text).is_some())
+            {
+                CopyOf::Published(reference.to_owned())
+            } else {
+                CopyOf::Invalid
+            }
+        }
+    }
+}
+
+/// `create manifest [MANIFEST] --from SOURCE`: a copy of a manifest of the project, or of a
+/// published one, under another name when one is given.
+fn copy_of(reference: &str, args: &ManifestArgs, dir: &Path, json: bool) -> ExitCode {
     let refuse = |message: &str| {
         if json {
             refused(&manifest::refusal_as_json(message))
@@ -278,16 +318,17 @@ fn copy_published(reference: &str, args: &ManifestArgs, dir: &Path, json: bool) 
     };
     let line =
         |code: &str, message: &str| clyote_core::diagnostic_text_line(code, "source", message, "");
-    let asked = match official::source_name(reference) {
-        SourceName::Official(one) => format!("{}@{}", one.id, one.version),
-        SourceName::Unversioned(id) => id,
-        SourceName::Project(_) | SourceName::Invalid => {
-            return refuse(&line(
-                "CLY-SOURCE-PULL-ARGUMENT-INVALID",
-                "Write --from official:<id> or official:<id>@<version>, the version as x.y.z.",
-            ));
-        }
+    let manifests = match source::collect(dir) {
+        Ok(manifests) => manifests,
+        Err(message) => return refuse(&message),
     };
+    let held = |id: &str| {
+        manifests
+            .iter()
+            .find(|manifest| manifest.id == id)
+            .and_then(|manifest| manifest.path.clone())
+    };
+    let named = named_by_from(reference, held);
     let id = official::id_of(reference);
     let name = args.flags.id.as_deref().filter(|name| *name != id);
     if let Some(name) = name {
@@ -302,7 +343,34 @@ fn copy_published(reference: &str, args: &ManifestArgs, dir: &Path, json: bool) 
             return refuse(&lines.join("\n"));
         }
     }
-    source::pull_command(&asked, name, dir, args.flags.force, args.plan, json)
+    match named {
+        CopyOf::Published(asked) => {
+            source::pull_command(&asked, name, dir, args.flags.force, args.plan, json)
+        }
+        CopyOf::Project(path) => {
+            let Some(name) = name else {
+                let cli = clyote_core::product::command::CLI;
+                return refuse(&line(
+                    "CLY-MANIFEST-CREATE-FILE-EXISTS",
+                    &format!(
+                        "manifests/{id} is already in this project: give the copy a name, `{cli} create manifest NAME --from {id}`, or copy the published one with `--from {}{id}`.",
+                        official::PREFIX
+                    ),
+                ));
+            };
+            let file = dir.join(path);
+            let folder = file.parent().unwrap_or(dir);
+            source::copy_command(folder, id, name, dir, args.flags.force, args.plan, json)
+        }
+        CopyOf::SourceType => refuse(&line(
+            "CLY-SOURCE-PULL-ARGUMENT-INVALID",
+            &format!("{id} is a source type of this program: it has no manifest to copy."),
+        )),
+        CopyOf::Invalid => refuse(&line(
+            "CLY-SOURCE-PULL-ARGUMENT-INVALID",
+            "Write --from <id>, <id>@<version> or official:<id>, the version as x.y.z.",
+        )),
+    }
 }
 
 /// The refusal of a name with nothing to write a manifest from, with the way to a published
@@ -329,3 +397,7 @@ fn refused(message: &str) -> ExitCode {
     eprintln!("{}", clyote_runtime::view::refusal(message));
     ExitCode::from(EXIT_NOT_STARTED)
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/commands/create/tests.rs"]
+mod tests;

@@ -468,11 +468,11 @@
         },
         {
           "long": "--from",
-          "value_name": "official:ID[@VERSION]",
+          "value_name": "SOURCE",
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "Copy a published manifest, `official:ID` or `official:ID@VERSION`, into one of your own, to edit it. MANIFEST names the copy, else it keeps the id. Never needed to use a source"
+          "help": "Copy a manifest into one of your own, to edit it: SOURCE is what `--source` takes, a manifest of the project first, then a published one (ID, ID@VERSION or official:ID). MANIFEST names the copy, else it keeps the id. Never needed to use a source"
         },
         {
           "long": "--dir",
