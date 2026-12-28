@@ -713,6 +713,9 @@ impl<C: crate::StorageClient> PublishedObjectPort for crate::ObjectStore<C> {
 /// The most markers a claim reads below a folder; more than that counts as one of another owner.
 const MARKERS_BELOW: usize = 1_000;
 
+/// The longest a claim waits for that listing: where it cannot be had, the run goes on.
+const LISTING_WAIT: Duration = Duration::from_secs(5);
+
 /// The markers below `prefix` as one JSON array, for [`MarkerOp::Below`].
 fn markers_below(
     client: &mut impl crate::StorageClient,
@@ -720,7 +723,8 @@ fn markers_below(
     prefix: &str,
     timeout: Duration,
 ) -> Result<Option<Vec<u8>>, CommitError> {
-    let listed = match client.list_objects_limited(bucket, prefix, MARKERS_BELOW, timeout) {
+    let wait = timeout.min(LISTING_WAIT);
+    let listed = match client.list_objects_limited(bucket, prefix, MARKERS_BELOW, wait) {
         Ok(listed) => listed,
         Err(CommitError::StagingLimitExceeded) => return Ok(Some(b"[{}]".to_vec())),
         // Cloud Storage lists over gRPC, which not every network lets through: a listing that
