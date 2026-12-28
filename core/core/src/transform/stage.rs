@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 
 mod reads;
-pub use reads::{Replacement, check_bundle, check_replacements};
+pub use reads::{Replacement, check_bundle, check_replacements, check_tables_written_once};
 
 /// The tool a stage is run by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

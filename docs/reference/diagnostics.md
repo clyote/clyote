@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1112 codes in 121 families.
+1113 codes in 121 families.
 
 ## adapter
 
@@ -1532,6 +1532,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-STAGE-NOT-FOUND` | The stage named is not one the pipeline holds. | Name a stage the pipeline holds, or no stage when it holds one; clyote show pipeline prints the stage ids. |
 | `CLY-STAGE-OUTPUT-INVALID` | A stage's output block holds a key that is not placement or schema_drift, or a write_mode its stage cannot take, or a value of the wrong type. | Keep placement and schema_drift; write_mode: overwrite needs a transform stage whose inputs are all overwrite streams. |
 | `CLY-STAGE-REQUIRED` | The Pipeline holds several stages for this tool and none is named. | Name one as NAME.STAGE, or with `stage` in an MCP call. |
+| `CLY-STAGE-TABLE-TAKEN` | Two stages of one kind write a table of the same name, so SQL cannot tell which one is asked for. | Rename the table under outputs of one of the two stages. |
 | `ENR-STAGE-REQUIRED` | The pipeline holds no enrich stage, so there is no enrich stage to run. | Add a stage under enrich, or run the pipeline with `clyote run` without --with-enrich. |
 
 ## state
