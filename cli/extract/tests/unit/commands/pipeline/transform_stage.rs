@@ -205,7 +205,7 @@ fn a_stage_of_stage_tables_alone_starts_from_the_first() {
                 schema: Some(json!({"type": "object", "properties": {"name": {"type": "string"}}})),
                 primary_key: vec!["name".to_owned()],
             })
-            .to_vec(),
+            .into(),
         ..Flags::default()
     };
 
