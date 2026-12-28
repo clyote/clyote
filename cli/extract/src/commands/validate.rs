@@ -945,7 +945,7 @@ fn tables_written_twice(path: &Path) -> Option<clyote_core::ValidationFailure> {
     let document = clyote_core::read_document_value(path, "pipeline").ok()?;
     let mut errors = Vec::new();
     clyote_core::transform::check_tables_written_once(&document, &mut errors);
-    (!errors.is_empty()).then(|| clyote_core::ValidationFailure(errors))
+    (!errors.is_empty()).then_some(clyote_core::ValidationFailure(errors))
 }
 
 /// Checks each stage of the Pipeline at `path` with its tool, as a child (`clyote-transform

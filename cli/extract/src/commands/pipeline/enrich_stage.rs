@@ -352,7 +352,7 @@ pub(super) fn build(
         .clone()
         .unwrap_or_else(|| "classification".to_owned());
     let table = flags.table.clone().unwrap_or_else(|| {
-        let named = default_table(&id, &read.name, false)
+        let named = default_table(&id, read.name, false)
             .unwrap_or_else(|| format!("{}_enriched", read.name));
         unused_table(&named, &flags.stage_tables)
     });

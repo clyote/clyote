@@ -32,7 +32,7 @@ fn written(document: &Value, tool: Tool) -> Vec<(&str, Vec<&str>)> {
     stages(document, tool)
         .into_iter()
         .map(|entry| {
-            let tables = entry.value["outputs"]
+            let tables: Vec<&str> = entry.value["outputs"]
                 .as_object()
                 .map(|outputs| outputs.keys().map(String::as_str).collect())
                 .unwrap_or_default();
