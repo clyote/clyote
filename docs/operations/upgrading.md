@@ -33,7 +33,7 @@ Write the new form in each job before you move to 1.0.
 | `clyote remove sample NAME`, `clyote remove sample --source ID` | `clyote remove sample pipeline NAME`, `clyote remove sample source ID` |
 | `clyote detect pagination ID`, `clyote infer schema ID` | `clyote detect pagination source ID`, `clyote infer schema source ID` |
 | `clyote create manifest`, `list manifests`, `show manifest ID` | `clyote create source`, `list sources`, `show source ID` |
-| `clyote create stage ... --select NAME` | `clyote create stage ... --pipeline NAME` |
+| `--select NAME` of `create stage` and `remove stage` | `--pipeline NAME` |
 | `clyote ops <command> NAME` | `clyote ops <command> pipeline NAME` |
 | `clyote enrich <command> NAME` | `clyote enrich <command> pipeline NAME` |
 
