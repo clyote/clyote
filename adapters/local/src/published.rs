@@ -347,7 +347,13 @@ pub fn claim_data_folders(
         }
         let marker = folder.join(OWNER_FILE);
         match owner_in(&folder)? {
-            Some(owner) if owner.pipeline == pipeline_id && owner.stream == *stream => continue,
+            Some(owner) if owner.pipeline == pipeline_id && owner.stream == *stream => {
+                // A table that cannot be written stops the run before the source is read.
+                if clyote_core::destinations::folder_reason(&folder).is_some() {
+                    return Err(RawFolderClaim::Unavailable);
+                }
+                continue;
+            }
             Some(owner) if owner.pipeline == pipeline_id || !owner.left() => {
                 return Err(RawFolderClaim::Owned {
                     folder: name,
