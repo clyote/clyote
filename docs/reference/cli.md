@@ -610,7 +610,7 @@ clyote update
 ```
 
 ```text
-Clyote 0.1.3 is out (this is 0.1.2).
+Clyote 0.1.4 is out (this is 0.1.3).
 Update: brew upgrade clyote
 
 Published sources of the project (.):

@@ -157,7 +157,7 @@ Your Pipelines, your own manifests, the stored state and the tables keep working
 At a terminal, a command may end with one line on standard error, at most once a day:
 
 ```text
-Clyote 0.1.3 is out (this is 0.1.2): clyote update
+Clyote 0.1.4 is out (this is 0.1.3): clyote update
 ```
 
 or `2 sources of this project have a newer version: clyote update`.
