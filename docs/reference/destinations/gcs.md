@@ -23,7 +23,7 @@ Writes committed objects to a Cloud Storage bucket and records the commit in a p
 
 ## Tables as plain files
 
-After each commit the committed rows are also written to `[<prefix>/]data/raw/<source>/<table>/`, one folder per table, which any tool can read. `<source>` is the name of the source, or `source.alias`. A file is named `<UTC start of the run>-<run id, eight characters>-<number>.<ext>`. The identity that runs the Pipeline reads what it staged; reads, writes, lists and deletes under `data/`; lists under `raw/`; and reads and creates under `_clyote/owners/`. The store keeps its own copy of the rows under `_clyote/` for now.
+After each commit the committed rows are also written to `[<prefix>/]data/raw/<source>/<table>/`, one folder per table, which any tool can read. `<source>` is the name of the source, or `source.alias`. The tables of a `transform` stage go to `data/transformed/<source>/<table>/`, of an `enrich` stage to `data/enriched/<source>/<table>/`. A file is named `<UTC start of the run>-<run id, eight characters>-<number>.<ext>`. The identity that runs the Pipeline reads what it staged; reads, writes, lists and deletes under `data/`; lists under `raw/`; and reads and creates under `_clyote/owners/`. The store keeps its own copy of the rows under `_clyote/` for now.
 
 ## Size of a deduplicated table
 
@@ -60,6 +60,8 @@ The `gcs-emulator` job of the Gate runs the Cloud Storage client, the commit pat
 ## A path of your own for the tables
 
 With `path` in the destination, the tables go to `<bucket>/<path>/<table>/`, exactly as written: no `data/` is added. Landed files go to `<path>/_files/<table>/`. Control records and staged objects stay where they are. `path` wins over `source.alias`, and is refused together with `prefix` or `raw_path`. A table already published keeps its folder.
+
+The tables of the stages go to `<path>/transformed/<table>/` and `<path>/enriched/<table>/`. The identity that runs the Pipeline needs on `<path>/` the access it needs under `data/`: read, write, list and delete.
 
 ```yaml
 destination:

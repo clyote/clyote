@@ -838,7 +838,7 @@
           "type": "string"
         },
         "raw_path": {
-          "description": "Optional, gcs and local. The folder this pipeline publishes under, below data/, and lands files under. Default: the source's name. A table already published stays where it is.",
+          "description": "Optional, gcs and local. Without it the tables are in data/raw/<source>/<table>/ (<source> is source.alias, else the name of the source), with the landed files beside them. With it the tables are in data/<raw_path>/<table>/, the tables of the stages in data/transformed/<raw_path>/ and data/enriched/<raw_path>/, and the landed files in raw/<raw_path>/_files/, or in data/<raw_path>/_files/ on a local destination without a path. A table already published stays where it is.",
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
