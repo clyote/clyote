@@ -93,17 +93,15 @@ fn a_continued_cursor_names_what_changed_and_the_ways_to_cover_the_window() {
     assert_eq!(warned[0].outcome, "continued");
     assert!(warned[0].message.contains("cursor field (date -> created)"));
     assert!(warned[0].message.contains("continued from it"));
-    assert!(
-        warned[0].action.contains(
-            "clyote repair <pipeline.yaml>.<stream> --plan --from <instant> --to <instant>"
-        )
-    );
+    assert!(warned[0].action.contains(
+        "clyote repair pipeline <pipeline.yaml>.<stream> --plan --from <instant> --to <instant>"
+    ));
     assert!(warned[0].action.contains("lookback"));
-    assert!(warned[0].action.contains("clyote reset state"));
+    assert!(warned[0].action.contains("clyote reset state pipeline"));
     assert!(
         warned[0]
             .action
-            .contains("clyote show state prints it as the previous cursor")
+            .contains("clyote show state pipeline prints it as the previous cursor")
     );
     let changed = take_changed();
     assert_eq!(changed.len(), 1);
@@ -126,8 +124,8 @@ fn a_restarted_cursor_says_rows_may_be_written_again() {
             .contains("cursor value format (%Y-%m-%d -> %s)")
     );
     assert!(warned[0].message.contains("may be written again"));
-    assert!(warned[0].action.contains("clyote reset state"));
-    assert!(!warned[0].action.contains("clyote repair "));
+    assert!(warned[0].action.contains("clyote reset state pipeline"));
+    assert!(!warned[0].action.contains("clyote repair pipeline "));
     let changed = take_changed();
     assert_eq!(changed[0].cursor, "changed_restarted");
     assert_eq!(changed[0].changed_parts, ["cursor value format"]);

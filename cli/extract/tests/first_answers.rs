@@ -67,7 +67,7 @@ impl Drop for Project {
 }
 
 const NEVER_RAN: &str = "nothing is committed yet for pipeline orders: no run has written to";
-const RUN_IT: &str = "Run `clyote run orders` first";
+const RUN_IT: &str = "Run `clyote run pipeline orders` first";
 
 #[test]
 fn a_pipeline_that_never_ran_gets_one_answer() {

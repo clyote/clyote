@@ -659,13 +659,13 @@ fn a_kind_is_no_command_and_help_of_it_lists_the_commands() {
     assert_eq!(stdout(&output), "");
     assert_eq!(
         stderr(&output),
-        "error: `pipeline run` is no command. Write `clyote run orders`.\n"
+        "error: `pipeline run` is no command. Write `clyote run pipeline orders`.\n"
     );
     let output = clyote(&empty.0, &["manifest"]);
     assert_eq!(output.status.code(), Some(64));
     assert_eq!(
         stderr(&output),
-        "error: `manifest` is no command: `clyote help manifest` lists what works on a manifest.\n"
+        "error: `manifest` is no command: `clyote help source` lists what works on a source.\n"
     );
     let output = clyote(&empty.0, &["--json", "pipeline", "validate", "orders"]);
     assert_eq!(output.status.code(), Some(64));
@@ -676,9 +676,9 @@ fn a_kind_is_no_command_and_help_of_it_lists_the_commands() {
     );
 
     for (kind, line) in [
-        ("pipeline", "  clyote run PIPELINE"),
-        ("manifest", "  clyote validate manifest MANIFEST"),
-        ("stage", "  clyote run PIPELINE.STAGE"),
+        ("pipeline", "  clyote run pipeline PIPELINE"),
+        ("source", "  clyote validate source SOURCE"),
+        ("stage", "  clyote run pipeline PIPELINE.transform.STAGE"),
         ("destination", "  clyote show destination DESTINATION"),
     ] {
         let output = clyote(&empty.0, &["help", kind]);

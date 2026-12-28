@@ -167,7 +167,7 @@ pub fn quality_failure(plan: &ExecutionPlan) -> Option<ValidationFailure> {
                         code,
                         "pipeline",
                         "/streams",
-                        "A data-quality check of the run did not pass, so the run did not commit. The clyote_quality_checks event and clyote status list each check with what it observed.",
+                        "A data-quality check of the run did not pass, so the run did not commit. The clyote_quality_checks event and clyote status pipeline list each check with what it observed.",
                     )
                 })
                 .collect(),

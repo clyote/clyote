@@ -245,10 +245,7 @@ fn a_published_source_is_sampled_from_a_folder_that_stays_empty() {
     let mut command = world.command(&["query", "--source", "customers", "--sample", "SELECT 1"]);
     command.env("CLYOTE_SOURCES_URL", registry.url());
     let text = refused(command, 2, "CLY-SAMPLE-NOT-FOUND");
-    assert!(
-        text.contains("clyote run --source customers --sample"),
-        "{text}"
-    );
+    assert!(text.contains("clyote sample source customers"), "{text}");
     let mut command = world.command(&["export", "--source", "items@0.2.0", "--sample", "--jsonl"]);
     command.env("CLYOTE_SOURCES_URL", registry.url());
     refused(command, 2, "CLY-SAMPLE-NOT-FOUND");

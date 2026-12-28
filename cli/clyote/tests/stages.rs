@@ -790,7 +790,7 @@ fn a_failed_stage_leaves_the_extraction_committed_and_says_how_to_run_it_again()
     );
     assert!(
         stderr.contains("The extraction committed and is not undone.")
-            && stderr.contains("clyote run items.species-stage"),
+            && stderr.contains("clyote run pipeline items.species-stage"),
         "{stderr}"
     );
     // The stage names its own refusal, and no repeat of the same rows is offered.
@@ -983,7 +983,7 @@ fn a_sample_with_a_failed_stage_is_not_kept() {
     );
     assert!(
         !stderr.contains("The extraction committed")
-            && !stderr.contains("clyote run items.species-stage"),
+            && !stderr.contains("clyote run pipeline items.species-stage"),
         "{stderr}"
     );
 }

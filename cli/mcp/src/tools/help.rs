@@ -199,8 +199,8 @@ mod tests {
         let tree = tree(include_str!(
             "../../../extract/tests/fixtures/help/clyote-help.golden.json"
         ));
-        let run = compact(&tree, &[], &["run"]);
-        assert_eq!(run["command"], "clyote run");
+        let run = compact(&tree, &[], &["run", "pipeline"]);
+        assert_eq!(run["command"], "clyote run pipeline");
         assert!(run["arguments"].is_array(), "{run}");
         let group = compact(&tree, &[], &["create"]);
         let listed = group["commands"].as_array().unwrap();

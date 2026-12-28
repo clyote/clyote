@@ -204,7 +204,8 @@ fn run_over_several_pipelines_is_asked_for_by_name_or_by_all() {
     let none = project.run(&["run"]);
     assert_eq!(none.code, Some(2), "{}", none.all());
     assert!(
-        none.stderr.contains("`clyote run --all` runs every one."),
+        none.stderr
+            .contains("`clyote run pipeline --all` runs every one."),
         "{}",
         none.all()
     );

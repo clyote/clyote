@@ -328,7 +328,7 @@ pub(crate) fn stage_required() -> ValidationFailure {
     refuse(
         STAGE_REQUIRED,
         "/transform",
-        "This pipeline has no transform stage, so there is no stage to run. Run it with `clyote run`.",
+        "This pipeline has no transform stage, so there is no stage to run. Run it with `clyote run pipeline`.",
     )
 }
 

@@ -275,7 +275,7 @@ fn stage_required() -> Diagnostic {
         "ENR-STAGE-REQUIRED",
         "pipeline",
         "/enrich",
-        "This pipeline holds no enrich stage, so there is no stage to run. Run it with `clyote run`.",
+        "This pipeline holds no enrich stage, so there is no stage to run. Run it with `clyote run pipeline`.",
     )
 }
 

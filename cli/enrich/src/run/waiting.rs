@@ -553,7 +553,7 @@ pub(crate) fn backfill_command(
     operation: &str,
 ) -> String {
     format!(
-        "{CLI} run {} --with-enrich --backfill {}",
+        "{CLI} run pipeline {} --with-enrich --backfill {}",
         documents_named(shown(pipeline).as_deref(), Some(stage)),
         quoted(operation)
     )

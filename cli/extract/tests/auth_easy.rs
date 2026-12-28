@@ -935,7 +935,7 @@ fn a_secret_of_the_env_file_is_read_for_a_remote_destination_and_said() {
         &[],
     ));
     assert!(
-        created.contains("clyote run shared")
+        created.contains("clyote run pipeline shared")
             && !created.contains("--dotenv")
             && !created.contains(KEY),
         "{created}"

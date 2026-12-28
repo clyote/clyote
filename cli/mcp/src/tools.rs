@@ -1435,7 +1435,11 @@ mod tests {
             "It removes files of the person's project, which the person does or confirms.",
         ),
         (
-            "clyote remove manifest",
+            "clyote list samples",
+            "It lists what the person sampled on this machine; `query` with `sample` reads those rows.",
+        ),
+        (
+            "clyote remove source",
             "It removes files of the person's project, which the person does or confirms.",
         ),
         (
@@ -1451,7 +1455,7 @@ mod tests {
             "The `validate` tool does this with `pipeline`.",
         ),
         (
-            "clyote validate manifest",
+            "clyote validate source",
             "The `validate` tool does this with `manifest`.",
         ),
         (
@@ -1500,6 +1504,26 @@ mod tests {
         ),
     ];
 
+    /// The words of a command without the kind that is before its name: `run pipeline` and
+    /// `run source` are one command to an agent, and `run` is its tool. `validate` keeps its
+    /// words, one command for each kind.
+    fn without_kind<'a>(binary: &str, mut path: Vec<&'a str>) -> Vec<&'a str> {
+        use clyote_runtime::grammar::{CLYOTE, ENRICH, OPS};
+        let verbs = match binary {
+            "clyote" => CLYOTE,
+            "clyote ops" => OPS,
+            "clyote enrich" => ENRICH,
+            _ => return path,
+        };
+        if let Some((&("pipeline" | "source" | "project"), verb)) = path.split_last()
+            && verb != ["validate"]
+            && verbs.iter().any(|known| known.words == verb)
+        {
+            path.pop();
+        }
+        path
+    }
+
     /// The leaf commands of `clyote`, `clyote enrich`, `clyote ops` and
     /// `clyote mcp` against the catalog and the table of `docs/operations/mcp.md`, in both directions.
     ///
@@ -1535,6 +1559,7 @@ mod tests {
         }
         let mut tools = std::collections::BTreeSet::new();
         let mut excluded = std::collections::BTreeSet::new();
+        let mut seen = std::collections::BTreeSet::new();
         for golden in trees {
             let tree: Value = serde_json::from_str(golden).unwrap();
             let binary = tree["binary"].as_str().unwrap();
@@ -1549,7 +1574,11 @@ mod tests {
                 if path.is_empty() {
                     continue;
                 }
+                let path = without_kind(binary, path);
                 let command = format!("{binary} {}", path.join(" "));
+                if !seen.insert(command.clone()) {
+                    continue;
+                }
                 let row = rows
                     .remove(command.as_str())
                     .unwrap_or_else(|| panic!("{command} is missing from docs/operations/mcp.md"));
