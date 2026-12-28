@@ -507,6 +507,7 @@ impl EnrichProducer {
             let mut answered = false;
             let mut failed_rows = 0u64;
             let mut codes = BTreeSet::new();
+            let mut messages = BTreeSet::new();
             let mut done_items = 0u64;
             let mut progress = self.progress.then(|| {
                 Progress::new(
@@ -569,6 +570,7 @@ impl EnrichProducer {
                     cut += u64::from(found.iter().any(|code| code == refused::CONTEXT_EXCEEDED));
                     if row.status() == "failed" {
                         codes.extend(found);
+                        messages.extend(error_messages(row));
                     }
                 }
                 self.totals.lock().items_failed += broken;
@@ -618,7 +620,7 @@ impl EnrichProducer {
                     stage.forget_failures()?;
                 }
                 self.failed
-                    .set(Failure::of_rows(&table, failed_rows, &codes));
+                    .set(Failure::of_rows(&table, failed_rows, &codes, &messages));
                 return Err(refuse(
                     &self.pipeline,
                     "ENR-ROWS-ALL-FAILED",
@@ -964,6 +966,15 @@ fn error_codes(row: &EnrichedRow) -> Vec<String> {
         .unwrap_or_default()
         .iter()
         .filter_map(|error| error["code"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// What the errors recorded on `row` say, for those that say something.
+fn error_messages(row: &EnrichedRow) -> Vec<String> {
+    recorded_errors(row)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|error| error["message"].as_str().map(str::to_owned))
         .collect()
 }
 

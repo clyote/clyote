@@ -573,7 +573,7 @@
                 }
               },
               "reuse_existing": {
-                "description": "What a record's file does when an object already exists at its key. size_match (default): an object with no recorded digest is read once, bounded by max_file_bytes, and a larger one stops the run with CLY-FILES-EXISTING-SIZE-MISMATCH. any: every existing object is adopted as stored, whatever its size; its bytes column is the stored size. Neither value requests the media link of an object that exists.",
+                "description": "What a record's file does when an object already exists at its key. size_match (default): an object with no recorded digest is read once, bounded by max_file_bytes, and a larger one stops the run with CLY-FILES-EXISTING-SIZE-MISMATCH. any: every existing object is adopted as stored, whatever its size; its bytes column is the stored size. Neither value requests the media link of an object that exists, except once for a file of a local destination with nothing recorded about its type, as an earlier release left it.",
                 "type": "string",
                 "enum": [
                   "size_match",

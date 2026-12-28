@@ -92,6 +92,7 @@ About the readable folders:
 - Clyote removes only files it wrote there. A file you add stays. With `append`, a file you delete does not come back; [`clyote export --out DIR`](../cli.md) writes every row. With `overwrite`, it is written again when the table changes.
 - A name with characters other than letters, digits, `_`, `-`, `.` and `%` is written with `~XX` in their place, so that no name leaves its folder. Two tables whose folders differ only in letter case are refused, because macOS and Windows hold them as one folder.
 - Landed files of a new table lie in `data/raw/<source>/_files/<table>/`. Those of a table published before are not moved: `data/<pipeline id>/_files/<table>/` without `path`, `<path>/raw/<pipeline id>/_files/<table>/` with it.
+- What a file system does not keep about a landed file, its SHA-256 and its content type, Clyote writes under `_clyote/files/`, so a later run reports a `reused` file with both. A file that 0.1.4 or earlier landed has no such record: the next run that meets it downloads it once more, records the type and leaves the file as it is. When the source then sends other bytes, the file stays without a type, and a stage that needs it says which column has no value: delete the file and run again to land it anew.
 - In a container the folders are lost when the container ends: write a `path` on a volume, or use a bucket or a database.
 
 **Keep `path` in a Pipeline that has run.** Without it the store is another directory, and the next run starts from the beginning.

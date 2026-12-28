@@ -1019,6 +1019,120 @@ fn a_cancelled_run_starts_no_download() {
     assert!(host.requests().is_empty());
 }
 
+/// A destination that takes its time over each block of a file, and counts what it read.
+#[derive(Clone, Default)]
+struct Slow {
+    memory: Memory,
+    read: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl FileSinkProvider for Slow {
+    fn open(&self, _: usize) -> std::result::Result<Box<dyn FileSink + Send>, FileSinkError> {
+        Ok(Box::new(self.clone()))
+    }
+}
+
+impl FileSink for Slow {
+    fn existing(&mut self, name: &str) -> std::result::Result<Option<ExistingFile>, FileSinkError> {
+        self.memory.existing(name)
+    }
+
+    fn adopt(
+        &mut self,
+        file: &ExistingFile,
+        max_bytes: u64,
+    ) -> std::result::Result<FileObject, FileSinkError> {
+        self.memory.adopt(file, max_bytes)
+    }
+
+    fn create(
+        &mut self,
+        request: &FileCreate<'_>,
+        source: &mut (dyn Read + Send),
+    ) -> std::result::Result<CreatedFile, FileSinkError> {
+        let mut bytes = Vec::new();
+        let mut block = vec![0_u8; 64 * 1024];
+        loop {
+            let read = source.read(&mut block).map_err(|_| FileSinkError::Source)?;
+            if read == 0 {
+                break;
+            }
+            bytes.extend_from_slice(&block[..read]);
+            self.read
+                .fetch_add(read, std::sync::atomic::Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        self.memory.create(request, &mut Cursor::new(bytes))
+    }
+
+    fn seal(
+        &mut self,
+        created: &CreatedFile,
+        sha256: &str,
+        bytes: u64,
+        content_type: &str,
+    ) -> std::result::Result<FileObject, FileSinkError> {
+        self.memory.seal(created, sha256, bytes, content_type)
+    }
+}
+
+#[test]
+fn a_run_that_is_cancelled_stops_a_slow_upload_at_its_next_block() {
+    let size = 4 * 1024 * 1024;
+    let host = Host::new(true);
+    host.serve("/r1", 200, &vec![7_u8; size], 0);
+    let slow = Slow::default();
+    let read = slow.read.clone();
+    let mut heartbeat = || {
+        if read.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+            Err(ExecutionError::Cancelled)
+        } else {
+            Ok(())
+        }
+    };
+    let error = Run::new(json!({}))
+        .page_with(
+            &slow,
+            &mut [record("r1")],
+            &mut host.clone(),
+            None,
+            &mut heartbeat,
+        )
+        .unwrap_err();
+    assert_eq!(error, ExecutionError::Cancelled);
+    let read = slow.read.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(read < size / 2, "{read} of {size} bytes were still read");
+    assert!(
+        slow.memory.names().is_empty(),
+        "no part of the file is kept"
+    );
+}
+
+#[test]
+fn a_run_that_is_cancelled_does_not_wait_out_the_back_off_of_a_retry() {
+    let host = Host::new(true);
+    host.serve("/r1", 503, b"", 0);
+    let asked = host.clone();
+    let mut heartbeat = || {
+        if asked.requests().is_empty() {
+            Ok(())
+        } else {
+            Err(ExecutionError::Cancelled)
+        }
+    };
+    let error = Run::new(json!({}))
+        .page_with(
+            &Memory::default(),
+            &mut [record("r1")],
+            &mut host.clone(),
+            None,
+            &mut heartbeat,
+        )
+        .unwrap_err();
+    assert_eq!(error, ExecutionError::Cancelled);
+    assert_eq!(host.requests().len(), 1, "{:?}", host.requests());
+}
+
 #[test]
 fn the_run_never_stores_more_than_max_run_bytes_whatever_the_concurrency() {
     let host = Host::new(true);

@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::analysis::{self, PlannedUnit};
-use crate::block::{EnrichBlock, OperationKind, Source};
+use crate::block::{AudioConfig, EnrichBlock, OperationKind, Source};
 use crate::budget::{
     Estimate, GlobalError, GlobalTokens, LimitReached, Refused, Spend, SpendRecorder,
 };
@@ -104,6 +104,27 @@ pub struct AudioInput {
     pub bytes: u64,
     /// The length, when the caller knows it. Without it the length is estimated from `bytes`.
     pub duration_seconds: Option<f64>,
+}
+
+/// The column an `input_missing` operation found without a value, when the row says which.
+fn empty_column<'a>(from: &'a Source, audio: &'a AudioConfig, item: &ExecItem) -> Option<&'a str> {
+    let text = |name: &str| item.columns.get(name).and_then(Value::as_str);
+    match from {
+        Source::Input(column) => text(column).is_none().then_some(column.as_str()),
+        // A listed file is chosen or the row is skipped, so only the single-file columns can be
+        // found empty here.
+        Source::Audio if item.audio.is_none() && audio.list.is_none() => {
+            [&audio.path, &audio.content_type, &audio.sha256]
+                .into_iter()
+                .find(|name| text(name).is_none_or(str::is_empty))
+                .or_else(|| {
+                    let size = item.columns.get(&audio.size).and_then(Value::as_u64);
+                    size.is_none().then_some(&audio.size)
+                })
+                .map(String::as_str)
+        }
+        _ => None,
+    }
 }
 
 /// One input row.
@@ -914,11 +935,20 @@ impl Shared<'_, '_> {
                         model_version.get_or_insert(&done.model_version);
                     }
                 }
-                Some(OpOutcome::Failed(error)) => errors.push(json!({
-                    "operation": plan.operation.name,
-                    "code": error.code,
-                    "retryable": error.retryable,
-                })),
+                Some(OpOutcome::Failed(error)) => {
+                    let mut entry = json!({
+                        "operation": plan.operation.name,
+                        "code": error.code,
+                        "retryable": error.retryable,
+                    });
+                    if error.code == CODE_INPUT_MISSING
+                        && let Some(column) =
+                            empty_column(&plan.operation.from, &exec.block.audio, &self.items[item])
+                    {
+                        entry["message"] = json!(format!("the column `{column}` has no value"));
+                    }
+                    errors.push(entry);
+                }
                 Some(OpOutcome::TooLarge(_)) | None => errors.push(json!({
                     "operation": plan.operation.name,
                     "code": CODE_SKIPPED_TOO_LARGE,
