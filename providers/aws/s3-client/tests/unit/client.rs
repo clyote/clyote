@@ -27,7 +27,7 @@ const KEYS: &[(&str, &str)] = &[
     ("data/day=1", "data/day%3D1"),
     ("data/a#b", "data/a%23b"),
     ("data/a?b", "data/a%3Fb"),
-    ("data/ação", "data/a%C3%A7%C3%A3o"),
+    ("data/naïve", "data/na%C3%AFve"),
     ("data/a\\b", "data/a%5Cb"),
 ];
 
