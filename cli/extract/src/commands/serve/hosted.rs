@@ -1,4 +1,4 @@
-//! `clyote serve --serve-project`: the process side of hosting several pipelines. It reads the
+//! `clyote serve project`: the process side of hosting several pipelines. It reads the
 //! serve project, runs each run of a Clyote pipeline in this process (so runs that name one
 //! `budget_group` draw from one window) and each run of a `clyote-transform` pipeline as a `clyote-transform run` child
 //! (`clyote-transform`), answers the routes with a pipeline selector, and stops within the project's
@@ -564,12 +564,12 @@ fn refuse(message: &str) -> ExitCode {
 pub(super) fn serve_project(mut args: ServeArgs, path: &Path) -> ExitCode {
     if super::configured_pipeline_digest().is_some() {
         return refuse(
-            "clyote serve --serve-project refuses CLYOTE_PIPELINE_CONFIG_SHA256: pin each pipeline with the sha256 of its entry",
+            "clyote serve project refuses CLYOTE_PIPELINE_CONFIG_SHA256: pin each pipeline with the sha256 of its entry",
         );
     }
     if std::env::var_os(clyote_core::product::env::MANIFEST_SHA256).is_some() {
         return refuse(
-            "clyote serve --serve-project refuses CLYOTE_MANIFEST_SHA256: a single manifest pin cannot select several pipelines",
+            "clyote serve project refuses CLYOTE_MANIFEST_SHA256: a single manifest pin cannot select several pipelines",
         );
     }
     // What is the whole process's is in the file beside the serve project, not in a Pipeline's.

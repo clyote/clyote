@@ -63,10 +63,11 @@ enum RemoveCommand {
         #[command(flatten)]
         consent: Consent,
     },
-    /// Remove a manifest of the project that no pipeline uses.
-    Manifest {
+    /// Remove the manifest of a source that no pipeline uses.
+    #[command(alias = "manifest")]
+    Source {
         /// The id of a manifest under `manifests/`, or `official:ID@VERSION` for a published one.
-        #[arg(id = "name", value_name = "MANIFEST")]
+        #[arg(id = "name", value_name = "SOURCE")]
         id: String,
         /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else the project in a folder above, else your own folder, `~/.clyote`.
         #[arg(long, value_parser = crate::commands::project_dir::dir_parser())]
@@ -84,23 +85,47 @@ enum RemoveCommand {
         #[command(flatten)]
         consent: Consent,
     },
-    /// Remove the sample of a pipeline or of a source, or every sample.
+    /// Remove the rows `sample` kept of a pipeline or of a source, or all of them.
+    #[command(args_conflicts_with_subcommands = true)]
     Sample {
+        #[command(subcommand)]
+        kind: Option<SampleOf>,
+        /// Every sample of the project and of your own folder.
+        #[arg(long)]
+        all: bool,
+        /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else the project in a folder above, else your own folder, `~/.clyote`.
+        #[arg(long, value_parser = crate::commands::project_dir::dir_parser())]
+        dir: Option<PathBuf>,
+        #[command(flatten)]
+        consent: Consent,
+    },
+}
+
+#[derive(Subcommand)]
+enum SampleOf {
+    /// Remove the rows kept of a pipeline.
+    Pipeline {
         /// The pipeline, by name or file.
         #[arg(
             id = "name",
             value_name = "PIPELINE",
-            required_unless_present_any = ["select", "source", "all"]
+            required_unless_present = "select"
         )]
         target: Option<String>,
         #[command(flatten)]
         selector: Selector,
-        /// The source a sample was read from with --source.
-        #[arg(long, value_name = "SOURCE", conflicts_with_all = ["name", "select", "all"])]
-        source: Option<String>,
-        /// Every sample of the project and of your own folder.
-        #[arg(long, conflicts_with_all = ["name", "select"])]
-        all: bool,
+        /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else the project in a folder above, else your own folder, `~/.clyote`.
+        #[arg(long, value_parser = crate::commands::project_dir::dir_parser())]
+        dir: Option<PathBuf>,
+        #[command(flatten)]
+        consent: Consent,
+    },
+    /// Remove the rows kept of a source read with no pipeline.
+    #[command(alias = "manifest")]
+    Source {
+        /// The source, as `sample source` named it.
+        #[arg(value_name = "SOURCE")]
+        source: String,
         /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else the project in a folder above, else your own folder, `~/.clyote`.
         #[arg(long, value_parser = crate::commands::project_dir::dir_parser())]
         dir: Option<PathBuf>,
@@ -224,7 +249,7 @@ pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
             }
             (plan_pipeline(&dir, &target), consent)
         }
-        RemoveCommand::Manifest { id, dir, consent } => (
+        RemoveCommand::Source { id, dir, consent } => (
             plan_manifest(&dir.unwrap_or_else(project_dir::unsaid), &id),
             consent,
         ),
@@ -244,13 +269,25 @@ pub(crate) fn run(args: RemoveArgs, json: bool) -> ExitCode {
             (plan_stage(&path, &id), consent)
         }
         RemoveCommand::Sample {
-            target,
-            selector,
-            source,
+            kind,
             all,
             dir,
             consent,
         } => {
+            let (target, selector, source, dir, consent) = match kind {
+                Some(SampleOf::Pipeline {
+                    target,
+                    selector,
+                    dir,
+                    consent,
+                }) => (target, selector, None, dir, consent),
+                Some(SampleOf::Source {
+                    source,
+                    dir,
+                    consent,
+                }) => (None, Selector::default(), Some(source), dir, consent),
+                None => (None, Selector::default(), None, dir, consent),
+            };
             // A source's sample is that of the folder `run --source` read it from.
             let of_source = dir.clone().unwrap_or_else(|| {
                 let asked = source.as_deref().unwrap_or_default();
@@ -823,7 +860,7 @@ fn manifest_note(dir: &Path, document: &Value, gone: &Path) -> Option<String> {
         format!(" --dir {}", quote(&dir.display().to_string()))
     };
     Some(format!(
-        "The manifest {name} stays: `{cli} remove manifest {name}{at}` removes a local copy \
+        "The manifest {name} stays: `{cli} remove source {name}{at}` removes a local copy \
          nothing uses."
     ))
 }
@@ -943,7 +980,7 @@ fn plan_published(dir: &Path, official: &Official) -> Result<Removal, Refusal> {
     let manifest = folder.join(MANIFEST_FILE);
     if !manifest.is_file() {
         return Err(refused(format!(
-            "the project holds no {key}: `{cli} list manifests` shows what it holds."
+            "the project holds no {key}: `{cli} list sources` shows what it holds."
         )));
     }
     unused(&base, &key, &manifest)?;
@@ -987,7 +1024,7 @@ fn plan_manifest(dir: &Path, id: &str) -> Result<Removal, Refusal> {
         return Err(refused(
             match (published, held.as_ref().and_then(|held| held.last())) {
                 (Some(published), Some(version)) => format!(
-                    "{id:?} names no version: `{cli} remove manifest \
+                    "{id:?} names no version: `{cli} remove source \
                      official:{published}@{version}` removes the one the project holds."
                 ),
                 _ => format!("{id:?} is not a manifest id."),
@@ -1001,13 +1038,13 @@ fn plan_manifest(dir: &Path, id: &str) -> Result<Removal, Refusal> {
     if !manifest.is_file() {
         return Err(refused(match held_versions(&base, id).last() {
             Some(version) => format!(
-                "the project holds `{id}` as a published source: `{cli} remove manifest \
+                "the project holds `{id}` as a published source: `{cli} remove source \
                  official:{id}@{version}` removes it."
             ),
             None if source::ships(id) => {
                 format!("the manifest {id} ships with this binary: there is no file to remove.")
             }
-            None => format!("no manifest named `{id}`: `{cli} list manifests` shows them."),
+            None => format!("no manifest named `{id}`: `{cli} list sources` shows them."),
         }));
     }
     unused(&base, id, &manifest)?;

@@ -34,6 +34,20 @@ pub(crate) struct CheckArgs {
     no_models: bool,
 }
 
+impl CheckArgs {
+    /// The check of a source read with no Pipeline: there is no destination and no model to ask.
+    pub(super) fn source_only(execution: ExecutionArgs) -> Self {
+        Self {
+            execution,
+            timeout_seconds: 30,
+            only: Some(Side::Source),
+            notify: false,
+            keyless_models: false,
+            no_models: true,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 enum Side {
     Source,

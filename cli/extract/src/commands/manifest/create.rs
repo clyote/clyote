@@ -1,4 +1,4 @@
-//! `clyote create manifest MANIFEST --url URL`: write a valid native manifest from flags.
+//! `clyote create source MANIFEST --url URL`: write a valid native manifest from flags.
 //!
 //! The flags give the keys a first manifest needs (`id`, `version`, `base_url`, `auth`,
 //! `config_schema`, `check`, `streams`). The API is then read for how it pages and what a record
@@ -28,7 +28,7 @@ pub(crate) struct CreateArgs {
     /// The `id` of the manifest: a lowercase letter, then lowercase letters, digits, hyphens or
     /// underscores, at most 64 characters. With --from-openapi it defaults to the file's name,
     /// and with --from to the published id.
-    #[arg(id = "name", value_name = "MANIFEST")]
+    #[arg(id = "name", value_name = "SOURCE")]
     pub(crate) id: Option<String>,
     /// The base URL of the API, `https://` only, without user information, query or fragment.
     /// Without --stream it may be the address of one list: see --stream. With --from-openapi it
@@ -112,7 +112,7 @@ fn refusal(code: &'static str, path: impl Into<String>, message: impl Into<Strin
     Problem::new(code, "manifest", path, message)
 }
 
-/// Where `create manifest` writes: the file `--out` names, or the manifest's place in the bundle.
+/// Where `create source` writes: the file `--out` names, or the manifest's place in the bundle.
 pub(crate) fn target(dir: &Path, out: Option<&Path>, id: &str) -> PathBuf {
     if let Some(out) = out {
         return out.to_path_buf();
@@ -125,7 +125,7 @@ pub(crate) fn target(dir: &Path, out: Option<&Path>, id: &str) -> PathBuf {
     }
 }
 
-/// Why `create manifest` did not write its file.
+/// Why `create source` did not write its file.
 pub(crate) enum Undelivered {
     /// Something holds the path; a regular file is replaced with `--force`.
     Occupied { file: bool },
@@ -162,6 +162,13 @@ pub(crate) fn check_id(id: &str) -> Result<(), Vec<Problem>> {
             format!(
                 "{id} is the folder of the published manifests, manifests/{id}/: choose another name."
             ),
+        )]);
+    }
+    if crate::commands::create::is_reserved(id) {
+        return Err(vec![refusal(
+            "CLY-DOCUMENT-ID-INVALID",
+            "/id",
+            crate::commands::create::reserved_message(id),
         )]);
     }
     if !crate::commands::source::ships(id) {
@@ -206,7 +213,7 @@ pub(crate) fn check_target(target: &Path, force: bool) -> Result<(), Vec<Problem
     }
 }
 
-/// The end of `create manifest`: the text in the file `target`, or with `plan` on standard output
+/// The end of `create source`: the text in the file `target`, or with `plan` on standard output
 /// with nothing written.
 pub(crate) fn deliver(
     target: &Path,
@@ -247,7 +254,7 @@ pub(crate) fn planned(target: &Path, force: bool) -> String {
     }
 }
 
-/// The refusal of a call that gives no `--url`, as `create manifest` prints it.
+/// The refusal of a call that gives no `--url`, as `create source` prints it.
 pub(crate) fn missing_url(message: &str, report_json: bool) -> String {
     render(
         &[refusal(BASE_URL_INVALID, "/base_url", message.to_owned())],
@@ -255,7 +262,7 @@ pub(crate) fn missing_url(message: &str, report_json: bool) -> String {
     )
 }
 
-/// The refusals as `create manifest` prints them: one line each, or with `--json` one JSON
+/// The refusals as `create source` prints them: one line each, or with `--json` one JSON
 /// array.
 pub(super) fn render(problems: &[Problem], report_json: bool) -> String {
     if report_json {
@@ -374,7 +381,7 @@ pub(crate) fn run(mut args: CreateArgs, dir: &Path, plan: bool, api: &Api) -> Re
     Ok(())
 }
 
-/// The one JSON document of `create manifest --json` on standard output: `report`, and under
+/// The one JSON document of `create source --json` on standard output: `report`, and under
 /// `content` the manifest as written, or as it would be.
 pub(super) fn print_document(mut report: Value, yaml: &str, plan: bool) {
     report["schema_version"] = json!(1);

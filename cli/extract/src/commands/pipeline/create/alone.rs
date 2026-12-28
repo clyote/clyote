@@ -61,7 +61,9 @@ pub(crate) struct SourceAlone {
 }
 
 impl CreateArgs {
-    fn of_source(request: &SourceRequest<'_>, alone: Alone) -> Self {
+    /// The options of the Pipeline of one source: held in memory with `alone`, else written as
+    /// `create pipeline` with a `local` destination writes it, for `run source`.
+    pub(super) fn of_source(request: &SourceRequest<'_>, alone: Option<Alone>) -> Self {
         Self {
             name: Some(name_of(request.asked)),
             source: Some(request.asked.to_owned()),
@@ -77,7 +79,11 @@ impl CreateArgs {
             source_value: request.values.to_vec(),
             source_secret: request.secrets.to_vec(),
             source_secret_expires: Vec::new(),
-            destination_value: vec!["format=parquet".to_owned()],
+            destination_value: if alone.is_some() {
+                vec!["format=parquet".to_owned()]
+            } else {
+                Vec::new()
+            },
             destination_secret: Vec::new(),
             destination_secret_expires: Vec::new(),
             stream: request.streams.to_vec(),
@@ -87,15 +93,15 @@ impl CreateArgs {
             cursor: Vec::new(),
             write_mode: None,
             record_as: None,
-            given_dir: Some(alone.project.clone()),
+            given_dir: alone.as_ref().map(|alone| alone.project.clone()),
             dir: PathBuf::new(),
             own: false,
             // Nothing of the project is replaced, as nothing is written to it.
-            force: true,
+            force: alone.is_some(),
             interactive: false,
             yes: request.yes,
             plan: false,
-            alone: Some(alone),
+            alone,
             from_sample: None,
         }
     }
@@ -109,7 +115,7 @@ pub(crate) fn source_alone(
     let terminal = crate::commands::ask_key::may_question();
     let mut at_terminal = Terminal;
     let mut stepping = Stepping::new(&mut at_terminal);
-    let args = CreateArgs::of_source(request, alone.clone());
+    let args = CreateArgs::of_source(request, Some(alone.clone()));
     let prepared = loop {
         let outcome = prepare(args.clone(), &mut stepping, terminal);
         if !stepping.again() {

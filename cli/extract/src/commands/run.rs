@@ -76,7 +76,8 @@ pub(crate) struct RunArgs {
     #[arg(long)]
     pub(super) with_enrich: bool,
     /// Read a few pages of each stream and keep the rows in a private folder of this machine, to
-    /// ask with `query --sample`. The destination, the cursors and the history are not touched.
+    /// ask with `query pipeline NAME --sample`. The destination, the cursors and the history are
+    /// not touched.
     #[arg(long)]
     pub(super) sample: bool,
     /// With --sample: the pages to read from each stream [default: 1].
@@ -89,20 +90,23 @@ pub(crate) struct RunArgs {
     /// The folder of the sample being made, which the stages' children are given.
     #[arg(skip)]
     pub(super) sample_folder: Option<PathBuf>,
-    #[command(flatten)]
+    /// The source `run source` or `sample source` named; none for a Pipeline.
+    #[arg(skip)]
     pub(super) from: super::samples::source::SourceArgs,
+    /// The rows of each stream `sample` shows of those it keeps.
+    #[arg(skip)]
+    pub(super) look: Option<usize>,
     /// Run one stage alone, over what is committed: no extraction.
     #[arg(long, value_name = "NAME", hide = true)]
     pub(super) stage: Option<String>,
-    /// With --source: a stream to read, or a table of a database. Repeatable. A Pipeline's run
-    /// reads every stream it selects.
-    #[arg(long, value_name = "NAME")]
+    /// The streams of a source; a Pipeline's run reads every stream it selects.
+    #[arg(long, value_name = "NAME", hide = true)]
     pub(super) stream: Vec<String>,
     /// Run every pipeline of the project, one after the other. Asks at a terminal and needs --yes
     /// elsewhere.
     #[arg(long, conflicts_with_all = ["name", "select", "pipeline"])]
     pub(super) all: bool,
-    /// With --all: run without asking. With --source: never ask for a value.
+    /// With --all: run without asking.
     #[arg(long)]
     pub(super) yes: bool,
     /// The parts `-s` or `--stage` named; none is the whole pipeline.
@@ -270,33 +274,55 @@ pub(crate) fn hosted_run_args(
     RunArgs {
         pipeline: Some(pipeline),
         idempotency_key: Some(idempotency_key),
-        json: true,
         resources,
-        max_runs: 1,
-        parallel: None,
-        with_enrich: false,
-        sample: false,
-        pages: None,
-        sample_folder: None,
-        from: super::samples::source::SourceArgs::default(),
-        stage: None,
-        stream: Vec::new(),
-        all: false,
-        yes: false,
-        parts: Vec::new(),
-        plan: false,
-        backfill: Vec::new(),
         serve_stages: true,
-        skip_stages: Vec::new(),
-        shown_pipeline: None,
-        webhook: super::webhook::WebhookArgs::default(),
+        ..RunArgs::unasked(true)
     }
 }
 
 /// `--yes` with nothing that it answers.
-pub(super) const YES_ALONE: &str = "`--yes` goes with `--all` or with `--source`.";
+pub(super) const YES_ALONE: &str = "`--yes` goes with `--all` or with a source.";
 
 impl RunArgs {
+    /// A run that was asked nothing: each option as it is when it is not written.
+    pub(super) fn unasked(json: bool) -> Self {
+        Self {
+            pipeline: None,
+            idempotency_key: None,
+            json,
+            resources: ResourceArgs::default(),
+            max_runs: 1,
+            parallel: None,
+            with_enrich: false,
+            sample: false,
+            pages: None,
+            sample_folder: None,
+            from: super::samples::source::SourceArgs::default(),
+            look: None,
+            stage: None,
+            stream: Vec::new(),
+            all: false,
+            yes: false,
+            parts: Vec::new(),
+            plan: false,
+            backfill: Vec::new(),
+            serve_stages: false,
+            skip_stages: Vec::new(),
+            shown_pipeline: None,
+            webhook: super::webhook::WebhookArgs::default(),
+        }
+    }
+
+    /// The run behind `sample`: the rows are kept and shown.
+    pub(super) fn of_look(json: bool, pages: usize, shown: usize) -> Self {
+        Self {
+            sample: true,
+            pages: Some(pages),
+            look: Some(shown),
+            ..Self::unasked(json)
+        }
+    }
+
     /// Whether this is a sample, which starts no exporter.
     pub(crate) fn of_a_sample(&self) -> bool {
         self.sample
@@ -311,14 +337,12 @@ impl RunArgs {
             .all(|part| matches!(part, Part::Extract | Part::Tool(Tool::Transform)));
         let from_source = self.from.source.is_some();
         if from_source && (self.all || self.stage.is_some() || self.with_enrich) {
-            Some(
-                "`--source` reads one source with no Pipeline: it takes no `--all`, `--stage` or `--with-enrich`.",
-            )
+            Some("a source read with no Pipeline takes no `--all`, `--stage` or `--with-enrich`.")
         } else if self.yes && !self.all && !from_source {
             Some(YES_ALONE)
         } else if !self.stream.is_empty() && !from_source {
             Some(
-                "`run` cannot run one stream alone yet: it reads every stream the Pipeline selects. `sample PIPELINE --stream NAME` reads one, and `run --source ID --sample --stream NAME` keeps one of a source.",
+                "`run` cannot run one stream alone yet: it reads every stream the Pipeline selects. `sample pipeline NAME --stream NAME` reads one.",
             )
         } else if self.pages.is_some() && !self.sample {
             Some("`--pages` goes with `--sample`: a run reads everything.")

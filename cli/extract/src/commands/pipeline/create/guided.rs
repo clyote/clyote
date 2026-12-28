@@ -3,7 +3,7 @@
 //! Pipeline that reads it.
 //!
 //! The manifest is drafted and read in a scratch folder (see `probe`), through the functions
-//! behind `create manifest`, `detect pagination` and `infer schema`, so a failure
+//! behind `create source`, `detect pagination` and `infer schema`, so a failure
 //! or an interrupt leaves no file in the bundle.
 use super::super::selection::Chosen;
 use super::super::{
@@ -98,7 +98,9 @@ pub(super) fn name(
         "The folder pipelines/NAME holds the pipeline, and `run NAME` runs it. An example: orders.",
         "PIPELINE",
         |answer| {
-            if clyote_core::valid_document_id(answer) {
+            if crate::commands::create::is_reserved(answer) {
+                Err(crate::commands::create::reserved_message(answer))
+            } else if clyote_core::valid_document_id(answer) {
                 Ok(answer.to_owned())
             } else {
                 Err("a name starts with a lowercase letter, then lowercase letters, digits, '-' or '_'".to_owned())
@@ -592,7 +594,7 @@ fn draft_from_openapi(
     Ok(draft.bytes)
 }
 
-/// The draft of the address of one list, as `create manifest` writes it.
+/// The draft of the address of one list, as `create source` writes it.
 fn draft_from_url(
     args: &mut CreateArgs,
     url: &str,
@@ -601,7 +603,7 @@ fn draft_from_url(
     asking: bool,
     asked: &mut bool,
 ) -> Result<Vec<u8>, Vec<Problem>> {
-    // With `--stream NAME=PATH` the URL is the base, as `create manifest` reads it.
+    // With `--stream NAME=PATH` the URL is the base, as `create source` reads it.
     let declared = match args.stream.as_slice() {
         [one] => one
             .split_once('=')
@@ -1116,7 +1118,7 @@ pub(super) fn draft(
         asked |= !given && args.records_path.is_some();
     } else {
         prompter.tell(&format!(
-            "The API was not read, as {} is not set. Once it is, check `records_path` in the manifest and run `{CLI} detect pagination {id}` and `{CLI} infer schema {id}`.",
+            "The API was not read, as {} is not set. Once it is, check `records_path` in the manifest and run `{CLI} detect pagination source {id}` and `{CLI} infer schema source {id}`.",
             unset.join(" and ")
         ));
     }

@@ -595,7 +595,7 @@ impl Outcome<'_> {
         let named = quoted(path);
         match self.failed {
             Some(step) => stage_command(&named, step, false),
-            None if self.waiting => format!("{CLI} run {named} --plan"),
+            None if self.waiting => format!("{CLI} run pipeline {named} --plan"),
             None => match query {
                 Some(table) => super::run::query_command(path, table),
                 None => super::run::next_command(path, readable),
@@ -611,13 +611,13 @@ fn stage_command(pipeline: &str, step: &Step, plan: bool) -> String {
         (false, true) => " --with-enrich",
         (false, false) => "",
     };
-    format!("{CLI} run {pipeline}.{}{option}", step.id)
+    format!("{CLI} run pipeline {pipeline}.{}{option}", step.id)
 }
 
 /// The line that says the labels of `operation` of the stage `id` come first, with the command.
 fn label_step(pipeline: &Path, id: &str, operation: &str) -> String {
     format!(
-        "Stage {id} needs approved labels for {operation}: {CLI} enrich taxonomy propose {}.{id} --operation {operation} (it ends with the approve command).",
+        "Stage {id} needs approved labels for {operation}: {CLI} enrich taxonomy propose pipeline {}.{id} --operation {operation} (it ends with the approve command).",
         quoted(pipeline)
     )
 }
@@ -673,7 +673,7 @@ fn apply<'a>(
         // In a sample there is no stage to run alone: the sample is run again.
         let command = |plan| {
             if args.sample {
-                format!("{CLI} run {shown} --sample")
+                format!("{CLI} sample pipeline {shown}")
             } else {
                 stage_command(&shown, step, plan)
             }
@@ -820,7 +820,7 @@ fn apply<'a>(
                         ""
                     };
                     console.out(&format!(
-                        "  If the {before} step has not committed yet, run it first: {CLI} run {shown}.{before}{paid}"
+                        "  If the {before} step has not committed yet, run it first: {CLI} run pipeline {shown}.{before}{paid}"
                     ));
                 }
             }
@@ -894,7 +894,7 @@ fn apply<'a>(
         && !args.json
     {
         console.out(&format!(
-            "Not run: enrich stage {} calls a model, which costs money. See the calls and the cost with `{CLI} run {shown}.{first} --plan`, then run with --with-enrich.",
+            "Not run: enrich stage {} calls a model, which costs money. See the calls and the cost with `{CLI} run pipeline {shown}.{first} --plan`, then run with --with-enrich.",
             pending.join(", ")
         ));
         for id in &pending {

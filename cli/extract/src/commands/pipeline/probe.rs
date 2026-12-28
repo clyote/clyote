@@ -1,5 +1,5 @@
 //! A manifest that is not in the bundle yet, read through a Pipeline of a scratch folder: what the
-//! guided `create pipeline` and `create manifest` find out before they write it.
+//! guided `create pipeline` and `create source` find out before they write it.
 //!
 //! The scratch folder is in the system's temporary folder, so a failure or an interrupt leaves no
 //! file in the bundle.

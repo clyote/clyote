@@ -20,6 +20,7 @@ use clyote_core::execution::ExecutionPlan;
 use clyote_core::product::command::CLI;
 use clyote_core::transform::Tool;
 use clyote_runtime::cancellation::SignalCancellation;
+use clyote_runtime::companion::{self, CLYOTE_OPS};
 use clyote_runtime::config_location;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_RUN_FAILED, EXIT_SUCCESS};
 use clyote_runtime::result::{self, Console, Process};
@@ -29,8 +30,151 @@ use clyote_runtime::samples::{
 use clyote_runtime::view;
 use serde_json::Value;
 
+use clyote_runtime::pipeline_arg::Part;
+
 use super::run::{RunArgs, RunHost};
 use super::telemetry::Telemetry;
+
+/// The first rows of each stream that a sample shows when it was not told how many.
+pub(crate) const SHOWN_ROWS: usize = 10;
+
+/// `list samples`: what `sample` kept, of the project at `dir` and of the user's own folder.
+pub(crate) fn list(dir: &Path, json: bool) -> ExitCode {
+    // The settings of a project are those of each Pipeline below its `pipelines/`, there or not.
+    let any_pipeline = std::path::absolute(dir)
+        .unwrap_or_else(|_| dir.to_path_buf())
+        .join("pipelines/any/pipeline.yaml");
+    let mut found = Vec::new();
+    let mut seen: Vec<PathBuf> = Vec::new();
+    for pipeline in [None, Some(any_pipeline.as_path())] {
+        let listed = area::place_of(pipeline).and_then(|place| {
+            if seen.contains(&place.root) {
+                return Ok(());
+            }
+            seen.push(place.root.clone());
+            for one in area::in_use(&place)? {
+                found.push((one, place.keep_days));
+            }
+            Ok(())
+        });
+        if let Err(refusal) = listed {
+            return refusal.exit(json);
+        }
+    }
+    found.sort_by(|(left, _), (right, _)| right.record.read_at.cmp(&left.record.read_at));
+    let pipelines = clyote_runtime::pipeline_arg::Places::local().pipelines();
+    let samples: Vec<Kept> = found
+        .iter()
+        .map(|(one, keep_days)| {
+            let record = &one.record;
+            let (kind, name) = match (&record.source, &record.pipeline) {
+                (Some(source), _) => ("source", source.asked.clone()),
+                // The name that finds the file, else the file itself.
+                (None, Some(file)) => (
+                    "pipeline",
+                    pipelines
+                        .iter()
+                        .find(|(_, path)| candidate::resolved(path) == file.path)
+                        .map_or_else(|| file.path.display().to_string(), |(name, _)| name.clone()),
+                ),
+                (None, None) => ("pipeline", one.name.clone()),
+            };
+            Kept {
+                kind,
+                name,
+                rows: record.streams.iter().map(|stream| stream.rows).sum(),
+                read_at: record.read_at.format("%Y-%m-%d %H:%M").to_string(),
+                until: (record.read_at + TimeDelta::days(i64::from(*keep_days)))
+                    .format("%Y-%m-%d")
+                    .to_string(),
+                expired: one.expired,
+            }
+        })
+        .collect();
+    if json {
+        let listed: Vec<Value> = samples
+            .iter()
+            .map(|one| {
+                serde_json::json!({
+                    "kind": one.kind,
+                    "name": one.name,
+                    "rows": one.rows,
+                    "read_at": one.read_at,
+                    "kept_until": one.until,
+                    "expired": one.expired,
+                })
+            })
+            .collect();
+        clyote_runtime::outln!(
+            "{}",
+            serde_json::json!({"schema_version": 1, "samples": listed})
+        );
+        return ExitCode::from(EXIT_SUCCESS);
+    }
+    if samples.is_empty() {
+        clyote_runtime::outln!(
+            "No sample is kept on this machine. Make one: `{CLI} sample source pokeapi`."
+        );
+        return ExitCode::from(EXIT_SUCCESS);
+    }
+    let rows = samples
+        .iter()
+        .map(|one| {
+            vec![
+                one.kind.to_owned(),
+                clyote_runtime::table::clean(&one.name),
+                one.rows.to_string(),
+                one.read_at.clone(),
+                if one.expired {
+                    "too old".to_owned()
+                } else {
+                    one.until.clone()
+                },
+            ]
+        })
+        .collect();
+    for line in
+        clyote_runtime::table::listing(&["KIND", "NAME", "ROWS", "READ", "KEPT UNTIL"], rows, true)
+    {
+        clyote_runtime::outln!("{line}");
+    }
+    let first = &samples[0];
+    clyote_runtime::outln!(
+        "Delete one: {CLI} remove sample {} {}",
+        first.kind,
+        clyote_runtime::pipeline_arg::shell_word(&first.name)
+    );
+    ExitCode::from(EXIT_SUCCESS)
+}
+
+/// One sample, as `list samples` says it.
+struct Kept {
+    kind: &'static str,
+    name: String,
+    rows: u64,
+    read_at: String,
+    until: String,
+    expired: bool,
+}
+
+/// Why the rows of the Pipeline at `path` cannot be kept, when they cannot: `sample` then shows
+/// them and keeps none, which is a line and no failure.
+pub(super) fn cannot_keep(path: &Path) -> Option<String> {
+    let path = super::config_dir::resolve_pipeline(path);
+    let document = candidate::read(&path)
+        .ok()
+        .and_then(|bytes| clyote_core::parse_config_yaml(&bytes).ok())?;
+    if in_place(&document, &path, &path).is_some() {
+        return Some(
+            "The rows are not kept: the stages of this Pipeline read its source whole.".to_owned(),
+        );
+    }
+    let tried = of_pipeline(&path).and_then(|(place, key)| area::begin(&place, &key));
+    // What was made to try goes as it is dropped.
+    tried
+        .err()
+        .map(|refusal| format!("The rows are not kept: {}", refusal.message))
+}
 
 /// The place and the key of the sample of the Pipeline at `path`: a file, or the bucket address
 /// the Pipeline is read from.
@@ -139,10 +283,10 @@ pub(super) fn folder_of(path: &Path, json: bool) -> Result<(PathBuf, Option<Path
     let named = super::stages::quoted_text(&clyote_runtime::pipeline_arg::shown(&path));
     let message = match old {
         Some(read_at) => format!(
-            "{named} has no sample to read: the last one, of {}, is too old. Make one: `{CLI} run {named} --sample`.",
+            "{named} has no sample to read: the last one, of {}, is too old. Make one: `{CLI} sample pipeline {named}`.",
             read_at.format("%Y-%m-%d")
         ),
-        None => format!("{named} has no sample. Make one: `{CLI} run {named} --sample`."),
+        None => format!("{named} has no sample. Make one: `{CLI} sample pipeline {named}`."),
     };
     Err(Refusal::new(area::NOT_FOUND, message).exit(json))
 }
@@ -272,6 +416,7 @@ pub(super) fn run(mut args: RunArgs, telemetry: &Telemetry) -> u8 {
     }
     let a_file_that_stays =
         args.shown_pipeline.is_none() && config_location::stamp_of(&path).is_none();
+    let transforms = !clyote_core::transform::stages(&derived.document, Tool::Transform).is_empty();
     let making = Making {
         writing,
         place,
@@ -279,8 +424,13 @@ pub(super) fn run(mut args: RunArgs, telemetry: &Telemetry) -> u8 {
         pipeline: a_file_that_stays.then(|| PipelineFile::of(&path, &original)),
         source: None,
         pin: pin.map(|_| clyote_core::digest::sha256_hex(&bytes)),
-        named: super::stages::quoted_text(&clyote_runtime::pipeline_arg::shown(&shown)),
+        named: format!(
+            "pipeline {}",
+            super::stages::quoted_text(&clyote_runtime::pipeline_arg::shown(&shown))
+        ),
         untouched: "The destination of the Pipeline was not written to.",
+        held_at,
+        transforms,
     };
     take(args, telemetry, making)
 }
@@ -299,6 +449,10 @@ struct Making {
     named: String,
     /// What the run left alone.
     untouched: &'static str,
+    /// Where the Pipeline of the sample is read.
+    held_at: PathBuf,
+    /// Whether transform stages run over the rows.
+    transforms: bool,
 }
 
 /// Runs the Pipeline of `args` into the sample and, only when all of it succeeds, finishes it.
@@ -312,10 +466,24 @@ fn take(mut args: RunArgs, telemetry: &Telemetry, making: Making) -> u8 {
         pin,
         named,
         untouched,
+        held_at,
+        transforms,
     } = making;
     let json = args.json;
     let store = writing.store();
-    args.sample_folder = Some(writing.folder().to_path_buf());
+    let folder = writing.folder().to_path_buf();
+    args.sample_folder = Some(folder.clone());
+    // `sample` says how many rows to show; `run --sample` shows them too, but for the form
+    // written before the kind was part of the command, which prints what it printed.
+    let look = args
+        .look
+        .take()
+        .or_else(|| (!clyote_runtime::grammar::was_old()).then_some(SHOWN_ROWS));
+    // Who looks sees the rows before any stage, so that a stage that fails hides none of them.
+    let stages_after = look.is_some() && !json && transforms;
+    if stages_after {
+        args.parts = vec![Part::Extract];
+    }
     let host = RunHost {
         cancellation: &SignalCancellation,
         telemetry,
@@ -358,6 +526,18 @@ fn take(mut args: RunArgs, telemetry: &Telemetry, making: Making) -> u8 {
         source,
         ..Record::default()
     };
+    let mut stage_code = EXIT_SUCCESS;
+    if let Some(rows) = look
+        && !json
+    {
+        if let Err(message) = show_rows(&held_at, &folder, rows) {
+            eprintln!("{message}");
+        }
+        if stages_after {
+            args.parts = vec![Part::Tool(Tool::Transform)];
+            stage_code = super::run::execute(&args, &mut answer, &host);
+        }
+    }
     let line = record.line();
     let said = record.to_json();
     let left_out = record.left_out.clone();
@@ -381,11 +561,21 @@ fn take(mut args: RunArgs, telemetry: &Telemetry, making: Making) -> u8 {
     if incremental {
         Process.out("Incremental streams were read from their start, not from the saved position.");
     }
-    Process.out(&format!(
-        "The rows are in {}, until {}. {untouched}",
-        clyote_core::home::shown(&store.join("data")),
-        until.format("%Y-%m-%d")
-    ));
+    match look {
+        Some(_) => {
+            Process.out(&format!(
+                "These rows are kept on this machine until {}: `{CLI} remove sample {named}` \
+                 deletes them.",
+                until.format("%Y-%m-%d")
+            ));
+            Process.out(untouched);
+        }
+        None => Process.out(&format!(
+            "The rows are in {}, until {}. {untouched}",
+            clyote_core::home::shown(&store.join("data")),
+            until.format("%Y-%m-%d")
+        )),
+    }
     if let Some(table) = table {
         let next = query_command(&named, &table);
         if view::steps_on_stdout() {
@@ -394,7 +584,32 @@ fn take(mut args: RunArgs, telemetry: &Telemetry, making: Making) -> u8 {
             Process.out(&format!("Next: {next}"));
         }
     }
-    EXIT_SUCCESS
+    stage_code
+}
+
+/// The first `most` rows of each stream of the sample being made in `folder`, as `export` prints
+/// them at a terminal.
+fn show_rows(pipeline: &Path, folder: &Path, most: usize) -> Result<(), String> {
+    let unseen = |why: String| format!("The rows are not shown: {why}");
+    let located = companion::installed(&CLYOTE_OPS)
+        .and_then(|located| companion::verify(&CLYOTE_OPS, &located).map(|_| located))
+        .map_err(|message| unseen(message.trim_end().to_owned()))?;
+    let mut command = located.command();
+    command
+        .arg("export")
+        .arg("--pipeline")
+        .arg(pipeline)
+        .arg(area::OPTION)
+        .arg(folder)
+        .arg("--table")
+        .arg(format!("--max-records={most}"))
+        // A sample sends no telemetry.
+        .env("OTEL_SDK_DISABLED", "true");
+    match command.status() {
+        Ok(status) if status.success() => Ok(()),
+        Ok(_) => Err(unseen("they could not be read back.".to_owned())),
+        Err(error) => Err(unseen(format!("{error}."))),
+    }
 }
 
 /// The command that asks the sample of `named` for the first rows of the stream `label`: the
@@ -428,7 +643,7 @@ fn in_place(document: &Value, path: &Path, shown: &Path) -> Option<Refusal> {
     Some(Refusal::new(
         area::IN_PLACE,
         format!(
-            "This Pipeline reads a {source} source, which its stages read whole: a sample cannot cut it into pages. `{CLI} sample {pipeline}.{stage}` shows what a stage gives."
+            "This Pipeline reads a {source} source, which its stages read whole: a sample cannot cut it into pages. `{CLI} sample pipeline {pipeline}.{stage}` shows what a stage gives."
         ),
     ))
 }

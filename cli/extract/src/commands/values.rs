@@ -1,4 +1,4 @@
-//! What a manifest's `config_schema` asks a Pipeline to fill, as `show manifest` and
+//! What a manifest's `config_schema` asks a Pipeline to fill, as `show source` and
 //! `show destination` print it and as `create pipeline` reads it. One reading of the schema
 //! serves both, so the flags the describe output names are the flags the creation command takes.
 use serde_json::{Map, Value, json};

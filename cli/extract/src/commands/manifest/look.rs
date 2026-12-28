@@ -1,4 +1,4 @@
-//! What `create manifest` reads of the API before it writes the draft: where the records are, how
+//! What `create source` reads of the API before it writes the draft: where the records are, how
 //! the API pages and what a record holds, as the guided `create pipeline` does (see `probe`). The
 //! draft is published once, with what was found, and a read that fails never loses it.
 use crate::commands::log;
@@ -16,7 +16,7 @@ use std::path::Path;
 
 use super::records::{Shown, against_document, records_field, records_of};
 
-/// How `create manifest` treats the API of its draft.
+/// How `create source` treats the API of its draft.
 #[derive(Clone, Default)]
 pub(crate) struct Api {
     /// Contact nothing.
@@ -372,7 +372,7 @@ impl Looked {
         // `detect pagination` and `infer schema` with what finishes the manifest.
         let commands = |given: &str| {
             format!(
-                "`{CLI} detect pagination {name}{dir}{given}` and `{CLI} infer schema {name}{dir}{given}`"
+                "`{CLI} detect pagination source {name}{dir}{given}` and `{CLI} infer schema source {name}{dir}{given}`"
             )
         };
         let mut left = Vec::new();
@@ -424,7 +424,7 @@ impl Looked {
         left
     }
 
-    /// What `create manifest` ends with: [`Looked::last_line`], or for a person at a terminal the
+    /// What `create source` ends with: [`Looked::last_line`], or for a person at a terminal the
     /// file written and the command to run next.
     pub(crate) fn closing(&self, target: &Path, id: &str, force: bool, plan: bool) -> String {
         let line = self.last_line(target, id, force, plan);
@@ -465,7 +465,7 @@ impl Looked {
         format!("{none}\n{wrote}\n{next}")
     }
 
-    /// The last line of `create manifest`. It calls the manifest a draft while something is left.
+    /// The last line of `create source`. It calls the manifest a draft while something is left.
     pub(crate) fn last_line(&self, target: &Path, id: &str, force: bool, plan: bool) -> String {
         let bundle = super::import::bundle_words(target, id);
         let file = quote(&target.display().to_string());

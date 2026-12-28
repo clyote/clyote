@@ -1,4 +1,4 @@
-//! What writes and completes a source manifest: `create manifest`, `detect pagination` and
+//! What writes and completes a source manifest: `create source`, `detect pagination` and
 //! `infer schema`.
 pub(crate) mod create;
 pub(crate) mod detect_pagination;
@@ -73,7 +73,7 @@ pub(super) fn refuse_published(target: &Path) -> Result<(), String> {
         return Ok(());
     };
     Err(format!(
-        "{}: {} is a published manifest and is not changed: run `{} create manifest my-{} --from {}`, then use that one.",
+        "{}: {} is a published manifest and is not changed: run `{} create source my-{} --from {}`, then use that one.",
         clyote_core::official::EDITED,
         target.display(),
         clyote_core::product::command::CLI,

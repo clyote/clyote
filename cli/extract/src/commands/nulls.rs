@@ -61,7 +61,7 @@ fn query_command(pipeline: &str, table: &str, ids: &[String]) -> String {
         .collect::<Vec<_>>()
         .join(",");
     format!(
-        "{} query {pipeline} \"SELECT * FROM {table} WHERE {RAW_ID_COLUMN} IN ({ids})\"",
+        "{} query pipeline {pipeline} \"SELECT * FROM {table} WHERE {RAW_ID_COLUMN} IN ({ids})\"",
         clyote_core::product::command::CLI
     )
 }
@@ -171,7 +171,7 @@ pub(crate) fn summary_lines(stream: &StreamNulls, show_run: &str) -> Vec<String>
 /// The command that shows one run of the Pipeline named `pipeline`.
 pub(crate) fn show_run_command(pipeline: &str, run_id: &str) -> String {
     format!(
-        "{} show run {run_id} -s {pipeline}",
+        "{} show run {run_id} --pipeline {pipeline}",
         clyote_core::product::command::CLI
     )
 }

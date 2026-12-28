@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 
 use super::limits;
 use super::recording::{self, Failure};
+use super::samples::SHOWN_ROWS;
 use super::source_client;
 use clyote_core::recording::{Recorder, RecordingError, RecordingSecrets, ReplaySecrets};
 
@@ -61,21 +62,26 @@ pub(crate) struct SampleArgs {
         value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..),
     )]
     pages: usize,
-    #[command(flatten)]
+    /// The source of `sample source`; none for a Pipeline.
+    #[arg(skip)]
     pub(crate) from: super::samples::source::SourceArgs,
-    /// With --source: never ask for a value.
-    #[arg(long, requires = "source")]
+    /// Never ask for a value.
+    #[arg(long)]
     pub(crate) yes: bool,
-    /// Print the first N records read. Records can hold personal data.
+    /// Show this many of the first rows of each stream. Records can hold personal data.
     #[arg(long, value_name = "N")]
     show: Option<usize>,
-    /// Read every record of every selected stream and print them with the state reached.
-    #[arg(long, conflicts_with_all = ["pages", "show", "record", "replay"])]
+    /// Keep no rows: only show them.
+    #[arg(long)]
+    pub(crate) no_keep: bool,
+    /// Read every record of every selected stream and print them with the state reached. Nothing
+    /// is kept.
+    #[arg(long = "all-records", alias = "all", conflicts_with_all = ["pages", "show", "record", "replay"])]
     pub(crate) all: bool,
-    /// With --all: the state an earlier full read printed, to read on from it.
+    /// With --all-records: the state an earlier full read printed, to read on from it.
     #[arg(long, value_name = "FILE", requires = "all")]
     pub(crate) state: Option<std::path::PathBuf>,
-    /// Read this one stream of the Pipeline alone: NAME or NAMESPACE/NAME.
+    /// Read this one stream alone: NAME or NAMESPACE/NAME.
     #[arg(long, value_name = "NAME", conflicts_with_all = ["all", "stage"])]
     pub(crate) stream: Option<String>,
     /// Sample one stage instead of the source: what its SQL gives over the rows committed now.
@@ -99,9 +105,28 @@ impl SampleArgs {
                 .then_some("`--input` goes with a stage: name it as PIPELINE.STAGE.");
         }
         (source || recorded).then_some(
-            "`--pages`, `--all`, `--record` and `--replay` read the source: leave them out for a \
-             stage.",
+            "`--pages`, `--all-records`, `--record` and `--replay` read the source: leave them \
+             out for a stage.",
         )
+    }
+
+    /// Whether what was asked keeps no rows: a look and nothing else.
+    pub(crate) fn looks_only(&self) -> bool {
+        self.no_keep
+            || self.all
+            || self.stage.is_some()
+            || self.input.is_some()
+            || self.execution.record.is_some()
+            || self.execution.replay.is_some()
+    }
+
+    pub(crate) fn pages(&self) -> usize {
+        self.pages
+    }
+
+    /// The first rows of each stream to show: `--show`, else a few for a person.
+    pub(crate) fn shown_rows(&self) -> usize {
+        self.show.unwrap_or(SHOWN_ROWS)
     }
 }
 
@@ -124,9 +149,6 @@ struct Exercised {
     /// Whether `--record` wrote what the source returned to a folder.
     recorded: bool,
 }
-
-/// The rows of each stream a person sees when `--show` names no number.
-const SHOWN_ROWS: usize = 10;
 
 /// Keeps the first `limit` records it is given, of all streams or of each, and discards the rest.
 struct ShowSink {

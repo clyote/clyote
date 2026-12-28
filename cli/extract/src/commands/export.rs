@@ -4,7 +4,7 @@ use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clyote_runtime::companion::{self, CLYOTE_OPS, forward};
+use clyote_runtime::companion::{self, CLYOTE_OPS};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_USAGE};
 use clyote_runtime::{pipeline_arg, table};
 
@@ -31,11 +31,12 @@ pub(crate) struct ExportArgs {
     /// stream (default: 10).
     #[arg(long, value_name = "N", conflicts_with = "out")]
     max_records: Option<NonZeroUsize>,
-    /// Export the rows `run --sample` kept of the pipeline, not what its runs committed.
+    /// Export the rows `sample` kept, not what runs committed: all there is of a source with no
+    /// pipeline.
     #[arg(long)]
     sample: bool,
-    /// With --sample: export the sample of a source read with no Pipeline, as `run --source` named it.
-    #[arg(long, value_name = "SOURCE")]
+    /// The source of `export source`; none for a Pipeline.
+    #[arg(skip)]
     pub(crate) source: Option<String>,
 }
 
@@ -69,7 +70,7 @@ fn wanted(jsonl: bool, out: bool, terminal: bool, json: bool) -> Option<Wanted> 
 
 fn refuse_neither(json: bool) -> ExitCode {
     let message = format!(
-        "`{} export` needs --jsonl to print the rows, or --out DIR to write the files.",
+        "`{} export pipeline` needs --jsonl to print the rows, or --out DIR to write the files.",
         clyote_core::product::command::CLI
     );
     if json {
@@ -101,7 +102,7 @@ pub(crate) fn run_source(
         .print(globals.json);
     }
     if !args.sample {
-        return source::needs_pipeline(&asked, globals.json);
+        return source::needs_sample("export", &asked, globals.json);
     }
     let (folder, pipeline) = match source::folder_of(&asked, globals.json) {
         Ok(found) => found,
@@ -187,7 +188,7 @@ fn forward_to_ops(args: ExportArgs, of_source: Option<PathBuf>, globals: &Global
     if globals.quiet {
         command.arg("--quiet");
     }
-    forward::become_command(command)
+    clyote_runtime::grammar::hand_over(command)
 }
 
 #[cfg(test)]

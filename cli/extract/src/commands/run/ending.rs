@@ -39,7 +39,7 @@ pub(super) fn loaded_table(manifest: &clyote_core::commit::RunManifest) -> Optio
 /// The command that shows the first rows of `table` of the pipeline at `path`.
 pub(in crate::commands) fn query_command(path: &std::path::Path, table: &str) -> String {
     format!(
-        "{} query {} \"select * from {table} limit 10\"",
+        "{} query pipeline {} \"SELECT * FROM {table} LIMIT 10\"",
         clyote_core::product::command::CLI,
         status_argument(path)
     )
@@ -140,7 +140,7 @@ pub(super) fn from_here(place: &str, current: Option<&std::path::Path>) -> Strin
 pub(in crate::commands) fn next_command(path: &std::path::Path, readable: bool) -> String {
     if readable {
         format!(
-            "{} export {} --max-records 10",
+            "{} export pipeline {} --max-records 10",
             clyote_core::product::command::CLI,
             status_argument(path)
         )
@@ -152,7 +152,7 @@ pub(in crate::commands) fn next_command(path: &std::path::Path, readable: bool) 
 /// The command that shows what the runs of the pipeline at `path` came to.
 fn status_command(path: &std::path::Path) -> String {
     format!(
-        "{} status {}",
+        "{} status pipeline {}",
         clyote_core::product::command::CLI,
         status_argument(path)
     )

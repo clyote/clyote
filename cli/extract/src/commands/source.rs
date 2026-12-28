@@ -1,5 +1,5 @@
 //! The source manifests of a project, the source types this binary ships and the manifests the
-//! registry publishes: `list manifests`, `show manifest` and `create manifest <id>`. The first two
+//! registry publishes: `list sources`, `show source` and `create source <id>`. The first two
 //! write nothing; the last writes one manifest.
 use super::source_index::{Index, Published, Refusal, Version, is_id};
 #[cfg(feature = "http")]
@@ -122,7 +122,7 @@ impl SourceManifest {
     }
 }
 
-/// The kind `list manifests` shows for a document that declares none: Clyote runs Clyote manifests
+/// The kind `list sources` shows for a document that declares none: Clyote runs Clyote manifests
 /// only, so a document without a kind is not one.
 fn foreign_kind(_document: &Value) -> String {
     "unsupported".to_owned()
@@ -519,17 +519,17 @@ fn no_download() -> Refusal {
     )
 }
 
-/// `clyote list manifests`.
+/// `clyote list sources`.
 pub(crate) fn list_command(dir: &Path, json: bool) -> ExitCode {
     finish(list(dir, json))
 }
 
-/// `clyote show manifest ID`.
+/// `clyote show source ID`.
 pub(crate) fn describe_command(id: &str, dir: &Path, json: bool) -> ExitCode {
     finish(describe(id, dir, json))
 }
 
-/// `clyote create manifest [NAME] --from official:ID[@VERSION]`, and `--from-registry` of 0.1.x:
+/// `clyote create source [NAME] --from official:ID[@VERSION]`, and `--from-registry` of 0.1.x:
 /// the published manifest copied into `manifests/` of the project, to be edited. `argument` is
 /// `ID` or `ID@VERSION`; `name` names the copy, when it is not the id.
 #[cfg(feature = "http")]
@@ -555,13 +555,13 @@ pub(crate) fn pull_command(
 ) -> ExitCode {
     clyote_runtime::exit::command_not_compiled(
         clyote_core::product::binary::CLI,
-        "create manifest <id>",
+        "create source <id>",
         "http",
         json,
     )
 }
 
-/// `create manifest NAME --from ID` where the project holds ID: its files in `folder` copied
+/// `create source NAME --from ID` where the project holds ID: its files in `folder` copied
 /// under `NAME`, in the report of a copy of a published manifest.
 #[cfg(feature = "http")]
 pub(crate) fn copy_command(
@@ -616,7 +616,7 @@ pub(crate) fn copy_command(
 ) -> ExitCode {
     clyote_runtime::exit::command_not_compiled(
         clyote_core::product::binary::CLI,
-        "create manifest --from",
+        "create source --from",
         "http",
         json,
     )
@@ -778,7 +778,7 @@ pub(crate) fn schema_of(document: &Value) -> Result<Value, String> {
         .to_owned())
 }
 
-/// The streams a manifest declares, as `show manifest` lists them.
+/// The streams a manifest declares, as `show source` lists them.
 pub(crate) fn streams_of(document: &Value) -> Vec<Value> {
     let key_text = |key: &Value| -> Option<String> {
         match key {
@@ -979,7 +979,7 @@ fn held_copy(dir: &Path, official: &Official) -> Result<Published, Refusal> {
     })
 }
 
-/// The example questions of a manifest, as `show manifest` prints them.
+/// The example questions of a manifest, as `show source` prints them.
 pub(super) fn print_questions(questions: &[&str]) {
     if !questions.is_empty() {
         outln!("\nquestions (examples from the manifest's author):");
@@ -989,7 +989,7 @@ pub(super) fn print_questions(questions: &[&str]) {
     }
 }
 
-/// The manifest `show manifest` describes: the project's, a source type's, or else the published
+/// The manifest `show source` describes: the project's, a source type's, or else the published
 /// one, downloaded and not written.
 fn described(id: &str, dir: &Path) -> Result<SourceManifest, String> {
     if id.starts_with(official::PREFIX) {
@@ -1005,7 +1005,7 @@ fn described(id: &str, dir: &Path) -> Result<SourceManifest, String> {
         clyote_core::diagnostic_text_line(
             "CLY-MANIFEST-NOT-FOUND",
             "source",
-            &format!("No manifest has this id: run `clyote list manifests` to see the ids.{near}"),
+            &format!("No manifest has this id: run `clyote list sources` to see the ids.{near}"),
             "",
         )
     };

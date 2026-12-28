@@ -108,13 +108,13 @@ const WRITTEN_APART: &[(&str, &str)] = &[("create manifest", "--stream")];
 /// taking the server out of a client, and one sample.
 const THINGS: &[&str] = &["show run", "mcp remove", "remove sample"];
 
-/// The commands whose position is not the pipeline, so only `-s` names it.
+/// The commands whose position is not the pipeline, so only `--pipeline` or `-s` names it.
 const NAMES_ANOTHER: &[&str] = &[
     "create stage",
     "remove stage",
     "show run",
-    "detect pagination",
-    "infer schema",
+    "detect pagination source",
+    "infer schema source",
 ];
 
 /// One command: its words, and what `help --json` says of it.
@@ -299,7 +299,11 @@ fn the_pipeline_is_named_by_position_and_one_way() {
                 .iter()
                 .any(|argument| argument["long"] == long)
         };
-        assert!(!takes("--pipeline"), "`{path}` shows `--pipeline`");
+        // Where the position names something else, the option is what names the pipeline.
+        assert!(
+            !takes("--pipeline") || NAMES_ANOTHER.contains(&path.as_str()),
+            "`{path}` shows `--pipeline`"
+        );
         // The help says what the name is, wherever a command takes one.
         for argument in &entry.arguments {
             if argument["positional"] == "name" {
@@ -312,7 +316,7 @@ fn the_pipeline_is_named_by_position_and_one_way() {
                 );
             }
         }
-        if NAMES_ANOTHER.contains(&path.as_str()) && takes("--select") {
+        if NAMES_ANOTHER.contains(&path.as_str()) && takes("--pipeline") {
             another.insert(path);
         }
     }
@@ -320,7 +324,7 @@ fn the_pipeline_is_named_by_position_and_one_way() {
         .iter()
         .map(|path| (*path).to_owned())
         .collect();
-    assert_eq!(another, expected, "these take `--select`");
+    assert_eq!(another, expected, "these take `--pipeline`");
 }
 
 /// `-s` is taken wherever the position is the pipeline: the one selector.

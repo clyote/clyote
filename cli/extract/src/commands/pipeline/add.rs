@@ -87,6 +87,10 @@ pub(crate) struct AddArgs {
     /// Check the stage and say what would be written, and write nothing.
     #[arg(long)]
     plan: bool,
+    /// Ask nothing, as every command that writes takes it: this one has no question.
+    #[arg(long)]
+    #[allow(dead_code)]
+    yes: bool,
 }
 
 /// What a successful run reports.

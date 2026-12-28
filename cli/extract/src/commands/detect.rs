@@ -13,11 +13,28 @@ pub(crate) struct DetectArgs {
 #[derive(clap::Subcommand)]
 enum DetectCommand {
     /// Find how a stream pages with a few GET requests, and write it to the manifest.
-    Pagination(manifest::detect_pagination::DetectPaginationArgs),
+    Pagination(PaginationVerb),
+}
+
+#[derive(clap::Args)]
+#[command(disable_help_subcommand = true, arg_required_else_help = true)]
+struct PaginationVerb {
+    #[command(subcommand)]
+    kind: PaginationKind,
+}
+
+#[derive(clap::Subcommand)]
+enum PaginationKind {
+    /// Find how a source's stream pages with a few GET requests, and write it to its manifest.
+    #[command(alias = "manifest")]
+    Source(Box<manifest::detect_pagination::DetectPaginationArgs>),
 }
 
 pub(crate) fn run(args: DetectArgs, json: bool) -> ExitCode {
-    let DetectCommand::Pagination(mut args) = args.command;
+    let DetectCommand::Pagination(PaginationVerb {
+        kind: PaginationKind::Source(args),
+    }) = args.command;
+    let mut args = *args;
     if let Err(code) = args.subject.name_pipeline("detect pagination", json) {
         return code;
     }

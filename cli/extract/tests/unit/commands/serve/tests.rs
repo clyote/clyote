@@ -1235,6 +1235,7 @@ fn a_run_child_gets_its_share_of_the_service_resources() {
         arguments,
         [
             "run",
+            "pipeline",
             "--pipeline",
             "c.yaml",
             "--idempotency-key=key-1",
@@ -1265,7 +1266,10 @@ fn service_hands_a_pipeline_document_alone_to_its_run_child() {
         .get_args()
         .map(|argument| argument.to_string_lossy().into_owned())
         .collect();
-    assert_eq!(&arguments[..3], ["run", "--pipeline", "pipeline.yaml"]);
+    assert_eq!(
+        &arguments[..4],
+        ["run", "pipeline", "--pipeline", "pipeline.yaml"]
+    );
     assert!(!arguments.iter().any(|argument| argument == "--source"));
     assert!(!arguments.iter().any(|argument| argument == "--destination"));
 }
@@ -2843,10 +2847,10 @@ fn the_children_that_answer_get_status_are_commands_the_parser_takes() {
     let run = "00000000-0000-5000-8000-000000000000";
     for (words, expected) in [
         (status_words(Some(run), None), vec!["show", "run", run]),
-        (status_words(None, None), vec!["list", "runs"]),
+        (status_words(None, None), vec!["list", "runs", "pipeline"]),
         (
             status_words(None, Some(25)),
-            vec!["list", "runs", "--limit", "25"],
+            vec!["list", "runs", "pipeline", "--limit", "25"],
         ),
     ] {
         let command = status_command("clyote".as_ref(), &words, "c.yaml".as_ref());

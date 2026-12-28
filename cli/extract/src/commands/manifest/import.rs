@@ -1,4 +1,4 @@
-//! `clyote create manifest MANIFEST --from-openapi`: derive a draft Clyote manifest from an OpenAPI 3 document.
+//! `clyote create source MANIFEST --from-openapi`: derive a draft Clyote manifest from an OpenAPI 3 document.
 use clyote_core::product::command::CLI;
 use std::path::{Path, PathBuf};
 
@@ -8,7 +8,7 @@ use super::openapi::Refusal;
 use crate::commands::pipeline::quote;
 use crate::commands::project_dir;
 
-/// What `create manifest --from-openapi` asks of the import.
+/// What `create source --from-openapi` asks of the import.
 pub(crate) struct ImportArgs {
     /// Where the document was read from, when `input` is a copy of an address.
     pub(crate) address: Option<String>,
@@ -149,7 +149,7 @@ pub(crate) fn bundle_words(target: &Path, id: &str) -> Option<String> {
     })
 }
 
-/// The last line of `create manifest --offline`: where the manifest is and the command that makes a
+/// The last line of `create source --offline`: where the manifest is and the command that makes a
 /// Pipeline of it. A run reads one page of it, so the line also says how to find the rest.
 pub(crate) fn closing(target: &Path, id: &str) -> String {
     if !clyote_runtime::view::for_steps() {
@@ -181,7 +181,7 @@ pub(crate) fn next_step(target: &Path, id: &str) -> String {
         |dir| (String::new(), dir),
     );
     format!(
-        "Wrote {}. Next: {copy}run `{CLI} create pipeline {id} --source {id}{dir}`. If the API answers in pages, then `{CLI} detect pagination {id}{dir}`.",
+        "Wrote {}. Next: {copy}run `{CLI} create pipeline {id} --source {id}{dir}`. If the API answers in pages, then `{CLI} detect pagination source {id}{dir}`.",
         project_dir::shown(target)
     )
 }

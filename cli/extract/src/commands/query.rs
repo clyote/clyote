@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clyote_core::transform::{Tool, stages};
-use clyote_runtime::companion::{self, TRANSFORM, forward};
+use clyote_runtime::companion::{self, TRANSFORM};
 use clyote_runtime::exit::EXIT_NOT_STARTED;
 use clyote_runtime::pipeline_arg::{PipelineName, Refused, Selector, shell_word};
 use clyote_runtime::suggest;
@@ -14,8 +14,8 @@ use serde_json::Value;
 
 #[derive(clap::Args)]
 pub(crate) struct QueryArgs {
-    /// Its name or its file.
-    #[arg(value_name = "PIPELINE", required_unless_present_any = ["select", "source"])]
+    /// Its name or its file; not needed when there is only one pipeline.
+    #[arg(value_name = "PIPELINE")]
     name: Option<String>,
     /// The pipeline, as the position does; one value, so that the SQL after it stays the SQL.
     #[arg(short = 's', long = "select", value_name = "PIPELINE[.PART]")]
@@ -29,12 +29,46 @@ pub(crate) struct QueryArgs {
     /// The most rows to print [default 50]. Every row is still read and counted.
     #[arg(long, value_name = "N")]
     show: Option<usize>,
-    /// Ask the rows `run --sample` kept of the pipeline, not what its runs committed.
+    /// Ask the rows `sample pipeline` kept, not what its runs committed.
     #[arg(long)]
     sample: bool,
-    /// With --sample: ask the sample of a source read with no Pipeline, as `run --source` named it.
-    #[arg(long, value_name = "SOURCE")]
+    /// The source of `query source`; none for a Pipeline.
+    #[arg(skip)]
     source: Option<String>,
+}
+
+/// What `query source` takes.
+#[derive(clap::Args)]
+pub(crate) struct QuerySourceArgs {
+    /// The source, as `sample source` named it.
+    #[arg(value_name = "SOURCE")]
+    source: String,
+    /// One SELECT over the rows kept.
+    #[arg(value_name = "SQL", conflicts_with = "file")]
+    sql: Option<String>,
+    /// Read the SELECT from this file.
+    #[arg(long, value_name = "FILE")]
+    file: Option<PathBuf>,
+    /// The most rows to print [default 50]. Every row is still read and counted.
+    #[arg(long, value_name = "N")]
+    show: Option<usize>,
+    /// The rows `sample source` kept: all there is of a source with no pipeline.
+    #[arg(long)]
+    sample: bool,
+}
+
+impl From<QuerySourceArgs> for QueryArgs {
+    fn from(asked: QuerySourceArgs) -> Self {
+        Self {
+            name: None,
+            select: None,
+            sql: asked.sql,
+            file: asked.file,
+            show: asked.show,
+            sample: asked.sample,
+            source: Some(asked.source),
+        }
+    }
 }
 
 /// The global options the transform surface takes too.
@@ -178,7 +212,7 @@ pub(crate) fn run(mut args: QueryArgs, globals: &Globals<'_>) -> ExitCode {
     if args.sql.is_none() && args.file.is_none() {
         let name = clyote_runtime::pipeline_arg::shown(&pipeline);
         let sample = if args.sample { " --sample" } else { "" };
-        let asked = format!("{}{sample}", shell_word(&name));
+        let asked = format!("pipeline {}{sample}", shell_word(&name));
         let document = clyote_core::read_document_value(&pipeline, "pipeline").unwrap_or_default();
         let message = select_needed(&name, &asked, &tables_of(&document));
         return Refused::Said(message).print(globals.json);
@@ -190,14 +224,14 @@ pub(crate) fn run(mut args: QueryArgs, globals: &Globals<'_>) -> ExitCode {
 fn run_source(asked: &str, args: &QueryArgs, globals: &Globals<'_>) -> ExitCode {
     use super::samples::source;
     if !args.sample {
-        return source::needs_pipeline(asked, globals.json);
+        return source::needs_sample("query", asked, globals.json);
     }
     let (folder, pipeline) = match source::folder_of(asked, globals.json) {
         Ok(found) => found,
         Err(code) => return code,
     };
     if args.sql.is_none() && args.file.is_none() {
-        let command = format!("--source {} --sample", shell_word(asked));
+        let command = format!("source {} --sample", shell_word(asked));
         // The Pipeline of a sample is held beside its rows, not written as a file.
         let document = match clyote_runtime::samples::open(&folder, None) {
             Ok(sample) => {
@@ -246,7 +280,7 @@ fn forward_to_transform(
     if let Some(folder) = sample {
         command.arg(clyote_runtime::samples::OPTION).arg(folder);
     }
-    forward::become_command(command)
+    clyote_runtime::grammar::hand_over(command)
 }
 
 #[cfg(test)]

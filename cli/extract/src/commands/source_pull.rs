@@ -1,4 +1,4 @@
-//! The download of a published source manifest: `clyote create manifest <id>[@<version>]`, and
+//! The download of a published source manifest: `clyote create source <id>[@<version>]`, and
 //! every command that needs a manifest the project does not hold.
 //!
 //! The index and the files of a version come from the public repository `clyote/clyote-sources` (or
@@ -217,7 +217,7 @@ fn offline(what: &str, fault: &FetchFault) -> Refusal {
     let mut refusal = Refusal::new(
         code,
         format!(
-            "The {what} could not be downloaded: {reason}. Nothing was written. Check the network and retry, set {SOURCES_URL} to a mirror of the manifests repository, or draft your own with `create manifest <id> --url` or `--from-openapi`."
+            "The {what} could not be downloaded: {reason}. Nothing was written. Check the network and retry, set {SOURCES_URL} to a mirror of the manifests repository, or draft your own with `create source <id> --url` or `--from-openapi`."
         ),
     );
     refusal.unanswered = matches!(
@@ -298,7 +298,7 @@ pub(crate) fn choose<'a>(
         let mut refusal = Refusal::new(
             "CLY-SOURCE-PULL-ID-UNKNOWN",
             format!(
-                "The index has no manifest with the id {}.{near} `{CLI} list manifests` lists the ids; draft your own with `create manifest <id> --url` or `--from-openapi`.",
+                "The index has no manifest with the id {}.{near} `{CLI} list sources` lists the ids; draft your own with `create source <id> --url` or `--from-openapi`.",
                 request.id
             ),
         );
@@ -513,7 +513,7 @@ pub(super) fn place(
             return Err(Refusal::new(
                 "CLY-SOURCE-PULL-REPLACE-REQUIRED",
                 format!(
-                    "{} already holds {} of {}; pulling {} would replace it. Nothing was written. Run again with --force to replace it: stored cursors are kept. Or keep it and choose another name: `{CLI} create manifest my-{} --from {}`.",
+                    "{} already holds {} of {}; pulling {} would replace it. Nothing was written. Run again with --force to replace it: stored cursors are kept. Or keep it and choose another name: `{CLI} create source my-{} --from {}`.",
                     pulled.manifest_path(),
                     pulled
                         .previous_version
@@ -659,7 +659,7 @@ pub(super) fn copy_held(
 }
 
 /// What the record of `from` says of it, said of a copy named `name`: it has no published
-/// versions, and the names of its files are kept for `remove manifest`. `None` when the record
+/// versions, and the names of its files are kept for `remove source`. `None` when the record
 /// says nothing of `from`.
 fn record_of_copy(
     record: &[u8],
@@ -709,7 +709,7 @@ fn as_copy(mut published: Published, name: &str) -> Result<Published, Refusal> {
     entry["copied_from"] = json!(origin);
     entry["license"] = json!("Apache-2.0");
     // Under another name the copy is no published id, and has no published versions. The names
-    // of its files are kept for `remove manifest`.
+    // of its files are kept for `remove source`.
     if renamed {
         entry["versions"] = json!([]);
         let names: Vec<&str> = published

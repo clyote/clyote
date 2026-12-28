@@ -63,7 +63,7 @@ pub(super) fn settle(name: &PipelineName, args: &mut RunArgs) -> Result<(), Exit
         name.select_into(&mut args.pipeline, json)?;
         // The refusal that follows says which there are.
         if !json && args.pipeline.is_none() && places.one().pipelines().len() > 1 {
-            eprintln!("`{CLI} run --all` runs every one.");
+            eprintln!("`{CLI} run pipeline --all` runs every one.");
         }
     } else {
         let mut chosen =
@@ -146,13 +146,13 @@ fn refuse_streams(one: &Chosen) -> Result<(), String> {
         match part {
             Part::Stream(_) => {
                 return Err(format!(
-                    "`{written}` names one stream, and `{CLI} run` cannot run one stream alone \
+                    "`{written}` names one stream, and `{CLI} run pipeline` cannot run one stream alone \
                      yet: it takes extract, transform, enrich or a stage."
                 ));
             }
             Part::Word(word) => {
                 return Err(format!(
-                    "pipeline {} has no stage `{word}`: `{CLI} run` takes extract, transform, \
+                    "pipeline {} has no stage `{word}`: `{CLI} run pipeline` takes extract, transform, \
                      enrich or a stage, and cannot run one stream alone yet.",
                     one.name
                 ));
@@ -194,7 +194,7 @@ fn several(chosen: &[Chosen], args: &RunArgs) -> ExitCode {
             return ExitCode::from(EXIT_NOT_STARTED);
         }
     };
-    let options = other_arguments(std::env::args_os().skip(1));
+    let options = other_arguments(clyote_runtime::grammar::typed().into_iter());
     for (index, one) in chosen.iter().enumerate() {
         if SignalCancellation.is_cancelled() {
             not_run(None, &chosen[index..], json);

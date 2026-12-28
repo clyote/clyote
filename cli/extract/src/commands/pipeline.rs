@@ -77,7 +77,7 @@ pub(crate) struct Built {
 
 /// One refusal of `create pipeline` or `create stage`, in the shape of every diagnostic: code, document, JSON pointer,
 /// message. A refusal about a value that is missing also carries the description of that value, so a
-/// caller reads it as it reads `show manifest --json`.
+/// caller reads it as it reads `show source --json`.
 #[derive(Debug)]
 pub(crate) struct Problem {
     pub(crate) code: &'static str,

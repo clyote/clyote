@@ -1,4 +1,4 @@
-//! `clyote create`: a pipeline, a manifest or a stage.
+//! `clyote create`: a pipeline, a source or a stage.
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -34,7 +34,8 @@ pub(crate) enum CreateCommand {
     ///
     /// From a URL or a document, the API is then read for where the records are, how it pages and
     /// what a record holds. --offline contacts no API.
-    Manifest(Box<ManifestArgs>),
+    #[command(name = "source", alias = "manifest")]
+    Source(Box<ManifestArgs>),
     /// Add one transform or enrich stage to a pipeline, without reformatting the rest of its file.
     Stage(Box<pipeline::add::AddArgs>),
 }
@@ -52,7 +53,7 @@ pub(crate) struct ManifestArgs {
     )]
     from_openapi: Option<String>,
     /// Download the published manifest MANIFEST, or MANIFEST@VERSION, into the project: what
-    /// `create manifest` of 0.1.x did with it. Not shown: `create pipeline --source` brings it.
+    /// `create source` of 0.1.x did with it. Not shown: `create pipeline --source` brings it.
     #[arg(
         long = "from-registry",
         hide = true,
@@ -127,11 +128,11 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
     match args.command {
         CreateCommand::Pipeline(inner) => pipeline::create::run(*inner, json),
         CreateCommand::Stage(inner) => pipeline::add::run(*inner, json),
-        CreateCommand::Manifest(inner) => create_manifest(*inner, json),
+        CreateCommand::Source(inner) => create_manifest(*inner, json),
     }
 }
 
-/// The project `create manifest` writes: `--dir`, else as [`project_dir::unsaid`] says, then
+/// The project `create source` writes: `--dir`, else as [`project_dir::unsaid`] says, then
 /// said before anything, with the folder made. `--out` names its own file, so nothing changes for
 /// it.
 fn manifest_dir(args: &ManifestArgs, json: bool) -> Result<PathBuf, String> {
@@ -189,15 +190,15 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
     } = args;
     let needs_name = |of: &str| {
         let cli = clyote_core::product::command::CLI;
-        let help = format!("{cli} help create manifest");
+        let help = format!("{cli} help create source");
         let message = format!(
-            "error: `{cli} create manifest` needs a MANIFEST{of}.\n\nRun '{help}' for its arguments."
+            "error: `{cli} create source` needs a SOURCE{of}.\n\nRun '{help}' for its arguments."
         );
         if json {
             let refusal = serde_json::json!({
                 "error": "usage",
                 "message": message,
-                "help": ["create", "manifest"],
+                "help": ["create", "source"],
                 "help_command": help,
             });
             eprintln!("{refusal}");
@@ -306,7 +307,7 @@ fn named_by_from(reference: &str, held: impl Fn(&str) -> Option<String>) -> Copy
     }
 }
 
-/// `create manifest [MANIFEST] --from SOURCE`: a copy of a manifest of the project, or of a
+/// `create source [MANIFEST] --from SOURCE`: a copy of a manifest of the project, or of a
 /// published one, under another name when one is given.
 fn copy_of(reference: &str, args: &ManifestArgs, dir: &Path, json: bool) -> ExitCode {
     let refuse = |message: &str| {
@@ -353,7 +354,7 @@ fn copy_of(reference: &str, args: &ManifestArgs, dir: &Path, json: bool) -> Exit
                 return refuse(&line(
                     "CLY-MANIFEST-CREATE-FILE-EXISTS",
                     &format!(
-                        "manifests/{id} is already in this project: give the copy a name, `{cli} create manifest NAME --from {id}`, or copy the published one with `--from {}{id}`.",
+                        "manifests/{id} is already in this project: give the copy a name, `{cli} create source NAME --from {id}`, or copy the published one with `--from {}{id}`.",
                         official::PREFIX
                     ),
                 ));
@@ -374,23 +375,46 @@ fn copy_of(reference: &str, args: &ManifestArgs, dir: &Path, json: bool) -> Exit
 }
 
 /// The refusal of a name with nothing to write a manifest from, with the way to a published
-/// manifest of that name. `None` when the name is one `create manifest` refuses for its own reason:
+/// manifest of that name. `None` when the name is one `create source` refuses for its own reason:
 /// no id, or the id of a source type.
 fn nothing_to_write(argument: &str, offline: bool, json: bool) -> Option<String> {
     let id = argument.split_once('@').map_or(argument, |(id, _)| id);
-    if !source_index::is_id(id) || source::source_type(id).is_some() {
+    // A word of the commands is refused as a name, not for what is missing beside it.
+    if !source_index::is_id(id) || is_reserved(id) {
         return None;
     }
-    let mut message =
-        "Nothing was written: give --url or --from-openapi to write a manifest of your own."
-            .to_owned();
-    if source::is_published(id, offline) {
-        let cli = clyote_core::product::command::CLI;
-        message.push_str(&format!(
-            " {id} is a published manifest: `{cli} create pipeline PIPELINE --source {argument}` brings it into the project."
-        ));
-    }
+    let cli = clyote_core::product::command::CLI;
+    let message = if source::source_type(id).is_some() {
+        format!("`{id}` needs no source of its own: {cli} create pipeline NAME --source {id}")
+    } else if source::is_published(id, offline) {
+        format!(
+            "`{id}` is published: nothing to create. Load it: {cli} run source {argument}. To edit a copy: {cli} create source mine --from {argument}"
+        )
+    } else {
+        "Nothing was written: give --url or --from-openapi to write a source of your own."
+            .to_owned()
+    };
     Some(manifest::create::missing_url(&message, json))
+}
+
+/// The words the commands use for what a name names: none of them is the name of a new pipeline
+/// or source.
+const RESERVED: [&str; 6] = [
+    "source",
+    "pipeline",
+    "stage",
+    "project",
+    "destination",
+    "manifest",
+];
+
+pub(crate) fn is_reserved(name: &str) -> bool {
+    RESERVED.contains(&name)
+}
+
+/// What is said of a reserved name.
+pub(crate) fn reserved_message(name: &str) -> String {
+    format!("`{name}` is a word of the commands: choose another name.")
 }
 
 fn refused(message: &str) -> ExitCode {

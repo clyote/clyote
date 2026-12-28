@@ -13,11 +13,29 @@ pub(crate) struct InferArgs {
 #[derive(clap::Subcommand)]
 enum InferCommand {
     /// Infer each stream's JSON Schema from a bounded sample and write it to the manifest.
-    Schema(manifest::infer_schema::InferSchemaArgs),
+    Schema(SchemaVerb),
+}
+
+#[derive(clap::Args)]
+#[command(disable_help_subcommand = true, arg_required_else_help = true)]
+struct SchemaVerb {
+    #[command(subcommand)]
+    kind: SchemaKind,
+}
+
+#[derive(clap::Subcommand)]
+enum SchemaKind {
+    /// Infer the JSON Schema of each stream of a source from a sample, and write it to its
+    /// manifest.
+    #[command(alias = "manifest")]
+    Source(Box<manifest::infer_schema::InferSchemaArgs>),
 }
 
 pub(crate) fn run(args: InferArgs, json: bool) -> ExitCode {
-    let InferCommand::Schema(mut args) = args.command;
+    let InferCommand::Schema(SchemaVerb {
+        kind: SchemaKind::Source(args),
+    }) = args.command;
+    let mut args = *args;
     if let Err(code) = args.subject.name_pipeline("infer schema", json) {
         return code;
     }

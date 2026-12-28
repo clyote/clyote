@@ -360,16 +360,19 @@ streams:
 #[test]
 fn source_alone_goes_only_with_a_sample_and_takes_no_pipeline() {
     let world = World::new();
-    for arguments in [
-        &["run", "--source", "items"][..],
-        &["query", "--source", "items", "SELECT 1"],
-        &["export", "--source", "items", "--jsonl"],
+    for (arguments, command) in [
+        (&["run", "--source", "items"][..], "clyote run source items"),
+        (
+            &["query", "source", "items", "SELECT 1"],
+            "clyote query source items --sample",
+        ),
+        (
+            &["export", "--source", "items", "--jsonl"],
+            "clyote export source items --sample",
+        ),
     ] {
         let text = refused(world.command(arguments), 2, "CLY-SOURCE-NEEDS-PIPELINE");
-        assert!(
-            text.contains("clyote create pipeline items --source items"),
-            "{text}"
-        );
+        assert!(text.contains(command), "{text}");
     }
     for arguments in [
         &["run", "orders", "--source", "items", "--sample"][..],
@@ -468,11 +471,10 @@ fn a_source_typed_where_a_pipeline_goes_is_answered_with_its_commands() {
         let (code, text) = typed(&world, &url, arguments);
         assert_eq!(code, Some(64), "{arguments:?}: {text}");
         for part in [
-            "no pipeline named `items`",
-            "`items` is a source.",
-            "clyote run --source items --sample\n",
-            "clyote create pipeline items --source items --destination local\n",
-            "clyote run items",
+            "write what `items` is: a source or a pipeline.",
+            "clyote sample source items\n",
+            "clyote run source items\n",
+            "There is no pipeline named `items`",
         ] {
             assert!(text.contains(part), "{arguments:?}: {part}: {text}");
         }
@@ -485,31 +487,25 @@ fn a_source_typed_where_a_pipeline_goes_is_answered_with_its_commands() {
         1,
         "{text}"
     );
-    assert_eq!(text.matches("create pipeline").count(), 1, "{text}");
-    assert!(
-        text.contains("clyote run --source items --sample\n"),
-        "{text}"
-    );
+    assert_eq!(text.matches("run source items").count(), 1, "{text}");
+    assert!(text.contains("clyote sample source items\n"), "{text}");
 
     let (code, text) = typed(&world, &url, &["sample"]);
     assert_eq!(code, Some(2), "{text}");
     assert!(text.contains("CLY-CLI-PIPELINE-REQUIRED"), "{text}");
-    assert!(text.contains("clyote sample --source pokeapi"), "{text}");
-    assert!(text.contains("clyote list manifests"), "{text}");
+    assert!(text.contains("clyote sample source pokeapi"), "{text}");
+    assert!(text.contains("clyote list sources"), "{text}");
 
     let (code, text) = typed(&world, &url, &["manifest", "items"]);
     assert_eq!(code, Some(64), "{text}");
     assert!(text.contains("`items` is a source."), "{text}");
-    assert!(text.contains("clyote show manifest items\n"), "{text}");
+    assert!(text.contains("clyote show source items\n"), "{text}");
 
     let (code, text) = typed(&world, registry::url(), &["pokeapi", "--sample"]);
     assert_eq!(code, Some(64), "{text}");
     assert!(text.contains("unrecognized subcommand 'pokeapi'"), "{text}");
     assert!(text.contains("`pokeapi` is a source."), "{text}");
-    assert!(
-        text.contains("clyote run --source pokeapi --sample"),
-        "{text}"
-    );
+    assert!(text.contains("clyote sample source pokeapi\n"), "{text}");
 
     let (code, text) = typed(&world, &url, &["list", "sources"]);
     assert_eq!(code, Some(0), "{text}");
@@ -517,7 +513,7 @@ fn a_source_typed_where_a_pipeline_goes_is_answered_with_its_commands() {
 
     let (code, text) = typed(&world, &url, &["query", "items"]);
     assert_eq!(code, Some(64), "{text}");
-    assert!(text.contains("`items` is a source."), "{text}");
+    assert!(text.contains("write what `items` is"), "{text}");
 
     assert!(world.files().is_empty(), "a refusal writes nothing");
     assert!(!world.0.join("own/samples").exists());

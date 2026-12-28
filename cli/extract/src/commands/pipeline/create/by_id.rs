@@ -259,7 +259,7 @@ pub(super) fn no_such_manifest(near: &str) -> Vec<Problem> {
         "CLY-MANIFEST-NOT-FOUND",
         "source",
         "/extract/source",
-        format!("No manifest has this id: run `clyote list manifests` to see the ids.{near}"),
+        format!("No manifest has this id: run `clyote list sources` to see the ids.{near}"),
     )]
 }
 

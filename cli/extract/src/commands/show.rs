@@ -14,6 +14,24 @@ pub(crate) struct ShowArgs {
     pub(crate) command: ShowCommand,
 }
 
+#[derive(clap::Args)]
+#[command(disable_help_subcommand = true, arg_required_else_help = true)]
+pub(crate) struct StateVerb {
+    #[command(subcommand)]
+    kind: StateKind,
+}
+
+#[derive(Subcommand)]
+enum StateKind {
+    /// Show the committed state of a pipeline.
+    Pipeline {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: state_show::ShowStateArgs,
+    },
+}
+
 #[derive(Subcommand)]
 pub(crate) enum ShowCommand {
     /// Show what a pipeline selects, its configuration and its checks, with no secret value.
@@ -27,10 +45,11 @@ pub(crate) enum ShowCommand {
         #[arg(long, value_name = "NAME", hide = true)]
         stage: Option<String>,
     },
-    /// Show one manifest: its streams and every value its config_schema asks for.
-    Manifest {
-        /// A manifest id `list manifests` shows, or a file.
-        #[arg(id = "name", value_name = "MANIFEST")]
+    /// Show one source: its streams and every value it asks for.
+    #[command(alias = "manifest")]
+    Source {
+        /// A source id `list sources` shows, or the file of a manifest.
+        #[arg(id = "name", value_name = "SOURCE")]
         target: String,
         /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the
         /// config location, else the current folder when it is a project, else your own folder,
@@ -45,12 +64,7 @@ pub(crate) enum ShowCommand {
         target: String,
     },
     /// Show the committed state of a pipeline: cursor, output schema and last committed run.
-    State {
-        #[command(flatten)]
-        name: PipelineName,
-        #[command(flatten)]
-        args: state_show::ShowStateArgs,
-    },
+    State(StateVerb),
     /// Show one run of a pipeline.
     Run {
         /// The id of the run, or the file of a run record.
@@ -94,7 +108,7 @@ pub(crate) fn run(command: ShowCommand, json: bool) -> ExitCode {
                 Err(code) => code,
             }
         }
-        ShowCommand::Manifest { target, dir } => {
+        ShowCommand::Source { target, dir } => {
             if is_file(&target) {
                 inspect::file(Path::new(&target), json)
             } else {
@@ -111,7 +125,9 @@ pub(crate) fn run(command: ShowCommand, json: bool) -> ExitCode {
                 destination::describe_command(&target, json)
             }
         }
-        ShowCommand::State { name, mut args } => {
+        ShowCommand::State(StateVerb {
+            kind: StateKind::Pipeline { name, mut args },
+        }) => {
             args.json |= json;
             const COMMAND: &str = "show state";
             match name.apply(&mut args.pipeline, COMMAND, args.json) {

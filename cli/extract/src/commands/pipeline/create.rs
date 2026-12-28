@@ -71,7 +71,7 @@ pub(crate) struct CreateArgs {
     #[arg(value_name = "PIPELINE")]
     name: Option<String>,
     /// Where the rows come from: an OpenAPI document or the address of one list of an API, as
-    /// --from-openapi and --url take them, or a manifest id `list manifests` shows, or `official:id@x.y.z` for one version of a published one, which is what the Pipeline then names. One the project lacks is downloaded to `manifests/official/` and pinned in `product.lock`.
+    /// --from-openapi and --url take them, or a manifest id `list sources` shows, or `official:id@x.y.z` for one version of a published one, which is what the Pipeline then names. One the project lacks is downloaded to `manifests/official/` and pinned in `product.lock`.
     #[arg(long, conflicts_with_all = ["from_openapi", "url"])]
     source: Option<String>,
     /// An OpenAPI 3 document, a file or an `https://` URL: its manifest is written first.
@@ -355,6 +355,49 @@ pub(crate) fn run(mut args: CreateArgs, json: bool) -> ExitCode {
     }
 }
 
+/// The Pipeline `run source` makes: what `create pipeline NAME --source SOURCE --destination
+/// local` writes, asking at a terminal for what must be filled. Its file, and what there is to
+/// say of it.
+pub(crate) fn of_run_source(
+    request: &SourceRequest<'_>,
+    json: bool,
+) -> Result<(PathBuf, String), ExitCode> {
+    let terminal = std::io::stdin().is_terminal() && crate::commands::ask_key::may_question();
+    let mut args = CreateArgs::of_source(request, None);
+    args.yes = request.yes || !terminal;
+    args.settle_dir();
+    if !args.yes
+        && !json
+        && let Some(asked) = &args.source
+    {
+        args.from_sample = crate::commands::samples::source::remembered(asked, &args.dir)
+            .map(|(day, given)| alone::FromSample { day, given });
+    }
+    let mut at_terminal = Terminal;
+    let mut stepping = Stepping::new(&mut at_terminal);
+    let outcome = loop {
+        let outcome = create(args.clone(), &mut stepping, terminal);
+        if !stepping.again() {
+            break outcome;
+        }
+    };
+    match outcome {
+        Ok(done) => {
+            let mut said = String::new();
+            for line in done.warnings.iter().chain(&done.experimental) {
+                said.push_str(line);
+                said.push('\n');
+            }
+            said.push_str(&fill::to_fill_lines(&done));
+            Ok((done.dir.join(&done.pipeline), said))
+        }
+        Err(problems) => {
+            print_problems(&problems, json);
+            Err(ExitCode::from(EXIT_NOT_STARTED))
+        }
+    }
+}
+
 const README: &str = "# Pipelines\n\nNext steps:\n\n1. Review the values and secret references in `pipelines/`.\n2. Run `clyote validate pipeline <id>`.\n3. Commit this repository, including `product.lock`, schemas and `manifests/`.\n\nBefore running a pipeline, set the secrets it references as environment variables or as `NAME=value` lines of `.env`, which Git ignores.\n";
 
 /// The refusal of a source type this build lacks; `message` names its Cargo feature.
@@ -431,6 +474,15 @@ fn prepare(
             "pipeline",
             "/id",
             "A Pipeline id starts with a lowercase letter, uses lowercase letters, digits, '-' or '_', and has at most 64 characters.",
+        )]);
+    }
+    // One made before these were words of the commands is written again where it is.
+    if crate::commands::create::is_reserved(&id) && !args.dir.join("pipelines").join(&id).exists() {
+        return Err(vec![Problem::new(
+            "CLY-PIPELINE-ID-INVALID",
+            "pipeline",
+            "/id",
+            crate::commands::create::reserved_message(&id),
         )]);
     }
     args.name = Some(id.clone());

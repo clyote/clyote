@@ -16,14 +16,19 @@ use std::process::ExitCode;
 /// The manifest a command was given: by name or file, or through a Pipeline.
 #[derive(clap::Args, Debug, Clone)]
 pub(crate) struct SubjectArgs {
-    /// The manifest: its id under `manifests/`, or its file. Not needed with `-s`.
-    #[arg(value_name = "MANIFEST", required_unless_present_any = ["pipeline", "select"])]
+    /// The source: the id of its manifest under `manifests/`, or its file. Not needed with `--pipeline`.
+    #[arg(value_name = "SOURCE", required_unless_present = "select")]
     pub(crate) name: Option<String>,
     /// A Pipeline that reads the manifest: its values, secrets and network settings are used.
-    #[arg(short = 's', long = "select", value_name = "PIPELINE")]
+    #[arg(
+        short = 's',
+        long = "pipeline",
+        alias = "select",
+        value_name = "PIPELINE"
+    )]
     pub(crate) select: Option<String>,
-    /// How one command passes its Pipeline to another.
-    #[arg(long, hide = true, conflicts_with = "select")]
+    /// The file of that Pipeline, once its name is read.
+    #[arg(skip)]
     pub(crate) pipeline: Option<PathBuf>,
     /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else the project in a folder above, else your own folder, `~/.clyote`.
     #[arg(id = "dir", long = "dir", value_name = "DIR", value_parser = crate::commands::project_dir::dir_parser())]
@@ -32,14 +37,14 @@ pub(crate) struct SubjectArgs {
     #[arg(
         long = "source-value",
         value_name = "NAME=VALUE",
-        conflicts_with_all = ["pipeline", "select"]
+        conflicts_with = "select"
     )]
     pub(crate) source_value: Vec<String>,
     /// A secret of the source, as a reference: NAME=env:VARIABLE. Repeatable.
     #[arg(
         long = "source-secret",
         value_name = "NAME=REFERENCE",
-        conflicts_with_all = ["pipeline", "select"]
+        conflicts_with = "select"
     )]
     pub(crate) source_secret: Vec<String>,
 }
@@ -142,7 +147,7 @@ fn readers(dir: &Path, id: &str) -> Vec<PathBuf> {
 pub(crate) fn detect_words(pipeline: Option<&Path>) -> String {
     let here = std::env::current_dir().unwrap_or_default();
     pipeline.map_or_else(
-        || "MANIFEST".to_owned(),
+        || "SOURCE".to_owned(),
         |pipeline| words_for(&here, pipeline),
     )
 }
@@ -151,7 +156,7 @@ pub(crate) fn detect_words(pipeline: Option<&Path>) -> String {
 /// `-s` is left for a Pipeline the position cannot stand for.
 fn words_for(here: &Path, pipeline: &Path) -> String {
     position_words(here, pipeline)
-        .unwrap_or_else(|| format!("-s {}", quoted(&pipeline.display().to_string())))
+        .unwrap_or_else(|| format!("--pipeline {}", quoted(&pipeline.display().to_string())))
 }
 
 /// `None` when `detect pagination <manifest>` would not read what the Pipeline reads: it takes the

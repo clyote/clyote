@@ -1,0 +1,484 @@
+//! The commands whose name has a kind in front of it: `check`, `sample`, `run`, `serve`,
+//! `status`, `export`, `query` and `repair`, each with the kinds it takes. What a command does is
+//! in its own module; this is how its arguments are read and where they go.
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::Subcommand;
+use clyote_core::execution::CancellationPort;
+use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
+use clyote_runtime::pipeline_arg::{PipelineName, Refused, Selector, Takes};
+
+use super::check::CheckArgs;
+use super::execute::{ExecutionArgs, SampleArgs};
+use super::export::ExportArgs;
+use super::query::QueryArgs;
+use super::read::ReadArgs;
+use super::repair::RepairArgs;
+use super::resources::ResourceArgs;
+use super::run::RunArgs;
+use super::samples::source::{SourceArgs, SourceValues};
+use super::serve::ServeArgs;
+use super::status::StatusArgs;
+
+const CLI: &str = clyote_core::product::command::CLI;
+
+#[derive(clap::Args)]
+#[command(disable_help_subcommand = true, arg_required_else_help = true)]
+pub(crate) struct CheckVerb {
+    #[command(subcommand)]
+    pub(crate) kind: CheckKind,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum CheckKind {
+    /// Reach a pipeline's source and destination, writing no data.
+    Pipeline {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: CheckArgs,
+    },
+    /// Reach a source with no pipeline, writing no data.
+    #[command(alias = "manifest")]
+    Source {
+        /// A source id `list sources` shows, `official:id@x.y.z`, an OpenAPI document or the
+        /// URL of one list of an API.
+        #[arg(value_name = "SOURCE")]
+        source: String,
+        #[command(flatten)]
+        values: SourceValues,
+        /// Never ask for a value.
+        #[arg(long)]
+        yes: bool,
+        #[command(flatten)]
+        execution: ExecutionArgs,
+    },
+}
+
+#[derive(clap::Args)]
+#[command(disable_help_subcommand = true, arg_required_else_help = true)]
+pub(crate) struct SampleVerb {
+    #[command(subcommand)]
+    pub(crate) kind: SampleKind,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum SampleKind {
+    /// Show the rows a pipeline reads, and keep them to ask on this machine.
+    Pipeline {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: Box<SampleArgs>,
+    },
+    /// Show the rows of a source with no pipeline, and keep them to ask on this machine.
+    #[command(alias = "manifest")]
+    Source {
+        /// A source id `list sources` shows, `official:id@x.y.z`, an OpenAPI document or the
+        /// URL of one list of an API.
+        #[arg(value_name = "SOURCE")]
+        source: String,
+        #[command(flatten)]
+        values: SourceValues,
+        #[command(flatten)]
+        args: Box<SampleArgs>,
+    },
+}
+
+#[derive(clap::Args)]
+#[command(disable_help_subcommand = true, arg_required_else_help = true)]
+pub(crate) struct RunVerb {
+    #[command(subcommand)]
+    pub(crate) kind: RunKind,
+}
+
+impl RunVerb {
+    /// Whether this is a sample, which starts no exporter.
+    pub(crate) fn of_a_sample(&self) -> bool {
+        match &self.kind {
+            RunKind::Pipeline { args, .. } => args.of_a_sample(),
+            RunKind::Source(args) => args.sample,
+        }
+    }
+}
+
+#[derive(Subcommand)]
+pub(crate) enum RunKind {
+    /// Read a pipeline's streams and commit them to its destination.
+    Pipeline {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: Box<RunArgs>,
+    },
+    /// Make a pipeline that loads a source into this machine, and run it.
+    #[command(alias = "manifest")]
+    Source(Box<RunSourceArgs>),
+}
+
+#[derive(clap::Args)]
+pub(crate) struct RunSourceArgs {
+    /// A source id `list sources` shows, `official:id@x.y.z` or an OpenAPI document. The
+    /// pipeline takes its name.
+    #[arg(value_name = "SOURCE")]
+    source: String,
+    #[command(flatten)]
+    values: SourceValues,
+    /// A stream to read, or a table of a database. Repeatable; a database needs one.
+    #[arg(long, value_name = "NAME")]
+    stream: Vec<String>,
+    /// Never ask for a value: a missing one is refused.
+    #[arg(long)]
+    yes: bool,
+    /// Print the result of the run as JSON.
+    #[arg(long)]
+    json: bool,
+    /// Read a few pages of each stream and keep the rows on this machine; make no pipeline.
+    #[arg(long)]
+    sample: bool,
+    /// With --sample: the pages to read from each stream [default: 1].
+    #[arg(
+        long,
+        value_name = "N",
+        value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..),
+    )]
+    pages: Option<usize>,
+    /// Make up to this many requests to the source at once, and write this many files at once.
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..=32))]
+    parallel: Option<u32>,
+    #[command(flatten)]
+    resources: ResourceArgs,
+    // Refused in words of their own where they go with `--source`.
+    #[arg(long, hide = true)]
+    all: bool,
+    #[arg(long, hide = true)]
+    with_enrich: bool,
+    #[arg(long, value_name = "NAME", hide = true)]
+    stage: Option<String>,
+}
+
+#[derive(clap::Args)]
+#[command(disable_help_subcommand = true, arg_required_else_help = true)]
+pub(crate) struct ServeVerb {
+    #[command(subcommand)]
+    pub(crate) kind: ServeKind,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ServeKind {
+    /// Run one pipeline on requests over HTTP.
+    ///
+    /// It starts no run on a timer: a scheduler outside, such as cron or an orchestrator, calls
+    /// `POST /run`. With `--rules FILE` it runs a transform stage when an upstream pipeline
+    /// commits.
+    Pipeline {
+        /// Its name or its file; not needed when there is only one pipeline.
+        #[arg(id = "name", value_name = "PIPELINE", conflicts_with = "pipeline")]
+        name: Option<String>,
+        #[command(flatten)]
+        selector: Selector,
+        #[command(flatten)]
+        args: Box<ServeArgs>,
+        #[command(flatten)]
+        events: super::serve::events::CommitEvents,
+    },
+    /// Host the pipelines of a serve project and start their runs on its schedules.
+    ///
+    /// The project is a file of `kind: serve`. Its `limits` replace `--max-active-runs`, and each
+    /// pipeline runs from its `schedule` or `interval_seconds`.
+    Project {
+        /// The serve project file.
+        #[arg(value_name = "FILE")]
+        file: PathBuf,
+        #[command(flatten)]
+        args: Box<ServeArgs>,
+    },
+    /// Print the digest form of a serve token read from standard input, for the serve token digest
+    /// variables.
+    TokenDigest(super::serve_token_digest::ServeTokenDigestArgs),
+}
+
+#[derive(clap::Args)]
+#[command(disable_help_subcommand = true, arg_required_else_help = true)]
+pub(crate) struct StatusVerb {
+    #[command(subcommand)]
+    pub(crate) kind: StatusKind,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum StatusKind {
+    /// Show the last run of a pipeline.
+    Pipeline {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: StatusArgs,
+    },
+}
+
+#[derive(clap::Args)]
+#[command(disable_help_subcommand = true, arg_required_else_help = true)]
+pub(crate) struct ExportVerb {
+    #[command(subcommand)]
+    pub(crate) kind: ExportKind,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ExportKind {
+    /// Write a pipeline's committed records to files, or print them.
+    Pipeline {
+        #[command(flatten)]
+        name: PipelineName,
+        #[command(flatten)]
+        args: ExportArgs,
+    },
+    /// Write the rows kept of a source with no pipeline to files, or print them.
+    #[command(alias = "manifest")]
+    Source {
+        /// The source, as `sample source` named it.
+        #[arg(value_name = "SOURCE")]
+        source: String,
+        #[command(flatten)]
+        args: ExportArgs,
+    },
+}
+
+#[derive(clap::Args)]
+#[command(disable_help_subcommand = true, arg_required_else_help = true)]
+pub(crate) struct QueryVerb {
+    #[command(subcommand)]
+    pub(crate) kind: QueryKind,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum QueryKind {
+    /// Ask a pipeline's committed tables in SQL, writing nothing.
+    ///
+    /// Experimental: one SELECT over the streams of the pipeline and the tables its stages
+    /// write. It reads all of each table it names, or refuses.
+    Pipeline(QueryArgs),
+    /// Ask the rows kept of a source with no pipeline in SQL, writing nothing.
+    #[command(alias = "manifest")]
+    Source(super::query::QuerySourceArgs),
+}
+
+#[derive(clap::Args)]
+#[command(disable_help_subcommand = true, arg_required_else_help = true)]
+pub(crate) struct RepairVerb {
+    #[command(subcommand)]
+    pub(crate) kind: RepairKind,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum RepairKind {
+    /// Extract a past period of a stream again.
+    ///
+    /// It needs the stream, as PIPELINE.STREAM; only `--abandon` takes the pipeline alone.
+    Pipeline(Box<RepairArgs>),
+}
+
+/// `check pipeline` and `check source`; `json` is `--json` before the command.
+pub(crate) fn check(verb: CheckVerb, json: bool) -> ExitCode {
+    match verb.kind {
+        CheckKind::Pipeline { name, mut args } => {
+            args.execution.json |= json;
+            let json = args.execution.json;
+            match name.apply(&mut args.execution.pipeline, "check", json) {
+                Ok(()) => super::check::run(args),
+                Err(code) => code,
+            }
+        }
+        CheckKind::Source {
+            source,
+            values,
+            yes,
+            mut execution,
+        } => {
+            execution.json |= json;
+            let json = execution.json;
+            let from = SourceArgs::of(source, values);
+            let found = match super::samples::source::held(&from, &[], yes, json) {
+                Ok(found) => found,
+                Err(code) => return code,
+            };
+            execution.pipeline = Some(found.pipeline.clone());
+            let code = super::check::run(CheckArgs::source_only(execution));
+            if found.keyed && !json && code == ExitCode::from(EXIT_SUCCESS) {
+                clyote_runtime::outln!("The key works.");
+            }
+            code
+        }
+    }
+}
+
+/// `sample pipeline` and `sample source`; `global` is `--json` before the command.
+pub(crate) fn sample(verb: SampleVerb, global: bool) -> ExitCode {
+    match verb.kind {
+        SampleKind::Source {
+            source,
+            values,
+            mut args,
+        } => {
+            let json = args.execution.json || global;
+            args.execution.json = json;
+            args.from = SourceArgs::of(source, values);
+            if args.looks_only() {
+                return super::samples::source::look(*args, json);
+            }
+            sample_source_kept(*args, json)
+        }
+        SampleKind::Pipeline { name, mut args } => {
+            let json = args.execution.json || global;
+            let taken = Takes::Stage(&mut args.stage);
+            if let Err(code) = name.apply_to(&mut args.execution.pipeline, taken, "sample", json) {
+                return code;
+            }
+            if let Some(message) = args.stage_refusal() {
+                return Refused::Said(message.to_owned()).print(json);
+            }
+            if args.all {
+                return super::read::read(ReadArgs {
+                    pipeline: args.execution.pipeline,
+                    state: args.state,
+                });
+            }
+            if args.execution.pipeline.is_none()
+                && !json
+                && let Some(code) = super::first_use::nothing_to_sample()
+            {
+                return code;
+            }
+            args.execution.json = json;
+            sample_pipeline(*args, json)
+        }
+    }
+}
+
+/// The look at a pipeline: its rows kept where that can be done, else shown and not kept.
+fn sample_pipeline(args: SampleArgs, json: bool) -> ExitCode {
+    let Some(path) = args.execution.pipeline.clone() else {
+        // The refusal says which pipelines there are.
+        return super::execute::sample(args, json);
+    };
+    if args.looks_only() {
+        return super::execute::sample(args, json);
+    }
+    let why_not = if args.stream.is_some() {
+        Some("`--stream` reads one stream alone, so these rows are not kept.".to_owned())
+    } else {
+        super::samples::cannot_keep(&path)
+    };
+    if let Some(why) = why_not {
+        if !json {
+            eprintln!("{why}");
+        }
+        return super::execute::sample(args, json);
+    }
+    let mut run = RunArgs::of_look(json, args.pages(), args.shown_rows());
+    run.pipeline = Some(path);
+    super::run::run(PipelineName::default(), run)
+}
+
+/// The look at a source whose rows are kept.
+fn sample_source_kept(args: SampleArgs, json: bool) -> ExitCode {
+    let mut run = RunArgs::of_look(json, args.pages(), args.shown_rows());
+    run.yes = args.yes;
+    run.stream = args.stream.clone().into_iter().collect();
+    run.from = args.from;
+    super::run::run(PipelineName::default(), run)
+}
+
+/// `run pipeline` and `run source`.
+pub(crate) fn run(verb: RunVerb, global: bool) -> ExitCode {
+    match verb.kind {
+        RunKind::Pipeline { name, args } => super::run::run(name, *args),
+        RunKind::Source(mut args) => {
+            args.json |= global;
+            run_source(*args)
+        }
+    }
+}
+
+/// `run source NAME`: the pipeline of that name that loads it into this machine, made when there
+/// is none, and then run.
+fn run_source(args: RunSourceArgs) -> ExitCode {
+    let json = args.json;
+    let mut run = RunArgs::unasked(json);
+    run.sample = args.sample;
+    run.pages = args.pages;
+    run.parallel = args.parallel;
+    run.resources = args.resources;
+    run.yes = args.yes;
+    run.all = args.all;
+    run.with_enrich = args.with_enrich;
+    run.stage = args.stage.clone();
+    run.stream = args.stream.clone();
+    // A sample makes no pipeline, and `--source` before the kind was part of the command read
+    // nothing without it.
+    if args.sample || clyote_runtime::grammar::was_old() {
+        run.from = SourceArgs::of(args.source, args.values);
+        return super::run::run(PipelineName::default(), run);
+    }
+    if args.pages.is_some() {
+        return Refused::Said("`--pages` goes with `--sample`: a run reads everything.".to_owned())
+            .print(json);
+    }
+    if args.all || args.with_enrich || args.stage.is_some() {
+        return Refused::Said(format!(
+            "`{CLI} run source` takes no `--all`, `--stage` or `--with-enrich`: run the pipeline \
+             for those."
+        ))
+        .print(json);
+    }
+    run.stream = Vec::new();
+    run.yes = false;
+    match super::run_source::pipeline_of(&args.source, &args.values, &args.stream, args.yes, json) {
+        Ok(made) => {
+            run.pipeline = Some(made.path);
+            let code = super::run::run(PipelineName::default(), run);
+            let cancelled = clyote_runtime::cancellation::SignalCancellation.is_cancelled();
+            if code != ExitCode::from(EXIT_SUCCESS)
+                && code != ExitCode::from(EXIT_NOT_STARTED)
+                && !cancelled
+                && !json
+                && let Some(hint) = made.on_failure
+            {
+                eprintln!("{hint}");
+            } else if code == ExitCode::from(EXIT_SUCCESS)
+                && !json
+                && let Some(again) = made.again
+            {
+                clyote_runtime::outln!("{again}");
+            }
+            code
+        }
+        Err(code) => code,
+    }
+}
+
+/// `export pipeline` and `export source`.
+pub(crate) fn export(verb: ExportVerb, globals: &super::export::Globals<'_>) -> ExitCode {
+    match verb.kind {
+        ExportKind::Source { source, mut args } => {
+            args.source = Some(source);
+            super::export::run_source(&PipelineName::default(), args, globals)
+        }
+        ExportKind::Pipeline { name, mut args } => {
+            let taken = Takes::StageOrStream(&mut args.stage, &mut args.stream);
+            match name.apply_to(&mut args.pipeline, taken, "export", globals.json) {
+                Ok(()) => super::export::run(args, globals),
+                Err(code) => code,
+            }
+        }
+    }
+}
+
+/// `query pipeline` and `query source`.
+pub(crate) fn query(verb: QueryVerb, globals: &super::query::Globals<'_>) -> ExitCode {
+    match verb.kind {
+        QueryKind::Pipeline(args) => super::query::run(args, globals),
+        QueryKind::Source(args) => super::query::run(args.into(), globals),
+    }
+}
