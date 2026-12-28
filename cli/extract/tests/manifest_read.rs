@@ -283,7 +283,7 @@ fn offline_sends_no_request() {
     let workspace = Workspace::new();
     let text = told(&api.create(&workspace, "orders=orders", &["--offline"]));
     assert!(api.requests().is_empty(), "{:?}", api.requests());
-    assert!(text.contains("detect pagination orders"), "{text}");
+    assert!(text.contains("detect pagination source orders"), "{text}");
     assert!(
         workspace.manifest()["streams"][0]
             .get("pagination")
