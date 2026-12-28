@@ -27,7 +27,7 @@
   <a href="https://github.com/clyote/clyote/blob/main/CHANGELOG.md">Changelog</a>
 </p>
 
-Clyote is a command-line tool, written in Rust, that loads data from APIs, databases and files into storage you own, and follows the inserts, updates and deletes of a database (CDC, experimental). Then `transform` makes new tables with SQL, and `enrich` classifies, summarises or transcribes rows with a model (experimental). One YAML file describes it all; one command runs it and exits, in cron, Kubernetes, Cloud Run or any scheduler you already have.
+Clyote is a command-line tool, written in Rust, that loads data from APIs, databases and files into storage you own, and follows the inserts, updates and deletes of a database (CDC, experimental). Then `transform` makes new tables with SQL, and `enrich` classifies, summarises or transcribes rows with a model (experimental). One YAML file describes it all; one command runs it and exits, in cron, Kubernetes, Cloud Run or any scheduler you already have. An AI agent can write the source and the pipeline, and answer your questions about the data (experimental).
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/clyote/clyote/main/docs/assets/readme-run-phone-dark.svg">
@@ -40,12 +40,12 @@ Clyote is a command-line tool, written in Rust, that loads data from APIs, datab
 
 ## Highlights
 
+- **Made for AI agents.** Through its [MCP server](#use-it-from-an-ai-agent) an agent writes the source, writes the pipeline and answers your questions about the data, from a sample first and from the loaded tables later. It is read-only until you say otherwise. Experimental.
 - **Extract, transform and enrich in one pipeline.** Rows land as they came. SQL and models (experimental) write new tables beside them.
 - **Databases too, or only their changes.** Whole tables, new rows, or every insert, update and delete by [change capture](https://github.com/clyote/clyote/blob/main/docs/reference/change-capture.md) (experimental).
 - **The integration is a file.** Keep it in Git; a change to it is a pull request.
 - **One executable, nothing to host.** No server and no database of its own. State and run history live in storage you own.
 - **One place for your jobs, when you want it.** A bucket or PostgreSQL can hold the [project you publish](https://github.com/clyote/clyote/blob/main/docs/operations/clyote-config-outside-image.md#publish-a-version) and the [control records](https://github.com/clyote/clyote/blob/main/docs/reference/destinations/README.md#control-records-in-another-place) of your runs (experimental).
-- **Made for AI agents.** An [MCP server](#use-it-from-an-ai-agent) lets an agent write the manifest and answer questions with your rows. It is read-only until you say otherwise.
 - **It says why it stopped.** Every failure has a code that `clyote explain` describes offline, and [OpenTelemetry](https://github.com/clyote/clyote/blob/main/docs/operations/observability.md) carries traces, metrics and logs.
 
 ## Install
@@ -81,7 +81,7 @@ clyote create pipeline github-issues --source github \
   --destination local --destination-value format=parquet --dir . --yes
 
 # 2. Read one page and see the rows. The destination is not touched.
-clyote sample pipeline github-issues
+clyote run pipeline github-issues --sample
 
 # 3. Load them all.
 clyote run pipeline github-issues
@@ -95,7 +95,7 @@ Run f5b3f319: succeeded
   ✓ issues       756 rows
   ✓ Finished     in 10.4 s. Destination: local data/raw/github
 
-  Next: clyote query pipeline github-issues "SELECT * FROM raw.issues LIMIT 10"
+  Next: clyote query pipeline github-issues
 ```
 
 Run step 3 again and it asks GitHub only for what changed since: here it read one row, and the table still holds one row for each issue. Then ask the rows a question:
@@ -192,7 +192,7 @@ enrich:
 | Command | What it does with that file |
 |---|---|
 | `clyote validate pipeline github-issues` | Checks it offline |
-| `clyote sample pipeline github-issues` | Reads one page and keeps it on this machine to query. The destination is not touched |
+| `clyote run pipeline github-issues --sample` | Reads one page and keeps it on this machine to query. The destination is not touched |
 | `clyote run pipeline github-issues` | Loads the source, then runs the [`transform`](https://github.com/clyote/clyote/blob/main/docs/operations/transform.md) stages |
 | `clyote run pipeline github-issues --with-enrich` | Also runs the [`enrich`](https://github.com/clyote/clyote/blob/main/docs/operations/enrich.md) stages, which call a model. Experimental |
 | `clyote run pipeline github-issues.transform` | Runs one part alone, for [a job of its own](https://github.com/clyote/clyote/blob/main/docs/operations/orchestrators.md#one-task-for-each-step) in Airflow, Dagster, Prefect or Argo |
@@ -208,7 +208,17 @@ The manifest that describes an API writes itself from a URL: `clyote create sour
 clyote mcp install claude     # or codex, agy, opencode, vscode, copilot, cursor, gemini
 ```
 
-The agent can read an API's documentation, write and test the manifest, and answer questions with SQL over the rows. The [server](https://github.com/clyote/clyote/blob/main/docs/operations/mcp.md) only reads until you start it with `--allow-effects`. The rows it returns go to your agent's model, so mind personal data. Experimental.
+Then ask in your own words, one step after the other:
+
+| Step | What you ask | What the agent does |
+|---|---|---|
+| Write the source | "Read the documentation of this API and make a source for its orders." | Drafts the file that describes the API, with `create_source` |
+| Write the pipeline | "Load those orders into a folder on this machine." | Connects the source to a destination, with `create_pipeline` |
+| Try it on a sample | "Read a few orders. Which fields come back empty?" | Reads a few pages with `sample`, and writes nothing to the destination |
+| Load it | "Load all of them." | Runs the pipeline with `run` |
+| Ask the data | "How many orders do we have in each status?" | Runs SQL with `query` over the loaded tables |
+
+The [server](https://github.com/clyote/clyote/blob/main/docs/operations/mcp.md) only reads until you start it with `--allow-effects`: it drafts and plans, reads samples and answers from what is loaded, and saving through its tools and loading need the option. `query` reads what was loaded into a local folder, Cloud Storage or a DuckDB file, and, with `sample`, a kept sample. The rows it returns go to your agent's model, so mind personal data. Experimental.
 
 ## What is supported
 
