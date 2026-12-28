@@ -495,8 +495,10 @@ fn prepare(
         .iter()
         .find(|manifest| manifest.id == source_id)
         .ok_or_else(|| {
-            source::not_built(&source_id)
-                .map_or_else(|| by_id::no_such_manifest(""), type_not_compiled)
+            source::not_built(&source_id).map_or_else(
+                || by_id::no_such_manifest(&source_id, ""),
+                type_not_compiled,
+            )
         })?;
     if manifest.shadows_shipped {
         return Err(vec![Problem::new(

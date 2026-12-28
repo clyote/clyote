@@ -33,6 +33,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 - The documentation and the Pipeline schema say where the tables of `extract` and of the stages lie, with and without `raw_path` or `path`.
 - A sample finished a moment before is no longer refused as replaced while another process of the same command still holds its lock.
+- A source id that names none (`run source pokeap`, `show source`, `create pipeline --source`) is refused by the word typed, with the near id when there is one, and no longer points at `/extract/source`.
 - A `local` destination keeps the content type and SHA-256 of a landed file, so a `reused` file is still read by an `enrich` stage. A file an earlier release landed is downloaded once more for its type. A row that fails with `input_missing` names the column that has no value.
 - A stop signal while files land ends the program at the next block of the upload, without waiting for the rest of the file or for a retry.
 
