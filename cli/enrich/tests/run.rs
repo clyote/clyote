@@ -1138,11 +1138,11 @@ enrich:
     model:
       provider: vertex
       project: example-project
-      location: us-central1
-      name: gemini-2.5-flash
+      location: global
+      name: gemini-3.5-flash-lite
       thinking_budget: 0
       endpoint: {endpoint}
-      pricing: {{input_text: 0.30, input_audio: 1.00, output: 2.50}}
+      pricing: {{input_text: 0.30, input_audio: 0.30, output: 2.50}}
     budget:
       max_tokens: 1000000000
     outputs:

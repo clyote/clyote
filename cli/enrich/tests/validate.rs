@@ -134,7 +134,7 @@ fn the_example_validates_and_reports_each_operation_digest() {
     let project = Project::new("example");
     let report = succeeded(&project.validate_json());
     assert_eq!(report["enrich"]["stream"], "survey_memos");
-    assert_eq!(report["enrich"]["model"], "gemini-2.5-flash");
+    assert_eq!(report["enrich"]["model"], "gemini-3.5-flash-lite");
     let outputs = report["enrich"]["outputs"].as_array().unwrap();
     assert_eq!(outputs.len(), 1);
     assert_eq!(outputs[0]["table"], "memo_enrichment");

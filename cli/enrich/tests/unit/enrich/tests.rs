@@ -158,8 +158,8 @@ enrich:
 {batch}    model:
       provider: vertex
       project: example-project
-      location: us-central1
-      name: gemini-2.5-flash
+      location: global
+      name: gemini-3.5-flash-lite
       thinking_budget: 0
     budget:
       max_tokens: 1000000000
@@ -344,7 +344,7 @@ fn backfill_renews_lease_during_slow_cache_lookup() {
                 "stored_at": "2026-11-22T00:00:00Z",
                 "values": {"summary": "done"},
             }),
-            model_version: "gemini-2.5-flash".to_owned(),
+            model_version: "gemini-3.5-flash-lite".to_owned(),
             usage: clyote_enrich::Usage::default(),
             cost_usd: 0.0,
         }),

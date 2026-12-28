@@ -152,7 +152,7 @@ fn a_stats_object_reads_back_equal_and_a_foreign_text_is_skipped() {
         Some(stats.clone())
     );
     let named = OperationRunStats {
-        model: Some("gemini-2.5-flash".to_owned()),
+        model: Some("gemini-3.5-flash-lite".to_owned()),
         ..stats
     };
     assert_eq!(OperationRunStats::from_json(&named.to_json()), Some(named));

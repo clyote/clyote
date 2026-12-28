@@ -550,7 +550,7 @@ fn a_pipeline_with_only_an_enrich_stage_has_nothing_for_clyote_transform() {
     let project = Project::new("enrich", Kind::View);
     project.write(
         "pipeline.yaml",
-        "id: orders-enriched\nstreams:\n  - name: orders\n    sync_mode: incremental\nenrich:\n  orders-enriched:\n    input: {stream: orders}\n    model: {provider: vertex, project: p, location: us-central1, name: gemini-2.5-flash}\n    outputs:\n      out:\n        primary_key: [order_id]\n        operations:\n          transcript: {kind: transcription}\n        schema: {type: object}\n",
+        "id: orders-enriched\nstreams:\n  - name: orders\n    sync_mode: incremental\nenrich:\n  orders-enriched:\n    input: {stream: orders}\n    model: {provider: vertex, project: p, location: global, name: gemini-3.5-flash-lite}\n    outputs:\n      out:\n        primary_key: [order_id]\n        operations:\n          transcript: {kind: transcription}\n        schema: {type: object}\n",
     );
     let output = project.validate(true);
     let findings = failure(&output);

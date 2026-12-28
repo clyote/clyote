@@ -287,7 +287,7 @@ fn check_required(read: Option<&Read>, selected: &[String], flags: &Flags) -> Re
         } else {
             (
                 "--enrich-model PROJECT/LOCATION/NAME",
-                "--enrich-model my-project/us-central1/gemini-2.5-flash".to_owned(),
+                "--enrich-model my-project/global/gemini-3.5-flash-lite".to_owned(),
             )
         });
     }

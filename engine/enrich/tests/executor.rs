@@ -245,7 +245,7 @@ fn a_successful_row_holds_the_operation_columns_and_the_metrics() {
     assert_eq!(row.status(), "succeeded");
     let columns = &row.columns;
     assert_eq!(columns["_clyote_enrich_errors_json"], "[]");
-    assert_eq!(columns["_clyote_enrich_model"], "gemini-2.5-flash");
+    assert_eq!(columns["_clyote_enrich_model"], "gemini-3.5-flash-lite");
     assert_eq!(columns["_clyote_enrich_model_version"], MODEL_VERSION);
     assert_eq!(columns["_clyote_enrich_mode"], "online");
     assert_eq!(columns["_clyote_enrich_enriched_at"], ENRICHED_AT);
