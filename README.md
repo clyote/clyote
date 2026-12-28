@@ -90,15 +90,15 @@ clyote run pipeline github-issues
 Step 2 shows the first rows and keeps them on this machine, to query before you load anything (`--no-keep` keeps nothing). Step 3 says what it loaded:
 
 ```text
-  issues: 755 records, 8 pages, 7 s
-Run 5a24622a: succeeded
-  ✓ issues       755 rows
-  ✓ Finished     in 7.6 s. Destination: local data/raw/github
+  issues: 756 records, 8 pages, 10 s
+Run f5b3f319: succeeded
+  ✓ issues       756 rows
+  ✓ Finished     in 10.4 s. Destination: local data/raw/github
 
-  Next: clyote export github-issues --max-records 10
+  Next: clyote query pipeline github-issues "SELECT * FROM raw.issues LIMIT 10"
 ```
 
-Run step 3 again and it asks GitHub only for what changed since: here one row in 0.6 seconds, and still one row for each issue. Then ask the rows a question:
+Run step 3 again and it asks GitHub only for what changed since: here it read one row, and the table still holds one row for each issue. Then ask the rows a question:
 
 ```sh
 clyote query pipeline github-issues "SELECT number, title FROM raw.issues
