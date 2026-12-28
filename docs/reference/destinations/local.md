@@ -112,4 +112,4 @@ About the readable folders:
 - [Delivery guarantees](../delivery-guarantees.md)
 - [Output contract](../output-contract.md)
 
-`clyote ops flat-parts pipeline` does not handle this destination: a run finishes a publication that is pending.
+`clyote ops publish files pipeline` does not handle this destination: a run finishes a publication that is pending.

@@ -65,7 +65,7 @@ every selected stream of the pipeline.
   any existing destination output belongs to the same logical source. Then
   clear the stream checkpoint with `clyote reset state pipeline` (and handle any
   necessary destination cleanup or overwrite).
-- **External read state (`clyote sample pipeline --all-records`)**: `clyote sample pipeline --all-records` rejects pipelines
+- **External read state (`clyote run pipeline --sample --all-records`)**: `clyote run pipeline --sample --all-records` rejects pipelines
   with `source_identity` set (`CLY-READ-SOURCE-IDENTITY-UNSUPPORTED`), because
   the read state format does not carry the bound cursor identity. Use `clyote run pipeline` for
   identity-protected checkpoints.

@@ -11,8 +11,8 @@ value in one message, and sends nothing:
 | --- | --- |
 | `run`, `repair` | The source, the destination, the key of `protect`, and the model key and destination of each stage that runs. |
 | `check` | What it reaches: the source and `protect`, the destination, the model key of each enrich stage and, with `--notify`, the addresses of `notify`. |
-| `sample` | The source and the key of `protect`. It writes to no destination and asks for none of its secrets. |
-| `list streams`, `infer schema`, `detect pagination` | The source. |
+| `run --sample` | The source and the key of `protect`. It writes to no destination and asks for none of its secrets. |
+| `list streams`, `detect schema`, `detect pagination` | The source. |
 
 A variable that holds only spaces or line breaks counts as missing. A Pipeline that leaves a credential of the
 authentication out of `secrets` is refused with the name of the field (`CLY-SECRET-REFERENCE-REQUIRED`), and so is
@@ -101,7 +101,7 @@ Or say it when you create the pipeline, with `--source-secret-expires api_token=
 (`--destination-secret-expires` for the destination).
 
 From 14 days before the date, or the `secrets.expiry_notice_days` of
-[`settings.yaml`](deployment-contract.md#shared-settings-settingsyaml), `validate`, `check`, `sample` and `run` warn, once for each such secret:
+[`settings.yaml`](deployment-contract.md#shared-settings-settingsyaml), `validate`, `check`, `run --sample` and `run` warn, once for each such secret:
 
 ```text
 Warning: api_token expires in 9 days (pipeline orders)

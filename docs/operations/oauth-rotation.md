@@ -3,7 +3,7 @@
 A native manifest declares the rotation with `rotate` on an `oauth2_refresh_token` auth (`rotate: true` reads the response field `refresh_token`; `rotate: {response_field: <name>}` names another one). It lowers to the `token_rotation` described below, with the config key of the grant's `refresh_token` as the secret it replaces. See [Rotating refresh tokens](../reference/clyote-manifest.md#rotating-refresh-tokens).
 
 Every `token_rotation` exchange uses a GCS generation-guarded claim for the
-Secret Manager secret, across `run`, `sample`, `check`,
+Secret Manager secret, across `run`, `run --sample`, `check`,
 `list streams` and scheduled runs. Set `CLYOTE_OAUTH_COORDINATION_BUCKET` to one shared bucket for
 every invocation using that credential. It defaults to `CLYOTE_CONTROL_BUCKET`.
 Source-only commands need the bucket environment variable and Google credentials;

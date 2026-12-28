@@ -70,10 +70,10 @@ stopped before proving the requested history; `cancelled`, `storage_failed` and
 ## Read-only integrity audit and recovery
 
 Run a complete archive-chain check without claiming, recovering, materializing a
-manifest or writing any control object. The check is `clyote ops history audit pipeline`, an operator command:
+manifest or writing any control object. The check is `clyote ops audit history pipeline`, an operator command:
 
 ```sh
-clyote ops history audit pipeline <pipeline-file> --json
+clyote ops audit history pipeline <pipeline-file> --json
 ```
 
 `--timeout-seconds` sets one total audit bound (60 seconds by default, from 1 to
@@ -117,7 +117,7 @@ If an audit fails:
    stopped and preserve all surviving objects for a separately reviewed recovery.
    Do not remove the head, rewrite hashes/generations, drop history, reset the
    pointer or use garbage collection as a repair. This command deliberately
-   provides no repair. `clyote ops history index pipeline` builds a run index, it does
+   provides no repair. `clyote ops index history pipeline` builds a run index, it does
    not repair a broken chain: its walk stops at the same invalid link.
 
 ## Pointer schema version
@@ -193,13 +193,13 @@ fail their checks is dropped from the pointer. Such a pipeline walks until an
 operator builds its index:
 
 ```sh
-clyote ops history index pipeline <pipeline-file> --json
-clyote ops history index pipeline <pipeline-file> --remove --json
+clyote ops index history pipeline <pipeline-file> --json
+clyote ops index history pipeline <pipeline-file> --remove --json
 ```
 
 Both write. With `--plan` they say what would be done and write nothing.
 
-`history index` reads the pointer, walks the chain once, writes the index objects, and
+`index history` reads the pointer, walks the chain once, writes the index objects, and
 swaps the pointer to reference them with a compare-and-swap on the generation it read.
 It refuses (`pipeline_active`, exit 2) while a run holds the lease, because a run's
 fenced writes and renewals expect the generation they last wrote. When a run moved the
@@ -211,7 +211,7 @@ fenced step (`removed`, or `not_indexed` when there was nothing to remove).
 Everything else the pointer holds stays. So does the version each field needs: a pointer
 with `_clyote_loaded_at` stays at 10 and one with repair state at 11, and only a pointer
 whose content needs no more goes back to 8. The index objects stay, unreachable, and the writer adds no index to that chain
-until `history index` runs again. `--timeout-seconds` sets one total bound (600 by default, 1 to 86400); each read
+until `index history` runs again. `--timeout-seconds` sets one total bound (600 by default, 1 to 86400); each read
 gets at most 10 seconds of it. Exit 0 reports the status, the pointer generation and
 version, the head and covered sequences, the segments read and the elapsed time; exit 1
 means the pointer was absent. The identity needs read and create access under
@@ -243,13 +243,13 @@ event named `clyote_run_index_collection` (with `deleted`, `failed`, an `error_c
 the step itself failed, and the command to run) and the write goes on. In steady state
 the store holds the pointer's generation and the one before it.
 
-**`clyote ops history index pipeline --collect` collects everything else.** It lists
+**`clyote ops index history pipeline --collect` collects everything else.** It lists
 `pipelines/<pipeline_id>/run-index/`, keeps what the pointer's `run_index` reaches
 (the root, its pages, its directory chunks) and reports the rest, by count and bytes:
 
 ```sh
-clyote ops history index pipeline <pipeline-file> --collect --plan --json
-clyote ops history index pipeline <pipeline-file> --collect --yes \
+clyote ops index history pipeline <pipeline-file> --collect --plan --json
+clyote ops index history pipeline <pipeline-file> --collect --yes \
   --lease-ttl-seconds <longest lease in use> --json
 ```
 
@@ -288,7 +288,7 @@ already stored (left by a crashed attempt of the very same batch more than the s
 age ago) adopts it without rewriting it, so its age is old. A collection that deletes it
 between the adoption and the pointer write leaves a pointer whose reference is missing an
 object: the reader walks (fail closed), the writer drops the index on its next batch, and
-`history index` builds it again.
+`index history` builds it again.
 
 ## Stream view segments
 
@@ -342,9 +342,9 @@ Never apply bucket lifecycle rules, retention deletion, or cleanup jobs to
 `pipelines/<pipeline_id>/pointer-archive/`,
 `pipelines/<pipeline_id>/view-segments/` or
 `pipelines/<pipeline_id>/run-index/`. A deleted run-index object makes the lookups
-walk again (the index fails closed), but only `clyote ops history index pipeline` builds it again;
+walk again (the index fails closed), but only `clyote ops index history pipeline` builds it again;
 superseded run-index objects are collected by the archive writer and by
-`clyote ops history index pipeline --collect` (see [Run index](#collecting-superseded-index-objects)), which
+`clyote ops index history pipeline --collect` (see [Run index](#collecting-superseded-index-objects)), which
 keep everything the pointer reaches, so no lifecycle rule is needed or safe. Archive segments are the only copy
 of the archived run history, and view segments may be the only list of a view's
 older objects. Deleting one breaks the chain or the view, and the pipeline then

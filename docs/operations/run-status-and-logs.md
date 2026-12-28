@@ -50,8 +50,8 @@ History lookup, recovery and claim each have a shared monotonic deadline across
 nested archive reads. A stopped lookup can report `history_error` with an
 allowlisted failure, segment sequence, verified segment count and elapsed
 milliseconds. Run errors and lifecycle logs preserve this safe context without
-control-store paths or stored values. Use `clyote ops history audit pipeline` for a read-only
-pointer/archive-chain check, as described in the archive runbook. That is an operator command, run as `clyote ops history audit pipeline`.
+control-store paths or stored values. Use `clyote ops audit history pipeline` for a read-only
+pointer/archive-chain check, as described in the archive runbook. That is an operator command, run as `clyote ops audit history pipeline`.
 
 Run lifecycle events are emitted as one-line JSON on stderr with fields
 `run_id`, `invocation_id`, optional committed `attempt_id`, `pipeline_id`,
@@ -105,7 +105,7 @@ A pipeline with no `limits` block runs with `max_requests` 100, `max_pages` 100,
 and `max_partitions` 1,000; the ceilings the loader accepts are 10,000, 10,000, 1,000,000 and 10,000.
 A fan-out over more than 1,000 parents (or more requests than the limit) therefore reads what the
 budget allows and then stops with this event, `limit: partitions` or `requests`, and `remedy` naming
-the setting and its value, with the number of partitions the stream needs. `sample` and `check` warn before that, when the first page of a stream states more pages than a run may read. It is not a quiet end of the run: set `limits.max_partitions` and `limits.max_requests`
+the setting and its value, with the number of partitions the stream needs. `run --sample` and `check` warn before that, when the first page of a stream states more pages than a run may read. It is not a quiet end of the run: set `limits.max_partitions` and `limits.max_requests`
 for a stream that has a large parent. A parent state larger than the 64 KiB a stream keeps for its
 partitions is trimmed (first the partitions the parent no longer lists, then those with the oldest cursor), and `clyote_partition_states_evicted` says so; the
 partition read again after that starts from its first page, so its records can repeat, not vanish.
@@ -124,7 +124,7 @@ When a successful extraction evicts per-partition cursor entries to respect the
 per-stream counts. GCS, BigQuery and DuckDB persist the total in the successful
 run record, so recovery and reused invocation results retain it. Zero is omitted
 from durable records.
-`clyote run pipeline --json` includes the count and `partition_state_warning`; `clyote sample pipeline`
+`clyote run pipeline --json` includes the count and `partition_state_warning`; `clyote run pipeline --sample`
 prints a safe warning.
 GCS progress emits a warning event after extraction. `clyote serve pipeline` preserves the
 count and fixed warning in progress logs and successful run responses. No partition identifier or
@@ -674,7 +674,7 @@ without a usable source validator has no observations; it does not accumulate
 mismatches. Mismatches do not reject source rows; destination types remain strict.
 
 Run records and run JSON output preserve these counts by stream key; the readable output names each stream by its name, or `namespace/name`.
-The JSON reports of `sample` and `check` use safe source indexes. Source reads report
+The JSON reports of `run --sample` and `check` use safe source indexes. Source reads report
 counts on stderr, without record values. Checkpoints store cumulative snapshots: a failed run reports its latest
 published snapshot, while a completed run reports its full extraction. DuckDB
 staging and BigQuery query intents retain observations through publication retries.

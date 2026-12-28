@@ -613,7 +613,7 @@ See [Build features](../operations/build-features.md).
 
 Maintenance:
 
-- `clyote ops iceberg pipeline` (feature `iceberg-rest`, or `iceberg`) expires old snapshot references. It asks first, and needs
+- `clyote ops expire snapshots pipeline` (feature `iceberg-rest`, or `iceberg`) expires old snapshot references. It asks first, and needs
   `--yes` without a terminal; `--plan` says how many snapshots of each table would expire and commits nothing. It keeps the newest 20
   snapshots by sequence number (`--retain-snapshots`, at least 1) and every snapshot a ref names: `main`, other
   branches and tags. The count is the number of newest snapshots, so `main` counts among them when it is one of the

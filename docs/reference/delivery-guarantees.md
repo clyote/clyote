@@ -1070,7 +1070,7 @@ call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), nami
   would read the delivered page again. The run fails before it reads the halves
   and ends with `CLY-EXECUTION-REQUEST-WINDOW-SPLIT-AFTER-DELIVERY`. This holds
   for every write mode, including `append_deduped` and `overwrite_deduped`, and
-  for `clyote sample pipeline --all-records`. A deduplicating mode reduces by the primary key of the
+  for `clyote run pipeline --sample --all-records`. A deduplicating mode reduces by the primary key of the
   destination. The request interval does not decide that key, so the repeat is
   not known to be absorbed. A window that the source splits before it delivers a
   page is split and read as usual. To fix the failure, narrow the request window

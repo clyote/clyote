@@ -102,7 +102,7 @@ The database runs the condition, in every read of the stream, so the other rows 
 
 ## Samples of a table
 
-`clyote sample pipeline` reads `--pages` pages of 512 rows of each stream of a database source, and asks the database for no more than that. It ends with success. With `--json`, `incomplete_sampling` says that a table holds more rows. `sample pipeline --all-records` reads every row, under the limits of the Pipeline.
+`clyote run pipeline --sample` reads `--pages` pages of 512 rows of each stream of a database source, and asks the database for no more than that. It ends with success. With `--json`, `incomplete_sampling` says that a table holds more rows. `run pipeline --sample --all-records` reads every row, under the limits of the Pipeline.
 
 ## Ready-made APIs
 

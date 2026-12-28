@@ -15,7 +15,7 @@
 
 The `files` source family reads Parquet objects that any writer put under an object-storage prefix: a
 Spark or DuckDB export, a vendor drop, another tool's output. No Clyote commit has to exist, and the
-rows need no Clyote control column. `clyote run pipeline`, `sample`, `check`, `list streams` and
+rows need no Clyote control column. `clyote run pipeline`, `run --sample`, `check`, `list streams` and
 `validate` read it in a build with the `files` feature (`gs://` also needs `gcs`, `s3://` needs `s3` and
 `az://` needs `azure`; see [Object stores](#object-stores)), and write the rows to the Pipeline's destination
 as they do for any source. `clyote run pipeline` reads it for a pipeline with a `transform` stage; see
@@ -185,7 +185,7 @@ The destination decides which of the other numbers are numbers:
 
 | Where the column goes | Its value |
 | --- | --- |
-| nowhere (`read`, `sample` with no destination, discovery) | A number. |
+| nowhere (`read`, `run --sample` with no destination, discovery) | A number. |
 | a bucket or a directory, declared `integer` or `number`, `null` allowed, with annotations only, such as `title`, `description` or `default` | A number, where the column can hold it. |
 | a bucket or a directory, declared any other way, or not declared | The text. |
 | any other destination, such as a database or a warehouse | The text. |

@@ -13,7 +13,7 @@ name = "clyote-ops"
 path = "src/main.rs"
 
 # Operator tooling that ships apart from the `clyote` runtime: staged-object collection (`gc`),
-# the archive chain audit (`history audit`), attachment inventory and sync (`attachments`) and the
+# the archive chain audit (`audit history`), attachment inventory and sync (`attachments`) and the
 # source-independent rewrite (`repartition`). Defaults are `gcs` and `local`.
 [features]
 default = ["gcs", "local", "otel-otlp"]
@@ -27,7 +27,7 @@ gcs = ["secrets", "dep:clyote-gcs", "dep:clyote-gcs-client", "dep:clyote-secret-
 local = ["dep:clyote-local", "dep:clyote-formats", "clyote-destinations/localfs"]
 # The local DuckDB control store that `history` reads for a DuckDB pipeline.
 duckdb = ["dep:clyote-duckdb", "clyote-destinations/duckdb"]
-# `clyote ops iceberg pipeline`: snapshot maintenance over a REST catalog, and BigLake's with `iceberg`.
+# `clyote ops expire snapshots pipeline`: snapshot maintenance over a REST catalog, and BigLake's with `iceberg`.
 iceberg-rest = ["clyote-runtime/iceberg-rest"]
 biglake = ["iceberg-rest", "gcs", "clyote-runtime/biglake"]
 iceberg = ["iceberg-rest", "biglake"]
@@ -59,7 +59,7 @@ sheets = ["secrets", "clyote-destinations/sheets"]
 pubsub = ["secrets", "clyote-destinations/pubsub"]
 # The Kafka-compatible topic destination, so that a Pipeline that writes to it loads.
 kafka = ["clyote-destinations/kafka"]
-# The HTTPS source fetch that `attachments sync` needs with `gcs`.
+# The HTTPS source fetch that `copy attachments` needs with `gcs`.
 http = ["dep:clyote-http"]
 
 [dependencies]

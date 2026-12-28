@@ -257,7 +257,7 @@ between runs of one repair; the next window starts at the last committed boundar
   and windows remain. After a run that stopped for a live run, the next waits until the live run has run, or one
   deadline at most (the wait looks every 2 seconds). A run that stops by `deadline` or `window_limit` ends cleanly between two windows; the next run
   continues after the last committed one.
-- A limit reached inside a window (`--max-requests`, `--max-pages`, `--max-records`) fails the run. The window was
+- A limit reached inside a window (`limits.max_requests`, `limits.max_pages`, `limits.max_records` of the Pipeline) fails the run. The window was
   not committed, and the next run reads it again from its start. Raise the limit or give a shorter `--step`.
 - A repair whose definition changed since it was created (another cursor or output identity) is a new key, and
   the old open repair overlaps it: abandon the old one first.
@@ -530,7 +530,7 @@ whose partitions share one cursor are repaired through the partitions the live r
   of the stream is open, abandon it first (`clyote repair pipeline --abandon`).
 - **Live cursors.** A repair never writes one: every partition's cursor, and the one of a stream with a shared
   cursor, is what the live run left.
-- **Limits.** The limits of a window (`--max-requests`, `--max-pages`, `--max-records`) count the window's
+- **Limits.** The limits of a window (`limits.max_requests`, `limits.max_pages`, `limits.max_records` of the Pipeline) count the window's
   requests, pages and rows over all of its partitions: a window of many partitions needs a shorter `--step`.
   A window that exceeds one fails and commits nothing.
 - **The plan.** It prints the partitions it knows before any request (the lists of the manifest), the parents
@@ -746,7 +746,7 @@ table ends in the same state; with `skip_existing` or `when_changed` the second 
   window's files and not the rest. A file never replaces another, and a name never changes its bytes.
 - **An external table over the raw folder**: the repaired rows appear in their days when the copy completes. A
   table that caches its file list shows them after its next refresh.
-- **Compaction**: `clyote ops flat-parts pipeline --compact` merges a closed day's files, the repair's files included,
+- **Compaction**: `clyote ops publish files pipeline --compact` merges a closed day's files, the repair's files included,
   into one file. During the merge, a reader that lists the folder can count the merged rows twice, never fewer.
 - **Events**: a repair commit announces its rows like any commit. Each written row has an event, and a skipped
   row has none. With `commit_notifications`, the `run.committed` event names the repair in its `repair` field.
@@ -755,7 +755,7 @@ table ends in the same state; with `skip_existing` or `when_changed` the second 
 ## Files produced elsewhere
 
 A repair reads the source again. There is no command that adds a Parquet file made outside Clyote to a stream. Do not
-put one in the raw folder: `clyote ops flat-parts pipeline --prune` and the hourly maintenance delete a file under a `part-…`
+put one in the raw folder: `clyote ops publish files pipeline --prune` and the hourly maintenance delete a file under a `part-…`
 name that is not in the stream's list.
 
 ## What is guaranteed

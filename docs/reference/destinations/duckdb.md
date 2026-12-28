@@ -46,7 +46,7 @@ After a load, `clyote run pipeline` prints the full path of the file and the com
 
 ```sh
 clyote query pipeline pokemon "select * from raw.pokemon limit 10"
-clyote export pipeline pokemon --jsonl --max-records 5
+clyote export pipeline pokemon --jsonl --limit 5
 ```
 
 [`query`](../cli.md#clyote-query) and [`export`](../cli.md#clyote-export) open the file read only and read what the

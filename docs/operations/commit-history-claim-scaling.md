@@ -20,7 +20,7 @@ was and was not measured.
 | Oldest published run | 5 | 1 + every archive segment |
 
 A run ID with outcomes in several segments (expired attempts) reads each of them. A pointer
-without a current index (one whose index was dropped or removed) walks: run `clyote ops history index pipeline` to build it. Every index failure falls back to
+without a current index (one whose index was dropped or removed) walks: run `clyote ops index history pipeline` to build it. Every index failure falls back to
 the walk, never to "fresh".
 
 A segment holds the outcomes moved out when the inline window passes 256 outcomes (128 are
@@ -78,7 +78,7 @@ Two costs grow instead, both in the writer, not in the claim:
   with the history (about 6.4 MiB a batch at 100,000 runs).
 - Superseded index objects are unreachable, and without collection the stored total grows with
   the square of the history: 24 MiB at 10,000 runs for a 0.6 MiB index, 2.3 GiB at 100,000 runs
-  for a 6.3 MiB one. The archive writer and `clyote ops history index pipeline --collect` now collect them
+  for a 6.3 MiB one. The archive writer and `clyote ops index history pipeline --collect` now collect them
   (next section). Index objects must never be removed by a lifecycle rule, which cannot tell them
   from the index in use.
 
@@ -166,9 +166,9 @@ applies only to a pipeline that walks: one whose index was
 dropped or removed. For such a pipeline, until a real provider measurement says otherwise, plan
 for **about 6,000 runs of history per pipeline (about 50 segments)** as the point to act, half of
 the pessimistic ceiling. Watch
-`segments_verified` from `clyote ops history audit pipeline --json` (one fresh-claim walk equals that count
+`segments_verified` from `clyote ops audit history pipeline --json` (one fresh-claim walk equals that count
 plus the pointer read) and the elapsed time it reports. It is an operator command, under `ops`. Over the envelope, do not raise the
-claim timeout; build the index with `clyote ops history index pipeline` (it is not bounded by the claim
+claim timeout; build the index with `clyote ops index history pipeline` (it is not bounded by the claim
 budget: one walk under its own `--timeout-seconds`, 600 by default). Per-pipeline history that
 has exceeded the ceiling without an index fails every claim closed, so it is an outage, not a
 slowdown.

@@ -23,7 +23,7 @@ does not read records for publication, write to a destination, or commit state.
 Runtime schema loaders are fetched with a bounded sample and their resolved
 schemas are included in the catalog.
 
-`clyote sample pipeline pipeline.yaml --all-records` runs the
+`clyote run pipeline pipeline.yaml --sample --all-records` runs the
 selected streams without requiring a destination and writes JSONL to stdout:
 one `record` envelope per source-shaped record, followed by one `state` envelope
 containing candidate cursor values keyed by the canonical `[namespace,name]`
@@ -36,13 +36,13 @@ and a 64 MiB serialized-record-output ceiling before retaining each page. A
 page that would exceed either bound is rejected atomically, even if a
 registered source adapter ignores its supplied limits.
 
-Every source operation automatically loads and validates its Pipeline document (with the source manifest it names) offline before any network effect. `check`, `sample` and `list streams` do not write to a destination or commit state; `run` also validates destination credentials and control state before source or publication effects. A failure stops the operation before the source is contacted. `show source` reads only the manifest. This preflight is an internal gate, not an operation of its own. `clyote validate` runs the same gate as an optional standalone diagnostic command, without contacting the source or cloud. `check` is a separate network operation that exercises the manifest's configured check stream. It does not run implicitly before other operations. Each operation passes offline preflight first, then makes only the network requests its own behavior requires, and stops on its own errors. `clyote sample pipeline` performs a bounded sample extraction and discards records; `clyote check pipeline` checks the first response of each configured check stream and discards records; both take the pipeline, as in `clyote sample pipeline pipeline.yaml`. `clyote run pipeline pipeline.yaml` extracts and publishes through the selected destination adapter. `serve` exposes the configured execution service. See the [README](../README.md) for the document format and [operations guides](operations) for deployment and run controls.
+Every source operation automatically loads and validates its Pipeline document (with the source manifest it names) offline before any network effect. `check`, `run --sample` and `list streams` do not write to a destination or commit state; `run` also validates destination credentials and control state before source or publication effects. A failure stops the operation before the source is contacted. `show source` reads only the manifest. This preflight is an internal gate, not an operation of its own. `clyote validate` runs the same gate as an optional standalone diagnostic command, without contacting the source or cloud. `check` is a separate network operation that exercises the manifest's configured check stream. It does not run implicitly before other operations. Each operation passes offline preflight first, then makes only the network requests its own behavior requires, and stops on its own errors. `clyote run pipeline --sample` performs a bounded sample extraction and discards records; `clyote check pipeline` checks the first response of each configured check stream and discards records; both take the pipeline, as in `clyote run pipeline pipeline.yaml --sample`. `clyote run pipeline pipeline.yaml` extracts and publishes through the selected destination adapter. `serve` exposes the configured execution service. See the [README](../README.md) for the document format and [operations guides](operations) for deployment and run controls.
 
-Validation is offline. `sample`, `check` and `run` can call the configured source
-and access referenced secrets. `check` also reaches the destination, `sample` does not, and
+Validation is offline. `run --sample`, `check` and `run` can call the configured source
+and access referenced secrets. `check` also reaches the destination, `run --sample` does not, and
 neither persists output. A successful validation does not prove
 that an API is reachable; `check` exercises the configured check stream
-over the network. `sample` and `run` discover reachability while executing
+over the network. `run --sample` and `run` discover reachability while executing
 their own bounded extraction. Only `run` publishes destination output
 and advances committed state. Source manifests are never rewritten. Secret
 values are resolved through the secret adapter and are not included in reports

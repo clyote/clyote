@@ -7,7 +7,7 @@ description: Load data from an HTTP API or a database into local files, object s
 
 Clyote reads an HTTP API described in YAML, or the tables of a database, and commits the records to a destination. Use it instead of writing extraction code.
 
-Use the tools of the `clyote` MCP server when they are listed, otherwise the `clyote` command. A tool carries the words of its command: `create_source` is `clyote create source`. `clyote help` lists the commands. They read `clyote <verb> <kind> <name>`: a name always has its kind in front of it, as in `clyote run pipeline orders` or `clyote sample source pokeapi`.
+Use the tools of the `clyote` MCP server when they are listed, otherwise the `clyote` command. A tool carries the words of its command: `create_source` is `clyote create source`. `clyote help` lists the commands. They read `clyote <verb> <kind> <name>`: a name always has its kind in front of it, as in `clyote run pipeline orders` or `clyote run source pokeapi --sample`.
 
 ## The model
 
@@ -17,13 +17,13 @@ Use the tools of the `clyote` MCP server when they are listed, otherwise the `cl
 
 ## From API documentation to data
 
-First look for a published source: `clyote list sources` (`list_sources`) lists them. `clyote sample source <id>` shows its rows with no pipeline, and `clyote run source <id>` loads it into this machine. If the API has one, `clyote create pipeline NAME --source <id>` downloads and uses it, and you write no manifest: skip to step 5. Otherwise:
+First look for a published source: `clyote list sources` (`list_sources`) lists them. `clyote run source <id> --sample` shows its rows with no pipeline, and `clyote run source <id>` loads it into this machine. If the API has one, `clyote create pipeline NAME --source <id>` downloads and uses it, and you write no manifest: skip to step 5. Otherwise:
 
 1. Read the documentation yourself. Find the base URL, the authentication, the list endpoints, where the records are in a response, and the pagination.
-2. Write the manifest: `clyote create source NAME --from-openapi <file or URL>` when there is an OpenAPI 3 document, else `clyote create source NAME --url <base URL> --stream orders=orders`. Pass `--offline`: without it the command reads the API at once, and the person has not yet seen the hosts. It never replaces an existing manifest without `--force`. The `create_source` tool writes that file with `write: true`, on a server that allows effects. Otherwise it returns the YAML: save it at the path above. Ask before you replace a manifest that exists.
+2. Write the manifest: `clyote create source NAME --from <file or URL>` when there is an OpenAPI 3 document, else `clyote create source NAME --url <base URL> --stream orders=orders`. Pass `--offline`: without it the command reads the API at once, and the person has not yet seen the hosts. It never replaces an existing manifest without `--force`. The `create_source` tool writes that file with `write: true`, on a server that allows effects. Otherwise it returns the YAML: save it at the path above. Ask before you replace a manifest that exists.
 3. Connect it: `clyote create pipeline NAME --source <manifest> --destination <destination>`. At a terminal it asks what is missing. A secret is a reference such as `env:API_TOKEN`, never a value.
-4. When the person has agreed to the hosts, `clyote detect pagination source <name>`, then `clyote infer schema source <name>`. Each completes the manifest: it adds what a stream lacks, keeps what one declares and keeps your comments. `--force` replaces; use it only when the person asks. The tools of these names take `pipeline`, or `manifest` with its `source_value` and `source_secret`. With `write: true` they write the file; without it they write nothing: save what they return.
-5. `clyote validate pipeline NAME`, then `clyote sample pipeline NAME`. A sample reads from the API and writes nothing to the destination; it keeps the rows it showed on this machine, for `clyote query pipeline NAME --sample`, and `--no-keep` keeps nothing. The `sample` tool keeps nothing. It reads one page by default, so its count is not the number of records the API holds; `--pages 2` shows whether a second page is read.
+4. When the person has agreed to the hosts, `clyote detect pagination source <name>`, then `clyote detect schema source <name>`. Each completes the manifest: it adds what a stream lacks, keeps what one declares and keeps your comments. `--force` replaces; use it only when the person asks. The tools of these names take `pipeline`, or `manifest` with its `source_value` and `source_secret`. With `write: true` they write the file; without it they write nothing: save what they return.
+5. `clyote validate pipeline NAME`, then `clyote run pipeline NAME --sample`. A sample reads from the API and writes nothing to the destination; it keeps the rows it showed on this machine, for `clyote query pipeline NAME --sample`, and `--no-keep` keeps nothing. The `sample` tool keeps nothing. It reads one page by default, so its count is not the number of records the API holds; `--pages 2` shows whether a second page is read.
 6. After a run, compare the record count with what the API documents. A count equal to one page usually means pagination is missing.
 7. `clyote check pipeline NAME` reaches the source and the destination. `clyote run pipeline NAME --plan` says what a run would do; `clyote run pipeline NAME` does it; `clyote status pipeline NAME` shows the result.
 
@@ -49,7 +49,7 @@ Choose with the person how each run reads:
 Use a database user that can only read, then validate. The MCP tools `sample`, `check`, `run` and `list_streams` read only an API and refuse a database (`CLY-MCP-SOURCE-TYPE-REFUSED`). With the server, you write and validate the pipeline with `create_pipeline` and `validate`, and the person runs the rest in a shell, from the project directory; give them the commands:
 
 ```sh
-clyote sample pipeline shop
+clyote run pipeline shop --sample
 clyote check pipeline shop
 clyote run pipeline shop
 ```

@@ -38,13 +38,13 @@ goes in that place; [the example's manifest](../examples/shop-transform/manifest
 # every stream, full refresh
 clyote create pipeline shop --source shop \
   --destination local --destination-value path=/var/lib/clyote/shop \
-  --destination-value format=parquet --dir ./pipelines-repo --all --yes
+  --destination-value format=parquet --dir ./pipelines-repo --yes
 
 # incremental where supported, full refresh elsewhere
 clyote create pipeline shop-incremental --source shop \
   --destination gcs --destination-value bucket=example-bucket \
   --destination-value format=parquet --dir ./pipelines-repo \
-  --all --mode incremental --yes
+  --sync-mode incremental --yes
 
 # named streams, each with its own mode
 clyote create pipeline selected --source shop \
@@ -70,6 +70,6 @@ On a terminal, `clyote create pipeline` asks for each required value no flag gav
 command; without a terminal, or with `--yes`, it never asks and names every missing value with
 its flag.
 
-`list streams` and `sample` apply the same selection checks as `validate`:
+`list streams` and `run --sample` apply the same selection checks as `validate`:
 an undeclared or duplicate stream, or an incompatible sync mode, fails with a
 `CLY-STREAM-*` or `CLY-SYNC-MODE-*` code before any request.

@@ -10,7 +10,7 @@ the extract and load code has no dependency on `clyote-transform` or DataFusion 
 child processes (see [`clyote run pipeline` runs the stages](#clyote-run-runs-the-stages)), and so does a serve
 project (see [transform stages in a serve project](#transform-stages-in-a-serve-project)).
 
-The `clyote-transform-cli` package (`cli/transform`) holds the stage: `clyote run pipeline`, `clyote validate`, `clyote sample pipeline PIPELINE.STAGE` and
+The `clyote-transform-cli` package (`cli/transform`) holds the stage: `clyote run pipeline`, `clyote validate`, `clyote run pipeline PIPELINE.STAGE --sample` and
 `clyote serve pipeline --rules` run it, each in a child process. It depends on the
 [`clyote-transform` library](../../engine/transform/README.md) (named Arrow batches and one SQL query per output table in, Arrow
 batches out; DataFusion 55.3.0 on Arrow 59.3.3), on `clyote-core`, `clyote-runtime`, `clyote-formats`, `clyote-iceberg`,
@@ -276,10 +276,10 @@ transform:
   of the destination. A stage id may not be the id of a Pipeline, of another stage or of an output of the project
   (`CLY-STAGE-ID-TAKEN`). Editing a stage does not change what identifies the extraction.
 
-`clyote run pipeline`, `clyote validate pipeline`, `clyote sample pipeline`, `clyote status pipeline`, `clyote show pipeline` and `clyote serve pipeline --rules` take one
+`clyote run pipeline`, `clyote validate pipeline`, `clyote run pipeline --sample`, `clyote status pipeline`, `clyote show pipeline` and `clyote serve pipeline --rules` take one
 stage as `PIPELINE.STAGE`, which narrows them to one stage. A name that is no stage is refused (`CLY-STAGE-NOT-FOUND`). `clyote validate`
 checks every stage, with the tool's own offline check as a child for each when the tool is installed.
-`clyote create stage -s FILE --kind transform` adds a stage to a Pipeline file that exists: it inserts the
+`clyote create stage --pipeline FILE --kind transform` adds a stage to a Pipeline file that exists: it inserts the
 stage's lines, keeps every other byte, writes one starter SQL file for each table, and writes nothing when a check
 fails. The table of a stage has the stage's name with `_` where it has `-`, and `_<stream>` after it when the stage reads several streams, unless `--transform-table` names it. A column of an output table is a boolean, an integer, a number or a string (with `date`, `time`, `date-time`
 or `decimal` formats): a stream's arrays and objects reach the SQL as JSON text. The stage is written without
@@ -774,12 +774,12 @@ output) and domain events (`events` in the stage's `output`) after each output r
 
 ## Trying a stage on a local file
 
-`clyote sample pipeline PIPELINE.STAGE` runs one stage's SQL and prints the result. Nothing is written. With `--input` it reads a local
+`clyote run pipeline PIPELINE.STAGE --sample` runs one stage's SQL and prints the result. Nothing is written. With `--input` it reads a local
 Parquet file (every common codec, brotli included) in place of the committed input, and touches no cloud storage.
 
 ```sh
-clyote sample pipeline pipelines/orders-derived/pipeline.yaml.orders-derived
-clyote sample pipeline pipelines/orders-derived/pipeline.yaml.orders-derived --input raw.parquet
+clyote run pipeline pipelines/orders-derived/pipeline.yaml.orders-derived --sample
+clyote run pipeline pipelines/orders-derived/pipeline.yaml.orders-derived --sample --input raw.parquet
 ```
 
 To try the stages before anything is committed, take a [sample](../reference/cli.md#samples) of the whole
@@ -791,7 +791,7 @@ clyote query pipeline orders --sample "SELECT * FROM raw.orders LIMIT 10"
 ```
 
 A sample is not all the data, so a count or a sum of a stage over it is of the sample only. A Pipeline over a
-`view` or `files` source cannot be sampled: use `clyote sample pipeline PIPELINE.STAGE`.
+`view` or `files` source cannot be sampled: use `clyote run pipeline PIPELINE.STAGE --sample`.
 
 ## A transform stage
 
@@ -987,7 +987,7 @@ nanoseconds without a zone, so write `arrow_cast(x, 'Timestamp(Microsecond, Some
   `CLYOTE_DEDUP_SPILL_MAX_BYTES=4294967296`, at 128 MiB. The new rows of one output in one run are still at most
   1,000,000, the most `limits.max_records` accepts.
 - A `.sql` file is read from inside the pipeline directory: a link whose real path leaves it is refused with
-  `CLY-TRANSFORM-SQL-UNREADABLE`. `clyote run pipeline`, `clyote validate` and `clyote sample pipeline` read the SQL files.
+  `CLY-TRANSFORM-SQL-UNREADABLE`. `clyote run pipeline`, `clyote validate` and `clyote run pipeline --sample` read the SQL files.
 - After each output commits, `clyote run pipeline` publishes any declared Iceberg snapshot (`iceberg` feature) first and then
   any new-key domain events (`events` feature), while the input run commits only the source cursor (or releases idle
   when no new rows arrived, retrying any pending output snapshot or events).

@@ -1473,7 +1473,7 @@ pagination:
   two values; `Link` is parsed as a list and keeps each `rel`.
 - `clyote detect pagination source` suggests a pagination from a sample of the API's responses, and
   `clyote create source` does the same when it reads the API.
-  It is a heuristic: read what it proposes and run a `sample` before relying on it.
+  It is a heuristic: read what it proposes and take a sample with `run --sample` before relying on it.
 
 ### Rotating refresh tokens
 

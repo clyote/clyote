@@ -6,8 +6,8 @@ them; with the `maintenance` block they run inside the service, on a tick.
 | Collector | Removes | By hand |
 | --- | --- | --- |
 | Staging | Staged objects under `[<prefix>/]_clyote/staging/<pipeline>/` that no committed view or history references, older than `min_age_seconds` | `clyote ops clean pipeline` |
-| Run index | Run index objects no commit pointer reaches, older than `min_age_seconds` | `clyote ops history index pipeline --collect` |
-| Flat parts | Published names under `[<prefix>/]data/<folder>/<table>/` outside each stream's current list, after finishing any publication a crashed run left pending | `clyote ops flat-parts pipeline --prune` |
+| Run index | Run index objects no commit pointer reaches, older than `min_age_seconds` | `clyote ops index history pipeline --collect` |
+| Flat parts | Published names under `[<prefix>/]data/<folder>/<table>/` outside each stream's current list, after finishing any publication a crashed run left pending | `clyote ops publish files pipeline --prune` |
 
 The block is off by default. Control records and staging live under `[<prefix>/]_clyote/`, extracted
 data under `[<prefix>/]data/`, landed files under `[<prefix>/]raw/` (see the [raw layout](../architecture/bigquery-readable-raw-layout-2026-11-20.md)).
@@ -106,7 +106,7 @@ jq -c 'select(.event == "clyote_maintenance_pass") | {pipeline_id, stopped_by, f
 | `gc_object_limit_exceeded` | A listing held more than 200000 objects, or the run index collector reached its cap of 10000 deletions in one pass. The first deletes nothing. | Run `clyote ops clean pipeline --max-objects` by hand with a larger limit; the second continues on the next pass. |
 | `budget_exhausted` | The pass budget ran out. A collector with this reason finished early and left the rest for the next pass; one that is `not_attempted` never started. | Raise `time_budget_seconds` if every pass ends this way; one pass is normal on a large pipeline. |
 | `cancelled` | The service was told to stop during the pass. | Nothing: the next pass after the restart continues. |
-| `other` | Any other class: control state that cannot be read, a flat parts publication still pending, a deletion that failed for a reason the store did not name. | Run `clyote ops clean pipeline` and `clyote ops flat-parts pipeline --prune` by hand to read the full diagnostic. |
+| `other` | Any other class: control state that cannot be read, a flat parts publication still pending, a deletion that failed for a reason the store did not name. | Run `clyote ops clean pipeline` and `clyote ops publish files pipeline --prune` by hand to read the full diagnostic. |
 
 `listed` of a collector that failed as a whole is the number of objects its listing held before the failure,
 for every collector: a listing that ran out its time or failed part way reports what it had listed, and a
@@ -137,9 +137,9 @@ nothing.
 
 The tick lists at most 200000 objects per collector; a pipeline with more fails that collector before
 any deletion, reported in `errors`. Run `clyote ops clean pipeline --max-objects` for a larger one. Compaction
-(`clyote ops flat-parts pipeline --compact`) is not part of the tick.
+(`clyote ops publish files pipeline --compact`) is not part of the tick.
 
-By hand, `clyote ops flat-parts pipeline --prune` and `--compact` ask before they delete. A scheduler has no terminal to
+By hand, `clyote ops publish files pipeline --prune` and `--compact` ask before they delete. A scheduler has no terminal to
 ask at, so it passes `--yes`.
 
 ## Empty views (`empty_part: true`)
@@ -148,9 +148,9 @@ When a stream legitimately returns zero rows (such as reference lists empty in a
 a publication normally writes no object under `data/<folder>/<table>/`, causing
 BigQuery external table queries over that folder to fail with `matched no files`. Setting
 `empty_part: true` on a GCS destination with `format: parquet` makes `clyote run pipeline`, `clyote serve pipeline` maintenance, and
-`clyote ops flat-parts pipeline` publish one schema-only zero-row Parquet file when a stream's committed
+`clyote ops publish files pipeline` publish one schema-only zero-row Parquet file when a stream's committed
 view is empty (`<start>-<run>-<number>.parquet`, or the same under `dt=1970-01-01/` for
 date-partitioned streams). `reject_empty_overwrite: true` still refuses an empty overwrite of a view with rows before
 commit; when rows arrive on a later `overwrite` or `append` run, the zero-row part is replaced or
-retired after the new objects land, and `clyote ops flat-parts pipeline --prune` / `--compact` preserve the
+retired after the new objects land, and `clyote ops publish files pipeline --prune` / `--compact` preserve the
 active zero-row part.

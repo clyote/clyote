@@ -101,7 +101,7 @@ The files under `data/` are the committed rows: read them with any tool. `clyote
 
 ```sh
 # Decode and print up to 5 committed rows as JSON Lines (default limit: 100)
-clyote export pipeline github-issues --jsonl --max-records 5
+clyote export pipeline github-issues --jsonl --limit 5
 
 # Copy each committed part as a plain Parquet, Avro, CSV, ORC or JSON Lines file, one folder per stream
 clyote export pipeline github-issues --out ./exported
@@ -115,7 +115,7 @@ A `transform` stage is held by the same Pipeline, under its `transform` key. `cl
 
 ```sh
 # 4. Add a transform stage to the Pipeline. The default is one output table for the one selected stream.
-clyote create stage -s github-issues --kind transform
+clyote create stage --pipeline github-issues --kind transform
 ```
 
 These are the first lines it adds to `pipeline.yaml`. The table has the name of the stage, with `_` for `-`, and the columns the SQL gives, so editing the query is enough:
@@ -162,7 +162,7 @@ SELECT
   "title",
   "updated_at",
   "user"
-FROM raw.issues
+FROM issues
 ```
 
 ```sh
@@ -194,7 +194,7 @@ cargo build --release --locked -p clyote --no-default-features --features local
 ./target/release/clyote validate pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml
 
 # 4. Read a few sample pages and check them against the schema. The destination is not written to.
-./target/release/clyote sample pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml
+./target/release/clyote run pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml --sample
 
 # 5. Load the issues of rust-lang/log into github-issues-duckdb.duckdb, beside the Pipeline.
 ./target/release/clyote run pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml

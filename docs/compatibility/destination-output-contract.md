@@ -200,7 +200,7 @@ command before it touches storage, and it carries the diagnostic code named in t
 | Write, append and overwrite | yes | yes | yes | yes | yes |
 | Deduplicating write modes | yes | yes | yes | yes | yes |
 | `empty_part` with `layout: flat_parts` | refused, `CLY-DESTINATION-EMPTY-PART-INVALID` | yes | refused, `CLY-DESTINATION-EMPTY-PART-INVALID` | refused, `CLY-DESTINATION-EMPTY-PART-INVALID` | refused, `CLY-DESTINATION-EMPTY-PART-INVALID` |
-| `clyote ops flat-parts pipeline --compact` | not refused by the format check; the merge reads Parquet only, and Avro was not verified | yes | refused, `CLY-DESTINATION-FORMAT-FEATURE-UNSUPPORTED` | refused, `CLY-DESTINATION-FORMAT-FEATURE-UNSUPPORTED` | refused, `CLY-DESTINATION-FORMAT-FEATURE-UNSUPPORTED` |
+| `clyote ops publish files pipeline --compact` | not refused by the format check; the merge reads Parquet only, and Avro was not verified | yes | refused, `CLY-DESTINATION-FORMAT-FEATURE-UNSUPPORTED` | refused, `CLY-DESTINATION-FORMAT-FEATURE-UNSUPPORTED` | refused, `CLY-DESTINATION-FORMAT-FEATURE-UNSUPPORTED` |
 | Repartition | yes | yes | refused, `repartition_target_unsupported` | refused, `repartition_target_unsupported` | refused, `repartition_target_unsupported` |
 | Iceberg tables | refused, `CLY-DESTINATION-ICEBERG-FORMAT-INVALID` | yes | refused, `CLY-DESTINATION-ICEBERG-FORMAT-INVALID` | refused, `CLY-DESTINATION-ICEBERG-FORMAT-INVALID` | refused, `CLY-DESTINATION-ICEBERG-FORMAT-INVALID` |
 | File landing reference reader | yes | yes | yes | yes | yes |
@@ -209,7 +209,7 @@ command before it touches storage, and it carries the diagnostic code named in t
 | Readers through `clyote-view` (the origins of Clyote, transform and enrich stages) | yes | yes | yes | yes | yes |
 | Events | yes | yes | yes | yes | yes |
 
-`clyote sample pipeline --all-records` reads a source, not a destination, so no format applies to it. The refusal tests are in
+`clyote run pipeline --sample --all-records` reads a source, not a destination, so no format applies to it. The refusal tests are in
 `adapters/iceberg/tests/unit/contract/iceberg_validation_tests.rs`, `providers/gcp/gcs/tests/unit/flat_parts/tests.rs`,
 `cli/ops/tests/flat_parts_inputs.rs`, `core/formats/tests/unit/repartition_tests.rs` and
 `core/core/tests/unit/destinations/objects/compression_tests.rs`.

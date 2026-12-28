@@ -56,7 +56,7 @@ The columns come from the schema of the stream, not from the records.
 - **An inner field the schema does not declare** is in `_clyote_record_json` only, as for a top-level field.
 - **An object that is `null`, missing or a text in one record** gives `null` in its columns of that row. The value is in `_clyote_record_json`.
 - **An opened column is never required**, whatever the object says.
-- **Types.** A column has the type its schema gives the field. A date inside an object is text unless its schema says `format: date-time` or `format: date`: `clyote infer schema source` writes no date format inside an object.
+- **Types.** A column has the type its schema gives the field. A date inside an object is text unless its schema says `format: date-time` or `format: date`: `clyote detect schema source` writes no date format inside an object.
 - **Nothing to open.** With no declared object, `flat` gives the table of `fields`, and `clyote validate` says so.
 
 [`protect`](../operations/personal-data.md#protect-a-field-before-it-is-written) applies before the columns are chosen: `customer.email: hash` gives `customer_email` with the hash, and `drop` gives no column. [Data-quality checks](quality-checks.md) read a field by its path in the record or by its column name. For [`schema_drift.undeclared`](schema-drift.md#undeclared-fields), an opened object counts as declared.

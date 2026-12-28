@@ -29,7 +29,7 @@ and, by default, every other command surface, each behind a feature:
 | `ops` | `clyote ops` | The operator commands |
 | `mcp` | `clyote mcp` | The MCP server |
 | `full` (default) | All four | |
-| `ops-http` | `ops`, with the HTTPS fetch of `clyote ops attachments sync pipeline` | That fetch: `ops` and `full` alone leave it out |
+| `ops-http` | `ops`, with the HTTPS fetch of `clyote ops copy attachments pipeline` | That fetch: `ops` and `full` alone leave it out |
 
 A slim build leaves `full` out
 (`--no-default-features --features http,gcs,localfs,secrets,otel-otlp`). A word whose surface is left
@@ -225,7 +225,7 @@ Cargo feature: enabling it together with default features still includes cloud
 adapters. Add `postgres` explicitly for the native source family. DuckDB stores
 data, cursor state, run receipts and history in its database transaction;
 there is no generic filesystem replacement for cloud transactions. `status`,
-`reset state`, `serve` and `clyote ops history` open the commit
+`reset state`, `serve`, `clyote ops audit history` and `ops index history` open the commit
 control store through the destination contract for every adapter compiled into
 the binary (so a cloud-free `--features local` build runs them against `local`
 and `duckdb` pipelines without `cloud-control` or `gcs`).
@@ -341,7 +341,7 @@ feature. It is never a panic and never a silent skip.
   id the catalog does not hold is refused with `CLY-MANIFEST-NOT-FOUND`.
 
 - Without `http`, every declarative source fails validation the same way, in
-  `validate`, `sample`, `check`, `run`, and `serve`, before any request,
+  `validate`, `run --sample`, `check`, `run`, and `serve`, before any request,
   secret access, or control-store write:
 
   ```text
@@ -372,14 +372,14 @@ that was declared not compiled is rejected. The code and message are built in
 
 ## clyote ops features
 
-`clyote ops` holds the operator commands `attachments`, `clean`, `export`, `flat-parts`, `history`, `iceberg` and `repartition`. They are a package of their own, so a `clyote` without `ops` compiles none of them. Its features select the pieces it needs, and the `clyote` package gives it those of its own list:
+`clyote ops` holds the operator commands `list attachments`, `copy attachments`, `clean`, `export`, `publish files`, `audit history`, `index history`, `expire snapshots` and `repartition`. They are a package of their own, so a `clyote` without `ops` compiles none of them. Its features select the pieces it needs, and the `clyote` package gives it those of its own list:
 
 - `gcs` (default): the GCS staging collector, the GCS control store, the attachment inventory and the repartition writers. Commands that require this feature report `CLY-COMMAND-NOT-COMPILED` when it is unavailable.
 - `local` (default): local directory cleanup through `ops clean pipeline --files`.
-- `http` (with `gcs`, on Unix): the HTTPS source fetch that `attachments sync` needs.
-- `duckdb`: the local DuckDB control store that `ops history audit` reads and `ops history index` writes for DuckDB Pipelines. A build without this feature refuses a DuckDB Pipeline with `CLY-TYPE-NOT-COMPILED`.
+- `http` (with `gcs`, on Unix): the HTTPS source fetch that `copy attachments` needs.
+- `duckdb`: the local DuckDB control store that `ops audit history` reads and `ops index history` writes for DuckDB Pipelines. A build without this feature refuses a DuckDB Pipeline with `CLY-TYPE-NOT-COMPILED`.
 - `postgres`: the PostgreSQL source, so a Pipeline that reads one loads. `clyote-transform` and `clyote enrich` take the same feature, for their stages and `query`.
-- `s3`, `azure`, `bigquery`, `databricks`, `postgres-destination`, `mysql`, `mssql`, `clickhouse`, `snowflake`, `redshift`, `sheets`, `pubsub` and `kafka`: the destination of that type, so `history` reads its control store. `clyote ops` loads the Pipeline through the same registry as `clyote`, so a destination type whose feature is left out is refused with `CLY-TYPE-NOT-COMPILED`. The release has all of them. A list of your own names the types you run, for example `CLYOTE_FEATURES=full,http,gcs,localfs,secrets,otel-otlp,bigquery,snowflake`.
+- `s3`, `azure`, `bigquery`, `databricks`, `postgres-destination`, `mysql`, `mssql`, `clickhouse`, `snowflake`, `redshift`, `sheets`, `pubsub` and `kafka`: the destination of that type, so `audit history` reads its control store. `clyote ops` loads the Pipeline through the same registry as `clyote`, so a destination type whose feature is left out is refused with `CLY-TYPE-NOT-COMPILED`. The release has all of them. A list of your own names the types you run, for example `CLYOTE_FEATURES=full,http,gcs,localfs,secrets,otel-otlp,bigquery,snowflake`.
 
 ```sh
 cargo build --locked --release -p clyote

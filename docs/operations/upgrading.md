@@ -5,19 +5,22 @@ How to move a deployment to a newer Clyote and how to go back.
 ## From 0.1.4 to 0.1.5
 
 Your Pipelines, documents, stored state and tables keep working, and no Pipeline starts over. What changes is how a
-command is written: verb, kind, name. The kind is `pipeline`, `source` or `project`.
+command is written: verb, kind, name, with one word for each action and one option for each meaning. The kind is
+`pipeline`, `source` or `project`.
 
 **A scheduled job needs no change to move to 0.1.5.** The former forms still work until 1.0, on the pipeline, with the
-same output and exit codes. At a terminal one dim line after the result gives the full form; a job does not get it.
+same output and exit codes. At a terminal one dim line after the result gives the standard form; a job does not get it.
 Write the new form in each job before you move to 1.0.
+
+<!-- command-check: off -->
 
 | 0.1.4 | 0.1.5 |
 |---|---|
 | `clyote run NAME` | `clyote run pipeline NAME` |
-| `clyote run --all`, `clyote run -s A B` | `clyote run pipeline --all`, `clyote run pipeline -s A B` |
+| `clyote run --all`, `clyote run -s A B` | `clyote run pipeline --all`, `clyote run pipeline A B` |
 | `clyote run --source ID --sample` | `clyote run source ID --sample` |
-| `clyote sample NAME` | `clyote sample pipeline NAME --no-keep` |
-| `clyote sample --source ID` | `clyote sample source ID --no-keep` |
+| `clyote sample NAME` | `clyote run pipeline NAME --sample --no-keep` |
+| `clyote sample --source ID` | `clyote run source ID --sample --no-keep` |
 | `clyote check NAME` | `clyote check pipeline NAME` |
 | `clyote validate NAME` | `clyote validate pipeline NAME` (`clyote validate` alone still checks the project) |
 | `clyote status NAME` | `clyote status pipeline NAME` |
@@ -31,16 +34,39 @@ Write the new form in each job before you move to 1.0.
 | `clyote reset state NAME` | `clyote reset state pipeline NAME` |
 | `clyote list streams NAME` (also `list runs`, `list repairs`, `show state`) | `clyote list streams pipeline NAME` (the same for the others) |
 | `clyote remove sample NAME`, `clyote remove sample --source ID` | `clyote remove sample pipeline NAME`, `clyote remove sample source ID` |
-| `clyote detect pagination ID`, `clyote infer schema ID` | `clyote detect pagination source ID`, `clyote infer schema source ID` |
-| `clyote create manifest`, `list manifests`, `show manifest ID` | `clyote create source`, `list sources`, `show source ID` |
-| `--select NAME` of `create stage` and `remove stage` | `--pipeline NAME` |
-| `clyote ops <command> NAME` | `clyote ops <command> pipeline NAME` |
-| `clyote enrich <command> NAME` | `clyote enrich <command> pipeline NAME` |
+| `clyote detect pagination ID` | `clyote detect pagination source ID` |
+| `clyote infer schema ID` | `clyote detect schema source ID` |
+| `clyote update` | `clyote list updates` |
+| `clyote create manifest`, `list manifests`, `show manifest ID`, `remove manifest ID` | `clyote create source`, `list sources`, `show source ID`, `remove source ID` |
+| `clyote ops history audit NAME` | `clyote ops audit history pipeline NAME` |
+| `clyote ops history index NAME` | `clyote ops index history pipeline NAME` |
+| `clyote ops attachments inventory NAME` | `clyote ops list attachments pipeline NAME` |
+| `clyote ops attachments sync NAME` | `clyote ops copy attachments pipeline NAME` |
+| `clyote ops iceberg NAME` | `clyote ops expire snapshots pipeline NAME` |
+| `clyote ops flat-parts NAME` | `clyote ops publish files pipeline NAME` |
+| `clyote ops clean NAME`, `clyote ops repartition NAME` | `clyote ops clean pipeline NAME`, `clyote ops repartition pipeline NAME` |
+| `clyote enrich eval NAME` | `clyote enrich evaluate pipeline NAME` |
+| `clyote enrich ledger release` | `clyote enrich release budget` |
+| `clyote enrich taxonomy propose NAME` | `clyote enrich propose taxonomy pipeline NAME` |
+| `clyote enrich taxonomy approve NAME` | `clyote enrich approve taxonomy pipeline NAME` |
+| `clyote enrich taxonomy drift NAME` | `clyote enrich detect drift pipeline NAME` |
+| `--select NAME`, `-s NAME` | the name after the kind; `--pipeline NAME` on `create stage`, `remove stage`, `show run`, `detect pagination` and `detect schema` |
+| `--show N` of `sample` and `query`, `--max-records N` of `export` | `--limit N` |
+| `--all` of `sample` | `--all-records` |
+| `--stream STREAM` beside the name of a pipeline, on `export` and `sample` | `NAME.STREAM` |
+| `--max-pages N` of `infer schema` | `--pages N` |
+| `--max-rows N` of `ops attachments` | `--max-records N` |
+| `--mode` of `create pipeline` | `--sync-mode` |
+| `--from-openapi DOCUMENT` of `create pipeline` | `--source DOCUMENT` |
+| `--url URL` of `create pipeline`, for one list of an API | `--source URL`. `--url` stays for the base URL of an OpenAPI document |
+| `--from-openapi DOCUMENT` of `create source` | `--from DOCUMENT` |
+| `--all` of `create pipeline`, `--dotenv` | leave it out: it changes nothing |
 
 What to look at before you move:
 
-- **`sample` in its new form keeps the rows** on the machine, for 7 days ([samples](../reference/cli.md#samples)). A job
-  that uses it to check a source adds `--no-keep`. The former form keeps nothing, as before.
+- **A sample is `run ... --sample`.** It keeps the rows on the machine, for 7 days
+  ([samples](../reference/cli.md#samples)); a job that only checks a source adds `--no-keep`. It sends no telemetry,
+  so an alert on the `clyote.sample` span of a job hears nothing from it; the former `clyote sample` still sends it.
 - **A script that reads the lines a person reads** may find other text: the home folder is written as `~`, and a stage
   says which folder it wrote. Read `--json`, whose paths are whole.
 - **Two stages of one kind that write one table are refused** (`CLY-STAGE-TABLE-TAKEN`). Run `clyote validate` with the
@@ -50,11 +76,16 @@ What to look at before you move:
 - **A new Pipeline or source cannot be named** `source`, `pipeline`, `stage`, `project`, `destination` or `manifest`.
   One you have keeps working.
 - **MCP tool names changed**: `list_manifests`, `show_manifest` and `create_manifest` are `list_sources`, `show_source`
-  and `create_source`. The server still answers the former names and no longer lists them, so a client that allows tools
-  by name asks again. In a project, `clyote mcp install <client> --project --force` replaces the skill file that teaches
-  the commands; give it the options you gave before.
+  and `create_source`; `infer_schema` is `detect_schema`; `update` is `list_updates`; and the `ops_*` and `enrich_*`
+  tools follow the words of their commands, as `ops_expire_snapshots` and `enrich_propose_taxonomy`. So do the
+  arguments `from` (was `from_openapi`), `sync_mode` (was `mode`), `limit` (was `max_records` of `query` and `export`)
+  and `pages` (was `max_pages`). The server still answers the former names and no longer lists them, so a client that
+  allows tools by name asks again. In a project, `clyote mcp install <client> --project --force` replaces the skill
+  file that teaches the commands; give it the options you gave before.
 - **A landed file of a `local` destination** that an earlier release wrote is downloaded once more, for its content type.
 - **Going back to 0.1.4**: write the commands of the jobs the former way first. 0.1.4 does not know the new ones.
+
+<!-- command-check: on -->
 
 ## From 0.1.3 to 0.1.4
 
@@ -204,21 +235,21 @@ Your Pipelines, your own manifests, the stored state and the tables keep working
 
 ## See what is newer
 
-[`clyote update`](../reference/cli.md#clyote-update) says the newest release, the command that takes it the way you installed Clyote, and the newer versions of the published sources your Pipelines name. It only looks: you decide what to change.
+[`clyote list updates`](../reference/cli.md#clyote-list-updates) says the newest release, the command that takes it the way you installed Clyote, and the newer versions of the published sources your Pipelines name. It only looks: you decide what to change.
 
 ### The daily line
 
 At a terminal, a command may end with one line on standard error, at most once a day:
 
 ```text
-Clyote 0.1.4 is out (this is 0.1.3): clyote update
+Clyote 0.1.4 is out (this is 0.1.3): clyote list updates
 ```
 
-or `2 sources of this project have a newer version: clyote update`.
+or `2 sources of this project have a newer version: clyote list updates`.
 
 It is for a person only. It never appears when standard error is not a terminal (a scheduled run, a pipe, a container without one), with `--json`, `--quiet` or `--log-format json`, with `CI` set, after `serve`, `mcp`, `update` or `completions`, or in the published container image. It never changes standard output, an exit code or what a command does.
 
-What it costs and sends: after at most 24 hours a command looks again, with the two `GET` requests of public files that [`clyote update`](../reference/cli.md#clyote-update) sends, with no identifier and no name of anything in your project. The answer is kept in your cache folder (`$XDG_CACHE_HOME/clyote/update.json`, else `~/.cache/clyote/`, or `~/Library/Caches/clyote/` on macOS). A command waits for the answer one second at most, counted from its start; a failure says nothing.
+What it costs and sends: after at most 24 hours a command looks again, with the two `GET` requests of public files that [`clyote list updates`](../reference/cli.md#clyote-list-updates) sends, with no identifier and no name of anything in your project. The answer is kept in your cache folder (`$XDG_CACHE_HOME/clyote/update.json`, else `~/.cache/clyote/`, or `~/Library/Caches/clyote/` on macOS). A command waits for the answer one second at most, counted from its start; a failure says nothing.
 
 To turn it off, for yourself or for a project:
 
@@ -234,7 +265,7 @@ kind: settings
 update_check: false
 ```
 
-Both stop the looking and the line. `clyote update` still works when you run it.
+Both stop the looking and the line. `clyote list updates` still works when you run it.
 
 ## Upgrade
 

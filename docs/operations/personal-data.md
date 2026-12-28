@@ -76,7 +76,7 @@ extract:
 - `drop` removes the field. A field of the primary key cannot be dropped.
 - `hash` writes HMAC-SHA-256 of the value as 64 hexadecimal digits. `output.protect_key` is a secret reference, never the key itself. The key holds at least 32 bytes: `openssl rand -base64 32` makes one.
 
-`clyote validate`, `clyote run pipeline --plan`, `clyote show pipeline` and `clyote sample pipeline` print a `Protected:` line for each stream. Before the first run, check it and read a sample: `clyote sample pipeline` shows rows as a run writes them, and needs the key.
+`clyote validate`, `clyote run pipeline --plan`, `clyote show pipeline` and `clyote run pipeline --sample` print a `Protected:` line for each stream. Before the first run, check it and read a sample: `clyote run pipeline --sample` shows rows as a run writes them, and needs the key.
 
 ### What a hash does not hide
 
@@ -104,7 +104,7 @@ Know these before you rely on the refusal:
 
 ### What `protect` refuses and does not cover
 
-`clyote validate` refuses a protected field that something else reads or keeps, such as a cursor, date partitioning, a filter, an added field, the paginator or a quality check, and names that use. A view and a `transform` or `enrich` stage cannot protect: add `protect` to the Pipeline that writes the rows. Streams that share one `output.schema` must not lose or retype a column another one keeps. `clyote sample pipeline --record` and `clyote check pipeline --record` refuse a Pipeline with `protect`, because a recording keeps what the source sent.
+`clyote validate` refuses a protected field that something else reads or keeps, such as a cursor, date partitioning, a filter, an added field, the paginator or a quality check, and names that use. A view and a `transform` or `enrich` stage cannot protect: add `protect` to the Pipeline that writes the rows. Streams that share one `output.schema` must not lose or retype a column another one keeps. `clyote run pipeline --sample --record` and `clyote check pipeline --record` refuse a Pipeline with `protect`, because a recording keeps what the source sent.
 
 A child stream keeps a digest of each partition value in its state, and `partition_retry` keeps the value itself. `clyote validate` refuses a protected field with the name of the partition field or of the parent key. It cannot tell when a record holds the same value under another name, so do not protect a field that partitions its stream.
 
@@ -118,7 +118,7 @@ A protected field that is not there does not always stop a run:
 Not covered:
 
 - What is inside a file that a run lands as it is.
-- `clyote create source`, `clyote detect pagination source` and `clyote infer schema source`, which read an API with no Pipeline. What they write keeps field names and types, not values.
+- `clyote create source`, `clyote detect pagination source` and `clyote detect schema source`, which read an API with no Pipeline. What they write keeps field names and types, not values.
 
 ## Erase it
 
@@ -131,7 +131,7 @@ Also look at:
 | Where | What it holds | How it goes |
 |---|---|---|
 | Files of `clyote export pipeline --out` | Rows | Delete the files |
-| The folder of `sample pipeline --record` or `check pipeline --record` | The records the source returned | Delete the folder, and its copies in git |
+| The folder of `run pipeline --sample --record` or `check pipeline --record` | The records the source returned | Delete the folder, and its copies in git |
 | The sample folders of `run pipeline --sample` | Rows | `clyote remove sample pipeline NAME`, `source ID` or `--all`, on each machine that took one |
 | Raw files a `files` stream landed | The files | `clyote ops clean pipeline --files`, once no committed row names them |
 | Cached model answers | What the model wrote about a row, such as a summary | Delete `_clyote/control/enrich/shared/cache/` in the destination, or the `.enrich-paid-*` folder beside a local one. With a `control` block, delete it in the place the block names (in PostgreSQL, the rows of `clyote_control_objects` whose `path` holds `enrich/shared/cache/`), and in the destination too, for the answers stored there before the Pipeline took the block. The next run pays for those answers again. `clyote ops clean pipeline --cache` is not enough: it removes only the answers of `analysis` fields that no Pipeline you name uses, stored more than 30 days ago (`--retention-days`). Transcripts, summaries, sentiment, labels, structured answers and the fields in use stay |
@@ -140,7 +140,7 @@ Also look at:
 | Objects of a BigQuery load with `staging_method: load_job` | Rows | A lifecycle rule on the bucket: see [the BigQuery setup page](bigquery-setup.md) |
 | Staging tables that a crash left in a database | Rows | Drop them: each destination page names its own |
 | The audit log of `clyote mcp` | No rows, but the text of each `query`, with the values typed in it | Delete the file |
-| Row events, Iceberg snapshots, the tables under `data/` | Keys or rows | By the rules of the topic, `clyote ops iceberg pipeline`, and, on `gcs` only, `clyote ops flat-parts pipeline --prune` |
+| Row events, Iceberg snapshots, the tables under `data/` | Keys or rows | By the rules of the topic, `clyote ops expire snapshots pipeline`, and, on `gcs` only, `clyote ops publish files pipeline --prune` |
 | The temporary folder of a run that was killed | Rows, readable only by the account that ran it | Delete the `clyote-spool-*` and `clyote-dedup-*` folders in the temporary directory |
 
 Logs and backups of the systems around Clyote are yours to follow.

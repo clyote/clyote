@@ -45,7 +45,7 @@ Set `CLYOTE_CONFIG_LOCATION` once instead of writing `--config-location` on each
 - `--config-location` wins over `CLYOTE_CONFIG_LOCATION`, which wins over the project folder you are in.
 - With a location, a name is looked up there only: the folder you are in and `~/.clyote` are not read. A pipeline given as a file is still that file.
 - A command says once, on standard error, where the config came from, with the version and its digest.
-- `create`, `remove`, `detect` and `infer` write the files of a project: they refuse `--config-location` and take no notice of the variable. So do `clyote enrich taxonomy propose pipeline` and `approve`. `remove sample` writes no file of a project, so it looks a name up as `run` does.
+- `create`, `remove`, `detect` and `infer` write the files of a project: they refuse `--config-location` and take no notice of the variable. So do `clyote enrich propose taxonomy pipeline` and `approve`. `remove sample` writes no file of a project, so it looks a name up as `run` does.
 
 ### A PostgreSQL address
 
@@ -230,7 +230,7 @@ clyote run pipeline orders         # ~/.clyote/config/pipelines/orders.yaml
 
 A name is looked up in `pipelines/` of the current directory first, then in the root.
 
-- Clyote creates a folder of the root only when a run writes there. `validate`, `sample` and `--plan` create nothing.
+- Clyote creates a folder of the root only when a run writes there. `validate`, `run --sample` and `--plan` create nothing.
 - A folder it creates there is for its owner alone (mode 0700).
 - A symbolic link that takes a store out of the home folder, or out of `CLYOTE_CONFIG_DIR`, is refused.
 - For a Pipeline of `config/pipelines/` here, a `local` destination without `path` writes `_clyote/control/<pipeline id>/` (`control/<pipeline id>/` where an earlier release made it) and `data/raw/<source>/` of the root. A Pipeline in a `pipelines/` folder of a project uses the project as its root instead, unless `CLYOTE_CONFIG_DIR` is set; see [Where the files are](../reference/destinations/local.md#where-the-files-are). In a container the folders are lost when the container ends, so name a `path` on a volume, or use a bucket or a database.
