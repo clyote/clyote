@@ -400,10 +400,15 @@ fn query_words(
             "put the SQL in quotes, so that it is one word. See what there is to ask: `{listing}`."
         ));
     }
+    // A Pipeline's file may have a space in its path, and is no SQL.
     let sql_alone = names.len() == 1
-        && named
-            .as_deref()
-            .is_some_and(|name| name.trim().contains(char::is_whitespace));
+        && named.as_deref().is_some_and(|name| {
+            let name = name.trim();
+            name.contains(char::is_whitespace)
+                && ![".yaml", ".yml", ".json"]
+                    .iter()
+                    .any(|end| name.ends_with(end))
+        });
     if sql_alone && kind == Kind::Pipeline && !words.has("--source") {
         return Err(format!(
             "name the pipeline before the SQL. See the pipelines: `{cli} list pipelines`."
