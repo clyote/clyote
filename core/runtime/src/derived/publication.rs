@@ -351,17 +351,19 @@ where
     F: Fn() -> Result<O, &'static str> + 'static,
     D: PublicationDriver + 'static,
 {
-    output_runner_reporting(objects, catalogs, driver, Arc::default())
+    output_runner_reporting(objects, catalogs, driver, Arc::default(), Arc::default())
 }
 
 /// [`output_runner_shared`] that also gives `warnings` what each output's publication left pending,
 /// named by the output, so the run's result and log carry it: the publication of an output that
-/// commits in this run reports as the retry of one committed earlier does.
+/// commits in this run reports as the retry of one committed earlier does. `folders` gets where
+/// each output's publication wrote its table, so the run's result can say it.
 pub fn output_runner_reporting<C, O, F, D>(
     objects: F,
     catalogs: Arc<Mutex<Catalogs>>,
     mut driver: D,
     warnings: Arc<Mutex<Vec<String>>>,
+    folders: Arc<Mutex<BTreeMap<String, String>>>,
 ) -> OutputRunner<C>
 where
     C: CommitControlPort + 'static,
@@ -384,6 +386,9 @@ where
                     .iter()
                     .map(|warning| record_pending_warning_text(output, warning)),
             );
+        }
+        if let Ok(mut written) = folders.lock() {
+            written.extend(manifest.table_folders.clone());
         }
         Ok(manifest)
     })

@@ -985,6 +985,25 @@ fn merged_by_file(answer: &Value) -> Vec<clyote_core::dedup::ByObjectReport> {
     serde_json::from_value(answer["merged_by_file"].clone()).unwrap_or_default()
 }
 
+/// The folders that hold the folders of the tables a stage wrote, as a person reads them; `None`
+/// for a destination without data folders, and when a table is still waiting to be published.
+fn folders_written(answer: &Value) -> Option<String> {
+    if answer["publication_warnings"]
+        .as_array()
+        .is_some_and(|warnings| !warnings.is_empty())
+    {
+        return None;
+    }
+    let folders: std::collections::BTreeSet<String> = answer["table_folders"]
+        .as_object()?
+        .values()
+        .filter_map(Value::as_str)
+        .filter_map(|table| table.trim_end_matches('/').rsplit_once('/'))
+        .map(|(above, _)| format!("{}/", super::run::shown_place(above)))
+        .collect();
+    (!folders.is_empty()).then(|| Vec::from_iter(folders).join(" and "))
+}
+
 /// One line about a stage that ended with exit code 0.
 fn summary(answer: &Value) -> String {
     // A stage none of whose operations can run says `outputs_written`: it read and wrote nothing.
@@ -1017,7 +1036,10 @@ fn summary(answer: &Value) -> String {
             });
         match rows {
             // Not the number of new rows: a merge writes the earlier rows of a table again.
-            Some(rows) => format!("{status}, tables written with {rows} row(s) in all."),
+            Some(rows) => match folders_written(answer) {
+                Some(folders) => format!("{status}, {rows} row(s) written to {folders}."),
+                None => format!("{status}, tables written with {rows} row(s) in all."),
+            },
             None => format!("{status}."),
         }
     };

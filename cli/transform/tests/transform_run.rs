@@ -2086,6 +2086,7 @@ FROM pokemon"#;
                 Arc::new(Mutex::new(clyote_transform_cli::runner::Catalogs::new())),
                 driver,
                 warnings,
+                Arc::default(),
             ),
             retry_pending: None,
             now: Box::new(|| FixedTime.now()),

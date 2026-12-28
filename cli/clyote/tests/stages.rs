@@ -372,7 +372,7 @@ fn a_stage_that_replaces_its_table_drops_the_row_its_input_lost() {
     ]);
     assert_eq!(code, Some(0), "{stdout} {stderr}");
     assert!(
-        stdout.contains("succeeded, tables written with 1 row(s) in all."),
+        stdout.contains("succeeded, 1 row(s) written to ") && stdout.contains("transformed"),
         "{stdout} {stderr}"
     );
     assert!(!stdout.contains("nothing new to read"), "{stdout}");

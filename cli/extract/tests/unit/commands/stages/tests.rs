@@ -213,6 +213,18 @@ fn a_run_with_stages_ends_once_after_the_last_stage_line_with_what_comes_next() 
         "Next: clyote run orders.species",
         "{lines:?}"
     );
+
+    // A stage whose destination has data folders says once where it wrote.
+    std::fs::write(
+        &succeeds,
+        "#!/bin/sh\necho '{\"status\":\"succeeded\",\"outputs\":[{\"records\":2}],\"table_folders\":{\"species\":\"/data/transformed/shop/species\",\"kinds\":\"/data/transformed/shop/kinds\"}}'\n",
+    )
+    .unwrap();
+    let (_, lines) = ended(&succeeds, false);
+    assert_eq!(
+        lines[0],
+        "Stage species (transform): succeeded, 2 row(s) written to /data/transformed/shop/."
+    );
     std::fs::remove_file(succeeds).unwrap();
 }
 

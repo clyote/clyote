@@ -300,6 +300,7 @@ where
     let lease_policy = clyote_core::commit::object_run_lease_policy(deadline_seconds)?;
     let deadline = Duration::from_secs(deadline_seconds);
     let warnings = Arc::new(Mutex::new(Vec::<String>::new()));
+    let folders = Arc::new(Mutex::new(BTreeMap::new()));
     let mut shared_control = clyote_runtime::derived::shared::SharedControl::new(control);
     let local = outputs.iter().all(|output| {
         output.loaded.destination_type == LOCAL
@@ -318,6 +319,7 @@ where
             Arc::clone(&catalogs),
             driver.clone(),
             Arc::clone(&warnings),
+            Arc::clone(&folders),
         )
     };
     let stage = Stage {
@@ -350,6 +352,9 @@ where
     )?;
     if let Ok(mut key_done_warnings) = warnings.lock() {
         manifest.publication_warnings.append(&mut key_done_warnings);
+    }
+    if let Ok(mut written) = folders.lock() {
+        manifest.table_folders.append(&mut written);
     }
     if let Ok(mut tables) = committed.lock() {
         manifest.external_outputs.append(&mut tables);
