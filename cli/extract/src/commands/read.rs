@@ -1,4 +1,4 @@
-//! `clyote sample --all`: emit extracted records and uncommitted cursor candidates.
+//! `clyote run --sample --all-records`: emit extracted records and uncommitted cursor candidates.
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, Exit};
 use std::{collections::BTreeMap, path::PathBuf, process::ExitCode};
 

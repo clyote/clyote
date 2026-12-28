@@ -130,7 +130,7 @@ pub(crate) fn show(pipeline: &Path, stage: &str, json: bool) -> u8 {
     })
 }
 
-/// `sample --stage`: what the stage gives, over `input` or over what is committed. Nothing is
+/// The sample of a stage: what the stage gives, over `input` or over what is committed. Nothing is
 /// written.
 pub(crate) fn sample(
     pipeline: &Path,

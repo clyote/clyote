@@ -673,7 +673,7 @@ fn apply<'a>(
         // In a sample there is no stage to run alone: the sample is run again.
         let command = |plan| {
             if args.sample {
-                format!("{CLI} sample pipeline {shown}")
+                format!("{CLI} run pipeline {shown} --sample")
             } else {
                 stage_command(&shown, step, plan)
             }

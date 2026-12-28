@@ -255,7 +255,7 @@ pub(super) fn summary(done: &Done) -> String {
         set.push('\n');
     }
     let mut text = format!(
-        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\n{also}{chosen}{set}Next{place}:\n  {CLI} sample pipeline {target}\n"
+        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\n{also}{chosen}{set}Next{place}:\n  {CLI} run pipeline {target} --sample\n"
     );
     if done.destination.is_some() {
         text.push_str(&format!("  {CLI} run pipeline {target}\n"));
@@ -314,7 +314,7 @@ pub(super) fn summary_steps(done: &Done) -> String {
     let (target, why) = called(setting.as_deref(), &done.dir, name, pipeline);
     text.push_str(&to_fill_lines(done));
     text.push_str(&format!(
-        "\n  Next{place}:\n    {CLI} sample pipeline {target}\n"
+        "\n  Next{place}:\n    {CLI} run pipeline {target} --sample\n"
     ));
     if done.destination.is_some() {
         text.push_str(&format!("    {CLI} run pipeline {target}\n"));

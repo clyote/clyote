@@ -410,7 +410,7 @@ pub(super) fn every_declared_stream(manifest: &Value) -> Vec<DeclaredStream> {
         .collect()
 }
 
-/// The declared streams `target` names: `NAME`, or `NAMESPACE/NAME` as `clyote sample --all --stream`
+/// The declared streams `target` names: `NAME`, or `NAMESPACE/NAME` as `clyote run --sample --stream`
 /// writes it. Each is its namespace, its name and its position in `streams`. A name that streams
 /// of several namespaces share names all of them.
 pub(super) fn locate_streams(

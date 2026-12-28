@@ -102,8 +102,8 @@ pub(crate) struct CreateArgs {
     #[arg(long = "records-path", value_name = "FIELD[.FIELD]")]
     records_path: Option<String>,
     /// A destination id `list destinations` shows as available; `local` when none is given and
-    /// nothing is asked. `none` writes a Pipeline that only reads: `validate`, `check`, `sample`
-    /// and `list streams`.
+    /// nothing is asked. `none` writes a Pipeline that only reads: `validate`, `check`,
+    /// `run --sample` and `list streams`.
     #[arg(long)]
     destination: Option<String>,
     /// A non-secret value of the source, NAME=VALUE; NAME is dotted for a nested property. Repeatable.

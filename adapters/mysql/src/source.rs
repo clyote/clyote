@@ -1775,7 +1775,7 @@ mod tests {
         assert_eq!(sink2.0[&0][0]["id"], json!(3));
         assert_eq!(sink2.0[&0][0]["customer"], json!("Cara"));
 
-        // `sample --pages 1` of two tables of 600 rows: one page of each, and success.
+        // `run --sample --pages 1` of two tables of 600 rows: one page of each, and success.
         let admin_opts_sample: Opts = OptsBuilder::default()
             .ip_or_hostname("127.0.0.1")
             .tcp_port(port)

@@ -238,7 +238,7 @@ fn next_step(done: &Done) -> String {
         )
     } else {
         format!(
-            "Next: edit {}, then run `{cli} validate pipeline {pipeline}`. After a run, `{cli} sample pipeline {pipeline}.{stage}` shows what the stage gives.",
+            "Next: edit {}, then run `{cli} validate pipeline {pipeline}`. After a run, `{cli} run pipeline {pipeline}.{stage} --sample` shows what the stage gives.",
             sql.join(" and ")
         )
     }

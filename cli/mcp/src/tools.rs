@@ -616,7 +616,7 @@ fn sample_typed(name: &str, arguments: &Map<String, Value>) -> Option<String> {
     };
     let cli = clyote_core::product::binary::CLI;
     Some(format!(
-        " A person can also type `{cli} sample {what}`, and `query` with `sample`: true then reads it."
+        " A person can also type `{cli} run {what} --sample`, and `query` with `sample`: true then reads it."
     ))
 }
 
@@ -1625,6 +1625,10 @@ mod tests {
                 }
             }
         }
+        // `sample` is no command of its own: it is what `run` does with `--sample`.
+        assert!(seen.contains("clyote run"));
+        assert_eq!(rows.remove("clyote run --sample"), Some("`sample`"));
+        assert!(tools.insert("sample"));
         assert!(rows.is_empty(), "obsolete command rows: {rows:?}");
         let listed: std::collections::BTreeSet<String> =
             EXCLUDED.iter().map(|entry| entry.0.to_owned()).collect();

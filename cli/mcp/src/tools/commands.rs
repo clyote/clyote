@@ -160,7 +160,7 @@ pub(super) fn sample(
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
     if arguments.value("all") == Some(&Value::Bool(true)) {
-        let mut argv = words(&["sample", "pipeline", "--all-records"]);
+        let mut argv = words(&["run", "pipeline", "--sample", "--all-records"]);
         let state = admitted.path("state");
         if !state.as_os_str().is_empty() {
             argv.push(path_flag("--state", state));
@@ -193,7 +193,7 @@ pub(super) fn sample(
         "pipeline"
     };
     // The tool keeps nothing: `run` with `sample` is the one that does.
-    let mut argv = words(&["sample", kind, "--json", "--no-keep"]);
+    let mut argv = words(&["run", kind, "--sample", "--json", "--no-keep"]);
     for name in ["pages", "show", "stream"] {
         arguments.flag(name, &format!("--{name}"), &mut argv);
     }

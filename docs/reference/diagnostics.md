@@ -1156,7 +1156,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-PROTECT-FIELD-IN-TEXT` | protect names a field inside an object, and the source gives an object as text, so a run stops at the first such value. | Protect the whole column. A column whose name holds the dot is protected as written. |
 | `CLY-PROTECT-FIELD-IN-USE` | protect names a field used outside its record: by another stream, the paginator, a filter, a file, partitioning or a quality check. | Remove the field from protect, or remove the use of it that the message names. |
 | `CLY-PROTECT-FIELD-MISMATCH` | A record does not fit a protected path (another spelling or shape, a rename, or a column the table did not name), so it is not written. | Write the path in protect as the source sends it. If a column was dropped or renamed, list the stream's columns, or reset the stream. |
-| `CLY-PROTECT-FIELD-UNDECLARED` | The stream's schema declares nothing at the level of a protected field, so validate cannot check how it is spelled. | Check the spelling with clyote sample, or declare the field in the manifest. |
+| `CLY-PROTECT-FIELD-UNDECLARED` | The stream's schema declares nothing at the level of a protected field, so validate cannot check how it is spelled. | Check the spelling with clyote run pipeline NAME --sample, or declare the field in the manifest. |
 | `CLY-PROTECT-FIELD-UNKNOWN` | The stream's schema declares fields at that level and none has the name written in protect. | Correct the name, or declare the field in the manifest. |
 | `CLY-PROTECT-FIELD-UNSEEN` | No record of the run had a protected field. | Check the spelling. If the source renamed the field, its value is not protected. |
 | `CLY-PROTECT-INVALID` | A protect map is malformed, is on a stream the source does not read, or leaves a stream schema that does not compile. | Write protect as a map of field paths to hash or drop, on a stream the source lists. The message names the rule. |
@@ -1215,7 +1215,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-READ-SOURCE-IDENTITY-UNSUPPORTED` | clyote sample --all cannot bind the state it is given, or the state it prints, to source_identity. | Use clyote run pipeline for a pipeline that sets source_identity, or omit source_identity for a read. |
+| `CLY-READ-SOURCE-IDENTITY-UNSUPPORTED` | clyote run --sample --all-records cannot bind the state it is given, or the state it prints, to source_identity. | Use clyote run pipeline for a pipeline that sets source_identity, or omit source_identity for a read. |
 
 ## record
 
@@ -1371,8 +1371,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-SAMPLE-IN-PLACE` | This Pipeline cannot be sampled: the stage of a view or files source reads its whole source itself. | Run clyote sample pipeline PIPELINE.STAGE to see what the stage gives. |
-| `CLY-SAMPLE-NOT-FOUND` | There is no sample to read, or the last one is older than the days kept. | Make one with `clyote sample pipeline NAME` or `clyote sample source ID`. |
+| `CLY-SAMPLE-IN-PLACE` | This Pipeline cannot be sampled: the stage of a view or files source reads its whole source itself. | Run clyote run pipeline PIPELINE.STAGE --sample to see what the stage gives. |
+| `CLY-SAMPLE-NOT-FOUND` | There is no sample to read, or the last one is older than the days kept. | Make one with `clyote run pipeline NAME --sample` or `clyote run source ID --sample`. |
 | `CLY-SAMPLE-REPLACED` | Another sample took the place of this one while it was being read. | Run the command again. |
 | `CLY-SAMPLE-UNSAFE` | The folder of samples is open to other users or holds a link, or a sample would read or write outside itself. | Name an empty folder in `sample.path` of `settings.yaml`, or close the folder named to others (chmod 700), and sample again. |
 

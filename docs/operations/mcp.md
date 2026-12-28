@@ -138,7 +138,7 @@ The table lists the leaf commands from the published help trees: every visible l
 | `clyote validate source` | None. The `validate` tool does this with `manifest`. |
 | `clyote validate project` | None. The `validate` tool does this with `serve_project`. |
 | `clyote check` | `check` |
-| `clyote sample` | `sample` |
+| `clyote run --sample` | `sample` |
 | `clyote run` | `run` |
 | `clyote status` | `status` |
 | `clyote export` | `export` |

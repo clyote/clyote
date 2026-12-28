@@ -39,7 +39,7 @@ pub(crate) struct ExportArgs {
     /// stream (default: 10).
     #[arg(long, value_name = "N", conflicts_with = "out")]
     max_records: Option<NonZeroUsize>,
-    /// Export the rows `sample` kept, not what runs committed: all there is of a source with no
+    /// Export the rows a sample kept, not what runs committed: all there is of a source with no
     /// pipeline.
     #[arg(long)]
     pub(crate) sample: bool,

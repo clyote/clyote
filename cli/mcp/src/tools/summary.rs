@@ -245,9 +245,10 @@ fn in_tool_names(body: &mut Value) {
     let cli = clyote_core::product::binary::CLI;
     in_failure_parts(body, &|text| {
         // The words that say how to try or load a source are commands: a tool call is meant.
-        let tried = format!("Try it:\n  {cli} sample source ");
+        let tried = format!("Try it:\n  {cli} run source ");
         if let Some(at) = text.find(&tried) {
-            let name = text[at + tried.len()..].lines().next().unwrap_or_default();
+            let line = text[at + tried.len()..].lines().next().unwrap_or_default();
+            let name = line.strip_suffix(" --sample").unwrap_or(line);
             return format!(
                 "{}{}",
                 &text[..at],
@@ -471,7 +472,7 @@ fn for_the_person(file: &Path, arguments: &Map<String, Value>, reply: &mut Reply
             )
         } else {
             format!(
-                "`sample`, `check`, `run` and `list_streams` read only an `api` source, and this one is `{kind}`: give the person `{cli} sample pipeline {pipeline}`, `{cli} check pipeline {pipeline}` and `{cli} run pipeline {pipeline}`, to run in a shell from the project directory."
+                "`sample`, `check`, `run` and `list_streams` read only an `api` source, and this one is `{kind}`: give the person `{cli} run pipeline {pipeline} --sample`, `{cli} check pipeline {pipeline}` and `{cli} run pipeline {pipeline}`, to run in a shell from the project directory."
             )
         };
         next = next.replace(said, &format!("{first}{then}"));
@@ -1811,7 +1812,7 @@ mod tests {
         let created = after("shop", json!({}), VALIDATE_THEN_SAMPLE);
         assert!(created.starts_with("Call validate. "), "{created}");
         assert!(
-            created.contains("`clyote sample pipeline shop`"),
+            created.contains("`clyote run pipeline shop --sample`"),
             "{created}"
         );
         assert!(created.contains("`clyote run pipeline shop`"), "{created}");
