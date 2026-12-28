@@ -7,13 +7,22 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Added
+
+- `clyote run source NAME` loads a source into this machine: it makes the pipeline of that name when there is none, writing to `local`, and runs it.
+- `clyote sample source NAME` and `clyote sample pipeline NAME` show rows and keep them on this machine, say until when and the command that deletes them, and print the `clyote query` line. `--no-keep` keeps nothing. The MCP `sample` tool keeps nothing.
+- `clyote check source NAME` reaches a source with no pipeline, and `clyote list samples` lists the samples kept on this machine.
+
 ### Changed
 
+- Commands read verb, kind, name: a name always has its kind in front of it (`run pipeline orders`, `show source mysql`, `ops clean pipeline orders`). The former forms (`run orders`, `sample --source pokeapi`, `serve --serve-project FILE`) do what they did, on the pipeline, with the same output and exit codes; at a terminal one dim line gives the full form. They go at 1.0.
+- `source` is the word for what `manifest` was in commands: `create source`, `list sources`, `show source`, `validate source`, `remove source`. `manifest` is still taken. The MCP tools `list_manifests`, `show_manifest` and `create_manifest` are `list_sources`, `show_source` and `create_source`; the former names are answered.
+- A new pipeline or source cannot be named `source`, `pipeline`, `stage`, `project`, `destination` or `manifest`. One that is there keeps working.
 - The lines a person reads write the home folder as `~`, as `create pipeline` does. JSON, JSON logs, the commands to copy and refusals keep the whole path.
 - A run that publishes files reads each object it staged back once, before it makes it visible, and not again for the run record. A replayed run, a recovery and `status` verify as before.
 - A run that reads pages by number or offset asks for the next page before it writes the last batch of the one it has, so the two waits overlap. The rows, the requests and the saved state are the same; a run whose write fails may have sent one request whose answer it never reads. A token or next-page address the source gives is followed after the write, as before.
 - A stage says where it wrote: `Stage orders-transform (transform): succeeded, 468 row(s) written to data/transformed/shop/.` Its `run --json` result lists `table_folders`. A destination without data folders says what it said before.
-- `create manifest NAME --from` takes what `--source` takes: a manifest of the project first, then a published one (`ID`, `ID@VERSION` or `official:ID`); it asked for `official:ID`. So does `from` of MCP's `create_manifest`. A copy of a manifest of the project needs a name of its own.
+- `create source NAME --from` takes what `--source` takes: a manifest of the project first, then a published one (`ID`, `ID@VERSION` or `official:ID`); it asked for `official:ID`. So does `from` of MCP's `create_source`. A copy of a manifest of the project needs a name of its own.
 
 ### Fixed
 
