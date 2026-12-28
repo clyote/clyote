@@ -32,7 +32,7 @@ use crate::expression::{Context, Page, Template};
 use crate::file_download::{
     CODE_SINK_UNAVAILABLE, FileFetchPolicy, FileFetchTimeouts, FileOutcome, FileReason,
     FileRequest, FileSink, FileSinkError, FileSinkProvider, FileSpan, FileStreamReport,
-    OriginPolicy, StorageClass, TraceContext, fetch_file, origin_refused, sink_reason,
+    OriginPolicy, StorageClass, TraceContext, fetch_file_until, origin_refused, sink_reason,
 };
 use crate::files::{FileUploader, FilesConfig};
 use crate::mapping::file_columns::{
@@ -44,7 +44,7 @@ use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 /// The diagnostic code of a record whose list holds more files than `max_files_per_run` allows.
@@ -688,6 +688,9 @@ struct Pass<'a> {
     token: Option<&'a str>,
     /// Whether this pass is the first one, so a 401 on `token` is refreshed rather than final.
     may_refresh: bool,
+    /// Set once the heartbeat fails, by a cancellation or a lost lease: the downloads in flight
+    /// end at their next block.
+    stop: &'a AtomicBool,
 }
 
 /// A page's files between its passes. The first pass runs every job; a second runs only the jobs a
@@ -807,10 +810,12 @@ impl PageRun {
             return Ok(());
         };
         let all = (0..self.jobs.len()).collect::<Vec<_>>();
+        let stop = AtomicBool::new(false);
         let pass = Pass {
             order: only.unwrap_or(&all),
             token,
             may_refresh: only.is_none() && token.is_some(),
+            stop: &stop,
         };
         run_jobs(
             page,
@@ -943,7 +948,14 @@ fn run_job(
         _ => request,
     };
     let land = FileSpan::start("clyote.file.land");
-    let fetched = fetch_file(http, sink, &stream.policy, request, page.deadline);
+    let fetched = fetch_file_until(
+        http,
+        sink,
+        &stream.policy,
+        request,
+        page.deadline,
+        pass.stop,
+    );
     match &fetched {
         Ok(done) if done.status != FileStatus::Failed => land.end(),
         Ok(done) => land.fail(done.reason.map_or("failed", FileReason::as_str)),
@@ -1022,7 +1034,7 @@ fn run_jobs(
         })
         .collect::<Option<Vec<_>>>();
     let next = AtomicUsize::new(0);
-    let failed = std::sync::atomic::AtomicBool::new(false);
+    let failed = AtomicBool::new(false);
     let Control {
         cancellation,
         heartbeat,
@@ -1090,6 +1102,7 @@ fn run_jobs(
                 && let Err(error) = heartbeat()
             {
                 failed.store(true, Ordering::Release);
+                pass.stop.store(true, Ordering::Release);
                 outcome = Err(error);
             }
             std::thread::sleep(HEARTBEAT_TICK);
@@ -1100,6 +1113,8 @@ fn run_jobs(
             let (joined, sink) = handle.join().map_err(|_| ExecutionError::Concurrency)?;
             match &joined {
                 Ok(()) => kept.push(sink),
+                // A download the heartbeat stopped is not a worker that failed.
+                Err(ExecutionError::Cancelled) if pass.stop.load(Ordering::Acquire) => {}
                 Err(error) => errors.push((error.clone(), sink.storage_class())),
             }
             outcome = outcome.and(joined);
@@ -1140,7 +1155,7 @@ fn worker_loop(
         &mut dyn FileSink,
         Option<&dyn super::CancellationPort>,
     ),
-    (next, failed, pass): (&AtomicUsize, &std::sync::atomic::AtomicBool, Pass<'_>),
+    (next, failed, pass): (&AtomicUsize, &AtomicBool, Pass<'_>),
     between: &mut dyn FnMut() -> Result<()>,
 ) -> Result<()> {
     loop {

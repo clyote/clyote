@@ -114,18 +114,29 @@ impl Failure {
         }
     }
 
-    /// Every row of `table` that was asked failed. `codes` are the codes its rows hold.
-    pub(crate) fn of_rows(table: &str, rows: u64, codes: &BTreeSet<String>) -> Self {
+    /// Every row of `table` that was asked failed. `codes` are the codes its rows hold, and
+    /// `messages` what their errors say.
+    pub(crate) fn of_rows(
+        table: &str,
+        rows: u64,
+        codes: &BTreeSet<String>,
+        messages: &BTreeSet<String>,
+    ) -> Self {
         let advice = if codes.contains(CONTEXT_EXCEEDED) {
             RAISE_CONTEXT
         } else {
             "Fix the cause, then run again."
         };
         let codes: Vec<&str> = codes.iter().map(String::as_str).collect();
+        let said = messages
+            .iter()
+            .map(|message| format!(" In a failed row, {message}."))
+            .collect::<Vec<_>>()
+            .concat();
         Self {
             code: "ENR-ROWS-ALL-FAILED",
             message: format!(
-                "No row of `{table}` was answered: {rows} row(s) failed ({}). {KEPT} {advice}",
+                "No row of `{table}` was answered: {rows} row(s) failed ({}).{said} {KEPT} {advice}",
                 codes.join(", ")
             ),
         }

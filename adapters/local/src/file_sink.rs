@@ -4,17 +4,27 @@
 //! A file is written to an fsynced temporary file in its own directory and hard-linked into place.
 //! The link is create-only, so a name that exists is never replaced (`Exists`), and a reader or a
 //! crash sees the whole file or none of it. The directory is synced after the link. The generation
-//! is `None`: a local file has no incarnations. An existing file has no recorded digest, so a rerun
-//! hashes it by a bounded read ([`FileSink::adopt`]) and reports it reused, without a source call.
+//! is `None`: a local file has no incarnations.
+//!
+//! What a file system cannot say about a file, its digest and its content type, is written when the
+//! file is sealed to `<root>/_clyote/files/<sha256 of the name>.json`, never beside the file, and a
+//! rerun reports them without a source call. A record whose size is not the file's is ignored. A
+//! file with no record, as an earlier release left it, is downloaded once more for its type
+//! ([`FileSink::completes_content_type`]); without that download a rerun hashes it by a bounded
+//! read ([`FileSink::adopt`]) and reports it reused.
 //! Adopting and touching set the file's modification time to now, which is the age the collector of
 //! orphan files reads ([`crate::files_gc`]): a reused file is young again until its row commits.
 //! A temporary file a crash left behind (`.clyote-file-*`) is removed by that collector.
-use crate::durable::{create_dir_all_durable, remove_quietly, step, sync_dir};
+use crate::durable::{
+    create_dir_all_durable, remove_if_present, remove_quietly, require_inside_home, step, sync_dir,
+};
+use clyote_core::commit::hidden_area::HIDDEN_AREA;
 use clyote_core::execution::FileSinkProvider;
 use clyote_core::file_download::{
     CreatedFile, ExistingFile, FileCreate, FileObject, FileSink, FileSinkError, StorageClass,
 };
 use clyote_core::object_failure::class_of_io;
+use serde_json::{Value, json};
 use std::cell::Cell;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
@@ -29,6 +39,10 @@ pub(crate) const TEMPORARY_PREFIX: &str = ".clyote-file-";
 const TEMPORARY_ATTEMPTS: usize = 64;
 /// The scheme of the path a local file reports.
 const FILE_URI_PREFIX: &str = "file://";
+/// The folder of the hidden area that holds what was recorded about each landed file.
+const RECORDS_DIRECTORY: &str = "files";
+/// The most bytes of a record that are read.
+const MAX_RECORD_BYTES: u64 = 4096;
 
 static TEMPORARY_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -61,6 +75,19 @@ impl FileSinkProvider for LocalFileSinks {
     fn open(&self, _upload_chunk_bytes: usize) -> Result<Box<dyn FileSink + Send>, FileSinkError> {
         Ok(Box::new(LocalFileSink::new(&self.root)))
     }
+}
+
+/// The digest and the content type recorded for a file.
+struct Record {
+    sha256: String,
+    content_type: Option<String>,
+}
+
+/// A content type as a sink reports it: the empty text is one that is not known.
+fn known(content_type: &str) -> Option<String> {
+    Some(content_type)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
 }
 
 /// A sink over one directory.
@@ -109,6 +136,58 @@ impl LocalFileSink {
         format!("{FILE_URI_PREFIX}{}", path.display())
     }
 
+    /// Where the record of the file `name` lies. It is named by a digest, so that no file name is
+    /// too long for it.
+    fn record_path(&self, name: &str) -> PathBuf {
+        self.root
+            .join(HIDDEN_AREA)
+            .join(RECORDS_DIRECTORY)
+            .join(format!("{}.json", clyote_core::digest::sha256_hex(name)))
+    }
+
+    /// The record of the file `name` of `bytes`: none without one, with one that does not read, or
+    /// with one of another size.
+    fn record_of(&self, name: &str, bytes: u64) -> Option<Record> {
+        let file = File::open(self.record_path(name)).ok()?;
+        let record: Value = serde_json::from_reader(file.take(MAX_RECORD_BYTES)).ok()?;
+        if record["bytes"].as_u64()? != bytes {
+            return None;
+        }
+        Some(Record {
+            sha256: record["sha256"].as_str()?.to_owned(),
+            content_type: record["content_type"].as_str().and_then(known),
+        })
+    }
+
+    /// Write the record of the file at `path`, whole or not at all, in place of an older one.
+    fn write_record(
+        &self,
+        path: &Path,
+        sha256: &str,
+        bytes: u64,
+        content_type: &str,
+    ) -> Result<(), FileSinkError> {
+        let name = path
+            .strip_prefix(&self.root)
+            .ok()
+            .and_then(Path::to_str)
+            .ok_or(FileSinkError::InvalidInput)?;
+        let target = self.record_path(name);
+        let directory = target.parent().ok_or(FileSinkError::InvalidInput)?;
+        require_inside_home(directory).map_err(io_error)?;
+        create_dir_all_durable(directory).map_err(io_error)?;
+        let record =
+            json!({"bytes": bytes, "sha256": sha256, "content_type": content_type}).to_string();
+        let (temporary, file) = open_temporary(directory)?;
+        let result = stage(file, &mut record.as_bytes()).and_then(|()| {
+            fs::rename(&temporary, &target)
+                .and_then(|()| sync_dir(directory))
+                .map_err(io_error)
+        });
+        remove_quietly(&temporary, step::FILE_TEMP_REMOVE);
+        result
+    }
+
     fn path_of(&self, uri: &str) -> Result<PathBuf, FileSinkError> {
         let path = PathBuf::from(
             uri.strip_prefix(FILE_URI_PREFIX)
@@ -127,13 +206,20 @@ impl FileSink for LocalFileSink {
         forget_class();
         let path = self.target(name)?;
         match fs::metadata(&path) {
-            Ok(metadata) if metadata.is_file() => Ok(Some(ExistingFile {
-                path: Self::uri(&path),
-                generation: None,
-                bytes: metadata.len(),
-                sha256: None,
-                content_type: None,
-            })),
+            Ok(metadata) if metadata.is_file() => {
+                let (sha256, content_type) = self
+                    .record_of(name, metadata.len())
+                    .map_or((None, None), |record| {
+                        (Some(record.sha256), record.content_type)
+                    });
+                Ok(Some(ExistingFile {
+                    path: Self::uri(&path),
+                    generation: None,
+                    bytes: metadata.len(),
+                    sha256,
+                    content_type,
+                }))
+            }
             // Something other than a file holds the name.
             Ok(_) => Err(FileSinkError::InvalidInput),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
@@ -184,7 +270,14 @@ impl FileSink for LocalFileSink {
         let directory = target.parent().ok_or(FileSinkError::InvalidInput)?;
         create_dir_all_durable(directory).map_err(io_error)?;
         let (temporary, file) = open_temporary(directory)?;
-        let result = stage(file, source).and_then(|()| link(&temporary, &target, directory));
+        // A record left by a file that was here before says nothing about this one.
+        let result = stage(file, source)
+            .and_then(|()| link(&temporary, &target, directory))
+            .and_then(|()| {
+                remove_if_present(&self.record_path(request.name))
+                    .map(|_| ())
+                    .map_err(io_error)
+            });
         // The temporary name is never left behind, whatever happened. One that cannot be removed
         // does not change the result: it is said, and the files collector removes it when it is old.
         remove_quietly(&temporary, step::FILE_TEMP_REMOVE);
@@ -206,13 +299,18 @@ impl FileSink for LocalFileSink {
         if fs::metadata(&path).map_err(io_error)?.len() != bytes {
             return Err(FileSinkError::Integrity);
         }
+        self.write_record(&path, sha256, bytes, content_type)?;
         Ok(FileObject {
             path: created.path.clone(),
             generation: None,
             bytes,
             sha256: sha256.to_owned(),
-            content_type: Some(content_type.to_owned()),
+            content_type: known(content_type),
         })
+    }
+
+    fn completes_content_type(&self) -> bool {
+        true
     }
 
     fn storage_class(&self) -> Option<StorageClass> {

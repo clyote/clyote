@@ -310,6 +310,10 @@ impl FileSink for ObservedSink {
         self.inner.supports_empty_replacement()
     }
 
+    fn completes_content_type(&self) -> bool {
+        self.inner.completes_content_type()
+    }
+
     fn seal(
         &mut self,
         created: &CreatedFile,

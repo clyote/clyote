@@ -1687,6 +1687,9 @@ fn a_planned_stage_is_checked_by_its_tool_in_a_folder_that_cannot_be_written() {
     assert_eq!(std::fs::read_dir(&pipeline).expect("the folder").count(), 2);
 }
 
+#[path = "stages/files.rs"]
+mod files;
+
 #[path = "stages/model_key.rs"]
 mod model_key;
 #[cfg(feature = "ops")]
