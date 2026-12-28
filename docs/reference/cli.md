@@ -278,8 +278,8 @@ keep their own, and `export` reports as `clyote ops`. `sample`, `check` and `lis
 `create pipeline` and `create manifest` write a project:
 
 1. The one `--dir` names.
-2. Without `--dir`, the project one is in: the current directory when it holds `pipelines/`, or a manifest
-   under `manifests/`; else the nearest directory above it that holds a Pipeline or a manifest. The search
+2. Without `--dir`, the project one is in: the current directory when it holds `pipelines/`, or a Clyote
+   manifest under `manifests/` (an empty `manifests/` does not make a project); else the nearest directory above it that holds a Pipeline or a manifest. The search
    stops before the home directory. `run`, `query`, `status` and every other command find the project by
    the same rule, and a command that writes into a directory above says which.
 3. Without `--dir` and outside a project, your own folder: `config/` of `~/.clyote`, or of `CLYOTE_CONFIG_DIR`.

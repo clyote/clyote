@@ -347,6 +347,9 @@ fn a_project_holds_pipelines_or_a_manifest() {
         file(folder, held);
         assert!(is_project(&root.join(folder)), "{held}");
     }
+    // An empty `manifests/` makes no project, for `create manifest` as for `create pipeline`.
+    std::fs::create_dir_all(root.join("empty/manifests")).unwrap();
+    assert!(!is_project(&root.join("empty")), "an empty manifests/");
     // The `manifests/` folder of another program says nothing.
     let other = root.join("theirs/manifests/app");
     std::fs::create_dir_all(&other).unwrap();
