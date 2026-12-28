@@ -62,7 +62,8 @@ const CHUNK_BYTES: usize = 64 * 1024;
 #[derive(Default)]
 pub(in crate::execution) struct Slot {
     pending: Option<Pending>,
-    /// A request was not the one foreseen: no other page is asked for ahead.
+    /// A request was not the one foreseen, or a page was longer than what is read ahead: no other
+    /// page is asked for ahead.
     off: bool,
 }
 
@@ -527,6 +528,11 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             cause,
             duration,
         } = pending.flight.join()?;
+        // The rest of a longer body waited on an open connection while the page before it was
+        // written, and its timeout ran on: pages of this size are asked for in their turn.
+        if matches!(&answer, Ok(answer) if matches!(answer.tail, Tail::Open(_))) {
+            self.prefetch.off = true;
+        }
         let sent = answer.map(|answer| HttpStreamResponse {
             status: answer.status,
             headers: answer.headers,

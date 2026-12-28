@@ -820,7 +820,7 @@ fn a_page_asked_ahead_that_breaks_or_is_too_large_ends_as_one_asked_in_turn() {
             run(&plan, api, wait, &limits, BTreeMap::new(), |_| {})
         };
         let without = read(false, Duration::ZERO);
-        let with = read(true, Duration::from_millis(500));
+        let with = read(true, Duration::from_secs(2));
         assert_eq!(with.requests_at_write[0], 2);
         assert_eq!(with.ids, without.ids);
         assert_eq!(with.urls, without.urls);
@@ -850,8 +850,9 @@ fn a_body_longer_than_the_read_ahead_arrives_whole() {
         )
     };
     let without = read(false, Duration::ZERO);
-    let with = read(true, Duration::from_millis(500));
-    assert_eq!(with.requests_at_write[0], 2);
+    let with = read(true, Duration::from_secs(2));
+    // After it no page is asked ahead: the rest of such a body waits on an open connection.
+    assert_eq!(with.requests_at_write[..2], [2, 2]);
     assert_eq!(with.ids, (0..12).collect::<Vec<_>>());
     assert_eq!(with.urls, without.urls);
     assert_eq!(counts(&with), counts(&without));
