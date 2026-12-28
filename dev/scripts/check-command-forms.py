@@ -13,11 +13,16 @@ It looks for:
   `manifest` where `source` is the word;
 - the same in inline code that leaves `clyote` out, and in the argument lists of YAML, JSON,
   Terraform and Python files and of `--args=`;
-- the former names of three MCP tools, and `--serve-project`;
+- a former name of a command (`infer schema`, `update`, `ops iceberg`, ...), of an option or of an MCP
+  tool, and `--serve-project`;
+- `sample` as a command: a sample is taught as `run pipeline|source NAME --sample`;
 - in `clyote query`, a table named without `raw.`, `transformed.` or `enriched.`.
 
+In Rust sources, `clyote sample` and `{CLI} sample` alone are looked for (the grammar tests cover
+the rest), and in the help goldens `sample pipeline` and `sample source`.
+
 Not read: the changelog, the upgrade notes (`## From ...` sections of
-`docs/operations/upgrading.md`), Rust sources and tests, which have their own checks.
+`docs/operations/upgrading.md`) and tests.
 
 Exit status: 0 when nothing is found, 1 with one line per finding.
 """
@@ -30,8 +35,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 UPGRADING = "docs/operations/upgrading.md"
 KINDS = ("pipeline", "source", "project")
-SKIPPED_NAMES = {"CHANGELOG.md", "Cargo.lock"}
-SKIPPED_SUFFIXES = {".rs", ".png", ".jpg", ".gif", ".ico", ".pb", ".gz", ".zip", ".parquet", ".avro"}
+SKIPPED_NAMES = {"CHANGELOG.md", "Cargo.lock", Path(__file__).name}
+SKIPPED_SUFFIXES = {".png", ".jpg", ".gif", ".ico", ".pb", ".gz", ".zip", ".parquet", ".avro"}
 # Texts of tests and of records, which write former forms on purpose or hold what a run printed.
 SKIPPED_PARTS = ("/tests/fixtures/", "/tests/golden/", "/tests/snapshots/", "/tests/unit/")
 # Global options of the program: whether each takes a value.
@@ -45,7 +50,31 @@ GLOBALS = {
     "--log-format": True,
     "--config-location": True,
 }
-FORMER_TOOLS = re.compile(r"\b(list_manifests|show_manifest|create_manifest)\b")
+FORMER_TOOLS = re.compile(
+    r"\b(list_manifests|show_manifest|create_manifest|infer_schema|ops_history_(?:audit|index)"
+    r"|ops_attachments_(?:inventory|sync)|ops_iceberg|ops_flat_parts|enrich_taxonomy_(?:propose|approve|drift)"
+    r"|from_openapi)\b"
+)
+# Commands under a former name, with the words that replaced it.
+RENAMED = {
+    ("infer", "schema"): "detect schema",
+    ("update",): "list updates",
+    ("ops", "history", "audit"): "ops audit history",
+    ("ops", "history", "index"): "ops index history",
+    ("ops", "attachments", "inventory"): "ops list attachments",
+    ("ops", "attachments", "sync"): "ops copy attachments",
+    ("ops", "iceberg"): "ops expire snapshots",
+    ("ops", "flat-parts"): "ops publish files",
+    ("enrich", "eval"): "enrich evaluate",
+    ("enrich", "ledger", "release"): "enrich release budget",
+    ("enrich", "taxonomy", "propose"): "enrich propose taxonomy",
+    ("enrich", "taxonomy", "approve"): "enrich approve taxonomy",
+    ("enrich", "taxonomy", "drift"): "enrich detect drift",
+}
+# Option names that no command teaches any more.
+FORMER_OPTIONS = re.compile(r"(?<![\w-])(--(?:from-openapi|max-rows|max-pages|show|select|dotenv|mode))(?![\w-])")
+# Lines of other programs that have an option of the same name.
+OTHER_PROGRAMS = re.compile(r"\b(?:dbt|redpanda|runnel)\b")
 # `manifest` as the kind word of a command; the word in front of a sentence is not one.
 NOUNS = ("create", "list", "show", "remove", "validate", "help")
 
@@ -99,11 +128,15 @@ def judge(tokens, bare_is_old=True):
     words = None
     for length in (3, 2, 1):
         candidate = tuple(clean(token) for token in tokens[:length])
+        if candidate in RENAMED:
+            return f"`{' '.join(candidate)}` is `{RENAMED[candidate]}`"
         if candidate in VERBS:
             words = candidate
             break
     if words is None:
         return None
+    if words == ("sample",):
+        return SAMPLE
     rest = tokens[len(words) :]
     kinds = VERBS[words]
     named = " ".join(words)
@@ -130,9 +163,6 @@ def judge(tokens, bare_is_old=True):
 
 def judge_kind(words, kind, rest):
     """What is wrong after the kind."""
-    given = [clean(token).split("=")[0] for token in rest]
-    if words == ("sample",) and "--all" in given:
-        return "`sample --all` is `sample --all-records`"
     if words == ("export",) and kind == "pipeline" and rest:
         name = clean(rest[0])
         if not name.startswith(("-", "<", "$")) and "." in name and "/" not in name:
@@ -163,6 +193,28 @@ PYTHON_WORD = re.compile(
 SQL_TABLE = re.compile(r"""\b(?:FROM|JOIN)\s+(?!raw\.|transformed\.|enriched\.)([A-Za-z_"][\w"]*)""", re.IGNORECASE)
 
 
+SAMPLE = "a sample is written `run pipeline|source NAME --sample`"
+RUST_SAMPLE = re.compile(r"(?:\bclyote|\{CLI\}|\{cli\}|`\{\}) sample\b")
+HELP_SAMPLE = re.compile(r"(?<![\w-])(?<!remove )(?<!list )sample (?:pipeline|source)\b")
+
+
+def old_option(tokens):
+    """An option that the command of `tokens` still takes and no text teaches."""
+    words = [clean(token) for token in tokens]
+    flags = {word.split("=")[0] for word in words if word.startswith("--")}
+    if words[:2] == ["create", "pipeline"]:
+        if "--all" in flags:
+            return "`create pipeline --all` is the default: leave it out"
+        if "--url" in flags and "--source" not in flags:
+            return "the address of a list is `create pipeline --source URL`"
+    sampled = words[:2] == ["run", "pipeline"] and "--sample" in flags
+    if (words[:2] == ["export", "pipeline"] or sampled) and "--stream" in flags:
+        return "one stream of a Pipeline is written `PIPELINE.STREAM`"
+    if words[:1] == ["export"] and "--max-records" in flags:
+        return "`export --max-records` is `export --limit`"
+    return None
+
+
 def looks_like_argument(token):
     return (
         token.startswith(("-", "<", "$"))
@@ -180,7 +232,17 @@ def judge_span(span):
         return None
     if clean(tokens[0]) in NOUNS and clean(tokens[1]) in ("manifest", "manifests"):
         return judge(tokens)
+    if clean(tokens[0]) in ("infer", "ops", "enrich") and tuple(tokens[1:]):
+        if any(tuple(tokens[:length]) in RENAMED for length in (2, 3)):
+            return judge(tokens)
     if clean(tokens[0]) not in FIRST_WORDS | {"sample"}:
+        return None
+    # `sample: true` is an argument of a tool, not the command.
+    if clean(tokens[0]) == "sample":
+        sample_command = tokens[0] == "sample" and (tokens[1] in ("pipeline", "source") or tokens[1].startswith("-"))
+        return SAMPLE if sample_command else None
+    # `run --sample` names the command without a Pipeline, as `run` alone does.
+    if tokens == ["run", "--sample"]:
         return None
     reason = judge(tokens, bare_is_old=False)
     if reason is None:
@@ -273,13 +335,29 @@ def readable(path, name):
     return lines
 
 
+def program_findings(path, name):
+    """The sample command in a Rust source or a help golden: its texts and doc comments."""
+    rule = RUST_SAMPLE if path.suffix == ".rs" else HELP_SAMPLE
+    text = path.read_text(encoding="utf-8", errors="replace")
+    for number, line in enumerate(text.splitlines(), 1):
+        stripped = line.strip()
+        if stripped.startswith("//") and not stripped.startswith("///"):
+            continue
+        if rule.search(line):
+            yield number, SAMPLE, stripped
+
+
 def findings(path, name):
+    if path.suffix == ".rs" or "/tests/fixtures/help/" in f"/{name}":
+        if path.suffix != ".rs" or not (name.endswith("tests.rs") or "/tests/" in f"/{name}"):
+            yield from program_findings(path, name)
+        return
     lines = readable(path, name)
     for number, line in joined(lines, path.suffix == ".md"):
         reasons = []
         for found in PROGRAM.finditer(line):
             tokens = words_after(line[found.end() :])
-            reason = judge(tokens)
+            reason = judge(tokens) or old_option(tokens)
             if reason:
                 reasons.append(reason)
             # A line of the program's output is kept as the program prints it.
@@ -289,7 +367,7 @@ def findings(path, name):
                         reasons.append(f"SQL names `{table}` without `raw.`, `transformed.` or `enriched.`")
         for span in SPAN.findall(line):
             if not PROGRAM.search(span + " "):
-                reason = judge_span(span.strip())
+                reason = judge_span(span.strip()) or old_option(span.split())
                 if reason:
                     reasons.append(reason)
         for match in INLINE_LIST.finditer(line):
@@ -310,7 +388,10 @@ def findings(path, name):
             # The MCP prompt that writes a manifest is still called `create_manifest`.
             if tool == "create_manifest" and "prompt" in line.lower():
                 continue
-            reasons.append(f"the MCP tool `{tool}` is `{tool.replace('manifest', 'source')}`")
+            reasons.append(f"`{tool}` is a former name of an MCP tool or argument")
+        if not OTHER_PROGRAMS.search(line):
+            for option in FORMER_OPTIONS.findall(line):
+                reasons.append(f"`{option}` is a former name of an option")
         if "--serve-project" in line:
             reasons.append("`serve --serve-project FILE` is `serve project FILE`")
         for reason in dict.fromkeys(reasons):
@@ -339,7 +420,10 @@ def tracked():
             path.is_file()
             and path.name not in SKIPPED_NAMES
             and path.suffix not in SKIPPED_SUFFIXES
-            and not any(part in f"/{name}" for part in SKIPPED_PARTS)
+            and (
+                "/tests/fixtures/help/" in f"/{name}"
+                or not any(part in f"/{name}" for part in SKIPPED_PARTS)
+            )
             # The two checkers name the former forms to find them.
             and name not in ("dev/scripts/check-command-forms.py", "dev/scripts/check-doc-commands.py")
         ):
