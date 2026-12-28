@@ -630,9 +630,9 @@ fn clyote_alone_says_where_to_start_and_a_word_people_reach_for_names_its_comman
     assert_eq!(alone.status.code(), Some(64));
     let said = stderr(&alone);
     for line in [
+        "clyote sample source pokeapi",
         "clyote create pipeline <name>",
-        "clyote sample <name>",
-        "clyote run <name>",
+        "clyote run pipeline <name>",
         "All commands: clyote --help",
         "https://clyote.com/docs/",
     ] {
@@ -641,8 +641,8 @@ fn clyote_alone_says_where_to_start_and_a_word_people_reach_for_names_its_comman
     assert!(said.lines().count() < 12, "{said}");
 
     for (args, meant) in [
-        (&["sources"][..], "clyote list manifests"),
-        (&["load", "orders"][..], "clyote run"),
+        (&["sources"][..], "clyote list sources"),
+        (&["load", "orders"][..], "clyote run pipeline"),
         (&["init"][..], "clyote create pipeline"),
     ] {
         let refused = clyote(args);

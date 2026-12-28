@@ -990,7 +990,7 @@ fn a_pull_of_an_unknown_manifest_says_where_they_are_published() {
     }
     // An unknown id is answered with the command that lists the ids, not with a web page.
     let action = &lookup("CLY-SOURCE-PULL-ID-UNKNOWN").unwrap().action;
-    assert!(action.contains(" list manifests`"), "{action}");
+    assert!(action.contains(" list sources`"), "{action}");
 }
 
 /// New Pipelines keep one row for each key, so a record that has no key or cursor stops a run

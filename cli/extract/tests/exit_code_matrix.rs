@@ -21,13 +21,13 @@ fn rows() -> Vec<Row> {
             args: &["validate"],
             code: 2,
             stdout: "",
-            stderr: "CLY-VALIDATE-BUNDLE-EMPTY [pipeline] There is no pipeline and no manifest to validate here.\n  Action: Create one with clyote create pipeline or clyote create manifest, or name a file after clyote validate pipeline or clyote validate manifest.\nRun `clyote explain CLY-VALIDATE-BUNDLE-EMPTY` for what this code means.\n",
+            stderr: "CLY-VALIDATE-BUNDLE-EMPTY [pipeline] There is no pipeline and no manifest to validate here.\n  Action: Create one with clyote create pipeline or clyote create source, or name a file after clyote validate pipeline or clyote validate source.\nRun `clyote explain CLY-VALIDATE-BUNDLE-EMPTY` for what this code means.\n",
         },
         Row {
             args: &["validate", "--json"],
             code: 2,
             stdout: "",
-            stderr: "[{\"code\":\"CLY-VALIDATE-BUNDLE-EMPTY\",\"document\":\"pipeline\",\"path\":\"\",\"message\":\"There is no pipeline and no manifest to validate here.\",\"hint\":\"Create one with clyote create pipeline or clyote create manifest, or name a file after clyote validate pipeline or clyote validate manifest.\"}]\n",
+            stderr: "[{\"code\":\"CLY-VALIDATE-BUNDLE-EMPTY\",\"document\":\"pipeline\",\"path\":\"\",\"message\":\"There is no pipeline and no manifest to validate here.\",\"hint\":\"Create one with clyote create pipeline or clyote create source, or name a file after clyote validate pipeline or clyote validate source.\"}]\n",
         },
         Row {
             args: &["validate", "--pipeline", "missing.yaml"],

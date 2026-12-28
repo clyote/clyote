@@ -145,8 +145,8 @@ fn rewrite_try_help(rendered: &str, hint: &str) -> String {
 /// command of `clyote` they mean. Said in the refusal only; none of them runs.
 const ALIASES: &[(&[&str], &str, &str)] = &[
     (&[], "init", "create pipeline"),
-    (&[], "load", "run"),
-    (&[], "sources", "list manifests"),
+    (&[], "load", "run pipeline"),
+    (&[], "sources", "list sources"),
 ];
 
 /// The command a mistyped word most likely meant, when the parser suggests none of its own.
