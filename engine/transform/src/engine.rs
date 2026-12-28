@@ -402,9 +402,9 @@ fn session(
     Ok(ctx)
 }
 
-/// Adds the schema `name` to the catalog of `ctx`, once.
-fn add_schema(ctx: &SessionContext, name: &str) -> Result<(), EngineError> {
-    let catalog = ctx
+/// Adds the schema `name` to the catalog of `context`, once.
+fn add_schema(context: &SessionContext, name: &str) -> Result<(), EngineError> {
+    let catalog = context
         .catalog(CATALOG)
         .ok_or_else(|| EngineError::Other("the session has no catalog".to_owned()))?;
     if catalog.schema(name).is_none() {

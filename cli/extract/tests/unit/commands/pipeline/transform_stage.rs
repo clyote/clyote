@@ -198,12 +198,14 @@ fn the_table_of_a_stage_is_written_as_stage_and_table() {
 fn a_stage_of_stage_tables_alone_starts_from_the_first() {
     let flags = Flags {
         inputs: vec!["first:clean".to_owned()],
-        stage_tables: vec![StageTable {
-            stage: "first".to_owned(),
-            table: "clean".to_owned(),
-            schema: Some(json!({"type": "object", "properties": {"name": {"type": "string"}}})),
-            primary_key: vec!["name".to_owned()],
-        }],
+        stage_tables: ["clean", "raw_transform"]
+            .map(|table| StageTable {
+                stage: "first".to_owned(),
+                table: table.to_owned(),
+                schema: Some(json!({"type": "object", "properties": {"name": {"type": "string"}}})),
+                primary_key: vec!["name".to_owned()],
+            })
+            .to_vec(),
         ..Flags::default()
     };
 
@@ -214,8 +216,8 @@ fn a_stage_of_stage_tables_alone_starts_from_the_first() {
         built.fields[0].1,
         json!([{"stage": "first", "table": "clean"}])
     );
-    let output = &built.fields[1].1["clean_2"];
-    assert_eq!(output["sql"], "sql/clean_2.sql");
+    let output = &built.fields[1].1["raw_transform_2"];
+    assert_eq!(output["sql"], "sql/raw_transform_2.sql");
     assert_eq!(output["primary_key"], json!(["name"]));
     let sql = &built.files[0].1;
     assert!(
