@@ -61,7 +61,7 @@ pub(crate) fn list(dir: &Path, json: bool) -> ExitCode {
             return refusal.exit(json);
         }
     }
-    found.sort_by(|(left, _), (right, _)| right.record.read_at.cmp(&left.record.read_at));
+    found.sort_by_key(|(one, _)| std::cmp::Reverse(one.record.read_at));
     let pipelines = clyote_runtime::pipeline_arg::Places::local().pipelines();
     let samples: Vec<Kept> = found
         .iter()

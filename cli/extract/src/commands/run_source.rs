@@ -171,9 +171,21 @@ pub(super) fn pipeline_of(
     check_address(asked, json)?;
     let name = pipeline_name(asked);
     let refused = |message: String| Err(Refused::Said(message).print(json));
-    if openapi::is_address(asked) || crate::commands::create::is_reserved(&name) {
+    let reserved = crate::commands::create::is_reserved(&name);
+    if openapi::is_address(asked) || reserved {
+        let (why, name) = if reserved {
+            (
+                format!("`{name}` is a word of the commands"),
+                format!("{name}-data"),
+            )
+        } else {
+            (
+                "an address has no name to give the pipeline".to_owned(),
+                name,
+            )
+        };
         return refused(format!(
-            "an address has no name to give the pipeline: make it under one you choose.\n  \
+            "{why}: make it under one you choose.\n  \
              {CLI} create pipeline {} --source {} --destination local",
             shell_word(&name),
             shell_word(asked)

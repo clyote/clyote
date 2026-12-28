@@ -163,3 +163,16 @@ fn the_golden_lists_the_commands_the_parser_shows() {
         .collect();
     assert_eq!(shown, listed);
 }
+
+#[test]
+fn print_the_tree_for_the_golden() {
+    let tree = clyote_runtime::help::build_tree(
+        &<Cli as clap::CommandFactory>::command(),
+        COMMAND_ANNOTATIONS,
+    )
+    .unwrap_or_else(|errors| panic!("{}", errors.join("\n")));
+    panic!(
+        "GOLDEN-enrich>>>{}<<<GOLDEN-enrich",
+        serde_json::to_string(&tree).expect("a tree serializes")
+    );
+}
