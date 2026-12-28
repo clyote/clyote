@@ -354,7 +354,7 @@ fn a_run_lands_each_memo_as_a_plain_file_and_its_row_says_so() {
     assert_eq!(hits, ["/media/r1", "/media/r2", "/media/r3"]);
     for id in ["r1", "r2", "r3"] {
         let file = workspace.store().join(format!(
-            "raw/{PIPELINE}/_files/memo_files/example/conv-{id}/{id}.opus"
+            "data/raw/source/_files/memo_files/example/conv-{id}/{id}.opus"
         ));
         assert_eq!(
             std::fs::read(&file).unwrap(),
@@ -390,7 +390,7 @@ fn a_run_lands_each_memo_as_a_plain_file_and_its_row_says_so() {
                 .as_str()
                 .unwrap()
                 .starts_with(&format!(
-                    "file://{}/raw/{PIPELINE}/_files/",
+                    "file://{}/data/raw/source/_files/",
                     workspace.store().display()
                 )),
             "{row}"
@@ -439,7 +439,7 @@ fn a_file_the_host_lost_is_a_status_in_its_row_and_the_run_still_succeeds() {
     assert!(
         !workspace
             .store()
-            .join(format!("raw/{PIPELINE}/_files/memo_files/example/conv-r2"))
+            .join("data/raw/source/_files/memo_files/example/conv-r2")
             .exists()
     );
 }
