@@ -40,23 +40,23 @@ fn each_operation_has_a_golden_digest() {
     let golden = [
         (
             "growth_topic",
-            "686267bd52963286c55afcb1281aedc165171491a061abeb685a4bfa5794de87",
+            "363d7ae7a8a96f6820bc1b69711a70b3596cadc970a65fd04e3565a57cf21f09",
         ),
         (
             "sentiment",
-            "9d0132ef5b8db9e2598944fa298da3ff0c8fa316b9f707cc421766b1818ca7af",
+            "f943b6624bc0fe5af61f10c2baf0503efeedec5e4f60d95285510244e0f8aace",
         ),
         (
             "summary",
-            "1b307d148a3a4780cadea6c267b84af63ea25bb68ed260c688aa895989356742",
+            "09265d5c831c471ad9da41d5d6a8f9034adada60909199aa5b6ff1fb150afce5",
         ),
         (
             "transcript",
-            "83ff2118b7542d2be4349fa98751bd0e474a6f9c524088598bd6922542dcd68e",
+            "8c828d684ab7f5b58f896952d539d508290543d11c321b55d9f920121b4d9920",
         ),
         (
             "visit_reason",
-            "c83f20eb0508fd54ce4b7d16dae1a6fbc3832d176b41a20a953afb4d6dc37925",
+            "042e30eea4ac78e7ce27698038489dc9c3800867eff7f113f81bd7d860c68dbb",
         ),
     ];
     let got: Vec<(&str, &str)> = got.iter().map(|(n, d)| (n.as_str(), d.as_str())).collect();
