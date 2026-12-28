@@ -1869,9 +1869,7 @@ fn a_project_keeps_its_own_files_and_its_gitignore_only_gains_lines() {
 #[cfg(unix)]
 struct AtTheKey {
     child: std::process::Child,
-    said: std::process::ChildStderr,
     keyboard: std::fs::File,
-    terminal: std::os::fd::OwnedFd,
 }
 
 #[cfg(unix)]
@@ -1880,7 +1878,7 @@ impl AtTheKey {
         use nix::sys::signal::{Signal, kill};
         use std::process::Stdio;
         let terminal = nix::pty::openpty(None, None).unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        let child = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
             .args(["create", "pipeline", "--dir"])
             .arg(workspace.repo())
             .args([
@@ -1902,21 +1900,20 @@ impl AtTheKey {
             .env_remove("CI")
             .stdin(Stdio::from(terminal.slave.try_clone().unwrap()))
             .stdout(Stdio::null())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::from(terminal.slave.try_clone().unwrap()))
             .spawn()
             .unwrap();
+        // The child alone holds the terminal, so that reading ends when it does.
+        drop(terminal.slave);
         // A command that asks something else would wait for an answer that never comes.
         let pid = nix::unistd::Pid::from_raw(i32::try_from(child.id()).unwrap());
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(60));
             let _ = kill(pid, Signal::SIGKILL);
         });
-        let said = child.stderr.take().unwrap();
         let mut at = Self {
             child,
-            said,
             keyboard: std::fs::File::from(terminal.master),
-            terminal: terminal.slave,
         };
         // The variable that holds the key is asked first: the one offered is taken.
         at.read_until("[env:SHOP_API_TOKEN]: ");
@@ -1931,9 +1928,8 @@ impl AtTheKey {
         let mut said = Vec::new();
         let mut byte = [0];
         while !String::from_utf8_lossy(&said).contains(words) {
-            assert_eq!(
-                self.said.read(&mut byte).unwrap(),
-                1,
+            assert!(
+                matches!(self.keyboard.read(&mut byte), Ok(1)),
                 "{}",
                 String::from_utf8_lossy(&said)
             );
@@ -1943,7 +1939,8 @@ impl AtTheKey {
     }
 
     fn flags(&self) -> nix::sys::termios::LocalFlags {
-        nix::sys::termios::tcgetattr(&self.terminal)
+        // The master answers with the settings of the terminal.
+        nix::sys::termios::tcgetattr(&self.keyboard)
             .unwrap()
             .local_flags
     }
