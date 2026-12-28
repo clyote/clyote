@@ -308,13 +308,27 @@ pub fn rewrite(
                 gone.extend(from);
                 old = true;
             } else {
-                // `validate` alone checks everything, `remove sample --all` removes every one,
-                // and help of a command says which kinds it takes.
+                // `validate` alone checks everything, or the file `--pipeline` names; `remove
+                // sample --all` removes every one; and help of a command says which kinds it
+                // takes, unless it is asked beside an option of one of them.
+                let asks_help = |arg: &OsString| arg == "--help" || arg == "-h";
+                let global = |arg: &OsString| {
+                    root.get_arguments().any(|known| {
+                        known
+                            .get_long()
+                            .is_some_and(|long| arg.to_str() == Some(&format!("--{long}")))
+                    })
+                };
+                let only_help = args[after..].iter().any(asks_help)
+                    && args[after..]
+                        .iter()
+                        .all(|arg| asks_help(arg) || global(arg));
                 let bare = words.positionals.is_empty()
-                    && ((named == "validate" && !words.selects() && !words.has("--stage"))
+                    && ((named == "validate"
+                        && (words.has("--pipeline")
+                            || (!words.selects() && !words.has("--stage"))))
                         || (named == "remove sample" && words.has("--all"))
-                        || words.has("--help")
-                        || words.has("-h"));
+                        || only_help);
                 if bare {
                     return unchanged();
                 }

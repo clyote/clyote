@@ -710,7 +710,7 @@ fn a_stage_that_has_not_run_is_told_to_run() {
         assert_eq!(output.status.code(), Some(1), "{stderr}");
         assert!(stderr.contains("Stage tidy has not run"), "{stderr}");
         assert!(
-            stderr.contains(&format!("run {PIPELINE_ID}.tidy`")),
+            stderr.contains(&format!("run pipeline {PIPELINE_ID}.tidy`")),
             "{stderr}"
         );
         assert!(!stderr.contains("Check the pipeline ID"), "{stderr}");

@@ -58,7 +58,10 @@ fn clyote_ops_help_text_subtree_and_refusals() {
         .collect();
     assert_eq!(
         paths,
-        vec![vec!["history", "audit"], vec!["history", "index"]]
+        vec![
+            vec!["history", "audit", "pipeline"],
+            vec!["history", "index", "pipeline"]
+        ]
     );
 
     let missing_verb = ops(&["history"]);
@@ -74,7 +77,10 @@ fn clyote_ops_help_text_subtree_and_refusals() {
     let missing_arg = ops(&["--json", "repartition", "--from-plan"]);
     assert_eq!(missing_arg.status.code(), Some(64));
     let parsed: Value = serde_json::from_str(&stderr(&missing_arg)).expect("JSON error");
-    assert_eq!(parsed["help"], serde_json::json!(["repartition"]));
+    assert_eq!(
+        parsed["help"],
+        serde_json::json!(["repartition", "pipeline"])
+    );
 
     let bash = ops(&["completions", "bash"]);
     assert_eq!(bash.status.code(), Some(0));

@@ -22,7 +22,8 @@ fn tree() -> Command {
             .arg(flag("sample"))
             .arg(flag("all"))
             .arg(value("show"))
-            .arg(value("stage"));
+            .arg(value("stage"))
+            .arg(value("memory-limit-bytes"));
         if name == "source" {
             command.alias("manifest")
         } else {
@@ -39,7 +40,7 @@ fn tree() -> Command {
         .subcommand(verb("sample", &["pipeline", "source"]))
         .subcommand(verb("query", &["pipeline", "source"]))
         .subcommand(verb("status", &["pipeline"]))
-        .subcommand(verb("validate", &["pipeline", "source", "project"]))
+        .subcommand(verb("validate", &["pipeline", "source", "project"]).arg(value("pipeline")))
         .subcommand(verb("detect", &[]).subcommand(verb("pagination", &["source"])))
         .subcommand(
             verb("serve", &["pipeline", "project"]).subcommand(Command::new("token-digest")),
@@ -86,6 +87,9 @@ fn the_new_form_stays_as_written() {
         "clyote serve token-digest",
         "clyote serve project serve.yaml",
         "clyote run --help",
+        "clyote run -h --json",
+        "clyote validate --pipeline pipeline.yaml",
+        "clyote validate --json --pipeline=pipeline.yaml",
     ] {
         new(line);
     }
@@ -116,6 +120,10 @@ fn a_name_without_a_kind_means_what_it_meant() {
         "clyote detect pagination source pokeapi",
     );
     old("clyote serve", "clyote serve pipeline");
+    old(
+        "clyote run --memory-limit-bytes 1 --help",
+        "clyote run pipeline --memory-limit-bytes 1 --help",
+    );
 }
 
 #[test]

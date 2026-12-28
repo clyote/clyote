@@ -58,9 +58,9 @@ fn enrich_help_text_subtree_and_refusals() {
     assert_eq!(
         paths,
         vec![
-            vec!["taxonomy", "propose"],
-            vec!["taxonomy", "approve"],
-            vec!["taxonomy", "drift"],
+            vec!["taxonomy", "propose", "pipeline"],
+            vec!["taxonomy", "approve", "pipeline"],
+            vec!["taxonomy", "drift", "pipeline"],
         ]
     );
 

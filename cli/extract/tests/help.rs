@@ -384,7 +384,10 @@ fn missing_argument_unknown_argument_and_missing_verb_name_the_help_path() {
     for (args, expected_cmd) in [
         (&["--definitely-invalid"][..], "clyote help"),
         (&["validate", "--no-such-flag"][..], "clyote help validate"),
-        (&["check", "--no-such-flag"][..], "clyote help check"),
+        (
+            &["check", "--no-such-flag"][..],
+            "clyote help check pipeline",
+        ),
     ] {
         let out = clyote(args);
         assert_eq!(out.status.code(), Some(64), "{args:?}");
@@ -589,7 +592,7 @@ fn exported_argument_ranges_match_the_parser_boundaries() {
             checked.insert((path.clone(), flag));
         }
     }
-    assert!(checked.contains(&(vec!["serve"], "--max-active-runs")));
+    assert!(checked.contains(&(vec!["serve", "pipeline"], "--max-active-runs")));
 }
 
 /// Every argument a person can give to any of the five binaries says what it is for. The goldens
