@@ -732,8 +732,8 @@ pub fn materialize_run_manifest_with_history(
 
 /// The run manifest of the commit this process has just made, at `committed_record`
 /// ([`super::CommitReceipt::prepared_path`]): the commit verified each output before the pointer
-/// swap, so the projection does not read the objects again. A replayed run, recovery and status
-/// use [`materialize_run_manifest_with_history`] and verify.
+/// swap, so the projection does not read the objects again. A replayed run, and a recovery that
+/// has to rebuild the run record, use [`materialize_run_manifest_with_history`] and verify.
 pub(super) fn materialize_committed_run_manifest(
     store: &mut impl CommitControlPort,
     pipeline_id: &str,
