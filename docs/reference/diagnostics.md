@@ -646,7 +646,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `export_output_failed` | The export output could not be written. | Check the output directory permissions, available disk space and standard output. |
 | `export_output_path_invalid` | A stream name could not be mapped to a safe output folder. | Check the committed stream keys before exporting to a directory. |
 | `export_schema_unavailable` | The committed schema document could not be read. | Check that the pipeline's committed schema exists and matches the destination. |
-| `export_stream_unknown` | The requested stream is not present in the commit pointer. | Pass one of the committed stream names listed in the error message. |
+| `export_stream_unknown` | The requested stream is not present in the commit pointer. | Pass a name the error message lists, or run the command it gives. |
 
 ## extension
 
