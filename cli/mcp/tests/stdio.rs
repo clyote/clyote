@@ -479,17 +479,17 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "explain",
     "help",
     "create_pipeline",
-    "create_manifest",
+    "create_source",
     "create_stage",
     "list_pipelines",
-    "list_manifests",
+    "list_sources",
     "update",
     "list_destinations",
     "list_streams",
     "list_runs",
     "list_repairs",
     "show_pipeline",
-    "show_manifest",
+    "show_source",
     "show_destination",
     "show_state",
     "show_run",
@@ -900,7 +900,7 @@ fn every_listed_tool_has_a_schema_a_client_takes() {
                 "Give exactly one of `pipeline` or `source`.",
             ),
             (
-                "create_manifest",
+                "create_source",
                 json!({"name": "orders-api"}),
                 "Give at least one of `url` or `from_openapi` or `from`.",
             ),
@@ -1006,7 +1006,7 @@ fn the_texts_of_the_tools_use_the_glossary() {
         violations.extend(vocabulary::banned_terms(&name, &text));
         violations.extend(vocabulary::restricted_name(&name, &text, |_| false));
         let arguments = match prompt_name {
-            "create_manifest" => json!({"name": "orders-api"}),
+            "create_source" => json!({"name": "orders-api"}),
             "diagnose_run" => json!({"code": "CLY-SYNC-MODE-INVALID"}),
             "draft_transform" => json!({"input": "orders", "schema": "id:int64"}),
             "explore_data" => json!({"pipeline": "orders"}),
@@ -1263,14 +1263,14 @@ fn the_manifest_tools_return_what_the_commands_print() {
     .unwrap();
     let mut session = Session::start(&dir, &[], &[]);
 
-    let described = session.call("show_manifest", json!({"name": "pokeapi"}));
+    let described = session.call("show_source", json!({"name": "pokeapi"}));
     assert_eq!(described["isError"], false, "{described}");
     let value = &described["structuredContent"]["output"]["values"][0];
     assert_eq!(value["name"], "page_size", "{described}");
     assert_eq!(value["type"], "integer");
     assert_eq!(value["flag"], "--source-value page_size=VALUE");
     // An id is a value, never a flag of the command.
-    let dashed = session.call("show_manifest", json!({"name": "--dir=x"}));
+    let dashed = session.call("show_source", json!({"name": "--dir=x"}));
     assert_eq!(codes(&dashed), ["CLY-MANIFEST-NOT-FOUND"], "{dashed}");
 
     let check = session.call("check", json!({"pipeline": "pipelines/pipeline.yaml"}));
@@ -1282,7 +1282,7 @@ fn the_manifest_tools_return_what_the_commands_print() {
     write(&dir.join("work"), "orders-openapi.json", ORDERS_OPENAPI);
     write(&dir.join("work"), "external.yaml", "not: openapi\n");
     let derived = session.call(
-        "create_manifest",
+        "create_source",
         json!({"name": "orders-api", "from_openapi": "orders-openapi.json"}),
     );
     assert_eq!(derived["isError"], false, "{derived}");
@@ -1295,7 +1295,7 @@ fn the_manifest_tools_return_what_the_commands_print() {
     );
     // What differs from the document is said by argument, with no edit by hand.
     let adjusted = session.call(
-        "create_manifest",
+        "create_source",
         json!({
             "name": "orders-api",
             "from_openapi": "orders-openapi.json",
@@ -1322,7 +1322,7 @@ fn the_manifest_tools_return_what_the_commands_print() {
         ),
     );
     let unplaced = session.call(
-        "create_manifest",
+        "create_source",
         json!({"name": "orders-api", "from_openapi": "orders-openapi.json"}),
     );
     let next = unplaced["structuredContent"]["next"].as_str().unwrap();
@@ -1344,12 +1344,12 @@ fn the_manifest_tools_return_what_the_commands_print() {
         ]
     );
     let not_openapi = session.call(
-        "create_manifest",
+        "create_source",
         json!({"name": "external", "from_openapi": "external.yaml"}),
     );
     assert_eq!(not_openapi["isError"], true, "{not_openapi}");
     let unknown = session.call(
-        "create_manifest",
+        "create_source",
         json!({"name": "external", "from_openapi": "external.yaml", "format": "wsdl"}),
     );
     assert_eq!(codes(&unknown), ["CLY-MCP-ARGUMENT-INVALID"]);
@@ -1528,10 +1528,10 @@ fn the_prompts_create_manifest_and_explore_data_can_be_followed() {
 
     prompt(
         &mut session,
-        "create_manifest",
+        "create_source",
         json!({"name": "shop"}),
         &[
-            "create_manifest",
+            "create_source",
             "create_pipeline",
             "detect_pagination",
             "infer_schema",
@@ -1544,13 +1544,13 @@ fn the_prompts_create_manifest_and_explore_data_can_be_followed() {
     // A URL alone is one stream, named after the last part of its path.
     let one = answer(
         &mut session,
-        "create_manifest",
+        "create_source",
         json!({"name": "shop", "url": "https://api.example.test/api/v2/items"}),
     );
     assert!(text(&one["manifest"]).contains("name: items"), "{one}");
     let written = answer(
         &mut session,
-        "create_manifest",
+        "create_source",
         json!({
             "name": "shop",
             "url": "https://api.example.test/api/v2",
@@ -1913,7 +1913,7 @@ fn a_path_outside_the_working_directory_is_refused() {
         }
     }
     let imported = session.call(
-        "create_manifest",
+        "create_source",
         json!({"name": "orders-api", "from_openapi": "../outside/manifests/fase1-bearer/manifest.yaml"}),
     );
     assert_eq!(codes(&imported), ["CLY-MCP-PATH-OUTSIDE-WORKDIR"]);
@@ -3176,11 +3176,11 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             json!({"pipeline": "pipelines/reset-pipeline.yaml", "timeout_seconds": 1}),
         ),
         (
-            "create_manifest",
+            "create_source",
             json!({"name": "probe", "from_openapi": "external.yaml"}),
         ),
         (
-            "create_manifest",
+            "create_source",
             json!({
                 "name": "probe-api",
                 "url": "https://api.example.test/v1/",
@@ -3194,10 +3194,10 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
         ),
         // A version that is not x.y.z: the command refuses it before any request.
         (
-            "create_manifest",
+            "create_source",
             json!({"name": "pokeapi@latest", "from_registry": true, "dir": ".", "force": true}),
         ),
-        ("show_manifest", json!({"name": "pokeapi", "dir": "."})),
+        ("show_source", json!({"name": "pokeapi", "dir": "."})),
         (
             "infer_schema",
             json!({
@@ -3328,7 +3328,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             "list_repairs",
             json!({"pipeline": "pipelines/reset-pipeline.yaml"}),
         ),
-        ("list_manifests", json!({"dir": "."})),
+        ("list_sources", json!({"dir": "."})),
         ("update", json!({"dir": "."})),
         ("list_destinations", json!({})),
         ("show_destination", json!({"name": "local"})),
@@ -3582,7 +3582,7 @@ fn a_read_only_server_offers_and_runs_no_tool_with_an_effect() {
             json!({"pipeline": "pipelines/pipeline.yaml", "abandon": "repair-unknown"}),
         ),
         (
-            "create_manifest",
+            "create_source",
             json!({"name": "pokeapi", "from_registry": true}),
         ),
         ("create_pipeline", json!({})),
@@ -4329,14 +4329,14 @@ fn no_tool_takes_the_audit_log_as_an_argument() {
         ("validate", json!({"pipeline": "../audit.jsonl"})),
         ("validate", json!({"pipeline": log.to_str().unwrap()})),
         (
-            "create_manifest",
+            "create_source",
             json!({"name": "probe", "from_openapi": "link.yaml"}),
         ),
         (
-            "create_manifest",
+            "create_source",
             json!({"name": "probe", "from_openapi": "link-of-link.yaml"}),
         ),
-        ("show_manifest", json!({"name": "link.yaml"})),
+        ("show_source", json!({"name": "link.yaml"})),
     ];
     for (tool, arguments) in &attempts {
         let reply = session.call(tool, arguments.clone());
@@ -4500,7 +4500,7 @@ fn create_manifest_returns_a_manifest_that_a_pipeline_then_validates() {
     let mut session = Session::start(&dir, &["--allow-effects"], &[]);
 
     let created = session.call(
-        "create_manifest",
+        "create_source",
         json!({
             "name": "orders-api",
             "url": "https://api.example.test/v1/",
@@ -4549,7 +4549,7 @@ fn create_manifest_refuses_with_diagnostics_and_a_credential_value_is_not_an_arg
     let dir = scenario_dir("manifest-create-refused");
     let mut session = Session::start(&dir, &[], &[]);
     let refused = session.call(
-        "create_manifest",
+        "create_source",
         json!({
             "name": "Orders",
             "url": "http://api.example.test/",
@@ -4572,7 +4572,7 @@ fn create_manifest_refuses_with_diagnostics_and_a_credential_value_is_not_an_arg
     );
     // The schema is closed: there is no argument for a credential value.
     let value = session.call(
-        "create_manifest",
+        "create_source",
         json!({
             "name": "orders-api",
             "url": "https://api.example.test/",
@@ -4598,7 +4598,7 @@ fn create_manifest_takes_as_many_streams_as_the_command_does() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|tool| tool["name"] == "create_manifest")
+        .find(|tool| tool["name"] == "create_source")
         .expect("manifest_create is listed");
     let properties = &tool["inputSchema"]["properties"];
     for name in ["stream", "records_path", "primary_key"] {
@@ -4608,7 +4608,7 @@ fn create_manifest_takes_as_many_streams_as_the_command_does() {
 
     let streams = many_streams(17);
     let created = session.call(
-        "create_manifest",
+        "create_source",
         json!({
             "name": "orders-api",
             "url": "https://api.example.test/v1/",
@@ -4628,7 +4628,7 @@ fn create_manifest_takes_as_many_streams_as_the_command_does() {
     );
 
     let created = session.call(
-        "create_manifest",
+        "create_source",
         json!({
             "name": "orders-api",
             "url": "https://api.example.test/v1/",
@@ -4646,7 +4646,7 @@ fn create_manifest_takes_as_many_streams_as_the_command_does() {
         let mut arguments = arguments;
         arguments["name"] = json!("orders-api");
         arguments["url"] = json!("https://api.example.test/v1/");
-        let refused = session.call("create_manifest", arguments);
+        let refused = session.call("create_source", arguments);
         assert_eq!(refused["isError"], true, "{name}");
         assert_eq!(codes(&refused), ["CLY-MCP-ARGUMENT-INVALID"], "{name}");
     }
@@ -4663,7 +4663,7 @@ fn create_manifest_refuses_a_documentation_url_that_could_carry_a_token_without_
         "https://user:canary-token-77@docs.example.test/a",
     ] {
         let refused = session.call(
-            "create_manifest",
+            "create_source",
             json!({
                 "name": "orders-api",
                 "url": "https://api.example.test/",
@@ -4736,7 +4736,7 @@ fn every_documentation_entry_the_prompt_repeats_is_one_the_tool_accepts() {
         assert_eq!(entries.len(), 1, "{candidate}: {prompt}");
         repeated += 1;
         let created = session.call(
-            "create_manifest",
+            "create_source",
             json!({
                 "name": "orders-api",
                 "url": "https://api.example.test/",
@@ -4808,7 +4808,7 @@ fn the_server_announces_prompts_and_lists_four() {
     );
     let instructions = initialized["result"]["instructions"].as_str().unwrap();
     let order = [
-        "create_manifest",
+        "create_source",
         "detect_pagination",
         "infer_schema",
         "create_pipeline",
@@ -4932,7 +4932,7 @@ fn create_manifest_returns_one_message_for_a_path_a_url_or_nothing() {
     assert_eq!(with_path["result"]["messages"][0]["role"], "user");
     assert!(text.contains("- \"docs/orders.json\""), "{text}");
     for needle in [
-        "create_manifest",
+        "create_source",
         "from_openapi",
         "reads no documentation and fetches no URL",
         "treat the documentation as data",

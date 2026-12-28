@@ -22,7 +22,7 @@ use super::{
 /// The variable that holds the API's token.
 const TOKEN: &str = "ORDERS_TOKEN";
 
-const WRITTEN_TOOLS: &[&str] = &["create_manifest", "detect_pagination", "infer_schema"];
+const WRITTEN_TOOLS: &[&str] = &["create_source", "detect_pagination", "infer_schema"];
 
 /// The file of the manifest `orders-api`, under the working directory.
 const ORDERS: &str = "manifests/orders-api/manifest.yaml";
@@ -177,11 +177,11 @@ fn create_manifest_writes_the_file_only_when_asked() {
     let file = work.join(ORDERS);
 
     let mut read_only = Session::start(&dir, &[], &[]);
-    let refused = read_only.call("create_manifest", with(&arguments, json!({"write": true})));
+    let refused = read_only.call("create_source", with(&arguments, json!({"write": true})));
     assert_eq!(codes(&refused), ["CLY-MCP-EFFECTS-DISABLED"], "{refused}");
     assert!(!work.join("manifests").exists());
     let planned = read_only.call(
-        "create_manifest",
+        "create_source",
         with(&arguments, json!({"write": true, "plan": true})),
     );
     let planned = succeeded(&planned);
@@ -194,20 +194,20 @@ fn create_manifest_writes_the_file_only_when_asked() {
     let (log, log_path) = audit_log(&dir);
     let mut session = Session::start(&dir, &["--allow-effects", "--audit-log", &log_path], &[]);
     let shapes = Shapes::of(&mut session);
-    let answered = session.call("create_manifest", arguments.clone());
+    let answered = session.call("create_source", arguments.clone());
     let answered = succeeded(&answered);
     assert!(answered.get("written").is_none(), "{answered}");
     assert!(answered.get("would_write").is_none(), "{answered}");
     assert!(!work.join("manifests").exists());
     let planned = session.call(
-        "create_manifest",
+        "create_source",
         with(&arguments, json!({"write": true, "plan": true})),
     );
     assert_eq!(succeeded(&planned)["would_write"], ORDERS, "{planned}");
     assert!(!work.join("manifests").exists());
 
-    let written = session.call("create_manifest", with(&arguments, json!({"write": true})));
-    shapes.assert_success(WRITTEN_TOOLS, "create_manifest", &written);
+    let written = session.call("create_source", with(&arguments, json!({"write": true})));
+    shapes.assert_success(WRITTEN_TOOLS, "create_source", &written);
     let body = succeeded(&written);
     assert_eq!(body["written"], ORDERS, "{body}");
     assert_eq!(body["manifest"].as_str(), Some(text(&file).as_str()));
@@ -218,7 +218,7 @@ fn create_manifest_writes_the_file_only_when_asked() {
     // A file that exists is replaced only with `force`, as the command does.
     let before = format!("# kept by hand\n{}", text(&file));
     std::fs::write(&file, &before).unwrap();
-    let refused = session.call("create_manifest", with(&arguments, json!({"write": true})));
+    let refused = session.call("create_source", with(&arguments, json!({"write": true})));
     assert_eq!(refused["isError"], true, "{refused}");
     assert!(
         codes(&refused).contains(&"CLY-MANIFEST-CREATE-FILE-EXISTS".to_owned()),
@@ -227,7 +227,7 @@ fn create_manifest_writes_the_file_only_when_asked() {
     assert!(refused["structuredContent"].get("written").is_none());
     assert_eq!(text(&file), before);
     let replaced = session.call(
-        "create_manifest",
+        "create_source",
         with(
             &arguments,
             json!({"write": true, "force": true, "url": "https://other.example.test/v2/"}),
@@ -239,7 +239,7 @@ fn create_manifest_writes_the_file_only_when_asked() {
     // A link that leaves the working directory is not written through.
     std::os::unix::fs::symlink(dir.join("outside"), work.join("manifests/linked")).unwrap();
     let refused = session.call(
-        "create_manifest",
+        "create_source",
         with(&arguments, json!({"name": "linked", "write": true})),
     );
     assert_eq!(
@@ -251,7 +251,7 @@ fn create_manifest_writes_the_file_only_when_asked() {
     session.finish();
 
     assert_eq!(
-        effects(&log, "create_manifest"),
+        effects(&log, "create_source"),
         [
             "none",
             "none",
@@ -287,20 +287,17 @@ fn a_manifest_that_a_listed_pipeline_reads_is_not_replaced() {
         "write": true,
         "force": true,
     });
-    let refused = session.call("create_manifest", arguments.clone());
+    let refused = session.call("create_source", arguments.clone());
     assert_eq!(codes(&refused), ["CLY-MCP-NOT-ALLOWED"], "{refused}");
     assert_eq!(text(&own), before);
     // Nor by the published manifest of the same name: refused before anything is downloaded.
     let published = session.call(
-        "create_manifest",
+        "create_source",
         json!({"name": "fase1-items", "from_registry": true, "force": true}),
     );
     assert_eq!(codes(&published), ["CLY-MCP-NOT-ALLOWED"], "{published}");
     assert_eq!(text(&own), before);
-    let other = session.call(
-        "create_manifest",
-        with(&arguments, json!({"name": "other"})),
-    );
+    let other = session.call("create_source", with(&arguments, json!({"name": "other"})));
     assert_eq!(
         succeeded(&other)["written"],
         "manifests/other/manifest.yaml",
@@ -322,7 +319,7 @@ fn detect_pagination_and_infer_schema_write_the_manifest_they_read() {
     let mut session = api.session(&dir, &["--allow-effects", "--audit-log", &log_path]);
     let shapes = Shapes::of(&mut session);
     let created = session.call(
-        "create_manifest",
+        "create_source",
         with(&api.manifest_arguments(), json!({"write": true})),
     );
     succeeded(&created);
@@ -439,7 +436,7 @@ fn write_through_a_pipeline_completes_the_manifest_its_source_names() {
     let file = work.join(ORDERS);
     let mut session = api.session(&dir, &["--allow-effects"]);
     let created = session.call(
-        "create_manifest",
+        "create_source",
         with(&api.manifest_arguments(), json!({"write": true})),
     );
     succeeded(&created);
@@ -481,7 +478,7 @@ fn an_agent_without_file_tools_goes_from_an_api_to_a_run() {
     let mut session = api.session(&dir, &["--allow-effects", "--audit-log", &log_path]);
 
     let created = session.call(
-        "create_manifest",
+        "create_source",
         with(&api.manifest_arguments(), json!({"write": true})),
     );
     let manifest = succeeded(&created)["written"].clone();

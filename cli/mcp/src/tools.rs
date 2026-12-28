@@ -1853,6 +1853,19 @@ mod tests {
     }
 
     #[test]
+    fn a_former_name_is_answered_by_its_tool_and_is_not_listed() {
+        for (former, named) in [
+            ("list_manifests", "list_sources"),
+            ("show_manifest", "show_source"),
+            ("create_manifest", "create_source"),
+        ] {
+            assert_eq!(now_named(former), named);
+            assert!(TOOLS.iter().all(|tool| tool.name != former), "{former}");
+            assert!(TOOLS.iter().any(|tool| tool.name == named), "{named}");
+        }
+    }
+
+    #[test]
     fn run_takes_max_runs_from_one_to_one_thousand() {
         let tool = TOOLS.iter().find(|tool| tool.name == "run").unwrap();
         let check = |value: Value| {
