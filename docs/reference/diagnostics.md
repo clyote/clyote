@@ -206,7 +206,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-COMMIT-APPEND-IDENTITY-MISMATCH` | An append would write under an output-schema or format identity other than the committed one; the stream's schema_drift policy decides which changes continue. | Set schema_drift to apply additive changes, or run clyote reset state <pipeline>.<key>, or use a new location. |
+| `CLY-COMMIT-APPEND-IDENTITY-MISMATCH` | An append would write under an output-schema or format identity other than the committed one; the stream's schema_drift policy decides which changes continue. | Set schema_drift to apply additive changes, or run clyote reset state pipeline <pipeline>.<key>, or use a new location. |
 | `CLY-COMMIT-ARCHIVE-ENTRY-TOO-LARGE` | One history, outcome or audit entry is too large for any archive segment, so the commit pointer cannot shed it. | Reduce what one run records, for example by selecting fewer streams, so one entry fits an archive segment; see docs/operations/commit-pointer-archive.md. |
 | `CLY-COMMIT-CANCELLED` | The commit was cancelled before its conditional write, so nothing was published. | Nothing was published. Run again; the next run starts from the committed state. |
 | `CLY-COMMIT-CONCURRENT-MODIFICATION` | The commit pointer changed between this run's read and its conditional write, so the write was refused. | Run again; the next run starts from the committed state. |
@@ -230,7 +230,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-COMMIT-LEASE-EXPIRED` | The run's lease expired before its commit, so the commit is refused. | Run again; the next run starts from the committed state. |
 | `CLY-COMMIT-OUTCOME-UNKNOWN` | A conditional commit pointer write may have landed, but its result could not be verified. | Verify the run with `clyote status` before retrying. |
 | `CLY-COMMIT-POINTER-TOO-LARGE` | The commit pointer or a commit record would exceed its size limit. | Standard error names what grew. For the pointer, select fewer incremental streams or split the pipeline. For a commit record, do what it says about its files. |
-| `CLY-COMMIT-PROVIDER-RECONCILIATION-REQUIRED` | The destination holds the effect of an earlier run that control state does not record yet; it must be reconciled first. | Run clyote status NAME to see what the earlier run did, and reconcile the destination with it before you run again. |
+| `CLY-COMMIT-PROVIDER-RECONCILIATION-REQUIRED` | The destination holds the effect of an earlier run that control state does not record yet; it must be reconciled first. | Run clyote status pipeline NAME to see what the earlier run did, and reconcile the destination with it before you run again. |
 | `CLY-COMMIT-RENEWAL-TOO-EARLY` | A lease renewal was requested before its renewal interval had passed. | Run again; a lease renews only after its renewal interval has passed. |
 | `CLY-COMMIT-RUN-ALREADY-TERMINAL` | The run already has a terminal outcome, which a later write cannot change. | Start a new run with a new idempotency key; this run already ended and its outcome cannot change. |
 | `CLY-COMMIT-RUN-INDEX-UNAVAILABLE` | The commit pointer predates the run index, so there is no index to collect. | Run the pipeline once with this release so the commit pointer gains its run index, then repeat the command. |
@@ -367,7 +367,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-DESTINATION-BUCKET-INVALID` | Object destination data storage namespace is invalid. | Set the bucket, container or path in destination.config to a valid name for its storage type. |
 | `CLY-DESTINATION-BUCKET-REQUIRED` | Object destination requires a data storage namespace. | Add the bucket, container or path to destination.config. |
 | `CLY-DESTINATION-CHECK-DEADLINE` | The destination check was given a zero timeout, so it does not run. | Pass a --timeout-seconds value above zero. |
-| `CLY-DESTINATION-CHECK-FAILED` | The live access check of the destination failed. The destination type does not print its error detail. | Check the destination location and the credentials in secrets with the access a run would have, then run clyote check <pipeline> again. |
+| `CLY-DESTINATION-CHECK-FAILED` | The live access check of the destination failed. The destination type does not print its error detail. | Check the destination location and the credentials in secrets with the access a run would have, then run clyote check pipeline <pipeline> again. |
 | `CLY-DESTINATION-COMPACTION-INVALID` | compact_every_runs must be a whole number from 1 to 1000, with write_mode append_deduped and an incremental stream selected. | Set compact_every_runs to a whole number from 1 to 1000, with write_mode append_deduped and an incremental stream selected. |
 | `CLY-DESTINATION-COMPRESSION-INVALID` | The compression or compression_level setting is not supported by the object destination's format. | Avro snappy, deflate, zstd, none; Parquet snappy, zstd, gzip, lz4, none; ORC snappy, zstd, lz4, none; CSV, JSON Lines none; levels need deflate, gzip or zstd. |
 | `CLY-DESTINATION-CONFIG-INVALID` | The merged destination of a Pipeline fails a document check of its destination type. | Correct the destination block of the Pipeline to match `clyote show destination <id>`. |
@@ -568,7 +568,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-EXECUTION-BUDGET-GROUP-MISMATCH` | A run's budget_group members in this process declare other api_budget limits, so the run stops before its first request. | Give every source in the group the same api_budget limits, or name another group. |
 | `CLY-EXECUTION-BUDGET-GROUP-WAIT-EXCEEDED` | A request would wait for its budget_group window or pause past 300 seconds or the run deadline, so the run stops before waiting. | Spread the group's runs out, raise the group's limit if the provider allows it, or give the runs a longer deadline_seconds. |
 | `CLY-EXECUTION-CANCELLED` | The run stops because cancellation was requested, for example by Ctrl-C. | Run again when ready; the next run starts from the committed state. |
-| `CLY-EXECUTION-CHECKPOINT-COMMIT` | A checkpoint cannot be published in the commit protocol, so the run ends as a commit failure. | Run clyote check <pipeline> to test the destination and its control store, then run again. |
+| `CLY-EXECUTION-CHECKPOINT-COMMIT` | A checkpoint cannot be published in the commit protocol, so the run ends as a commit failure. | Run clyote check pipeline <pipeline> to test the destination and its control store, then run again. |
 | `CLY-EXECUTION-CHECKPOINT-NO-PROGRESS` | A checkpointed stream's partition limit is too small for its lookback, so its cursor cannot move. | Raise the stream's partition limit above its lookback, or lower the lookback, so that the cursor can move. |
 | `CLY-EXECUTION-COLLISION` | Two values claim the same request field, secret, pin, or state, so the run refuses to merge them. | Rename or remove one of the values that claim the same request field, secret, pin or state. |
 | `CLY-EXECUTION-CONCURRENCY` | A worker task panicked during a bounded concurrent run, so the run stops. | Run again; if it repeats, reduce the concurrency of the pipeline and keep the log lines of the failed run. |
@@ -611,8 +611,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-EXECUTION-SESSION-TOKEN-MALFORMED` | The session login response was not JSON, or its session token was not a usable string. | Check that the login endpoint answers with JSON whose session token is a string. |
 | `CLY-EXECUTION-SESSION-TOKEN-MISSING` | The session login response carried no session token. | Check the login request and the credentials in secrets: the login answered without a session token. |
 | `CLY-EXECUTION-SINGLE-STREAM-COMMIT-REQUIRED` | The durable commit path needs exactly one selected stream, and this run selected a different number. | Select exactly one stream in the pipeline, or split the streams across several pipelines, then run again. |
-| `CLY-EXECUTION-SINK` | Writing a page to the destination sink, or reading a committed output object, failed, so the run stops. | Run clyote check <pipeline> to test the storage and permissions of the destination, then run again. |
-| `CLY-EXECUTION-SOURCE-CURSOR-INVALID` | A committed source cursor is corrupt, of another schema version, or names a place the source no longer has (restored, or log dropped). The run refuses it. | Reset the stream with clyote reset state PIPELINE.STREAM. The next run reads the whole origin view: the destination must deduplicate. |
+| `CLY-EXECUTION-SINK` | Writing a page to the destination sink, or reading a committed output object, failed, so the run stops. | Run clyote check pipeline <pipeline> to test the storage and permissions of the destination, then run again. |
+| `CLY-EXECUTION-SOURCE-CURSOR-INVALID` | A committed source cursor is corrupt, of another schema version, or names a place the source no longer has (restored, or log dropped). The run refuses it. | Reset the stream with clyote reset state pipeline PIPELINE.STREAM. The next run reads the whole origin view: the destination must deduplicate. |
 | `CLY-EXECUTION-SOURCE-JOB-CONTROL` | Durable async-source job state could not be read or fenced safely. | Run again once no other run holds the pipeline; docs/operations/async-source-jobs.md says how an interrupted job resumes. |
 | `CLY-EXECUTION-SOURCE-OBJECT-INTEGRITY` | An origin object does not match the reference its committed pointer records, or its bytes do not decode, so nothing from it is emitted. | Check the origin's committed objects against its pointer; if the origin republished the view, run the origin again, then run this stream. |
 | `CLY-EXECUTION-SOURCE-ORIGIN-MISMATCH` | The origin a view reads does not carry the _clyote_* control columns in its committed schema, so the run refuses before it emits a row. | Read an origin that a pipeline committed with the control columns. The cursor did not advance. |
@@ -624,7 +624,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-EXECUTION-TEMPLATE` | A template or expression in the source is outside the supported grammar, or reads a value its place does not allow. | Rewrite the template or expression in the supported grammar, and read only values its place allows. |
 | `CLY-EXECUTION-TEMPLATE-UNSUPPORTED` | A template uses a name, function, filter, test, method or statement outside the engine's supported set, or reads config without naming a key. | Rewrite the template with the forms in docs/compatibility/template-engine-supported-set.md. |
 | `CLY-EXECUTION-TOKEN-POOL-EXHAUSTED` | Every credential of a token pool was refused with an authentication failure, so the run has none left to send with. | Replace the refused credentials and run again. |
-| `CLY-EXECUTION-UNKNOWN` | A source operation failed and its error carries no registered code. | Read the log lines of the failed run for the step and the cause, and run clyote check NAME to test the source. |
+| `CLY-EXECUTION-UNKNOWN` | A source operation failed and its error carries no registered code. | Read the log lines of the failed run for the step and the cause, and run clyote check pipeline NAME to test the source. |
 | `CLY-EXECUTION-UNSAFE-REQUEST` | A request would carry a secret or an unsafe value where the source places it, so the request is refused. | Put the secret where the manifest allows, not in the URL. A header takes no line break and no character outside ASCII. |
 | `CLY-EXECUTION-UNSUPPORTED` | A source or pipeline uses a feature that this build does not implement. | Remove the feature the message names from the source or pipeline, or use a build that implements it. |
 | `CLY-EXECUTION-WAIT-EXCEEDS-BUDGET` | A backoff or API-budget wait does not fit the retry-delay budget or the time left before the run deadline. | Raise limits.max_retry_delay_seconds or limits.deadline_seconds, or run again after the rate limit of the source has reset. |
@@ -1093,7 +1093,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `CLY-POSTGRES-AUTH-INVALID` | The pipeline auth mode is neither password nor gcp_iam. | Use auth: password or auth: gcp_iam. |
-| `CLY-POSTGRES-CDC-COLUMNS-CHANGED` | A change in the log holds its columns under other names than the table has now, so columns: would leave a value out of it. | Name the columns in columns: as the table has them now, then run clyote reset state <pipeline>.<stream> for a new snapshot. |
+| `CLY-POSTGRES-CDC-COLUMNS-CHANGED` | A change in the log holds its columns under other names than the table has now, so columns: would leave a value out of it. | Name the columns in columns: as the table has them now, then run clyote reset state pipeline <pipeline>.<stream> for a new snapshot. |
 | `CLY-POSTGRES-CDC-RELATION-UNSUPPORTED` | A stream of a PostgreSQL change capture names a relation whose changes the log does not report under that name. | Name an ordinary logged table as the stream, as the message says, or read the relation with replication_method standard. |
 | `CLY-POSTGRES-CLIENT-CERTIFICATE-INCOMPLETE` | Client authentication names only one of client_certificate and client_key. | Supply both in secrets, or neither. |
 | `CLY-POSTGRES-CLIENT-CERTIFICATE-NEEDS-TLS` | Client authentication is configured with ssl_mode disable. | Use verify-full with a client certificate. |
@@ -1208,7 +1208,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-QUERY-SQL-INVALID` | The SQL is not one SELECT, does not plan over the tables, or two of its result columns share a name. | Give one SELECT over the tables of the pipeline, with a name of its own for each result column. |
 | `CLY-QUERY-TABLE-AMBIGUOUS` | A table name in the SQL is shared by two tables of the pipeline, such as a stream and a table a stage writes. | Rename the table of the stage in its outputs, so that each name stands for one table. |
 | `CLY-QUERY-TABLE-NOT-COMMITTED` | A table the SQL reads has no committed rows yet. | Run the command the message names, then run the query again. |
-| `CLY-QUERY-TABLE-UNKNOWN` | The SQL reads a table that the pipeline does not have under a name SQL can use. | Name a selected stream or a table a stage writes, in lower case; `clyote query NAME` with no SELECT lists a Pipeline's tables. |
+| `CLY-QUERY-TABLE-UNKNOWN` | The SQL reads a table that the pipeline does not have under a name SQL can use. | Name a selected stream or a table a stage writes, in lower case; `clyote query pipeline NAME` with no SELECT lists a Pipeline's tables. |
 | `CLY-QUERY-TIMEOUT` | The query was still running at the deadline of the pipeline. | Make the query smaller, or raise limits.deadline_seconds in the pipeline. |
 
 ## read
@@ -1359,7 +1359,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-RUN-NO-EXTRACTION` | The part extract was named for a view or files source, which only its stages read: there is no extraction to run. | Leave the part out, or run the stages with NAME.transform or NAME.enrich. |
 | `CLY-RUN-NO-PROGRESS` | A run succeeded but advanced no cursor and wrote no record, though a stream could have moved: its stepped window or its parent's window did not finish. | Shorten the stream's incremental step or raise the run's deadline; for a child stream, do the same for its parent. A caught-up stream is not reported. |
 | `CLY-RUN-PIPELINE-CONFIG-MISMATCH` | The Pipeline document's SHA-256 differs from the pin in CLYOTE_PIPELINE_CONFIG_SHA256, so the run did not start. | Deploy the Pipeline document the pin names, or set the pin to the SHA-256 that validate prints for the document. |
-| `CLY-RUN-STAGE-FAILED` | clyote run committed the extraction and a transform or enrich stage then failed. The extraction is not undone. | Read the stage's code on stderr. Where it is not retryable, fix its cause first; then run the stage alone with clyote run NAME.STAGE. |
+| `CLY-RUN-STAGE-FAILED` | clyote run committed the extraction and a transform or enrich stage then failed. The extraction is not undone. | Read the stage's code on stderr. Where it is not retryable, fix its cause first; then run the stage alone with clyote run pipeline NAME.STAGE. |
 | `CLY-RUN-STEP-ABSENT` | The part named is not one the Pipeline has, so the run did not start. | Name a part the Pipeline has; the message on stderr names them. |
 | `CLY-RUN-WEBHOOK-LISTENER-FAILED` | The webhook listener could not start: --webhook-bind is not an IP address, the port is in use, or two streams declare the same path. | Pass an IP address to --webhook-bind, free the port or choose another with --webhook-port, and give each webhook stream its own path. |
 | `CLY-RUN-WEBHOOK-NOT-CONFIGURED` | The pipeline declares a webhook stream and --webhook-port was not given, so the run did not start. | Pass --webhook-port, or remove the webhook stream; clyote serve project mode does not host webhook pipelines. |
@@ -1371,8 +1371,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-SAMPLE-IN-PLACE` | This Pipeline cannot be sampled: the stage of a view or files source reads its whole source itself. | Run clyote sample PIPELINE.STAGE to see what the stage gives. |
-| `CLY-SAMPLE-NOT-FOUND` | There is no sample to read, or the last one is older than the days kept. | Make one with clyote run NAME --sample. |
+| `CLY-SAMPLE-IN-PLACE` | This Pipeline cannot be sampled: the stage of a view or files source reads its whole source itself. | Run clyote sample pipeline PIPELINE.STAGE to see what the stage gives. |
+| `CLY-SAMPLE-NOT-FOUND` | There is no sample to read, or the last one is older than the days kept. | Make one with clyote run pipeline NAME --sample. |
 | `CLY-SAMPLE-REPLACED` | Another sample took the place of this one while it was being read. | Run the command again. |
 | `CLY-SAMPLE-UNSAFE` | The folder of samples is open to other users or holds a link, or a sample would read or write outside itself. | Name an empty folder in `sample.path` of `settings.yaml`, or close the folder named to others (chmod 700), and sample again. |
 
@@ -1478,8 +1478,8 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | --- | --- | --- |
 | `CLY-SOURCE-BUDGET-GROUP-INVALID` | budget_group is not a lowercase name of at most 64 bytes: a letter, then letters, digits, hyphens or underscores. | Write budget_group as a name such as example-api-main. |
 | `CLY-SOURCE-BUDGET-GROUP-WITHOUT-BUDGET` | The source names a budget_group but its manifest declares no api_budget, so there is no window to share. | Remove budget_group, or use a manifest that declares an api_budget. |
-| `CLY-SOURCE-CDC-COLUMNS-CHANGED` | A MySQL table changed since the saved binlog position, so a row of the log cannot be placed under its columns with certainty. | Run clyote reset state <pipeline>.<stream> for a new snapshot. |
-| `CLY-SOURCE-CDC-LOG-UNREADABLE` | A change of the MySQL binary log could not be read or is not carried as rows, so no position past it was saved. | Run clyote reset state <pipeline>.<stream> for a new snapshot; keep binlog_format=ROW and the log until Clyote has read it. |
+| `CLY-SOURCE-CDC-COLUMNS-CHANGED` | A MySQL table changed since the saved binlog position, so a row of the log cannot be placed under its columns with certainty. | Run clyote reset state pipeline <pipeline>.<stream> for a new snapshot. |
+| `CLY-SOURCE-CDC-LOG-UNREADABLE` | A change of the MySQL binary log could not be read or is not carried as rows, so no position past it was saved. | Run clyote reset state pipeline <pipeline>.<stream> for a new snapshot; keep binlog_format=ROW and the log until Clyote has read it. |
 | `CLY-SOURCE-CONFIG-INVALID` | A source-declared configuration validation failed. | Fix the config value the message names so that it satisfies the config_schema of the manifest. |
 | `CLY-SOURCE-CURSOR-NEEDS-DATETIME` | The cursor column of an incremental database stream holds dates or times, and the stream does not say cursor_kind: datetime. | Add the line cursor_kind: datetime beside cursor_field in the stream of the Pipeline. |
 | `CLY-SOURCE-CURSOR-NEEDS-INCREMENTING` | The cursor column of an incremental database stream holds integers, and the stream says cursor_kind: datetime. | Remove the line cursor_kind: datetime from the stream of the Pipeline. |
@@ -1560,7 +1560,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-STATUS-LIMIT-INVALID` | list runs was given a --limit outside 1 to 100, so it listed nothing. | Pass a --limit from 1 to 100: `clyote list runs PIPELINE --limit 10`. |
+| `CLY-STATUS-LIMIT-INVALID` | list runs was given a --limit outside 1 to 100, so it listed nothing. | Pass a --limit from 1 to 100: `clyote list runs pipeline PIPELINE --limit 10`. |
 | `CLY-STATUS-RUN-ID-INVALID` | show run was given a run id that is not a UUID, so it looked nothing up. | Pass the id as run prints it: `clyote show run RUN_ID`, with `-s NAME` when there are several pipelines. `clyote list runs` lists the ids. |
 | `CLY-STATUS-RUN-NOT-FOUND` | The destination holds no record of the run for this pipeline, so status exits 1. A run that found nothing new stores no record. | Check the run id and the Pipeline document; a run that reported idle leaves no record to find. |
 | `CLY-STATUS-UNAVAILABLE` | status could not read the state of the run: the destination's control state could not be opened or read, or it is not valid. No detail is printed. | Check access to the destination and its credentials, then run status again. |
