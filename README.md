@@ -27,7 +27,7 @@
   <a href="https://github.com/clyote/clyote/blob/main/CHANGELOG.md">Changelog</a>
 </p>
 
-Clyote is a command-line tool, written in Rust, that loads data from APIs, databases and files into storage you own. You describe the source in YAML. `clyote run pipeline` does the rest and exits, so it runs in cron, Kubernetes, Cloud Run or any scheduler you already have.
+Clyote is a command-line tool, written in Rust, that loads data from APIs, databases and files into storage you own, and follows the inserts, updates and deletes of a database (CDC, experimental). Then `transform` makes new tables with SQL, and `enrich` classifies, summarises or transcribes rows with a model (experimental). One YAML file describes it all; one command runs it and exits, in cron, Kubernetes, Cloud Run or any scheduler you already have.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/clyote/clyote/main/docs/assets/readme-run-phone-dark.svg">
@@ -40,11 +40,11 @@ Clyote is a command-line tool, written in Rust, that loads data from APIs, datab
 
 ## Highlights
 
+- **Extract, transform and enrich in one pipeline.** Rows land as they came. SQL and models (experimental) write new tables beside them.
+- **Databases too, or only their changes.** Whole tables, new rows, or every insert, update and delete by [change capture](https://github.com/clyote/clyote/blob/main/docs/reference/change-capture.md) (experimental).
 - **The integration is a file.** Keep it in Git; a change to it is a pull request.
 - **One executable, nothing to host.** No server and no database of its own. State and run history live in storage you own.
 - **One place for your jobs, when you want it.** A bucket or PostgreSQL can hold the [project you publish](https://github.com/clyote/clyote/blob/main/docs/operations/clyote-config-outside-image.md#publish-a-version) and the [control records](https://github.com/clyote/clyote/blob/main/docs/reference/destinations/README.md#control-records-in-another-place) of your runs (experimental).
-- **Extract, transform and enrich in one pipeline.** Rows land as they came. SQL and models write new tables beside them.
-- **Databases too, or only their changes.** Whole tables, new rows, or every insert, update and delete by [change capture](https://github.com/clyote/clyote/blob/main/docs/reference/change-capture.md) (experimental).
 - **Made for AI agents.** An [MCP server](#use-it-from-an-ai-agent) lets an agent write the manifest and answer questions with your rows. It is read-only until you say otherwise.
 - **It says why it stopped.** Every failure has a code that `clyote explain` describes offline, and [OpenTelemetry](https://github.com/clyote/clyote/blob/main/docs/operations/observability.md) carries traces, metrics and logs.
 
