@@ -1349,7 +1349,8 @@ pub(crate) use names::{staged_folder, valid_day};
 mod placement;
 pub use placement::{
     FolderRecord, files_folder, flat_parts_pending, has_record, place_in_data_folder,
-    published_folders, published_home, published_without_home, read_folder, write_folder,
+    published_folders, published_home, published_table, published_without_home, read_folder,
+    write_folder,
 };
 use placement::{holds_published_files, unrecorded_area};
 pub mod claim;

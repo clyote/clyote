@@ -47,6 +47,13 @@ fn the_results_of_a_transform_stage_match_their_output_schemas() {
         json!([{"n": 25}]),
         "{counted}"
     );
+    // With no `sql` the same tool lists the tables, by the names SQL reads them by.
+    let listed = session.call("query", json!({"pipeline": "pipelines/pipeline.yaml"}));
+    shapes.assert_success(runtime::CHECKED, "query", &listed);
+    assert_eq!(
+        listed["structuredContent"]["tables"][0]["name"], "raw.items",
+        "{listed}"
+    );
     write_transform_project(
         &work,
         &work.join("pipelines/data"),

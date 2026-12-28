@@ -699,7 +699,13 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             .map(|path| check_stages(path, &[], stage))
             .unwrap_or_default()
     };
-    match load(pipeline, stage) {
+    let loaded = load(pipeline, stage).and_then(|checked| {
+        match resolved.as_deref().and_then(tables_written_twice) {
+            Some(failure) => Err(failure),
+            None => Ok(checked),
+        }
+    });
+    match loaded {
         Ok(checked) if json => {
             let stages = stages();
             let mut report = checked.json();
@@ -931,6 +937,15 @@ fn unknown_stage(path: &Path, only: &str) -> Option<clyote_core::Diagnostic> {
             Box::leak(super::stages::missing(only, &ids).into_boxed_str()),
         )
     })
+}
+
+/// The refusal of a table that two stages of one kind write; `None` when there is none, or when
+/// the file does not read, which the load says.
+fn tables_written_twice(path: &Path) -> Option<clyote_core::ValidationFailure> {
+    let document = clyote_core::read_document_value(path, "pipeline").ok()?;
+    let mut errors = Vec::new();
+    clyote_core::transform::check_tables_written_once(&document, &mut errors);
+    (!errors.is_empty()).then_some(clyote_core::ValidationFailure(errors))
 }
 
 /// Checks each stage of the Pipeline at `path` with its tool, as a child (`clyote-transform

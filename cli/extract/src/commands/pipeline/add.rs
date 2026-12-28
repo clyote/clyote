@@ -34,7 +34,7 @@ pub(crate) struct AddArgs {
     /// What the stage reads: STREAM, or STAGE:TABLE for a table another stage of this file writes. For transform: repeatable, also PIPELINE:STREAM for another Pipeline of the project, with =AS to name the relation; default every selected stream. For enrich: one of them, needed when the Pipeline selects several streams.
     #[arg(long = "stream", value_name = "STREAM")]
     stream: Vec<String>,
-    /// The output table of an input, TABLE=RELATION. Repeatable. Default `<stream>_clean` for each stream it reads.
+    /// The output table of an input, TABLE=RELATION. Repeatable. Default the stage's name with `_`, and `_<stream>` after it when it reads several streams.
     #[arg(long = "transform-table", value_name = "NAME=RELATION")]
     transform_table: Vec<String>,
     /// The deduplication key of a table, TABLE=COLUMN[,COLUMN]. Default the stream's primary key.
@@ -51,7 +51,7 @@ pub(crate) struct AddArgs {
     /// The classification operation's name. Default `classification`.
     #[arg(long = "enrich-operation", value_name = "NAME")]
     enrich_operation: Option<String>,
-    /// The output table. Default `<stream>_enriched`.
+    /// The output table. Default the stage's name with `_`.
     #[arg(long = "enrich-table", value_name = "NAME")]
     enrich_table: Option<String>,
     /// The output table's key, COLUMN[,COLUMN]. Default the stream's primary key.
@@ -363,9 +363,18 @@ fn stage_tables(pipeline: &Value, like: Option<&[StreamInfo]>) -> Vec<StageTable
                 .filter_map(|input| input["stream"].as_str())
                 .collect();
             let columns_of = move |table: &str| {
+                // The stream a default name names: after the stage's own, or before `_clean`, as
+                // earlier releases wrote it.
+                let stage = id.replace('-', "_");
                 let name = read
                     .iter()
-                    .find(|stream| table.strip_suffix("_clean") == Some(stream))
+                    .find(|stream| {
+                        table.strip_suffix("_clean") == Some(stream)
+                            || table
+                                .strip_prefix(&stage)
+                                .and_then(|rest| rest.strip_prefix('_'))
+                                == Some(stream)
+                    })
                     .or(match read.as_slice() {
                         [only] => Some(only),
                         _ => None,

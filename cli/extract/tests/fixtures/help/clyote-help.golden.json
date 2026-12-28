@@ -643,7 +643,7 @@
           "value_type": "key_value",
           "required": false,
           "repeatable": true,
-          "help": "The output table of an input, TABLE=RELATION. Repeatable. Default `<stream>_clean` for each stream it reads"
+          "help": "The output table of an input, TABLE=RELATION. Repeatable. Default the stage's name with `_`, and `_<stream>` after it when it reads several streams"
         },
         {
           "long": "--transform-key",
@@ -683,7 +683,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The output table. Default `<stream>_enriched`"
+          "help": "The output table. Default the stage's name with `_`"
         },
         {
           "long": "--enrich-key",
@@ -2631,7 +2631,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "One SELECT over the committed tables"
+          "help": "One SELECT over the committed tables; without it, the tables are listed"
         },
         {
           "long": "--file",

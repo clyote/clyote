@@ -7,7 +7,7 @@ use datafusion::sql::parser::Statement;
 use datafusion::sql::resolve::resolve_table_references;
 use datafusion::sql::sqlparser::ast::Statement as SqlStatement;
 
-use crate::{PlanError, TransformError};
+use crate::{PlanError, TableName, TransformError};
 
 /// Accepts one `SELECT` whose every table reference is a relation the caller supplied.
 ///
@@ -50,6 +50,21 @@ pub(crate) fn classify(
         }
     }
     Ok(())
+}
+
+/// `reference` as a table of the default schema or of a named one. A name that says a catalog is
+/// a table nobody supplies.
+pub(crate) fn table_name(output: &str, reference: &TableReference) -> Result<TableName, PlanError> {
+    match reference {
+        TableReference::Bare { table } => Ok(TableName::bare(table.as_ref())),
+        TableReference::Partial { schema, table } => {
+            Ok(TableName::within(schema.as_ref(), table.as_ref()))
+        }
+        TableReference::Full { .. } => Err(PlanError::MissingRelation {
+            output: output.to_string(),
+            relation: reference.to_string(),
+        }),
+    }
 }
 
 /// The table references of one `SELECT`, without its common table expressions. A statement that

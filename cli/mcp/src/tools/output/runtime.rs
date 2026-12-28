@@ -54,10 +54,15 @@ pub(super) fn success(name: &str) -> Option<Success> {
                     }),
                 ),
                 ("rows_total", counter()),
+                (
+                    "tables",
+                    json!({"type": "array", "items": {"type": "object"}}),
+                ),
                 ("sample", sampled()),
             ],
             &["columns", "records", "rows_total"],
-        ),
+        )
+        .or(&["tables"]),
         "check" => document(execution_report()),
         "list_runs" => document(status()),
         "status" => document(any_of([status(), stage_status()])),

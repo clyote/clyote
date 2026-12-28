@@ -2,9 +2,15 @@
 use std::collections::BTreeSet;
 
 use clyote_core::transform::Tool;
-use clyote_transform::{LimitKind, TransformError};
+use clyote_runtime::suggest::Asked;
+use clyote_transform::{LimitKind, TableName, TransformError};
 
 use super::{Place, Table, chosen, printed_columns, refusal_of};
+
+const SHOP: Asked<'static> = Asked::Pipeline {
+    name: "shop",
+    sample: false,
+};
 
 fn stream(name: &str) -> Table {
     Table {
@@ -27,8 +33,27 @@ fn staged(tool: Tool, id: &str, name: &str) -> Table {
     }
 }
 
-fn named(names: &[&str]) -> BTreeSet<String> {
-    names.iter().map(|name| (*name).to_owned()).collect()
+fn named(names: &[&str]) -> BTreeSet<TableName> {
+    names.iter().map(|name| TableName::bare(*name)).collect()
+}
+
+/// The stream `name` of the namespace `namespace`.
+fn spaced(namespace: &str, name: &str) -> Table {
+    Table {
+        name: name.to_owned(),
+        place: Place::Stream {
+            key: clyote_core::commit::stream_key(Some(namespace), name),
+        },
+        alias: None,
+    }
+}
+
+/// What a query that names `schema.table` is told.
+fn refused(tables: &[Table], schema: &str, table: &str) -> String {
+    let named = BTreeSet::from([TableName::within(schema, table)]);
+    chosen(tables, &named, SHOP)
+        .expect_err("no table has the name")
+        .message
 }
 
 #[test]
@@ -38,9 +63,10 @@ fn only_the_tables_the_sql_names_are_chosen() {
         stream("customers"),
         staged(Tool::Transform, "clean", "orders_clean"),
     ];
-    let found = chosen(&tables, &named(&["orders", "orders_clean"])).expect("both are tables");
+    let found =
+        chosen(&tables, &named(&["orders", "orders_clean"]), SHOP).expect("both are tables");
     assert_eq!(
-        found.keys().map(String::as_str).collect::<Vec<_>>(),
+        found.keys().map(ToString::to_string).collect::<Vec<_>>(),
         ["orders", "orders_clean"]
     );
 }
@@ -52,8 +78,8 @@ fn a_shared_name_is_refused_only_when_the_sql_uses_it() {
         stream("customers"),
         staged(Tool::Transform, "clean", "orders"),
     ];
-    assert!(chosen(&tables, &named(&["customers"])).is_ok());
-    let refused = chosen(&tables, &named(&["orders"])).expect_err("two tables are `orders`");
+    assert!(chosen(&tables, &named(&["customers"]), SHOP).is_ok());
+    let refused = chosen(&tables, &named(&["orders"]), SHOP).expect_err("two tables are `orders`");
     assert_eq!(refused.code, "CLY-QUERY-TABLE-AMBIGUOUS");
     assert!(
         refused.message.contains("the stream orders"),
@@ -67,31 +93,54 @@ fn a_shared_name_is_refused_only_when_the_sql_uses_it() {
         "{}",
         refused.message
     );
+    assert!(
+        refused.message.contains(
+            "Write raw.orders or transformed.orders: clyote query shop \"SELECT * FROM raw.orders LIMIT 10\""
+        ),
+        "{}",
+        refused.message
+    );
 }
 
 #[test]
 fn an_unknown_name_and_a_name_sql_cannot_use_are_refused() {
     let tables = [stream("orders"), stream("Line-Items")];
-    let refused = chosen(&tables, &named(&["refunds"])).expect_err("no such table");
+    let refused = chosen(&tables, &named(&["refunds"]), SHOP).expect_err("no such table");
     assert_eq!(refused.code, "CLY-QUERY-TABLE-UNKNOWN");
     assert!(refused.message.contains("orders"), "{}", refused.message);
     assert!(!refused.ran);
-    let refused = chosen(&tables, &named(&["line-items"])).expect_err("not an identifier");
+    let refused = chosen(&tables, &named(&["line-items"]), SHOP).expect_err("not an identifier");
     assert_eq!(refused.code, "CLY-QUERY-TABLE-UNKNOWN");
-    assert!(refused.message.contains("`as`"), "{}", refused.message);
+    assert!(
+        refused.message.contains("Write raw.\"Line-Items\""),
+        "{}",
+        refused.message
+    );
 }
 
 #[test]
 fn a_table_never_committed_names_the_command_that_commits_it() {
-    assert_eq!(stream("orders").command("shop"), "`clyote run shop`");
+    assert_eq!(stream("orders").command(SHOP), "`clyote run shop`");
     assert_eq!(
-        staged(Tool::Transform, "clean", "t").command("shop"),
+        staged(Tool::Transform, "clean", "t").command(SHOP),
         "`clyote run shop.clean`"
     );
     assert!(
         staged(Tool::Enrich, "notes", "t")
-            .command("shop")
+            .command(SHOP)
             .starts_with("`clyote run shop.notes --with-enrich`")
+    );
+    let sampled = Asked::Pipeline {
+        name: "shop",
+        sample: true,
+    };
+    assert_eq!(
+        stream("orders").command(sampled),
+        "`clyote run shop --sample`"
+    );
+    assert_eq!(
+        stream("orders").command(Asked::Source("shop-api")),
+        "`clyote run --source shop-api --sample`"
     );
 }
 
@@ -263,11 +312,13 @@ fn a_table_is_named_as_the_stream_or_as_the_database_calls_it() {
     let found = chosen(
         &tables,
         &named(&["orders", "clyote_orders", "clyote_line_items"]),
+        SHOP,
     )
     .expect("each name is one table");
-    assert_eq!(found["orders"].name, "orders");
-    assert_eq!(found["clyote_orders"].name, "orders");
-    assert_eq!(found["clyote_line_items"].name, "Line-Items");
+    let of = |name: &str| found[&TableName::bare(name)].name.as_str();
+    assert_eq!(of("orders"), "orders");
+    assert_eq!(of("clyote_orders"), "orders");
+    assert_eq!(of("clyote_line_items"), "Line-Items");
 }
 
 #[test]
@@ -275,6 +326,98 @@ fn the_exact_name_wins_over_the_name_of_the_database() {
     let mut orders = stream("orders");
     orders.alias = Some("clyote_orders".to_owned());
     let tables = [orders, staged(Tool::Transform, "clean", "clyote_orders")];
-    let found = chosen(&tables, &named(&["clyote_orders"])).expect("the stage's table");
-    assert_eq!(found["clyote_orders"].name, "clyote_orders");
+    let found = chosen(&tables, &named(&["clyote_orders"]), SHOP).expect("the stage's table");
+    assert_eq!(
+        found[&TableName::bare("clyote_orders")].name,
+        "clyote_orders"
+    );
+}
+
+#[test]
+fn the_part_in_front_settles_a_name_that_two_tables_have() {
+    let tables = [
+        stream("orders"),
+        staged(Tool::Transform, "clean", "orders"),
+        staged(Tool::Enrich, "notes", "orders"),
+    ];
+    let named = BTreeSet::from([
+        TableName::within("raw", "orders"),
+        TableName::within("transformed", "orders"),
+        TableName::within("enriched", "orders"),
+    ]);
+    let found = chosen(&tables, &named, SHOP).expect("one table in each part");
+    let place = |schema: &str| &found[&TableName::within(schema, "orders")].place;
+    assert!(matches!(place("raw"), Place::Stream { .. }));
+    assert!(matches!(place("transformed"), Place::Stage { id, .. } if id == "clean"));
+    assert!(matches!(place("enriched"), Place::Stage { id, .. } if id == "notes"));
+}
+
+#[test]
+fn a_step_is_not_a_second_word_for_its_part() {
+    let tables = [
+        stream("orders"),
+        staged(Tool::Transform, "clean", "orders_clean"),
+    ];
+    assert_eq!(
+        refused(&tables, "transform", "orders_clean"),
+        "`transform` is a step; its tables are in `transformed`: clyote query shop \"SELECT * FROM transformed.orders_clean LIMIT 10\""
+    );
+    assert_eq!(
+        refused(&tables, "extract", "anything"),
+        "`extract` is a step; its tables are in `raw`: clyote query shop \"SELECT * FROM raw.orders LIMIT 10\""
+    );
+    assert_eq!(
+        refused(&tables, "enrich", "orders"),
+        "`enrich` is a step; its tables are in `enriched`, and this Pipeline has none there. This lists the tables: clyote query shop"
+    );
+}
+
+#[test]
+fn a_table_asked_under_another_part_is_told_where_it_is() {
+    let tables = [
+        stream("orders"),
+        staged(Tool::Transform, "clean", "orders_clean"),
+    ];
+    assert_eq!(
+        refused(&tables, "raw", "orders_clean"),
+        "No table is named `raw.orders_clean`; it is `transformed.orders_clean`: clyote query shop \"SELECT * FROM transformed.orders_clean LIMIT 10\""
+    );
+    assert_eq!(
+        refused(&tables, "raw", "refunds"),
+        "No table is named `raw.refunds`. This lists the tables: clyote query shop"
+    );
+    assert_eq!(
+        refused(&tables, "public", "orders"),
+        "No table is named `public.orders`. This lists the tables: clyote query shop"
+    );
+}
+
+#[test]
+fn two_namespaces_with_one_stream_are_read_by_their_full_names() {
+    let tables = [spaced("sales", "items"), spaced("ops", "items")];
+    let named = BTreeSet::from([
+        TableName::within("raw", "sales/items"),
+        TableName::within("raw", "ops/items"),
+    ]);
+    assert_eq!(chosen(&tables, &named, SHOP).expect("two tables").len(), 2);
+    let message = refused(&tables, "raw", "items");
+    assert!(
+        message.contains("Write raw.\"sales/items\" or raw.\"ops/items\": "),
+        "{message}"
+    );
+    let message = refused(&tables, "sales", "items");
+    assert!(
+        message.contains("is `raw.\"sales/items\"`: clyote query shop 'SELECT * FROM raw.\"sales/items\" LIMIT 10'"),
+        "{message}"
+    );
+}
+
+#[test]
+fn two_stages_that_write_one_name_are_said_to() {
+    let tables = [
+        staged(Tool::Transform, "one", "totals"),
+        staged(Tool::Transform, "two", "totals"),
+    ];
+    let message = refused(&tables, "transformed", "totals");
+    assert!(message.contains("Two stages write it"), "{message}");
 }

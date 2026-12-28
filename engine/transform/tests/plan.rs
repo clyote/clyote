@@ -150,8 +150,12 @@ fn planning_uses_the_json_functions_a_run_has() {
 #[test]
 fn the_tables_a_query_reads_are_named_without_its_common_table_expressions() {
     let tables = |sql: &str| {
-        clyote_transform::table_references("out", sql)
-            .map(|tables| tables.into_iter().collect::<Vec<_>>())
+        clyote_transform::table_references("out", sql).map(|tables| {
+            tables
+                .into_iter()
+                .map(|table| table.to_string())
+                .collect::<Vec<_>>()
+        })
     };
     assert_eq!(
         tables(
@@ -162,6 +166,14 @@ fn the_tables_a_query_reads_are_named_without_its_common_table_expressions() {
         ["customers", "orders"]
     );
     assert_eq!(tables("SELECT 1").unwrap(), Vec::<String>::new());
+    assert_eq!(
+        tables("SELECT * FROM Raw.orders JOIN transformed.\"Sales/Items\" USING (id)").unwrap(),
+        ["raw.orders", "transformed.\"Sales/Items\""]
+    );
+    assert!(matches!(
+        tables("SELECT * FROM a.b.c"),
+        Err(PlanError::MissingRelation { .. })
+    ));
     assert!(matches!(
         tables("DELETE FROM orders"),
         Err(PlanError::Syntax { .. })

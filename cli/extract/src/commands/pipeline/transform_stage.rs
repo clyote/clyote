@@ -1,7 +1,7 @@
 //! The `transform` stage `create stage --kind transform` writes: what it reads, one output table for
-//! each stream of the source (`<stream>_clean`), or for the first table of a stage when it reads no
-//! stream, with a starter SQL file and the primary key; and the table's schema where the columns
-//! cannot be planned from the SQL.
+//! each stream of the source, or one for the first table of a stage when it reads no stream, with a
+//! starter SQL file and the primary key; and the table's schema where the columns cannot be planned
+//! from the SQL. A table has the name of its stage, and the stream after it when there are several.
 use super::{Built, Problem, StageTable, StreamInfo, key_example};
 use clyote_runtime::table::clean;
 use serde_json::{Map, Value, json};
@@ -201,19 +201,20 @@ fn as_stream(written: &StageTable) -> StreamInfo {
     }
 }
 
-/// The default table of a stream, named apart from it so that `query` finds each. A name that
-/// cannot take the suffix stays as it is.
-fn default_table(relation: &str) -> String {
-    let named = format!("{relation}_clean");
-    if valid_table(&named) {
-        named
+/// The default table of the stage `id`: its name with `_` where it has `-`, and after it the
+/// relation when the stage writes `several`. `None` when that cannot name a table.
+pub(super) fn default_table(id: &str, relation: &str, several: bool) -> Option<String> {
+    let stage = id.replace('-', "_");
+    let named = if several {
+        format!("{stage}_{relation}")
     } else {
-        relation.to_owned()
-    }
+        stage
+    };
+    valid_table(&named).then_some(named)
 }
 
 /// `name`, or `name_2`, `name_3` and so on when a stage of the file writes a table of that name.
-fn unused_table(name: &str, tables: &[StageTable]) -> String {
+pub(super) fn unused_table(name: &str, tables: &[StageTable]) -> String {
     let written = |wanted: &str| tables.iter().any(|table| table.table == wanted);
     if !written(name) {
         return name.to_owned();
@@ -313,11 +314,12 @@ pub(super) fn build(
         tables.push((table.to_owned(), relation.to_owned()));
     }
     if tables.is_empty() {
-        tables = inputs
+        let own: Vec<&Input> = inputs.iter().filter(|input| input.own()).collect();
+        tables = own
             .iter()
-            .filter(|input| input.own())
             .map(|input| {
-                let table = default_table(&input.relation);
+                let table = default_table(&id, &input.relation, own.len() > 1)
+                    .unwrap_or_else(|| input.relation.clone());
                 let table = unused_table(&table, &flags.stage_tables);
                 (table, input.relation.clone())
             })
@@ -328,8 +330,10 @@ pub(super) fn build(
     if tables.is_empty()
         && let Some(input) = inputs.iter().find(|input| input.stage.is_some())
     {
+        let table =
+            default_table(&id, &input.relation, false).unwrap_or_else(|| input.relation.clone());
         tables.push((
-            unused_table(&input.relation, &flags.stage_tables),
+            unused_table(&table, &flags.stage_tables),
             input.relation.clone(),
         ));
     }

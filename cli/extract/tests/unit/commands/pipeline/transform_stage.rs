@@ -21,8 +21,8 @@ fn a_table_of_the_sources_own_streams_is_written_without_a_schema() {
     let built = build("shop", &[stream], &["orders".to_owned()], &Flags::default())
         .unwrap_or_else(|problem| panic!("{}", problem.message));
     assert_eq!(
-        built.fields[1].1["orders_clean"],
-        json!({"sql": "sql/orders_clean.sql", "primary_key": ["id"]})
+        built.fields[1].1["shop_transform"],
+        json!({"sql": "sql/shop_transform.sql", "primary_key": ["id"]})
     );
     assert!(!built.files[0].1.contains("the schema declares"));
 }
@@ -51,7 +51,7 @@ fn an_array_or_object_column_is_declared_as_the_text_it_arrives_as() {
         .unwrap_or_else(|problem| panic!("{}", problem.message));
 
     let outputs = &built.fields[1].1;
-    let schema = &outputs["characters_clean"]["schema"];
+    let schema = &outputs["shows_transform"]["schema"];
     assert_eq!(
         schema["properties"],
         json!({
@@ -132,14 +132,14 @@ fn the_key_refusal_names_the_id_and_the_table_schema_is_only_about_the_table() {
     assert!(
         problem
             .message
-            .ends_with("--transform-key character_clean=id"),
+            .ends_with("--transform-key chars_transform=id"),
         "{}",
         problem.message
     );
 
     let built = build("chars", &[stream(json!(["id"]))], &selected, &declaring())
         .unwrap_or_else(|problem| panic!("{}", problem.message));
-    let schema = &built.fields[1].1["character_clean"]["schema"];
+    let schema = &built.fields[1].1["chars_transform"]["schema"];
     assert!(schema.get("$schema").is_none(), "{schema}");
     assert!(schema.get("additionalProperties").is_none(), "{schema}");
 }
@@ -198,12 +198,14 @@ fn the_table_of_a_stage_is_written_as_stage_and_table() {
 fn a_stage_of_stage_tables_alone_starts_from_the_first() {
     let flags = Flags {
         inputs: vec!["first:clean".to_owned()],
-        stage_tables: vec![StageTable {
-            stage: "first".to_owned(),
-            table: "clean".to_owned(),
-            schema: Some(json!({"type": "object", "properties": {"name": {"type": "string"}}})),
-            primary_key: vec!["name".to_owned()],
-        }],
+        stage_tables: ["clean", "raw_transform"]
+            .map(|table| StageTable {
+                stage: "first".to_owned(),
+                table: table.to_owned(),
+                schema: Some(json!({"type": "object", "properties": {"name": {"type": "string"}}})),
+                primary_key: vec!["name".to_owned()],
+            })
+            .into(),
         ..Flags::default()
     };
 
@@ -214,8 +216,8 @@ fn a_stage_of_stage_tables_alone_starts_from_the_first() {
         built.fields[0].1,
         json!([{"stage": "first", "table": "clean"}])
     );
-    let output = &built.fields[1].1["clean_2"];
-    assert_eq!(output["sql"], "sql/clean_2.sql");
+    let output = &built.fields[1].1["raw_transform_2"];
+    assert_eq!(output["sql"], "sql/raw_transform_2.sql");
     assert_eq!(output["primary_key"], json!(["name"]));
     let sql = &built.files[0].1;
     assert!(
@@ -224,12 +226,17 @@ fn a_stage_of_stage_tables_alone_starts_from_the_first() {
     );
 }
 
-/// The default table is named apart from its stream, so that `query` finds each, and stays a name a
-/// table may have.
+/// The default table has the name of its stage, with the stream after it when the stage writes
+/// several, and stays a name a table may have.
 #[test]
-fn the_default_table_is_named_apart_from_its_stream() {
-    assert_eq!(default_table("pokemon"), "pokemon_clean");
-    assert_eq!(default_table("Odd-Name"), "Odd-Name");
-    let long = "a".repeat(MAX_TABLE_NAME);
-    assert_eq!(default_table(&long), long);
+fn the_default_table_has_the_name_of_its_stage() {
+    let named = |id, several| default_table(id, "orders", several);
+    assert_eq!(
+        named("orders-clean", false).as_deref(),
+        Some("orders_clean")
+    );
+    assert_eq!(named("pokemon_up", false).as_deref(), Some("pokemon_up"));
+    assert_eq!(named("daily", true).as_deref(), Some("daily_orders"));
+    assert_eq!(named("2026-report", false), None);
+    assert_eq!(named(&"a".repeat(MAX_TABLE_NAME + 1), false), None);
 }

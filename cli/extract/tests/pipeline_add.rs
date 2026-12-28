@@ -183,7 +183,7 @@ fn a_transform_stage_is_added_and_is_the_stage_the_pipeline_loads() {
         stage.find("\n    outputs:\n") < stage.find("\n    output:\n"),
         "{stage}"
     );
-    let sql = bundle.0.join("pipelines/pokemon/sql/pokemon_clean.sql");
+    let sql = bundle.0.join("pipelines/pokemon/sql/pokemon_transform.sql");
     assert!(sql.is_file());
     // The Pipeline with the stage is a Pipeline `validate` accepts.
     validates(&bundle);
@@ -273,14 +273,14 @@ fn a_transform_stage_reads_the_table_of_another_stage() {
         "--stream",
         "pokemon",
         "--stream",
-        "pokemon-transform:pokemon_clean=first_pokemon",
+        "pokemon-transform:pokemon_transform=first_pokemon",
         "--transform-table",
         "pokemon_two=pokemon",
     ]));
     let text = bundle.text();
     assert!(
         text.contains(
-            "\n      - stage: pokemon-transform\n        table: pokemon_clean\n        as: first_pokemon\n"
+            "\n      - stage: pokemon-transform\n        table: pokemon_transform\n        as: first_pokemon\n"
         ),
         "{text}"
     );
@@ -296,7 +296,7 @@ fn an_enrich_stage_is_added_with_the_default_id_and_table() {
     succeeded(&bundle.add(&CLYOTE_ENRICH_FLAGS));
     let text = bundle.text();
     assert!(text.contains("\nenrich:\n  pokemon-enrich:\n"), "{text}");
-    assert!(text.contains("pokemon_enriched"), "{text}");
+    assert!(text.contains("pokemon_enrich:"), "{text}");
     assert!(text.contains("\n      max_tokens: 5000000\n"), "{text}");
     assert!(!text.contains("_clyote_enrich_"), "{text}");
     validates(&bundle);
@@ -312,7 +312,7 @@ fn a_stage_of_each_kind_reads_the_table_of_a_transform_stage() {
         "--kind",
         "enrich",
         "--stream",
-        "pokemon-transform:pokemon_clean",
+        "pokemon-transform:pokemon_transform",
         "--enrich-input",
         "text:name",
         "--enrich-model",
@@ -327,24 +327,21 @@ fn a_stage_of_each_kind_reads_the_table_of_a_transform_stage() {
         "transform",
         "second",
         "--stream",
-        "pokemon-transform:pokemon_clean",
+        "pokemon-transform:pokemon_transform",
     ]));
     let text = bundle.text();
     assert!(
-        text.contains("\n    input:\n      stage: pokemon-transform\n      table: pokemon_clean\n"),
+        text.contains(
+            "\n    input:\n      stage: pokemon-transform\n      table: pokemon_transform\n"
+        ),
         "{text}"
     );
     assert!(
-        text.contains("\n      - stage: pokemon-transform\n        table: pokemon_clean\n"),
+        text.contains("\n      - stage: pokemon-transform\n        table: pokemon_transform\n"),
         "{text}"
     );
-    assert!(text.contains("\n      pokemon_clean_2:\n"), "{text}");
-    assert!(
-        bundle
-            .0
-            .join("pipelines/pokemon/sql/pokemon_clean_2.sql")
-            .is_file()
-    );
+    assert!(text.contains("\n      second:\n"), "{text}");
+    assert!(bundle.0.join("pipelines/pokemon/sql/second.sql").is_file());
     validates(&bundle);
 
     let before = bundle.files();

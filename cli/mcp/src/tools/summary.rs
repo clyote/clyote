@@ -1154,6 +1154,9 @@ fn usual_next(
         ("ok", "export") if rows_are_missing(body) => {
             "Not every row is here: raise `max_records` or `max_bytes`, or the person writes them all to files."
         }
+        ("ok", "query") if body["tables"].is_array() => {
+            "These are the tables, by the name SQL reads each: call query again with `sql`."
+        }
         ("ok", "query") if body["records"].is_null() => {
             "The result passed the server's limit of output: select fewer or shorter columns, or lower `max_records`."
         }
