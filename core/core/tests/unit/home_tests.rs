@@ -166,11 +166,11 @@ fn a_linked_pipelines_folder_keeps_its_data_in_the_project_that_holds_the_link()
 
 #[test]
 fn a_person_reads_a_path_under_the_home_folder_from_the_tilde() {
-    let home = Some(std::ffi::OsStr::new("/home/x"));
+    let home = Some(std::ffi::OsStr::new("/srv/x"));
     let read = |path: &str| below_home(Path::new(path), home);
-    assert_eq!(read("/home/x/.clyote/config"), "~/.clyote/config");
-    assert_eq!(read("/home/x/data/raw/shop/"), "~/data/raw/shop/");
-    assert_eq!(read("/home/xavier/data"), "/home/xavier/data");
+    assert_eq!(read("/srv/x/.clyote/config"), "~/.clyote/config");
+    assert_eq!(read("/srv/x/data/raw/shop/"), "~/data/raw/shop/");
+    assert_eq!(read("/srv/xavier/data"), "/srv/xavier/data");
     assert_eq!(read("data/raw"), "data/raw");
     assert_eq!(read("gs://bucket/data/"), "gs://bucket/data/");
     for none in [None, Some(""), Some("/")] {
