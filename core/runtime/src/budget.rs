@@ -278,6 +278,16 @@ mod published {
             let timeout = self.commit_timeout(timeout)?;
             self.store.put_create_only(name, bytes, timeout)
         }
+
+        fn marker(
+            &mut self,
+            name: &str,
+            op: clyote_core::raw_names::MarkerOp<'_>,
+            timeout: Duration,
+        ) -> Result<Option<Vec<u8>>, CommitError> {
+            let timeout = self.commit_timeout(timeout)?;
+            self.store.marker(name, op, timeout)
+        }
     }
 }
 
