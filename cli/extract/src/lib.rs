@@ -150,32 +150,32 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Write a pipeline, a manifest or a stage.
+    /// Write a pipeline, a source or a stage.
     Create(CreateArgs),
-    /// Remove a pipeline, a manifest or a stage; data and state stay.
+    /// Remove a pipeline, a source or a stage; data and state stay.
     Remove(RemoveArgs),
-    /// List pipelines, manifests, destinations, streams, runs or repairs.
+    /// List pipelines, sources, destinations, streams, runs or repairs.
     List(ListArgs),
-    /// Show a pipeline, manifest, destination, state or run.
+    /// Show a pipeline, source, destination, state or run.
     Show(ShowArgs),
     /// Find how an API pages, and write it to the manifest.
     Detect(DetectArgs),
     /// Infer each stream's schema, and write it to the manifest.
     Infer(InferArgs),
-    /// Check a pipeline, a manifest, a project or everything, offline.
+    /// Check a pipeline, a source, a project or everything, offline.
     ///
     /// The word after `validate` says what is checked: a pipeline with the source and destination
     /// it names, a manifest alone, or a serve project with every pipeline it lists. Without a word,
     /// every pipeline and every manifest under manifests/ is checked. A published source the
     /// project lacks is downloaded first; otherwise nothing is read from the network or a cloud.
     Validate(ValidateArgs),
-    /// Reach the source and the destination of a pipeline, or a source, writing no data.
+    /// Reach what a pipeline or a source connects to, writing no data.
     Check(CheckVerb),
-    /// Show the rows a pipeline or a source gives, and keep them to ask on this machine.
+    /// Show rows of a pipeline or a source, and keep them to ask here.
     Sample(SampleVerb),
     /// Run a pipeline, or load a source into this machine.
     Run(RunVerb),
-    /// Run pipelines on requests over HTTP, or on the schedules of a serve project.
+    /// Run pipelines on requests over HTTP or a project's schedules.
     Serve(ServeVerb),
     /// Show the last run of a pipeline.
     Status(StatusVerb),
@@ -757,11 +757,11 @@ pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
     ),
     (
         &["list", "streams", "pipeline"],
-        observed("clyote.list.streams"),
+        observed(clyote_core::product::telemetry::LIST_STREAMS),
     ),
     (
         &["list", "streams", "source"],
-        observed("clyote.list.streams"),
+        observed(clyote_core::product::telemetry::LIST_STREAMS),
     ),
     (&["list", "runs", "pipeline"], observed("clyote.list.runs")),
     (
@@ -815,8 +815,14 @@ pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
             start_failure_class: "validation",
         },
     ),
-    (&["check", "pipeline"], observed("clyote.check")),
-    (&["check", "source"], observed("clyote.check")),
+    (
+        &["check", "pipeline"],
+        observed(clyote_core::product::telemetry::CHECK),
+    ),
+    (
+        &["check", "source"],
+        observed(clyote_core::product::telemetry::CHECK),
+    ),
     (&["sample", "pipeline"], observed("clyote.sample")),
     (&["sample", "source"], observed("clyote.sample")),
     (&["run", "pipeline"], CommandTelemetry::Own),

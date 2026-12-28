@@ -107,6 +107,10 @@ pub mod telemetry {
     pub const REMOVE_SAMPLE: &str = "clyote.remove.sample";
     /// The span of one download of a published manifest.
     pub const SOURCE_PULL: &str = "clyote.source.pull";
+    /// The spans of `clyote check` and of `clyote list streams`, whether a pipeline or a source is
+    /// named.
+    pub const CHECK: &str = "clyote.check";
+    pub const LIST_STREAMS: &str = "clyote.list.streams";
     /// The span of `clyote update`, the look for newer versions.
     pub const UPDATE: &str = "clyote.update";
     /// The spans of `clyote validate` with the word that says what is checked.
