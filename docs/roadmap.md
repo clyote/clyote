@@ -1,6 +1,6 @@
-# Roadmap: adapters that are planned and not built
+# Roadmap: what is planned and not built
 
-This page lists sources, destinations and provider integrations that Clyote does not have yet. Nothing listed as planned here is compiled into the binary, and no file in `sources/` or `destinations/` stands for it. What Clyote has is in the [changelog](../CHANGELOG.md), not here. The destinations a build can write to are the ones `clyote list destinations` shows as available; the source families are in the table of the [README](../README.md#what-is-supported).
+This page lists sources, destinations, provider integrations and a few features that Clyote does not have yet. Nothing listed as planned here is compiled into the binary, and no file in `sources/` or `destinations/` stands for it. What Clyote has is in the [changelog](../CHANGELOG.md), not here. The destinations a build can write to are the ones `clyote list destinations` shows as available; the source families are in the table of the [README](../README.md#what-is-supported).
 
 The names below are connectors that people ask for. An entry moves off this page when its adapter, its tests and its documentation land together.
 
@@ -55,6 +55,14 @@ Wave 2 is also what brings AWS support to Clyote as a whole (object storage, con
 **On request** (isolated binary brokers and single-protocol databases deferred to demand rather than grouped into a wave): Kafka, Redpanda (native Kafka wire; Pandaproxy HTTP fits Wave 4), Pulsar, RabbitMQ (AMQP; Management HTTP fits Wave 4), MQTT, Cassandra, ScyllaDB, MongoDB, Redis, Exasol (TLS WebSockets), SFTP-JSON, and standalone SQLite (embedded C library; accessible earlier via DuckDB in Wave 1 if needed).
 
 **Provenance:** each runtime is written from the vendor's own public documentation.
+
+## Reading pages and preparing text
+
+Planned, with no date. None of this is in the program today.
+
+- Read a web page as a source.
+- Convert HTML to Markdown.
+- Split long text into chunks, for search and retrieval (RAG).
 
 ## Cloud providers
 
