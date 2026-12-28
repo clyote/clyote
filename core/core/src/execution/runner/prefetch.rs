@@ -404,7 +404,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         // Started before anything is counted: a thread that cannot start sends nothing.
         let thread = std::thread::Builder::new()
             .name("page-ahead".into())
-            .spawn(move || {
+            .spawn(move || -> Option<Fetched> {
                 // Nothing is sent unless the page loop hands the request over.
                 let Order {
                     request,
