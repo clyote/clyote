@@ -85,7 +85,7 @@ fn the_command_reference_names_every_experimental_command() {
     }
     let repair = reference
         .lines()
-        .find(|line| line.starts_with("| `clyote repair <file>.<name> --from "))
+        .find(|line| line.starts_with("| `clyote repair pipeline <file>.<name> --from "))
         .expect("the repair row");
     assert!(repair.contains("[--dedup <value>]"), "{repair}");
     assert!(repair.contains("Without `--dedup`"), "{repair}");
