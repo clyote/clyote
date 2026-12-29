@@ -243,9 +243,6 @@ fn in_argument_words(tool: &ServerTool, arguments: &Map<String, Value>, body: &m
     in_failure_parts(body, &|text| with_arguments(text, tool, stream));
 }
 
-/// What `query` says of a table that is not committed, up to the command that would commit it.
-const NOT_COMMITTED: &str = " has no committed rows. `clyote run ";
-
 /// Where `query` names the command that commits a table, name the call of `run`, with the
 /// Pipeline as this call named it: the command has its file, and an agent calls tools.
 fn commit_by_call(arguments: &Map<String, Value>, reply: &mut Reply) {
@@ -258,7 +255,9 @@ fn commit_by_call(arguments: &Map<String, Value>, reply: &mut Reply) {
 /// `text` with its `run` command written as the call of `run` that does the same, when `text`
 /// says that a table is not committed.
 fn as_call(text: &str, pipeline: Option<&str>) -> Option<String> {
-    let (table, rest) = text.split_once(NOT_COMMITTED)?;
+    // What `query` writes, up to the command that would commit the table.
+    let cli = clyote_core::product::command::CLI;
+    let (table, rest) = text.split_once(&format!(" has no committed rows. `{cli} run "))?;
     let (command, after) = rest.split_once('`')?;
     let (_, after) = after.split_once(" commits it.")?;
     let mut given = Vec::new();
