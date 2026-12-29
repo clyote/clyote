@@ -882,8 +882,15 @@ fn a_record_written_late_by_an_earlier_attempt_is_the_one_that_counts() {
             ));
         }),
     ));
-    let (_, contexts) = reserve(&mut store, "second", "attempt-2", fence, later, false).unwrap();
+    let (written, contexts) =
+        reserve(&mut store, "second", "attempt-2", fence, later, false).unwrap();
+    assert!(earlier < later);
     assert_eq!(contexts["items"].extracted_at, earlier);
+    assert_eq!(written, store.objects[POINTER].generation);
+    let held = pointer(&store).metadata_generations["items"]
+        .reservation
+        .clone();
+    assert_eq!(held.extracted_at, earlier);
     let (_, again) = reserve(&mut store, "second", "attempt-2", fence, later, false).unwrap();
     assert_eq!(again["items"].extracted_at, contexts["items"].extracted_at);
     assert_eq!(again["items"].loaded_at, contexts["items"].loaded_at);

@@ -322,7 +322,8 @@ pub fn reserve_record_metadata(
         return Err(CommitError::PointerTooLarge);
     }
     let path = pointer_path(pipeline_id);
-    let written = match store.compare_and_swap(&path, Some(generation), bytes.clone(), timeout) {
+    let mut written = match store.compare_and_swap(&path, Some(generation), bytes.clone(), timeout)
+    {
         Ok(CasResult::Written { generation }) => generation,
         Ok(CasResult::Conflict) => {
             super::conflict::note(pipeline_id, super::ConflictStage::Reserve);
@@ -350,6 +351,26 @@ pub fn reserve_record_metadata(
             .read(&record_path, timeout)?
             .ok_or(CommitError::StoreFailure)?;
         allocation = decode_allocation(record, &candidate)?;
+        // The next units of the run take their times from the pointer.
+        let mut differs = false;
+        for (stream, recorded) in &allocation.streams {
+            if let Some(state) = pointer.metadata_generations.get_mut(stream)
+                && state.reservation.extracted_at != recorded.extracted_at
+            {
+                state.reservation.extracted_at = recorded.extracted_at;
+                differs = true;
+            }
+        }
+        if differs {
+            let bytes = serde_json::to_vec(&pointer).map_err(|_| CommitError::InvalidPointer)?;
+            written = match store.compare_and_swap(&path, Some(written), bytes, timeout)? {
+                CasResult::Written { generation } => generation,
+                CasResult::Conflict => {
+                    super::conflict::note(pipeline_id, super::ConflictStage::Reserve);
+                    return Err(CommitError::ConcurrentModification);
+                }
+            };
+        }
     }
     let contexts = allocation
         .streams
