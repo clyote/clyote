@@ -98,7 +98,7 @@ pub(crate) struct RunVerb {
 }
 
 impl RunVerb {
-    /// Whether this is a sample, which is observed as one and not as a run.
+    /// Whether this is a sample, which starts no exporter.
     pub(crate) fn of_a_sample(&self) -> bool {
         match &self.kind {
             RunKind::Pipeline { args, .. } => args.of_a_sample(),
@@ -376,7 +376,9 @@ fn sample_of_pipeline(name: &PipelineName, mut args: SampleArgs, keeping: RunArg
     sample_pipeline(args, keeping, json)
 }
 
-/// The look at a pipeline: its rows kept where that can be done, else shown and not kept.
+/// The look at a pipeline: its rows kept, but where an option or one stream alone only shows them.
+/// Rows that cannot be kept are refused by the run that would keep them, never shown instead: the
+/// refusal is what holds a sample to its area.
 fn sample_pipeline(args: SampleArgs, keeping: RunArgs, json: bool) -> ExitCode {
     let Some(path) = args.execution.pipeline.clone() else {
         // The refusal says which pipelines there are.
@@ -385,14 +387,9 @@ fn sample_pipeline(args: SampleArgs, keeping: RunArgs, json: bool) -> ExitCode {
     if args.looks_only() {
         return super::execute::sample(args, json);
     }
-    let why_not = if args.stream.is_some() {
-        Some("One stream alone is read, so these rows are not kept.".to_owned())
-    } else {
-        super::samples::cannot_keep(&path)
-    };
-    if let Some(why) = why_not {
+    if args.stream.is_some() {
         if !json {
-            eprintln!("{why}");
+            eprintln!("One stream alone is read, so these rows are not kept.");
         }
         return super::execute::sample(args, json);
     }

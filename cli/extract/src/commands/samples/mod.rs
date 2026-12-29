@@ -157,25 +157,6 @@ struct Kept {
     expired: bool,
 }
 
-/// Why the rows of the Pipeline at `path` cannot be kept, when they cannot: `sample` then shows
-/// them and keeps none, which is a line and no failure.
-pub(super) fn cannot_keep(path: &Path) -> Option<String> {
-    let path = super::config_dir::resolve_pipeline(path);
-    let document = candidate::read(&path)
-        .ok()
-        .and_then(|bytes| clyote_core::parse_config_yaml(&bytes).ok())?;
-    if in_place(&document, &path, &path).is_some() {
-        return Some(
-            "The rows are not kept: the stages of this Pipeline read its source whole.".to_owned(),
-        );
-    }
-    let tried = of_pipeline(&path).and_then(|(place, key)| area::begin(&place, &key));
-    // What was made to try goes as it is dropped.
-    tried
-        .err()
-        .map(|refusal| format!("The rows are not kept: {}", refusal.message))
-}
-
 /// The place and the key of the sample of the Pipeline at `path`: a file, or the bucket address
 /// the Pipeline is read from.
 pub(super) fn of_pipeline(path: &Path) -> Result<(Place, Key), Refusal> {
