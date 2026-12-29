@@ -979,14 +979,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     // The exporters start once per process: through the wrapper for a command it observes, through
     // a downloading `create source` for itself, and only as the log export otherwise (`run` and `serve` start
     // their own providers beside it).
-    // A sample is told as `clyote.sample` however it was asked for: `run ... --sample` is what
-    // `sample` was, and an alert on that span hears both.
-    let telemetry = match &cli.command {
-        Command::Run(verb) if verb.of_a_sample() => {
-            telemetry_of(&["sample".to_owned(), "pipeline".to_owned()])
-        }
-        _ => telemetry_of(&invoked_path(&args)),
-    };
+    let telemetry = telemetry_of(&invoked_path(&args));
     let own = starts_own_telemetry(&cli.command);
     if !own && matches!(telemetry, Some(CommandTelemetry::Observed { .. })) {
         let _telemetry = clyote_runtime::cli::start_telemetry(
@@ -999,7 +992,9 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
             dispatch(cli)
         }));
     }
-    let _logs = (!own).then(|| {
+    // A sample sends no telemetry: not even the log export is started for one.
+    let sample = matches!(&cli.command, Command::Run(verb) if verb.of_a_sample());
+    let _logs = (!own && !sample).then(|| {
         clyote_runtime::telemetry::LogExport::from_environment(
             clyote_core::product::binary::CLI,
             env!("CARGO_PKG_VERSION"),

@@ -807,9 +807,8 @@ with its transform stages and `protect`, except:
   of a parent stream that give a child its partitions are read apart, as many pages again, and a child of a parent
   that was not read to its end is not complete.
 - A streaming or webhook source gives one bounded batch, and no port is opened.
-- `notify` sends nothing. The telemetry is that of the command, the `clyote.sample` span, count and events, and none
-  of a run's. Each log event has `sample: true`, so an alert on the runs of the Pipeline can leave it out. A refresh
-  token that changes at each use is written back, as in any run.
+- `notify` sends nothing, and no telemetry is sent. Each log event has `sample: true`, so an alert on the runs of
+  the Pipeline can leave it out. A refresh token that changes at each use is written back, as in any run.
 - [`quality`](quality-checks.md) checks are evaluated and reported, and never stop a sample.
 - `enrich` stages run only with `--with-enrich`, which spends real money. The rows paid for in a sample are paid
   for again by the run.
