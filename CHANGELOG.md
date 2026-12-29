@@ -27,6 +27,7 @@ Coming from 0.1.5? Read [what you can meet](https://github.com/clyote/clyote/blo
 ### Fixed
 
 - An `enrich` stage with several calls at once ended `limit_reached` far below its token limit, because each call reserves the most it may cost. A call now waits for the calls in flight to give back what they did not use, and the run ends only when it does not fit with none in flight.
+- With an `s3` destination, `data/` could lack the files of later runs, or keep an earlier list with `overwrite`, because a later commit could be taken for an older one (0.1.4 and 0.1.5; earlier releases with `layout: flat_parts`). No row was lost, and `query` and `export` answered right. The next run, with new rows or with none, writes what `data/` lacks.
 - Over MCP, `query` answered a table that was never committed with a command that named the file of the Pipeline. It now names the `run` call, with the Pipeline as the call named it.
 - An `s3` sign-in by the role of the machine or of a Kubernetes service account ended the program with a panic while it read the answer. It is read now.
 

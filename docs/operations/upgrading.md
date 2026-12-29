@@ -10,6 +10,7 @@ Your Pipelines, documents, stored state and tables keep working, and no Pipeline
 
 What you can meet:
 
+- **`data/` of an `s3` destination may be behind.** In 0.1.4 and 0.1.5 (earlier releases with `layout: flat_parts`) a later run could leave its files out of `data/`, or with `overwrite` leave an earlier list there, and only warn (`superseded_publication`). No row was lost: `query` and `export` answered right. The next run, with new rows or with none, writes what `data/` lacks. That warning is no longer written.
 - **A call that reads over MCP is given only the variables its destinations need** ([which ones](mcp.md#what-a-call-that-reads-is-given)). Where `query` or `export` reads `s3` with a profile file, pass `AWS_SHARED_CREDENTIALS_FILE` with its path.
 - **`query` and `export` read `s3`, `azure_blob` and `postgres` destinations.** A run that wrote to one ends with the `query` line. For PostgreSQL the role that reads needs `USAGE` on the schema and `SELECT` on `clyote_control_objects` and on the tables ([what the role needs](../reference/destinations/postgres.md)).
 - **A PostgreSQL run that changes the type of a column waits** for a read of that table to end.

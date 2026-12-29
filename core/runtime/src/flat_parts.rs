@@ -492,7 +492,6 @@ fn folder_line(publication: &StreamPublication, folder: &str) -> Option<String> 
             "table {folder}: files added {copied}, removed {retired}"
         )),
         Ok(FlatPartsOutcome::AlreadyPublished) => None,
-        Ok(FlatPartsOutcome::Stale) => Some(format!("table {folder}: a newer publication owns it")),
         // No later run gets past a file that is in the way: say what does.
         Err(reason) if *reason == NAME_TAKEN => Some(format!(
             "table {folder}: not up to date ({reason}): {IN_THE_WAY}"
@@ -857,12 +856,7 @@ fn publish_view(
                 pending_events: publications
                     .iter()
                     .filter_map(|publication| {
-                        let reason = match &publication.outcome {
-                            Err(reason) => *reason,
-                            // A newer publisher may have reserved the names but still be copying.
-                            Ok(FlatPartsOutcome::Stale) => "superseded_publication",
-                            _ => return None,
-                        };
+                        let reason = publication.outcome.as_ref().err()?;
                         Some(pending_event(run_id, Some(&publication.stream), reason))
                     })
                     .collect(),

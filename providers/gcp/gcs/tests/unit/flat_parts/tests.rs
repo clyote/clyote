@@ -617,22 +617,26 @@ fn a_first_publication_beside_a_persons_files_goes_through() {
 }
 
 #[test]
-fn a_publisher_behind_a_newer_record_writes_nothing() {
+fn a_record_with_a_higher_number_does_not_keep_a_publisher_out() {
     let mut store = store();
     let objects = vec![stage(&mut store, "r1", 0, None)];
     commit(&mut store, "r1", objects, false);
-    let mut ahead = FlatPartsState::empty(CONN, KEY);
-    ahead.pointer_generation = u64::MAX;
+    // A generation is no order: on S3 it is a digest, and an earlier pointer's may be higher.
+    let mut record = FlatPartsState::empty(CONN, KEY);
+    record.pointer_generation = u64::MAX;
     CommitControlPort::compare_and_swap(
         &mut store,
         &state_path(CONN, "items"),
         None,
-        serde_json::to_vec(&ahead).unwrap(),
+        serde_json::to_vec(&record).unwrap(),
         T,
     )
     .unwrap();
-    assert_eq!(publish(&mut store), Ok(FlatPartsOutcome::Stale));
-    assert!(raw(&store).is_empty());
+    assert!(matches!(
+        publish(&mut store),
+        Ok(FlatPartsOutcome::Published { copied: 1, .. })
+    ));
+    assert_eq!(raw(&store).len(), 1);
 }
 
 #[test]

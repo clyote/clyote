@@ -175,10 +175,7 @@ fn flat_parts() -> Value {
         props([
             (
                 "status",
-                note(
-                    text(),
-                    "`published`, `already_published`, `stale` or `pending`.",
-                ),
+                note(text(), "`published`, `already_published` or `pending`."),
             ),
             ("copied", counter()),
             ("reused", counter()),

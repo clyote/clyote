@@ -360,7 +360,6 @@ fn backend(args: FlatPartsArgs) -> Result<ExitCode, Exit> {
             Ok(FlatPartsOutcome::AlreadyPublished) => {
                 serde_json::json!({"status":"already_published"})
             }
-            Ok(FlatPartsOutcome::Stale) => serde_json::json!({"status":"stale"}),
             Err(code) => serde_json::json!({"status":"pending","code":code}),
         };
         let pruned = match pruned {
