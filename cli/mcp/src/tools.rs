@@ -3170,6 +3170,73 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    /// The list of Pipelines is judged first: one that is not on it is answered the same whatever
+    /// it holds, by its name, by its file and as NAME.PART.
+    #[test]
+    fn a_pipeline_off_the_list_is_refused_before_it_is_read() {
+        let root = std::env::temp_dir().join(format!("clyote-mcp-off-list-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("pipelines")).unwrap();
+        for (name, document) in [
+            (
+                "orders",
+                "destination:\n  manifest: postgres\n  config: {host: db.internal, database: shop, user: reader}\n  secrets: {password_secret: \"env:PGPASS\"}\ntransform:\n  clean:\n    reads: [items]\n",
+            ),
+            ("tables", "destination:\n  manifest: iceberg\n"),
+            (
+                "listed",
+                "destination:\n  manifest: local\n  config: {path: data}\n",
+            ),
+        ] {
+            let file = root.join(format!("pipelines/{name}.yaml"));
+            std::fs::write(file, format!("id: {name}\n{document}")).unwrap();
+        }
+        let mut server = plain_server();
+        server.workdir = Workdir::open(&root).unwrap();
+        let listed = |server: &Server, name: &str| {
+            vec![server.workdir.root().join(format!("pipelines/{name}.yaml"))]
+        };
+        server.policy.pipelines = listed(&server, "listed");
+        let said = |server: &Server, tool: &str, pipeline: &str| {
+            let mut arguments = json!({"pipeline": pipeline});
+            if tool == "show_run" {
+                arguments["run"] = json!("00000000-0000-0000-0000-000000000000");
+            }
+            let request = Ok((tool, arguments.as_object().unwrap()));
+            let Called::Reply(reply) = call(server, request, &json!(1)) else {
+                panic!("{tool} answers")
+            };
+            reply.body["diagnostics"][0]["message"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let off = "This Pipeline is not on a list this server was started with.";
+        for tool in [
+            "query",
+            "export",
+            "status",
+            "list_runs",
+            "show_state",
+            "show_run",
+        ] {
+            for pipeline in ["pipelines/orders.yaml", "orders", "tables"] {
+                assert_eq!(said(&server, tool, pipeline), off, "{tool} {pipeline}");
+            }
+        }
+        for tool in ["export", "status"] {
+            assert_eq!(said(&server, tool, "orders.clean"), off, "{tool}");
+        }
+        // On the list, NAME.PART reaches the rule of a read with a secret as the two arguments.
+        server.policy.pipelines = listed(&server, "orders");
+        let message = said(&server, "export", "orders.clean");
+        assert!(
+            message.contains("--allow-destination-location db.internal:5432/shop/public"),
+            "{message}"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn a_dispatched_call_reports_its_refusal_label() {
         let server = plain_server();

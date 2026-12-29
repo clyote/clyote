@@ -1301,6 +1301,9 @@ pub(crate) fn admit(
                 // Again on the file a name stands for.
                 not_the_audit_log(server, &file, &argument)?;
                 let path = server.workdir.file(&file, &argument)?;
+                // Before the document is read: a Pipeline that is not on the list is answered
+                // the same, whatever it holds.
+                on_pipeline_list(server, &path, &argument)?;
                 let uses = uses(tool, arguments, usage);
                 for usage in &uses {
                     server

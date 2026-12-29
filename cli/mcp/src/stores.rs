@@ -12,7 +12,7 @@ use clyote_runtime::composition::{reference_listed, register_secret_syntaxes};
 use serde_json::{Value, json};
 
 use crate::confine::{Refusal, Workdir};
-use crate::guard::{NOT_ALLOWED, as_listed, names_a_store};
+use crate::guard::{NOT_ALLOWED, names_a_store};
 use crate::places::{destination_kind, entries_for, read_allowed};
 use crate::tools::Server;
 
@@ -217,10 +217,6 @@ pub(crate) fn admit(
     argument: &str,
 ) -> Result<Stores, Refusal> {
     let policy = &server.policy;
-    // A Pipeline that is not on its list is refused as such, before anything is said of it.
-    if !policy.pipelines.is_empty() && !policy.pipelines.contains(&as_listed(server, path)) {
-        return Ok(Stores::default());
-    }
     let Ok(document) = clyote_core::read_document_value(path, "pipeline") else {
         return Ok(Stores::default());
     };
