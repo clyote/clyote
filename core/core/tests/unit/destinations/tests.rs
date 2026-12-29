@@ -171,3 +171,68 @@ fn supported_type_messages_list_only_compiled_types() {
         "Destination type must be a or b."
     );
 }
+
+/// A database a command only reads takes no write, whatever its records would take.
+#[test]
+fn a_control_store_opened_to_read_refuses_every_write() {
+    use crate::commit::{CasResult, CommitControlPort, CommitError, VersionedObject};
+    use std::time::Duration;
+
+    struct Taking;
+    impl CommitControlPort for Taking {
+        fn read(
+            &mut self,
+            _path: &str,
+            _timeout: Duration,
+        ) -> Result<Option<VersionedObject>, CommitError> {
+            Ok(Some(VersionedObject {
+                bytes: vec![7],
+                generation: 1,
+            }))
+        }
+
+        fn create_immutable(
+            &mut self,
+            _path: &str,
+            _bytes: Vec<u8>,
+            _timeout: Duration,
+        ) -> Result<u64, CommitError> {
+            unreachable!("a write reached the database")
+        }
+
+        fn compare_and_swap(
+            &mut self,
+            _path: &str,
+            _expected_generation: Option<u64>,
+            _bytes: Vec<u8>,
+            _timeout: Duration,
+        ) -> Result<CasResult, CommitError> {
+            unreachable!("a write reached the database")
+        }
+
+        fn delete_object_generation(
+            &mut self,
+            _path: &str,
+            _generation: u64,
+            _timeout: Duration,
+        ) -> Result<bool, CommitError> {
+            unreachable!("a write reached the database")
+        }
+    }
+
+    let timeout = Duration::from_secs(1);
+    let mut store = DestinationStore::control_to_read(Taking);
+    let read = store.read("pointer", timeout).expect("a read");
+    assert_eq!(read.map(|object| object.bytes), Some(vec![7]));
+    assert!(store.create_immutable("pointer", vec![1], timeout).is_err());
+    assert!(
+        store
+            .compare_and_swap("pointer", Some(1), vec![1], timeout)
+            .is_err()
+    );
+    assert!(
+        store
+            .delete_object_generation("pointer", 1, timeout)
+            .is_err()
+    );
+}

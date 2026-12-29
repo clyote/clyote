@@ -64,12 +64,17 @@ impl DestinationRuntime for MysqlRuntime {
         )
         .map_err(|_| StoreRefusal::Failed("secret_unavailable"))?;
         let options = config.options(credential.value);
-        let store = match request.access {
+        let opened = match request.access {
             StoreAccess::Create => Control::open(options).map(Some),
             StoreAccess::ExistingOnly | StoreAccess::ReadOnly => Control::open_existing(options),
         }
         .map_err(|_| StoreRefusal::Failed("destination_control_unavailable"))?;
-        Ok(store.map(DestinationStore::control_only))
+        Ok(opened.map(|control| match request.access {
+            StoreAccess::ReadOnly => DestinationStore::control_to_read(control),
+            StoreAccess::Create | StoreAccess::ExistingOnly => {
+                DestinationStore::control_only(control)
+            }
+        }))
     }
 
     /// A repair commits each window in one InnoDB transaction, with the repair's progress in the

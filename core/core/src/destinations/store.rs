@@ -224,7 +224,76 @@ impl<T> ObjectPort for ControlOnly<T> {
     }
 }
 
+/// The records of a database that a command only reads: every write is refused here, whatever
+/// the user that signed in may do.
+struct Unwritten<T>(T);
+
+impl<T: CommitControlPort> CommitControlPort for Unwritten<T> {
+    fn object_namespace(&self) -> Option<&str> {
+        self.0.object_namespace()
+    }
+
+    fn control_read_limit(&self) -> usize {
+        self.0.control_read_limit()
+    }
+
+    fn read(
+        &mut self,
+        path: &str,
+        timeout: Duration,
+    ) -> Result<Option<VersionedObject>, CommitError> {
+        self.0.read(path, timeout)
+    }
+
+    fn collects_objects(&self) -> bool {
+        self.0.collects_objects()
+    }
+
+    fn list_objects(
+        &mut self,
+        prefix: &str,
+        max_objects: usize,
+        timeout: Duration,
+    ) -> Result<Vec<ListedObject>, CommitError> {
+        self.0.list_objects(prefix, max_objects, timeout)
+    }
+
+    fn read_output(
+        &mut self,
+        object: &ObjectRef,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<Vec<u8>, CommitError> {
+        self.0.read_output(object, max_bytes, timeout)
+    }
+
+    fn create_immutable(
+        &mut self,
+        _path: &str,
+        _bytes: Vec<u8>,
+        _timeout: Duration,
+    ) -> Result<u64, CommitError> {
+        Err(CommitError::StoreFailure)
+    }
+
+    fn compare_and_swap(
+        &mut self,
+        _path: &str,
+        _expected_generation: Option<u64>,
+        _bytes: Vec<u8>,
+        _timeout: Duration,
+    ) -> Result<CasResult, CommitError> {
+        Err(CommitError::StoreFailure)
+    }
+}
+
 impl DestinationStore {
+    /// [`Self::control_only`] for a command that only reads: nothing is written through it.
+    #[must_use]
+    pub fn control_to_read(control: impl CommitControlPort + 'static) -> Self {
+        Self::control_only(Unwritten(control))
+    }
+
     /// A store behind its ports.
     #[must_use]
     pub fn new(ports: impl StorePorts + 'static) -> Self {

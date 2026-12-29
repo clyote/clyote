@@ -163,12 +163,17 @@ impl DestinationRuntime for SnowflakeRuntime {
         let transport = (self.transport)().map_err(StoreRefusal::Failed)?;
         let (db, _) = session(&connection, &mut DynSecrets(&mut *backend), transport)
             .map_err(StoreRefusal::Failed)?;
-        let store = match request.access {
+        let opened = match request.access {
             StoreAccess::Create => Control::open(db).map(Some),
             StoreAccess::ExistingOnly | StoreAccess::ReadOnly => Control::open_existing(db),
         }
         .map_err(|_| StoreRefusal::Failed("destination_control_unavailable"))?;
-        Ok(store.map(DestinationStore::control_only))
+        Ok(opened.map(|control| match request.access {
+            StoreAccess::ReadOnly => DestinationStore::control_to_read(control),
+            StoreAccess::Create | StoreAccess::ExistingOnly => {
+                DestinationStore::control_only(control)
+            }
+        }))
     }
 
     /// A repair commits each window in one transaction of the target schema, with the repair's
