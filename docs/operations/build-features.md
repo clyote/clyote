@@ -225,7 +225,7 @@ Cargo feature: enabling it together with default features still includes cloud
 adapters. Add `postgres` explicitly for the native source family. DuckDB stores
 data, cursor state, run receipts and history in its database transaction;
 there is no generic filesystem replacement for cloud transactions. `status`,
-`reset state`, `serve`, `clyote ops audit history` and `ops index history` open the commit
+`reset state`, `serve`, `clyote ops audit history pipeline` and `ops index history pipeline` open the commit
 control store through the destination contract for every adapter compiled into
 the binary (so a cloud-free `--features local` build runs them against `local`
 and `duckdb` pipelines without `cloud-control` or `gcs`).

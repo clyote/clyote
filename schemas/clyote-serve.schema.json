@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Clyote serve project",
-  "description": "A serve project (kind: serve) for clyote serve project: the Pipeline documents one process hosts, each on its own timer (interval_seconds, else where its schedule fires in its time zone) or after another pipeline, and the limits of the whole process. The listed documents are Pipeline documents; an entry with a stage runs that stage as a child, as `clyote run pipeline --stage` does. Keys not listed here are rejected. This schema checks shape only; clyote validate project FILE stays authoritative.",
+  "description": "A serve project (kind: serve) for clyote serve project: the Pipeline documents one process hosts, each on its own timer (interval_seconds, else where its schedule fires in its time zone) or after another pipeline, and the limits of the whole process. The listed documents are Pipeline documents; an entry with a stage runs that stage as a child, as `clyote run pipeline NAME.STAGE` does. Keys not listed here are rejected. This schema checks shape only; clyote validate project FILE stays authoritative.",
   "type": "object",
   "required": ["api_version", "kind", "pipelines"],
   "additionalProperties": false,
@@ -71,7 +71,7 @@
         "additionalProperties": false,
         "properties": {
           "pipeline": {
-            "description": "Path to a Pipeline document (it names its source and destination). Relative paths resolve from the serve project. An entry with a stage runs that stage as a child, as `clyote run pipeline --stage` does, checked as `clyote validate` checks it.",
+            "description": "Path to a Pipeline document (it names its source and destination). Relative paths resolve from the serve project. An entry with a stage runs that stage as a child, as `clyote run pipeline NAME.STAGE` does, checked as `clyote validate` checks it.",
             "type": "string",
             "minLength": 1
           },

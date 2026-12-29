@@ -55,7 +55,7 @@ gcp = ["clyote-extract/gcp"]
 crash-points = ["clyote-extract/crash-points"]
 local = ["clyote-extract/local", "clyote-transform-cli?/duckdb", "clyote-enrich-cli?/duckdb", "clyote-ops?/local", "clyote-ops?/duckdb"]
 http = ["clyote-extract/http"]
-# `clyote ops copy attachments`, which fetches over HTTPS. `ops` alone leaves it out.
+# `clyote ops copy attachments pipeline`, which fetches over HTTPS. `ops` alone leaves it out.
 ops-http = ["ops", "clyote-ops/http"]
 protobuf = ["clyote-extract/protobuf"]
 grpc = ["clyote-extract/grpc"]
