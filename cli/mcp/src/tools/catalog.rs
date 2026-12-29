@@ -1144,7 +1144,11 @@ pub(crate) const TOOLS: &[Tool] = &[
         properties: &[
             DESTINATION_PIPELINE,
             optional("files", Kind::Boolean, "Also raw files."),
-            optional("cache", Kind::Boolean, "The cache instead; needs --allow-effects."),
+            optional(
+                "cache",
+                Kind::Boolean,
+                "The cache instead; needs --allow-effects.",
+            ),
             optional(
                 "keep",
                 Kind::Pipelines { max: 32 },
