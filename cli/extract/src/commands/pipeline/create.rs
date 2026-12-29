@@ -17,7 +17,6 @@ mod database;
 mod fill;
 mod flags;
 mod guided;
-pub(crate) use guided::names_a_document;
 mod keys;
 mod offered;
 mod one_schema;

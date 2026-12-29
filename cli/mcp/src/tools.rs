@@ -8,6 +8,7 @@ use std::process::Command;
 use std::sync::Arc;
 
 use clyote_runtime::companion::{Located, LocationSource};
+use clyote_runtime::source_names::names_a_document;
 use serde_json::{Map, Value, json};
 
 use crate::audit::{self, Audit, Call};
@@ -472,14 +473,8 @@ const FORMER_ARGUMENTS: [(&str, &str, &str); 5] = [
 /// The `from` of `create_source` that names a document is read as `from_openapi`, which the guard
 /// takes as a path.
 fn now_arguments(tool: &str, arguments: &Map<String, Value>) -> Option<Map<String, Value>> {
-    let document = |value: &Value| {
-        value.as_str().is_some_and(|value| {
-            value.contains("://")
-                || [".json", ".yaml", ".yml"]
-                    .iter()
-                    .any(|end| value.ends_with(end))
-        })
-    };
+    // The command's own rule: what it reads as a file is what the guard takes as a path.
+    let document = |value: &Value| value.as_str().is_some_and(names_a_document);
     let mut renames: Vec<(&str, &str)> = FORMER_ARGUMENTS
         .iter()
         .filter(|(of, was, is)| {
@@ -837,6 +832,29 @@ mod tests {
     use super::run::check_enrich_pipeline;
     use super::*;
     use std::ffi::OsStr;
+
+    #[test]
+    fn from_that_names_a_document_is_the_argument_the_guard_resolves() {
+        let read = |from: &str| {
+            let arguments = json!({"name": "x", "from": from});
+            now_arguments("create_source", arguments.as_object().unwrap())
+        };
+        for document in [
+            "../other/openapi-spec",
+            "/nowhere/spec.YAML",
+            "specs/openapi",
+            "specs\\shop",
+            "spec.Json",
+            "https://example.com/openapi",
+        ] {
+            let today = read(document).unwrap();
+            assert_eq!(today["from_openapi"], document);
+            assert!(!today.contains_key("from"), "{document}");
+        }
+        for manifest in ["pokeapi", "openapi", "official:pokeapi@0.1.0"] {
+            assert!(read(manifest).is_none(), "{manifest}");
+        }
+    }
 
     #[test]
     fn a_kept_pipeline_is_taken_by_name_from_the_config_location() {

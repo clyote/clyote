@@ -8,6 +8,7 @@ use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
 
 use super::{manifest, pipeline, project_dir, source, source_index};
 use clyote_core::official::{self, SourceName};
+use clyote_runtime::source_names::names_a_document;
 
 /// `create source --from DOCUMENT` is read by the option that took a document alone: `--from`
 /// names what a manifest is written from, a document or a manifest to copy.
@@ -26,16 +27,16 @@ pub(crate) fn document_after_from(args: &mut [OsString]) {
     let Some(at) = written else {
         return;
     };
-    let document = |value: &str| {
-        manifest::openapi::is_address(value) || pipeline::create::names_a_document(value)
-    };
     for index in at + 2..end {
         if words[index] == "--from" {
-            if words.get(index + 1).is_some_and(|value| document(value)) {
+            if words
+                .get(index + 1)
+                .is_some_and(|value| names_a_document(value))
+            {
                 args[index] = "--from-openapi".into();
             }
         } else if let Some(value) = words[index].strip_prefix("--from=")
-            && document(value)
+            && names_a_document(value)
         {
             args[index] = format!("--from-openapi={value}").into();
         }

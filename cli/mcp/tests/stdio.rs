@@ -1941,6 +1941,30 @@ fn a_path_outside_the_working_directory_is_refused() {
     );
     assert_eq!(codes(&imported), ["CLY-MCP-PATH-OUTSIDE-WORKDIR"]);
 
+    // `from` that names a document is judged as `from_openapi`, whatever its ending says.
+    std::fs::write(dir.join("outside/openapi-spec"), ORDERS_OPENAPI).unwrap();
+    std::fs::write(dir.join("outside/spec.YAML"), ORDERS_OPENAPI).unwrap();
+    let absolute_document = dir.join("outside/spec.YAML");
+    for from in [
+        "../outside/openapi-spec",
+        absolute_document.to_str().unwrap(),
+        "door/openapi-spec",
+    ] {
+        let result = session.call(
+            "create_source",
+            json!({"name": "orders-api", "from": from, "plan": true}),
+        );
+        assert_eq!(codes(&result), ["CLY-MCP-PATH-OUTSIDE-WORKDIR"], "{from}");
+    }
+    // Inside, it is read with no request to the API it describes.
+    std::fs::create_dir_all(dir.join("work/specs")).unwrap();
+    std::fs::write(dir.join("work/specs/openapi"), ORDERS_OPENAPI).unwrap();
+    let described = session.call(
+        "create_source",
+        json!({"name": "orders-api", "from": "specs/openapi", "plan": true}),
+    );
+    assert_eq!(described["isError"], false, "{described}");
+
     // A pipeline inside whose manifest leaves: the directory of the manifest is a link to the
     // directory outside.
     let inside_manifest = dir.join("work/manifests/fase1-bearer");

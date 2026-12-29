@@ -35,7 +35,7 @@ use crate::places::{
 use crate::tools::{Arguments, Kind, Server, Tool, WRITE, pointer};
 
 mod alone;
-pub(crate) use alone::{ID_ONLY, names_a_place};
+pub(crate) use alone::ID_ONLY;
 use alone::{manifest_alone, sample_asked, sample_place, source_alone};
 
 pub(crate) const NOT_ALLOWED: &str = "CLY-MCP-NOT-ALLOWED";
