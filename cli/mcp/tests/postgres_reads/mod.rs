@@ -113,11 +113,16 @@ fn query_export_and_status_read_a_postgres_destination_over_stdio() {
             answer
         })
         .collect();
-    let rows = answers[1]["structuredContent"]["rows_total"].clone();
-    assert!(rows.as_u64().is_some_and(|rows| rows > 0), "{}", answers[1]);
-    assert_eq!(
-        answers[0]["structuredContent"]["records"],
-        json!([{"n": rows}]),
+    // `export` stops reading at its limit, so it says that there are more rows and not how many;
+    // `query` counts them all.
+    let exported = &answers[1]["structuredContent"];
+    let returned = exported["records"].as_array().map_or(0, Vec::len) as u64;
+    assert!(returned > 0, "{}", answers[1]);
+    assert_eq!(exported["rows"], returned, "{}", answers[1]);
+    assert_eq!(exported["more_rows"], true, "{}", answers[1]);
+    let counted = &answers[0]["structuredContent"]["records"][0]["n"];
+    assert!(
+        counted.as_u64().is_some_and(|counted| counted > returned),
         "{}",
         answers[0]
     );
