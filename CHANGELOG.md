@@ -30,6 +30,7 @@ Coming from 0.1.5? Read [what you can meet](https://github.com/clyote/clyote/blo
 - With an `s3` destination, `data/` could lack the files of later runs, or keep an earlier list with `overwrite`, because a later commit could be taken for an older one (0.1.4 and 0.1.5; earlier releases with `layout: flat_parts`). No row was lost, and `query` and `export` answered right. The next run, with new rows or with none, writes what `data/` lacks.
 - Over MCP, `query` answered a table that was never committed with a command that named the file of the Pipeline. It now names the `run` call, with the Pipeline as the call named it.
 - An `s3` sign-in by the role of the machine or of a Kubernetes service account ended the program with a panic while it read the answer. It is read now.
+- A DuckDB `DOUBLE` whose shortest spelling hides digits of a whole number, such as `1e23`, was refused as a value that does not fit its column. It is read now.
 
 ## [0.1.5] - 2026-12-29
 

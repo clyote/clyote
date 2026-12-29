@@ -137,10 +137,20 @@ pub(super) fn export_from_tables(
         });
     }
 
-    match args.out.as_deref() {
+    let done = match args.out.as_deref() {
         Some(out) => tables_to_directory(tables.as_mut(), &selected, out, args, json),
         None => tables_to_jsonl(tables.as_mut(), &selected, args, json),
+    };
+    // Said after the rows, on a failure too: what was written holds these numbers.
+    for rounded in tables.rounded() {
+        if json {
+            eprintln!("{}", rounded.event());
+        } else {
+            let message = clyote_runtime::table::clean(&rounded.message());
+            eprintln!("Warning: {message}");
+        }
     }
+    done
 }
 
 /// Every record of `stream`, page by page, to `each` until it returns `false`. A failure after

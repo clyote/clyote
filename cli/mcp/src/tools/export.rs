@@ -81,6 +81,7 @@ fn shape(reply: &mut Reply, max_bytes: u64, control_columns: bool) {
     if failed {
         return;
     }
+    super::lift_warnings(body);
     if let Some(sample) = sample {
         body.insert("sample".to_owned(), sample);
     }
@@ -333,6 +334,19 @@ mod tests {
         result.body["truncated"] = json!(true);
         shape(&mut result, DEFAULT_BYTES, false);
         assert!(result.body.get("rows_total").is_none(), "{}", result.body);
+    }
+
+    #[test]
+    fn a_warning_about_the_rows_is_lifted_beside_them() {
+        let counted = json!([
+            {"severity": "WARNING", "message": "3 numbers", "rounded": {"values": 3}},
+            {"severity": "WARNING", "printed": 2, "total": 9, "message": "m"},
+        ]);
+        let mut result = reply(&[line(1), line(2)], counted);
+        shape(&mut result, DEFAULT_BYTES, false);
+        assert_eq!(result.body["warnings"], json!(["3 numbers"]));
+        assert_eq!(result.body["rows_total"], 9);
+        assert!(result.body.get("events").is_none(), "{}", result.body);
     }
 
     #[test]

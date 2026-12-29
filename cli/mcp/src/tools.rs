@@ -846,6 +846,28 @@ fn clyote_reading(
     spawn_clyote(server, id, admitted, command, argv)
 }
 
+/// Lift what a command warns about its rows, the lines of standard error with the key `rounded`,
+/// into `warnings`.
+fn lift_warnings(body: &mut Map<String, Value>) {
+    let Some(events) = body.get_mut("events").and_then(Value::as_array_mut) else {
+        return;
+    };
+    let mut warnings = Vec::new();
+    events.retain(|event| {
+        let warning = event["rounded"].is_object();
+        if warning {
+            warnings.push(event["message"].clone());
+        }
+        !warning
+    });
+    if events.is_empty() {
+        body.remove("events");
+    }
+    if !warnings.is_empty() {
+        body.insert("warnings".to_owned(), Value::Array(warnings));
+    }
+}
+
 /// The environment of a command that reads one stage when `stage` is given, and `otherwise`
 /// without it: a stage is read with what its tool needs and no credential of a source.
 fn stage_environment(arguments: &Arguments<'_>, otherwise: ChildEnvironment) -> ChildEnvironment {

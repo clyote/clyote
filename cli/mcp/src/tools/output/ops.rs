@@ -6,7 +6,7 @@
 use serde_json::{Value, json};
 
 use super::repair::{flag, instant, note, nullable_counter, nullable_text, props, text};
-use super::{Success, any_of, counter, document, keys, object};
+use super::{Success, any_of, counter, document, keys, object, warned};
 
 /// The tools this file describes: the unit tests of `output.rs` hold it to the catalog.
 #[cfg(test)]
@@ -435,6 +435,7 @@ pub(super) fn success(name: &str) -> Option<Success> {
             vec![
                 ("records", export()),
                 ("rows_total", counter()),
+                ("warnings", warned()),
                 ("sample", super::runtime::sampled()),
                 (
                     "not_reached",

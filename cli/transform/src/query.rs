@@ -22,8 +22,8 @@ use clyote_core::commit::{
     MAX_OBJECT_DECODE_MEMORY_BYTES, MAX_OBJECT_RECORDS, ObjectRef,
 };
 use clyote_core::destinations::{
-    CommittedTable as TableAsked, CommittedTables, DestinationStore, StoreAccess, StoreRefusal,
-    StoreRequest,
+    CommittedTable as TableAsked, CommittedTables, DestinationStore, RoundedIntegers, StoreAccess,
+    StoreRefusal, StoreRequest,
 };
 use clyote_core::execution::{DestinationFormat, ExecutionError};
 use clyote_core::mapping::{CLYOTE_COLUMN_PREFIX, OutputIdentity};
@@ -844,6 +844,8 @@ struct Found {
     schema: Option<SchemaRef>,
     rows: u64,
     kept: Vec<RecordBatch>,
+    /// The columns in which a database's reader changed a whole number.
+    rounded: Vec<RoundedIntegers>,
 }
 
 /// Loads the tables the SQL names and runs it over them.
@@ -884,10 +886,20 @@ fn found(
         relations.insert(name, relation);
     }
     let result = run(args, path, &relations, sql);
+    let rounded: Vec<RoundedIntegers> = opened
+        .databases
+        .values()
+        .flat_map(|database| {
+            let held = database.lock().unwrap_or_else(PoisonError::into_inner);
+            held.rounded()
+        })
+        .collect();
     // A store may own an async runtime, which must not be dropped from inside the engine's, where
     // a query that was stopped can let go of it last. The command ends here, so they are kept.
     std::mem::forget(opened);
-    Ok(result?)
+    let mut found = result?;
+    found.rounded = rounded;
+    Ok(found)
 }
 
 /// Runs `sql` over `relations`, counting every row and keeping the first `--limit`.
@@ -909,6 +921,7 @@ fn run(
         schema: None,
         rows: 0,
         kept: Vec::new(),
+        rounded: Vec::new(),
     };
     let (mut kept_rows, mut kept_bytes) = (0_usize, 0_u64);
     clyote_transform::run_query::<TransformError>(
@@ -1086,6 +1099,13 @@ fn print(
     }
     let rows = found.rows;
     let truncated = rows > records.len() as u64;
+    for rounded in &found.rounded {
+        console.err(&if args.json {
+            rounded.event().to_string()
+        } else {
+            format!("Warning: {}", table::clean(&rounded.message()))
+        });
+    }
     if !person {
         let mut result = json!({
             "columns": columns,
@@ -1095,6 +1115,10 @@ fn print(
         });
         if let Some(sample) = sample {
             result["sample"] = sample.to_json();
+        }
+        if !found.rounded.is_empty() {
+            let said: Vec<String> = found.rounded.iter().map(RoundedIntegers::message).collect();
+            result["warnings"] = json!(said);
         }
         console.out(&result.to_string());
         return EXIT_SUCCESS;

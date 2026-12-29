@@ -14,7 +14,10 @@ use chrono::{DateTime, NaiveDate, NaiveDateTime, SecondsFormat, Utc};
 use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, MAX_OBJECT_BYTES, VersionedObject,
 };
-use clyote_core::destinations::{CommittedTable, CommittedTables, DestinationStore};
+use clyote_core::destinations::{
+    CommittedTable, CommittedTables, DestinationStore, RoundedIntegers,
+};
+use clyote_core::mapping::value_forms::number_of_double;
 use clyote_core::output_contract::PAYLOAD_COLUMN;
 use clyote_core::product::header;
 use postgres::error::SqlState;
@@ -66,9 +69,10 @@ fn said(client: &Client, error: &postgres::Error, what: impl FnOnce() -> String)
 enum Read {
     Boolean,
     Integer,
-    /// A floating point type, and `numeric` with no precision, which a `local` destination holds
-    /// as a double.
+    /// A floating point type.
     Double,
+    /// `numeric` with no precision, which a `local` destination holds as a double.
+    Numeric,
     Decimal(u8, u8),
     Date,
     /// `timestamp with time zone`, written as an RFC 3339 instant.
@@ -88,7 +92,8 @@ impl Read {
         match type_name {
             "boolean" => Self::Boolean,
             "smallint" | "integer" | "bigint" => Self::Integer,
-            "real" | "double precision" | "numeric" => Self::Double,
+            "real" | "double precision" => Self::Double,
+            "numeric" => Self::Numeric,
             "date" => Self::Date,
             "timestamp with time zone" => Self::Instant,
             "timestamp without time zone" => Self::LocalTime,
@@ -111,7 +116,7 @@ impl Read {
         match self {
             Self::Integer => format!("{column}::pg_catalog.int8"),
             Self::Double => format!("{column}::pg_catalog.float8"),
-            Self::Decimal(..) | Self::Time | Self::Json | Self::Text => {
+            Self::Numeric | Self::Decimal(..) | Self::Time | Self::Json | Self::Text => {
                 format!("{column}::pg_catalog.text")
             }
             Self::Boolean | Self::Date | Self::Instant | Self::LocalTime => column,
@@ -123,7 +128,7 @@ impl Read {
         match self {
             Self::Boolean => json!({"type": ["boolean", "null"]}),
             Self::Integer => json!({"type": ["integer", "null"]}),
-            Self::Double => json!({"type": ["number", "null"]}),
+            Self::Double | Self::Numeric => json!({"type": ["number", "null"]}),
             Self::Decimal(precision, scale) => {
                 json!({"type": ["number", "null"], "format": "decimal",
                 (header::DECIMAL_PRECISION): precision,
@@ -136,22 +141,29 @@ impl Read {
         }
     }
 
-    /// The value at `index` of `row`. A value that cannot be given whole is an error, never a
-    /// null.
-    fn value(self, row: &Row, index: usize) -> Result<Value, ()> {
+    /// The value at `index` of `row`, and whether it is another whole number than the column
+    /// holds. A value that cannot be given whole is an error, never a null.
+    fn value(self, row: &Row, index: usize) -> Result<(Value, bool), ()> {
         fn read<'a, T: postgres::types::FromSql<'a>>(
             row: &'a Row,
             index: usize,
         ) -> Result<Option<T>, ()> {
             row.try_get(index).map_err(|_| ())
         }
+        let mut changed = false;
         let value = match self {
             Self::Boolean => read::<bool>(row, index)?.map(Value::Bool),
             Self::Integer => read::<i64>(row, index)?.map(Value::from),
             Self::Double => match read::<f64>(row, index)? {
-                Some(number) => Some(Value::Number(
-                    serde_json::Number::from_f64(number).ok_or(())?,
-                )),
+                Some(number) => Some(Value::Number(number_of_double(number).ok_or(())?)),
+                None => None,
+            },
+            Self::Numeric => match read::<String>(row, index)? {
+                Some(text) => {
+                    let (number, other) = nearest_double(&text).ok_or(())?;
+                    changed = other;
+                    Some(Value::Number(number))
+                }
                 None => None,
             },
             // The number keeps the digits of the text: a double holds about 16 of them.
@@ -175,8 +187,22 @@ impl Read {
             },
             Self::Time | Self::Text => read::<String>(row, index)?.map(Value::String),
         };
-        Ok(value.unwrap_or(Value::Null))
+        Ok((value.unwrap_or(Value::Null), changed))
     }
+}
+
+/// The double nearest to `text`, the text of a `numeric`, and whether `text` is a whole number
+/// that is not that double. `None` for a value no double holds: NaN, an infinity, or one past its
+/// range on either side.
+fn nearest_double(text: &str) -> Option<(serde_json::Number, bool)> {
+    let value: f64 = text.parse().ok()?;
+    if value == 0.0 && text.bytes().any(|digit| matches!(digit, b'1'..=b'9')) {
+        return None;
+    }
+    let number = number_of_double(value)?;
+    let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+    let changed = fraction.bytes().all(|digit| digit == b'0') && format!("{value:.0}") != whole;
+    Some((number, changed))
 }
 
 /// A table that was checked and is held.
@@ -193,6 +219,8 @@ struct Table {
 struct Cursor {
     name: String,
     columns: Vec<(String, Read)>,
+    /// The whole numbers of each column this scan read as another one.
+    rounded: BTreeMap<usize, u64>,
     rows: usize,
 }
 
@@ -206,6 +234,8 @@ pub(super) struct Reader {
     /// The tables already checked, by the pipeline that wrote each and its name.
     checked: BTreeMap<(String, String), Table>,
     cursors: BTreeMap<u64, Cursor>,
+    /// The whole numbers read as another one, by table and column: the most one scan met.
+    rounded: BTreeMap<(String, String), u64>,
     last_scan: u64,
     page_bytes: usize,
 }
@@ -258,6 +288,7 @@ impl Reader {
             username: config.username.clone(),
             checked: BTreeMap::new(),
             cursors: BTreeMap::new(),
+            rounded: BTreeMap::new(),
             last_scan: 0,
             page_bytes: MAX_OBJECT_BYTES,
         }))
@@ -461,6 +492,7 @@ impl CommittedTables for Reader {
             Cursor {
                 name: table.name,
                 columns: table.columns,
+                rounded: BTreeMap::new(),
                 rows: FIRST_PAGE_ROWS,
             },
         );
@@ -492,12 +524,21 @@ impl CommittedTables for Reader {
         for row in &rows {
             let mut record = Map::new();
             for (index, (name, read)) in cursor.columns.iter().enumerate() {
-                let value = read.value(row, index).map_err(|()| {
+                let (value, changed) = read.value(row, index).map_err(|()| {
                     format!(
                         "a value of the column {name} of {} cannot be read",
                         cursor.name
                     )
                 })?;
+                if changed {
+                    let met = cursor.rounded.entry(index).or_default();
+                    *met += 1;
+                    let most = self
+                        .rounded
+                        .entry((cursor.name.clone(), name.clone()))
+                        .or_default();
+                    *most = (*most).max(*met);
+                }
                 bytes = bytes.saturating_add(match &value {
                     Value::String(text) => text.len(),
                     _ => FIXED_VALUE_BYTES,
@@ -517,6 +558,17 @@ impl CommittedTables for Reader {
             // A transaction that failed takes no statement, and its end closes the cursor.
             let _ = client.batch_execute(&format!("CLOSE reader_scan_{scan}"));
         }
+    }
+
+    fn rounded(&self) -> Vec<RoundedIntegers> {
+        self.rounded
+            .iter()
+            .map(|((table, column), values)| RoundedIntegers {
+                table: table.clone(),
+                column: column.clone(),
+                values: *values,
+            })
+            .collect()
     }
 }
 

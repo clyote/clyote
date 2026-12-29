@@ -12,7 +12,7 @@
 //! `run_result_value_with` (`core/runtime/src/result.rs`).
 use serde_json::{Value, json};
 
-use super::{Success, any_of, counter, document, enrich, keys, object, transform};
+use super::{Success, any_of, counter, document, enrich, keys, object, transform, warned};
 
 /// The tools this file describes: the unit tests of `output.rs` hold it to the catalog.
 #[cfg(test)]
@@ -54,6 +54,7 @@ pub(super) fn success(name: &str) -> Option<Success> {
                     }),
                 ),
                 ("rows_total", counter()),
+                ("warnings", warned()),
                 (
                     "tables",
                     json!({"type": "array", "items": {"type": "object"}}),

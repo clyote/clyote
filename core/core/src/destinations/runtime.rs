@@ -392,6 +392,40 @@ pub struct CommittedTable<'a> {
     pub target: &'a ExternalTableRef,
 }
 
+/// The whole numbers of one column that a read gave as the nearest double, which is another number.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RoundedIntegers {
+    /// The table as a person reads it.
+    pub table: String,
+    pub column: String,
+    pub values: u64,
+}
+
+impl RoundedIntegers {
+    /// The line of standard error a program reads.
+    #[must_use]
+    pub fn event(&self) -> Value {
+        serde_json::json!({
+            "severity": "WARNING",
+            "message": self.message(),
+            "rounded": {"table": self.table, "column": self.column, "values": self.values},
+        })
+    }
+
+    /// What a person and a program are told.
+    #[must_use]
+    pub fn message(&self) -> String {
+        let Self {
+            table,
+            column,
+            values,
+        } = self;
+        format!(
+            "{values} whole number(s) of the column {column} of {table} are past 2^53 and were read as the nearest double, which is another number. To read them exactly, declare `format: decimal` with `x-clyote-precision` and `x-clyote-scale`, and alter the column of a table already loaded to that `numeric(precision,scale)`."
+        )
+    }
+}
+
 /// The rows of one destination that keeps them in tables of a database, open for reading only.
 pub trait CommittedTables: Send {
     /// The control records of the database: the commit pointer of each pipeline.
@@ -426,6 +460,12 @@ pub trait CommittedTables: Send {
 
     /// Ends the scan, which may have rows left.
     fn close(&mut self, scan: u64);
+
+    /// The columns in which the pages read so far changed a whole number, none for a destination
+    /// that reads every number as it holds it (the default).
+    fn rounded(&self) -> Vec<RoundedIntegers> {
+        Vec::new()
+    }
 }
 
 /// What a check of a destination found, when it refused nothing.

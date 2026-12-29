@@ -584,9 +584,47 @@ fn a_page_asks_for_as_many_rows_as_its_bytes_take() {
 #[test]
 fn a_column_is_read_by_the_type_the_catalog_names() {
     assert_eq!(Read::of("numeric(12,2)"), Read::Decimal(12, 2));
-    assert_eq!(Read::of("numeric"), Read::Double);
+    assert_eq!(Read::of("numeric"), Read::Numeric);
     assert_eq!(Read::of("time without time zone"), Read::Time);
     assert_eq!(Read::of("bytea"), Read::Text);
     assert_eq!(Read::of("jsonb"), Read::Json);
     assert_eq!(Read::Text.selected("a\"b"), "\"a\"\"b\"::pg_catalog.text");
+}
+
+#[test]
+fn a_numeric_is_read_as_the_nearest_double_and_a_whole_number_it_changes_is_told() {
+    let read = |text: &str| {
+        nearest_double(text).map(|(number, changed)| {
+            let exact = clyote_core::mapping::value_forms::exact_number_as_f64(&number);
+            (exact.expect("a writer takes what a read gives"), changed)
+        })
+    };
+    assert_eq!(read("1.5"), Some((1.5, false)));
+    assert_eq!(
+        read("-9007199254740992"),
+        Some((-9_007_199_254_740_992.0, false))
+    );
+    assert_eq!(
+        read("9007199254740993"),
+        Some((9_007_199_254_740_992.0, true))
+    );
+    assert_eq!(
+        read("-9007199254740993.00"),
+        Some((-9_007_199_254_740_992.0, true))
+    );
+    // A fraction is a double's to round.
+    assert_eq!(
+        read("12345678901234567890.5"),
+        Some((1.234_567_890_123_456_7e19, false))
+    );
+    assert_eq!(read("100000000000000000000000"), Some((1e23, true)));
+    assert_eq!(read("99999999999999991611392"), Some((1e23, false)));
+    for no_double in [
+        "NaN",
+        "Infinity",
+        &format!("1{}", "0".repeat(400)),
+        &format!("0.{}1", "0".repeat(400)),
+    ] {
+        assert_eq!(read(no_double), None, "{no_double}");
+    }
 }

@@ -13,6 +13,7 @@ use clyote_core::execution::{
     DiscoveredStream, ExecutionError, ExecutionOutcome, Mode, NullReason, Replaced, RowNulls,
     SyncMode, check_cursor_nulls,
 };
+use clyote_core::mapping::value_forms::number_of_double;
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
 use clyote_core::sources::row_filter;
 use clyote_core::sources::{
@@ -1347,10 +1348,8 @@ pub(crate) fn value_ref_to_json(raw: ValueRef<'_>, lost: &mut bool) -> Result<Va
         ValueRef::UHugeInt(n) => {
             i64::try_from(n).map_or_else(|_| Value::String(n.to_string()), |n| json!(n))
         }
-        ValueRef::Float(f) => {
-            serde_json::Number::from_f64(f64::from(f)).map_or(Value::Null, Value::Number)
-        }
-        ValueRef::Double(f) => serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number),
+        ValueRef::Float(f) => number_of_double(f64::from(f)).map_or(Value::Null, Value::Number),
+        ValueRef::Double(f) => number_of_double(f).map_or(Value::Null, Value::Number),
         ValueRef::Decimal(d) => {
             // The number keeps the digits of the text: a double holds about 16 of them.
             let text = d.to_string();
@@ -1492,6 +1491,25 @@ mod tests {
     };
     use std::collections::BTreeMap;
     use std::time::Duration as StdDuration;
+
+    #[test]
+    fn a_double_is_given_as_a_number_a_column_takes() {
+        for held in [
+            1.5,
+            1e23,
+            -12_345_678_901_234_567_890.5,
+            f64::from(1e23_f32),
+        ] {
+            let mut lost = false;
+            let value = value_ref_to_json(ValueRef::Double(held), &mut lost).expect("a number");
+            let number = value.as_number().expect("a number");
+            assert_eq!(
+                clyote_core::mapping::value_forms::exact_number_as_f64(number),
+                Some(held),
+                "{number}"
+            );
+        }
+    }
 
     struct FixedClock;
     impl Clock for FixedClock {

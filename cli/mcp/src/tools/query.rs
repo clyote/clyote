@@ -67,6 +67,7 @@ fn shape(reply: &mut Reply, sql: &str, max_bytes: u64) {
     let Some(body) = reply.body.as_object_mut() else {
         return;
     };
+    super::lift_warnings(body);
     if body
         .get("output")
         .is_some_and(|output| output["tables"].is_array())
