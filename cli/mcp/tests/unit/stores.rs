@@ -331,11 +331,19 @@ fn each_type_says_which_cloud_and_which_secrets_the_read_needs() {
         ),
         (
             "control",
-            "manifest: gcs\n  config:\n    bucket: rows\n    control: {type: postgres, host: cp.internal, database: ctl, target_schema: clyote}\n    control_secret: \"awssm:control#password\"",
+            "manifest: gcs\n  config:\n    bucket: rows\n    control: {type: postgres, host: cp.internal, database: ctl, target_schema: clyote}\n    control_secret: \"env:CTLPASS\"",
             Stores {
                 google: true,
+                env_names: named("CTLPASS"),
+                ..Stores::default()
+            },
+        ),
+        (
+            "aws-secret",
+            "manifest: postgres\n  config: {host: db.internal, database: shop}\n  secrets: {password_secret: \"awssm:orders#password\"}",
+            Stores {
                 aws: true,
-                references: named("awssm:control#password"),
+                references: named("awssm:orders#password"),
                 ..Stores::default()
             },
         ),
@@ -353,7 +361,7 @@ fn each_type_says_which_cloud_and_which_secrets_the_read_needs() {
                 "cp.internal/ctl/clyote",
                 ".",
             ],
-            "PGPASS",
+            "PGPASS,CTLPASS",
         );
         assert_eq!(project.admit(None).unwrap(), expected, "{name}");
     }

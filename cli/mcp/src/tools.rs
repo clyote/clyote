@@ -798,15 +798,14 @@ fn name_stage_tools(server: &Server, command: &mut Command) {
     }
 }
 
-/// Runs `clyote` with the environment of `environment`.
-fn clyote_with(
+/// Runs `command`, a command of `clyote`, told where the stage tools are.
+fn spawn_clyote(
     server: &Server,
     id: &Value,
     admitted: &Admitted,
-    environment: ChildEnvironment,
+    mut command: Command,
     argv: Vec<OsString>,
 ) -> Result<Captured, Stop> {
-    let mut command = command_for(server, &server.clyote, environment);
     name_stage_tools(server, &mut command);
     spawn(
         server,
@@ -819,6 +818,18 @@ fn clyote_with(
     )
 }
 
+/// Runs `clyote` with the environment of `environment`.
+fn clyote_with(
+    server: &Server,
+    id: &Value,
+    admitted: &Admitted,
+    environment: ChildEnvironment,
+    argv: Vec<OsString>,
+) -> Result<Captured, Stop> {
+    let command = command_for(server, &server.clyote, environment);
+    spawn_clyote(server, id, admitted, command, argv)
+}
+
 /// Runs `clyote` for a call that reads what was committed, with what its stores need. `status`
 /// is a call of the status tools.
 fn clyote_reading(
@@ -828,17 +839,8 @@ fn clyote_reading(
     status: bool,
     argv: Vec<OsString>,
 ) -> Result<Captured, Stop> {
-    let mut command = command_for_read(server, &server.clyote, &admitted.stores, status);
-    name_stage_tools(server, &mut command);
-    spawn(
-        server,
-        id,
-        admitted,
-        command,
-        argv,
-        CLYOTE_UNAVAILABLE,
-        "The clyote executable",
-    )
+    let command = command_for_read(server, &server.clyote, &admitted.stores, status);
+    spawn_clyote(server, id, admitted, command, argv)
 }
 
 /// The environment of a command that reads one stage when `stage` is given, and `otherwise`
