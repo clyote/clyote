@@ -473,7 +473,9 @@ impl Decoder {
                 )
                 .map_err(items_error)
             }
-            Self::Xml(_) | Self::Protobuf { .. } | Self::Zip(_) => Err(ExecutionError::Unsupported),
+            Self::Xml(_) | Self::Protobuf { .. } | Self::Text | Self::Zip(_) => {
+                Err(ExecutionError::Unsupported)
+            }
         }
     }
 }
