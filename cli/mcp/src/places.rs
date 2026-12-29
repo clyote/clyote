@@ -342,6 +342,8 @@ fn location_values(
         _ => {}
     }
     let mut places = Vec::new();
+    // The same place with the scheme of its provider and its prefix.
+    let mut prefixed = None;
     // A local destination without a `path` writes in the root of its project.
     if kind == "local" && fields.get("path").is_none() {
         let root = workdir.derived_root(directory, "").ok()?;
@@ -351,10 +353,15 @@ fn location_values(
         let bucket = match fields.get("endpoint") {
             Some(endpoint) => format!("{}/{bucket}", origin(endpoint.as_str()?)?),
             None => {
-                match kind {
-                    "gcs" => places.push(format!("gs://{bucket}")),
-                    "s3" => places.push(format!("s3://{bucket}")),
-                    _ => {}
+                let scheme = match kind {
+                    "gcs" => Some("gs"),
+                    "s3" => Some("s3"),
+                    _ => None,
+                };
+                if let Some(scheme) = scheme {
+                    places.push(format!("{scheme}://{bucket}"));
+                    prefixed = text("path")
+                        .map(|path| format!("{scheme}://{bucket}/{}", path.trim_matches('/')));
                 }
                 bucket.to_owned()
             }
@@ -363,6 +370,7 @@ fn location_values(
             places.push(format!("{bucket}/{}", prefix.trim_matches('/')));
         }
         places.push(bucket);
+        places.extend(prefixed);
     } else if let Some(path) = text("path") {
         let from_document = workdir.inside(directory, path, "").ok()?;
         let from_root = workdir.inside(workdir.root(), path, "").ok()?;

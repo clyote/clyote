@@ -164,6 +164,42 @@ fn an_entry_without_a_port_allows_the_default_port_alone() {
     assert!(allowed(Some(6432), "db.internal:6432/shop", false));
 }
 
+/// A bucket with its scheme takes a prefix in an entry, as a container and an address do.
+#[test]
+fn an_entry_may_name_a_prefix_of_a_bucket_with_its_scheme() {
+    let project = Project::new("prefixes", WAREHOUSE, &[], "");
+    for (kind, scheme) in [("s3", "s3"), ("gcs", "gs")] {
+        let block =
+            json!({"manifest": kind, "config": {"bucket": "warehouse", "path": "sales/2026"}});
+        let allowed = |entry: String| {
+            destination_allowed(
+                &project.server.workdir,
+                &[entry],
+                project.server.workdir.root(),
+                kind,
+                &block,
+            )
+            .is_ok()
+        };
+        for entry in [
+            format!("{scheme}://warehouse"),
+            format!("{scheme}://warehouse/sales"),
+            format!("{scheme}://warehouse/sales/2026/"),
+            "warehouse".to_owned(),
+            "warehouse/sales".to_owned(),
+        ] {
+            assert!(allowed(entry.clone()), "{entry}");
+        }
+        for entry in [
+            format!("{scheme}://warehouse/sale"),
+            format!("{scheme}://warehouse/other"),
+            format!("{scheme}://ware"),
+        ] {
+            assert!(!allowed(entry.clone()), "{entry}");
+        }
+    }
+}
+
 #[test]
 fn a_schema_in_the_list_never_allows_a_database_of_that_name() {
     let sales = WAREHOUSE.replace("database: shop", "database: sales");
