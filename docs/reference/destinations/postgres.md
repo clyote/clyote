@@ -307,7 +307,7 @@ connection is read only: nothing is created, changed or commented.
   refused. Only the rows of the table itself are read, not those of tables that inherit from it. A table with a row
   policy that hides rows from the role is refused, and never read short.
 * **One state.** One connection and one snapshot serve the whole command, so every table it reads is of the same
-  moment. A connection that is lost is not opened again: the command says to ask again, and an `export --jsonl` that
+  moment. A connection that is lost is not opened again: the command says to ask again, and an `export pipeline NAME --jsonl` that
   has printed rows says that its output is not complete.
 * **Whole tables are transferred.** The rows come to this machine and the SQL of `query` runs here: a `WHERE` or a
   `GROUP BY` is not sent to the server, so the whole table is read. A `LIMIT` alone stops early. For a big table, use

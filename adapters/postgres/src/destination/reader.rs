@@ -351,7 +351,7 @@ fn hold(client: &mut Client, name: &str, source: &str, filenode: u32) -> Result<
     let started = Instant::now();
     loop {
         let locked = client.batch_execute(&format!(
-            "SAVEPOINT clyote_lock; LOCK TABLE ONLY {source} IN ACCESS SHARE MODE NOWAIT; RELEASE SAVEPOINT clyote_lock"
+            "SAVEPOINT reader_lock; LOCK TABLE ONLY {source} IN ACCESS SHARE MODE NOWAIT; RELEASE SAVEPOINT reader_lock"
         ));
         let Err(error) = locked else {
             break;
@@ -360,7 +360,7 @@ fn hold(client: &mut Client, name: &str, source: &str, filenode: u32) -> Result<
             return Err(said(client, &error, unlocked));
         }
         client
-            .batch_execute("ROLLBACK TO SAVEPOINT clyote_lock; RELEASE SAVEPOINT clyote_lock")
+            .batch_execute("ROLLBACK TO SAVEPOINT reader_lock; RELEASE SAVEPOINT reader_lock")
             .map_err(|error| said(client, &error, unlocked))?;
         if started.elapsed() >= LOCK_WAIT {
             return Err(CHANGED.to_owned());
@@ -445,7 +445,7 @@ impl CommittedTables for Reader {
         let mut client = held(&self.client)?;
         client
             .batch_execute(&format!(
-                "DECLARE clyote_scan_{scan} NO SCROLL CURSOR FOR SELECT {} FROM ONLY {}",
+                "DECLARE reader_scan_{scan} NO SCROLL CURSOR FOR SELECT {} FROM ONLY {}",
                 selected.join(", "),
                 table.source
             ))
@@ -474,7 +474,7 @@ impl CommittedTables for Reader {
         let mut client = held(&self.client)?;
         let rows = client
             .query(
-                &format!("FETCH FORWARD {} FROM clyote_scan_{scan}", cursor.rows),
+                &format!("FETCH FORWARD {} FROM reader_scan_{scan}", cursor.rows),
                 &[],
             )
             .map_err(|error| {
@@ -515,7 +515,7 @@ impl CommittedTables for Reader {
             && let Ok(mut client) = held(&self.client)
         {
             // A transaction that failed takes no statement, and its end closes the cursor.
-            let _ = client.batch_execute(&format!("CLOSE clyote_scan_{scan}"));
+            let _ = client.batch_execute(&format!("CLOSE reader_scan_{scan}"));
         }
     }
 }
