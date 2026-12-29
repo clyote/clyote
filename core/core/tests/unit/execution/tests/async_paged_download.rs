@@ -606,7 +606,7 @@ fn a_gzipped_text_page_is_read_as_a_text_page() {
         let records: Vec<Value> = sink.pages.into_iter().flat_map(|page| page.1).collect();
         outcome
             .map(|_| records)
-            .map_err(|error| error.primary_error().to_string())
+            .map_err(|error| error.page_line().expect("a failure that names the page"))
     };
     let page = || "https://example.invalid/items".to_owned();
     let limit = Limits::default().response_bytes;
