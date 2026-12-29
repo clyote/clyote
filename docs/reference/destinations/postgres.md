@@ -310,8 +310,10 @@ connection is read only: nothing is created, changed or commented.
   moment. A connection that is lost is not opened again: the command says to ask again, and an `export pipeline NAME --jsonl` that
   has printed rows says that its output is not complete.
 * **Whole tables are transferred.** The rows come to this machine and the SQL of `query` runs here: a `WHERE` or a
-  `GROUP BY` is not sent to the server, so the whole table is read. A `LIMIT` alone stops early. For a big table, use
-  the database's own client.
+  `GROUP BY` is not sent to the server, so the whole table is read. A `LIMIT` alone stops early. `export` without `--out`
+  reads one row past its limit and does not count the table: where there are more rows, it says so and gives no total
+  (`"total": null` with `--json`). The list of `query` without SQL counts every table. For a big table, use the
+  database's own client.
 * **Numbers.** A `number` without a precision is read as a double, as from `local`. Declare `format: decimal` with
   `x-clyote-precision` and `x-clyote-scale` to keep every digit. A whole number past 2^53 that a double cannot hold is
   read as the nearest double, and `query` and `export` say so on standard error, naming the column and how many values;

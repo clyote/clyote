@@ -222,17 +222,24 @@ fn tables_to_jsonl(
     let per_stream = args
         .max_records
         .map_or(TABLE_STREAM_RECORDS, NonZeroUsize::get);
+    // A database that counts a table by reading all of it is not asked: one row past the limit
+    // says that there are more.
+    let counted = tables.counts_cheaply();
     let mut streams = Vec::with_capacity(selected.len());
     for stream in selected {
-        let total = tables.rows(stream.committed()).map_err(|message| {
-            emit_error(
-                args,
-                json,
-                EXIT_FAILURE,
-                "export_decode_failed",
-                Some(&message),
-            )
-        })?;
+        let total = if counted {
+            Some(tables.rows(stream.committed()).map_err(|message| {
+                emit_error(
+                    args,
+                    json,
+                    EXIT_FAILURE,
+                    "export_decode_failed",
+                    Some(&message),
+                )
+            })?)
+        } else {
+            None
+        };
         streams.push(StreamRows {
             label: stream.label.clone(),
             records: Vec::new(),
@@ -249,12 +256,14 @@ fn tables_to_jsonl(
         } else {
             max_records
         };
-        if emitted >= limit {
+        if emitted >= limit && counted {
             break;
         }
+        let mut more = false;
         table_records(tables, stream, args, json, &printed, |records| {
             for record in records {
                 if emitted >= limit {
+                    more = true;
                     break;
                 }
                 if args.table {
@@ -279,8 +288,12 @@ fn tables_to_jsonl(
                 shown.printed += 1;
                 printed.set(!args.table);
             }
-            Ok(emitted < limit)
+            Ok(if counted { emitted < limit } else { !more })
         })?;
+        // A stream that was read to its end has as many rows as were printed.
+        if !counted && !more {
+            shown.total = Some(shown.printed);
+        }
         // A reader that closed the pipe asked for no more rows: the export ends.
         if reader_gone {
             return reader_left(args, json);

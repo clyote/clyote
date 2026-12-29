@@ -644,14 +644,26 @@ struct StreamRows {
     /// The rows a table draws; empty for JSON Lines, which are written as they are read.
     records: Vec<serde_json::Value>,
     printed: u64,
-    total: u64,
+    /// The committed rows; `None` where they were not counted and there are more than were
+    /// printed.
+    total: Option<u64>,
 }
 
 /// The line about rows: how many of how many were printed and how to get the rest, `enough`
 /// being the `--limit` that prints them all. A table leaves columns out and cuts cells, so
 /// it also says how to read the full records. `None` when there is nothing to add.
 #[cfg(feature = "read-committed")]
-fn left_note(printed: u64, total: u64, enough: u64, table: bool) -> Option<String> {
+fn left_note(printed: u64, total: Option<u64>, enough: u64, table: bool) -> Option<String> {
+    let Some(total) = total else {
+        let full = if table {
+            "For the full records, use --jsonl; for all of them,"
+        } else {
+            "For all of them,"
+        };
+        return Some(format!(
+            "Printed {printed} rows, and there are more. {full} write the files with --out DIR, or give a larger --limit."
+        ));
+    };
     let all = format!("add --limit {enough}, or write the files with --out DIR.");
     let counted = format!("Printed {printed} of {total} rows.");
     match (table, printed < total) {
@@ -685,7 +697,10 @@ fn table_lines(streams: &[StreamRows], width: usize) -> Vec<String> {
         let (columns, rows) = table::of_records(&records);
         lines.extend(table::boxed(&columns, &rows, width));
         if several {
-            lines.push(format!("{} of {} rows.", stream.printed, stream.total));
+            lines.push(match stream.total {
+                Some(total) => format!("{} of {total} rows.", stream.printed),
+                None => format!("{} rows, and there are more.", stream.printed),
+            });
         }
     }
     lines
@@ -696,17 +711,18 @@ fn table_lines(streams: &[StreamRows], width: usize) -> Vec<String> {
 #[cfg(feature = "read-committed")]
 fn what_was_left(streams: &[StreamRows], table: bool) -> Option<serde_json::Value> {
     let printed: u64 = streams.iter().map(|stream| stream.printed).sum();
-    let total: u64 = streams.iter().map(|stream| stream.total).sum();
+    let total: Option<u64> = streams.iter().map(|stream| stream.total).sum();
     // A table's limit is of each stream, so the largest stream says what prints every row.
     let enough = if table {
-        streams.iter().map(|stream| stream.total).max().unwrap_or(0)
+        streams.iter().filter_map(|stream| stream.total).max()
     } else {
         total
-    };
+    }
+    .unwrap_or(0);
     let mut message = left_note(printed, total, enough, table)?;
     let not_reached: Vec<String> = streams
         .iter()
-        .filter(|stream| stream.printed == 0 && stream.total > 0)
+        .filter(|stream| stream.printed == 0 && stream.total != Some(0))
         .map(|stream| table::clean(&stream.label))
         .collect();
     let mut note = serde_json::json!({
@@ -728,7 +744,7 @@ fn what_was_left(streams: &[StreamRows], table: bool) -> Option<serde_json::Valu
 fn sample_note(streams: &[StreamRows], table: bool, sample: &Record) -> serde_json::Value {
     let mut note = what_was_left(streams, table).unwrap_or_else(|| {
         let printed: u64 = streams.iter().map(|stream| stream.printed).sum();
-        let total: u64 = streams.iter().map(|stream| stream.total).sum();
+        let total: Option<u64> = streams.iter().map(|stream| stream.total).sum();
         serde_json::json!({
             "severity": "INFO",
             "printed": printed,
@@ -1253,7 +1269,7 @@ fn export_to_jsonl<S: CommitControlPort>(
             label: stream.label.clone(),
             records: Vec::new(),
             printed: 0,
-            total: stream.objects.iter().map(|object| object.records).sum(),
+            total: Some(stream.objects.iter().map(|object| object.records).sum()),
         })
         .collect();
 

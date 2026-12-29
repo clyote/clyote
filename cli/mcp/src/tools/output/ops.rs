@@ -435,6 +435,7 @@ pub(super) fn success(name: &str) -> Option<Success> {
             vec![
                 ("records", export()),
                 ("rows_total", counter()),
+                ("more_rows", json!({"type": "boolean"})),
                 ("warnings", warned()),
                 ("sample", super::runtime::sampled()),
                 (
@@ -442,7 +443,7 @@ pub(super) fn success(name: &str) -> Option<Success> {
                     json!({"type": "array", "items": {"type": "string"}}),
                 ),
             ],
-            &["records", "rows_total"],
+            &["records"],
         ),
         "ops_publish_files" => document(flat_parts()),
         "ops_clean" => document(any_of([gc(), super::enrich::cache_prune()])),

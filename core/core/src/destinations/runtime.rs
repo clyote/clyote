@@ -461,6 +461,12 @@ pub trait CommittedTables: Send {
     /// Ends the scan, which may have rows left.
     fn close(&mut self, scan: u64);
 
+    /// Whether [`Self::rows`] answers without reading the table through. A reader that shows
+    /// only the first rows of a table does not ask one that would.
+    fn counts_cheaply(&self) -> bool {
+        true
+    }
+
     /// Ends what the reading holds on the database, such as its transaction and the locks of
     /// its tables. Nothing is read after it.
     fn release(&mut self) {}

@@ -560,6 +560,10 @@ impl CommittedTables for Reader {
         }
     }
 
+    fn counts_cheaply(&self) -> bool {
+        false
+    }
+
     fn release(&mut self) {
         self.cursors.clear();
         if let Ok(mut client) = held(&self.client) {

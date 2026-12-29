@@ -416,6 +416,24 @@ fn rows_loaded_into_postgres_are_read_as_those_of_a_local_destination() {
     assert_eq!(project.exported("pg"), project.exported("flat"));
     let report = project.json(&["--json", "export", "pipeline", "pg", "--out", "files"]);
     assert_eq!(report["totals"]["records"], 3 + BIG, "{report}");
+
+    // A limit reads one row past it and does not count the table: there is no total to give.
+    // At the number of rows, the table was read to its end and there is one.
+    for (limit, total) in [(10, "\"total\":null"), (BIG, "")] {
+        let limit = limit.to_string();
+        let output = project.clyote_with(
+            &password(),
+            &[
+                "--json", "export", "pipeline", "pg", "--stream", "big", "--jsonl", "--limit",
+                &limit,
+            ],
+        );
+        let rows = super::text(&output.stdout).lines().count().to_string();
+        let said = super::text(&output.stderr);
+        assert_eq!(rows, limit, "{said}");
+        assert_eq!(said.contains("\"total\""), !total.is_empty(), "{said}");
+        assert!(said.contains(total), "{said}");
+    }
 }
 
 #[test]

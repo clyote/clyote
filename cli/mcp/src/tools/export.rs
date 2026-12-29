@@ -20,6 +20,8 @@ const DEFAULT_BYTES: u64 = 32 * 1024;
 
 /// The streams the shared limit of rows did not reach, as the command names them.
 const NOT_REACHED: &str = "not_reached";
+/// Says that there are rows past the ones here, where the command did not count them.
+const MORE_ROWS: &str = "more_rows";
 
 /// The argument that keeps the control columns of each row.
 const CONTROL_COLUMNS: &str = "control_columns";
@@ -77,7 +79,12 @@ fn shape(reply: &mut Reply, max_bytes: u64, control_columns: bool) {
     let Some(body) = reply.body.as_object_mut() else {
         return;
     };
-    let (total, not_reached, sample) = take_counts(body);
+    let Counts {
+        total,
+        uncounted,
+        not_reached,
+        sample,
+    } = take_counts(body);
     if failed {
         return;
     }
@@ -97,7 +104,10 @@ fn shape(reply: &mut Reply, max_bytes: u64, control_columns: bool) {
         _ => Vec::new(),
     };
     let cut = body.get("truncated") == Some(&Value::Bool(true));
-    let total = total.or_else(|| (!cut).then_some(printed.len() as u64));
+    let total = total.or_else(|| (!cut && !uncounted).then_some(printed.len() as u64));
+    if uncounted {
+        body.insert(MORE_ROWS.to_owned(), Value::Bool(true));
+    }
     let mut left = max_bytes;
     let mut records = Vec::new();
     for record in printed {
@@ -119,17 +129,30 @@ fn shape(reply: &mut Reply, max_bytes: u64, control_columns: bool) {
     }
 }
 
-/// Take the line of the command that counts the rows out of the log events, and return its
-/// total, the streams it names as not reached and, of a sample, what it says of it.
-fn take_counts(body: &mut Map<String, Value>) -> (Option<u64>, Option<Value>, Option<Value>) {
+/// What the line of the command that counts the rows says.
+#[derive(Default)]
+struct Counts {
+    total: Option<u64>,
+    /// There are more rows than were printed, and the command did not count them.
+    uncounted: bool,
+    /// The streams it names as not reached.
+    not_reached: Option<Value>,
+    /// Of a sample, what it says of it.
+    sample: Option<Value>,
+}
+
+/// Take the line of the command that counts the rows out of the log events.
+fn take_counts(body: &mut Map<String, Value>) -> Counts {
     let Some(events) = body.get_mut("events").and_then(Value::as_array_mut) else {
-        return (None, None, None);
+        return Counts::default();
     };
-    let Some(at) = events
-        .iter()
-        .position(|event| event["printed"].is_u64() && event["total"].is_u64())
-    else {
-        return (None, None, None);
+    let Some(at) = events.iter().position(|event| {
+        event["printed"].is_u64()
+            && event
+                .get("total")
+                .is_some_and(|total| total.is_u64() || total.is_null())
+    }) else {
+        return Counts::default();
     };
     let mut counted = events.remove(at);
     if events.is_empty() {
@@ -137,7 +160,12 @@ fn take_counts(body: &mut Map<String, Value>) -> (Option<u64>, Option<Value>, Op
     }
     let not_reached = counted.get_mut(NOT_REACHED).map(Value::take);
     let sample = counted.get_mut("sample").map(Value::take);
-    (counted["total"].as_u64(), not_reached, sample)
+    Counts {
+        total: counted["total"].as_u64(),
+        uncounted: counted["total"].is_null(),
+        not_reached,
+        sample,
+    }
 }
 
 /// Leave the columns the writer adds out of a row, as the command's tables do.
@@ -346,6 +374,18 @@ mod tests {
         shape(&mut result, DEFAULT_BYTES, false);
         assert_eq!(result.body["warnings"], json!(["3 numbers"]));
         assert_eq!(result.body["rows_total"], 9);
+        assert!(result.body.get("events").is_none(), "{}", result.body);
+    }
+
+    #[test]
+    fn rows_that_were_not_counted_have_no_total_and_are_said_to_be_more() {
+        let counted = json!([{"severity": "WARNING", "printed": 2, "total": null, "message": "m",
+                              "not_reached": ["refunds"]}]);
+        let mut result = reply(&[line(1), line(2)], counted);
+        shape(&mut result, DEFAULT_BYTES, false);
+        assert_eq!(result.body["more_rows"], true);
+        assert!(result.body.get("rows_total").is_none(), "{}", result.body);
+        assert_eq!(result.body["not_reached"], json!(["refunds"]));
         assert!(result.body.get("events").is_none(), "{}", result.body);
     }
 
