@@ -58,6 +58,9 @@ pub(super) fn pin_documents(
             others.extend(pin(linked));
         }
     }
+    // By its name too, which the command opens: a link that is led to another file changes neither
+    // the file it led to nor its place.
+    others.extend(workdir.manifest_name(path).and_then(&mut pin));
     let others = clyote_core::candidate::hold(others);
     (pins, [own, others])
 }

@@ -342,6 +342,18 @@ impl Workdir {
             .collect()
     }
 
+    /// The manifest that the `source` block of a Pipeline names, by the name a command opens it
+    /// with: a link keeps its own. `None` where [`Self::bundle_documents`] lists none.
+    pub(crate) fn manifest_name(&self, pipeline: &Path) -> Option<PathBuf> {
+        let document = clyote_core::read_document_value(pipeline, "pipeline").ok()?;
+        let file =
+            clyote_core::resolve_pipeline_blocks(pipeline, &document)?.source_manifest_path?;
+        let file = self.root.join(file);
+        self.inside(&self.root, file.to_str()?, "")
+            .is_ok_and(|path| path.is_file())
+            .then_some(file)
+    }
+
     /// `text`, read from `base` when it is relative, as a path inside the working directory.
     /// `argument` is the JSON Pointer the refusal names.
     pub(crate) fn inside(

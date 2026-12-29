@@ -2026,6 +2026,31 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_manifest_link_led_to_another_file_of_the_project_refuses_the_call() {
+        let (dir, workdir) = sandbox("led-elsewhere");
+        let work = dir.join("work");
+        let path = admitted_pipeline(&dir, &workdir).pipelines[0].0.clone();
+        let link = work.join("manifests/s/manifest.yaml");
+        std::fs::rename(&link, work.join("first.yaml")).unwrap();
+        std::fs::write(
+            work.join("second.yaml"),
+            MANIFEST.replace("version: 1.0.0", "version: 2.0.0"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(work.join("first.yaml"), &link).unwrap();
+        let mut admitted = Admitted::none();
+        admitted.pins = pin_documents(&workdir, &path).0;
+        assert!(admitted.verify(&workdir).is_ok());
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(work.join("second.yaml"), &link).unwrap();
+        assert_eq!(
+            admitted.verify(&workdir).unwrap_err().code,
+            DOCUMENT_CHANGED
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn the_settings_of_a_folder_are_held_as_its_pipeline_is() {
         let (dir, workdir) = sandbox("settings-link");
         let work = dir.join("work");
