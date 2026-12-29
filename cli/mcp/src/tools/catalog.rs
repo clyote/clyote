@@ -291,7 +291,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_source",
         title: "Create a source",
-        description: "`clyote create source`: return the YAML of your own manifest from a URL or an OpenAPI 3 file (other arguments say what differs). Sends nothing and takes no credential value. A published manifest comes with `create_pipeline` and its `source`; `from` copies one into the project to edit it, never needed to use it. For a web page, not JSON, `detect_schema` then writes `decoder: text`.",
+        description: "`clyote create source`: return the YAML of your own manifest from a URL or an OpenAPI 3 file (other arguments say what differs). Sends nothing and takes no credential value. A published manifest comes with `create_pipeline` and its `source`; `from` copies one into the project to edit it, never needed to use it. For a web page, then call `detect_schema`.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -387,7 +387,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_stage",
         title: "Add a stage to a pipeline",
-        description: "`clyote create stage`: add a `transform` or `enrich` stage to a pipeline, with starter SQL for transform, which has `html_to_markdown(text)` and `chunk_text(text, size, overlap)`. A stage reads a stream, or as `STAGE:TABLE` another stage's table. Writes files only; enrich requires `enrich_input`, `enrich_model` and `enrich_max_tokens`. With `plan`, only say what would be written.",
+        description: "`clyote create stage`: add a `transform` or `enrich` stage to a pipeline, with starter SQL for transform. A stage reads a stream, or as `STAGE:TABLE` another stage's table. Writes files only; enrich requires `enrich_input`, `enrich_model` and `enrich_max_tokens`. With `plan`, only say what would be written.",
         class: Class::Writes("writes_files"),
         network: false,
         companion: None,
@@ -705,7 +705,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "detect_schema",
         title: "Infer stream schemas",
-        description: "`clyote detect schema source`: sample the source; return the manifest YAML with a schema for streams that declare none. A stream that answers with a web page gets `decoder: text`.",
+        description: "`clyote detect schema source`: sample the source; return the manifest YAML with a schema for streams that declare none. A web page gets `decoder: text`.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -982,7 +982,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "sql",
                 Kind::Text,
-                "The SELECT. It has `html_to_markdown(text)` and `chunk_text(text, size, overlap)`.",
+                "The SELECT; it has `html_to_markdown` and `chunk_text`.",
             ),
             optional(
                 "limit",

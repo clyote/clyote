@@ -167,7 +167,7 @@ or left the list leaves no old chunk behind.
 
 ## The two SQL functions
 
-Both are available in the SQL of a `transform` stage, in samples and in `clyote query`.
+Both are available in the SQL of a `transform` stage, in samples and in `clyote query pipeline`.
 
 **`html_to_markdown(text)`** gives the Markdown of an HTML text.
 
