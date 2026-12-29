@@ -990,6 +990,7 @@ fn a_stage_takes_its_sql_and_a_refused_one_changes_nothing() {
 
     let (code, stdout, stderr) = create(&["--transform-key", "letters=initial"]);
     assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(!stdout.contains("Next: edit "), "{stdout}");
     let written = std::fs::read_to_string(bundle.dir.join("pipelines/items/sql/letters.sql"))
         .expect("the SQL file");
     assert_eq!(written, format!("{sql}\n"));

@@ -102,6 +102,8 @@ struct Done {
     pipeline: PathBuf,
     stage: String,
     files: Vec<PathBuf>,
+    /// The tables whose SQL `--transform-sql` gave: their files have nothing to edit.
+    given: Vec<String>,
     warning: Option<String>,
     /// The stage was written with `output.write_mode: overwrite`.
     replaces_tables: bool,
@@ -231,21 +233,28 @@ fn next_step(done: &Done) -> String {
     let pipeline = pipeline_word(&done.pipeline);
     let stage = &done.stage;
     let directory = done.pipeline.parent().unwrap_or_else(|| Path::new(""));
-    let sql: Vec<String> = done
+    if done.files.is_empty() {
+        return format!(
+            "Next: run `{cli} validate pipeline {pipeline}`, then `{cli} run pipeline {pipeline}.{stage} --plan` to see what it would call."
+        );
+    }
+    let starters: Vec<String> = done
         .files
         .iter()
+        .filter(|file| {
+            let table = file.file_stem().and_then(|stem| stem.to_str());
+            !done.given.iter().any(|given| Some(given.as_str()) == table)
+        })
         .map(|file| clyote_core::home::shown(&directory.join(file)))
         .collect();
-    if sql.is_empty() {
-        format!(
-            "Next: run `{cli} validate pipeline {pipeline}`, then `{cli} run pipeline {pipeline}.{stage} --plan` to see what it would call."
-        )
+    let edit = if starters.is_empty() {
+        "run".to_owned()
     } else {
-        format!(
-            "Next: edit {}, then run `{cli} validate pipeline {pipeline}`. After a run, `{cli} run pipeline {pipeline}.{stage} --sample` shows what the stage gives.",
-            sql.join(" and ")
-        )
-    }
+        format!("edit {}, then run", starters.join(" and "))
+    };
+    format!(
+        "Next: {edit} `{cli} validate pipeline {pipeline}`. After a run, `{cli} run pipeline {pipeline}.{stage} --sample` shows what the stage gives."
+    )
 }
 
 /// Removes what a failed write left: the temporary Pipeline, the starter files and the folders made
@@ -665,6 +674,12 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
         pipeline: path.to_path_buf(),
         stage: first.id,
         files: written,
+        given: args
+            .transform_sql
+            .iter()
+            .filter_map(|entry| entry.split_once('='))
+            .map(|(table, _)| table.to_owned())
+            .collect(),
         warning,
         replaces_tables,
         planned,
