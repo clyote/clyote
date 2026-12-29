@@ -1832,6 +1832,18 @@ fn an_enrich_stage_reads_a_table_whose_columns_only_its_sql_says() {
     assert_eq!(code, Some(0), "{stdout} {stderr}");
     let (code, stdout, stderr) = bundle.clyote(&["validate"]);
     assert_eq!(code, Some(0), "{stdout} {stderr}");
+    let (code, shown, stderr) = bundle.typed(&[
+        "show",
+        "pipeline",
+        "pipelines/items/pipeline.yaml",
+        "--stage",
+        "letter-notes",
+        "--json",
+    ]);
+    assert_eq!(code, Some(0), "{shown} {stderr}");
+    let shown: Value = serde_json::from_str(shown.trim()).expect("one object");
+    let key = &shown["stages"][0]["outputs"][0]["schema"]["properties"]["id"];
+    assert_eq!(key["type"], "integer", "{shown}");
     assert!(bundle.source.seen().is_empty());
 }
 
