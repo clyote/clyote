@@ -564,3 +564,67 @@ fn a_paged_download_hands_each_page_to_the_sink_before_asking_for_the_next() {
         "each download page is asked for once the sink holds every earlier page"
     );
 }
+
+/// A finished job whose file is a web page: the whole download is one record, in the charset the
+/// response or the page names, and a file that is not text of it stops the run.
+#[test]
+fn a_text_download_is_one_record_in_the_charset_of_its_response() {
+    let (mut source, pipeline) = async_documents();
+    let reader = &mut source["streams"][0]["reader"];
+    reader["download_decoder"] = json!({"type": "TextDecode"});
+    reader["download_extractor"] = json!({"type": "PathExtractor", "field_path": []});
+    reader["record_select"]["extractor"]["field_path"] = json!([]);
+    let plan = compile(&source, &pipeline).expect("a text download compiles");
+    let download = |content_type: Option<&str>, body: &[u8]| {
+        let mut http = AsyncHttp::new(vec![
+            (200, br#"{"id":"job-1"}"#.to_vec()),
+            (200, DONE.to_vec()),
+            (200, body.to_vec()),
+        ]);
+        if let Some(content_type) = content_type {
+            http.replies[2]
+                .headers
+                .insert("content-type".to_owned(), content_type.to_owned());
+        }
+        let mut control = AsyncControl {
+            run_id: "run-1".into(),
+            ..Default::default()
+        };
+        let mut sink = Sink::default();
+        let outcome = execute_async_fixture(
+            &plan,
+            &mut http,
+            &mut Time::default(),
+            &mut sink,
+            &mut control,
+            &Limits::default(),
+        );
+        let records: Vec<Value> = sink.pages.into_iter().flat_map(|page| page.1).collect();
+        outcome.map(|_| records)
+    };
+
+    for (content_type, body) in [
+        (
+            Some("text/html; charset=iso-8859-1"),
+            &b"<p>caf\xe9</p>"[..],
+        ),
+        (None, b"<p>caf\xc3\xa9</p>"),
+    ] {
+        assert_eq!(
+            download(content_type, body),
+            Ok(vec![json!({"text": "<p>café</p>"})]),
+            "{content_type:?}"
+        );
+    }
+    assert_eq!(
+        download(None, b"<meta charset=latin1>caf\xe9"),
+        Ok(vec![json!({"text": "<meta charset=latin1>café"})])
+    );
+    assert_eq!(
+        download(Some("text/html; charset=utf-8"), b"caf\xe9"),
+        Err(ExecutionError::PageNotText {
+            page: "of the download".to_owned(),
+            charset: "UTF-8".to_owned(),
+        })
+    );
+}
