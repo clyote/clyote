@@ -565,12 +565,31 @@ fn pages_of_large_rows_hold_fewer_of_them() {
     reader.page_bytes = 64 * 1024;
     let read = pages(&mut reader, &target).expect("rows");
     assert_eq!(ids(read.iter().flatten()), (1..=300).collect::<Vec<_>>());
-    assert_eq!(read[0].len(), 64);
     assert!(
-        read[1..].iter().all(|page| page.len() <= 32),
+        read.iter().all(|page| page.len() <= 32),
         "{:?}",
         read.iter().map(Vec::len).collect::<Vec<_>>()
     );
+}
+
+/// The rows asked for are counted by the rows before them: a page of wider ones is still held to
+/// its bytes, and the rows it leaves are read by the next one.
+#[test]
+#[ignore = "requires a disposable loopback PostgreSQL"]
+fn rows_wider_than_the_ones_before_are_held_to_the_bytes_of_a_page() {
+    let world = World::new("wider");
+    world.table("t", PIPELINE, 64, 1);
+    world.execute(
+        "INSERT INTO {s}.\"t\" SELECT n, repeat('x', 8192) FROM generate_series(65, 200) AS n",
+    );
+    let target = world.target("t");
+    let mut reader = world.open();
+    reader.page_bytes = 64 * 1024;
+    let read = pages(&mut reader, &target).expect("rows");
+    let sizes: Vec<usize> = read.iter().map(Vec::len).collect();
+    assert_eq!(sizes[..2], [64, 8], "{sizes:?}");
+    assert!(sizes[2..].iter().all(|size| *size <= 8), "{sizes:?}");
+    assert_eq!(ids(read.iter().flatten()), (1..=200).collect::<Vec<_>>());
 }
 
 #[test]
