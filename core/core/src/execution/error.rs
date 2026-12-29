@@ -508,10 +508,10 @@ pub enum ExecutionError {
         cause: Box<ExecutionError>,
     },
     /// A `decoder: text` page whose bytes are not text of its charset: that of `Content-Type`,
-    /// UTF-8 without one.
+    /// UTF-8 without one. No `charset` when `Content-Type` names one that is not known.
     PageNotText {
         page: String,
-        charset: String,
+        charset: Option<&'static str>,
     },
     /// A `decoder: text` page larger than `limits.max_response_bytes`. A budget failure that names
     /// the page.
@@ -1063,11 +1063,17 @@ impl std::fmt::Display for ExecutionError {
                 self.code(),
                 crate::product::env::IDENTITY_HOSTS
             ),
-            Self::PageNotText { page, charset } => write!(
-                f,
-                "{}: the page {page} is not {charset} text. `decoder: text` reads the charset of Content-Type, else that of the page's `<meta>` tag, else UTF-8. Take the page out of the stream's list, or have the server name its charset.",
-                self.code()
-            ),
+            Self::PageNotText { page, charset } => {
+                write!(f, "{}: ", self.code())?;
+                match charset {
+                    Some(charset) => write!(f, "the page {page} is not {charset} text")?,
+                    None => write!(
+                        f,
+                        "the page {page} names in Content-Type a charset that is not known"
+                    )?,
+                }
+                f.write_str(". `decoder: text` reads the charset of Content-Type, else that of the page's `<meta>` tag, else UTF-8. Take the page out of the stream's list, or have the server name its charset.")
+            }
             Self::PageTooLarge {
                 page,
                 max_response_bytes,

@@ -132,10 +132,16 @@ pub(crate) fn is_web_page(status: u16, content_type: Option<&str>, body: &[u8]) 
         .strip_prefix(b"\xef\xbb\xbf")
         .unwrap_or(body)
         .trim_ascii_start();
+    // The name of the tag ends where it says: `<html-report>` is not `<html>`.
     let opens = |tag: &[u8]| {
         start
-            .get(..tag.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(tag))
+            .split_at_checked(tag.len())
+            .is_some_and(|(head, rest)| {
+                head.eq_ignore_ascii_case(tag)
+                    && rest.first().is_none_or(|byte| {
+                        byte.is_ascii_whitespace() || matches!(byte, b'>' | b'/')
+                    })
+            })
     };
     let named = content_type.is_some_and(|value| {
         let kind = value.split(';').next().unwrap_or_default().trim();

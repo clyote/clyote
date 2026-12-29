@@ -93,7 +93,8 @@ fn a_page_that_holds_the_list_of_the_document_elsewhere_wins() {
 }
 
 /// Two pages of orders under `/v1/orders`, the same behind a bearer token under `/v1/private`, and
-/// a response with two lists under `/v1/two`.
+/// a response with two lists under `/v1/two`. `/v1/unknown-charset` is a page that names a charset
+/// nothing knows.
 struct Api {
     port: u16,
     seen: Seen,
@@ -148,9 +149,14 @@ impl Api {
                     .unwrap()
                     .push((target.clone(), authorization.clone()));
                 let (status, body) = answer(port, &target, authorization.as_deref());
+                let content_type = if target.starts_with("/v1/unknown-charset") {
+                    "text/html; charset=no-such"
+                } else {
+                    "application/json"
+                };
                 let _ = write!(
                     tls,
-                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    "HTTP/1.1 {status} X\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
                 );
                 let _ = tls.flush();
@@ -215,7 +221,7 @@ fn answer(port: u16, target: &str, authorization: Option<&str>) -> (u16, String)
                 r#"{{"results":[{{"order_id":1,"status":"open"}},{{"order_id":2,"status":"paid"}}],"next":"https://localhost:{port}{path}?page=2"}}"#
             ),
         ),
-        "/v1/guide" => (
+        "/v1/guide" | "/v1/unknown-charset" => (
             200,
             "<!doctype html><html><body><h1>Guide</h1><p>Read me.</p></body></html>".to_owned(),
         ),
@@ -517,4 +523,19 @@ fn a_web_page_is_written_with_the_text_decoder() {
         stream["schema"]["properties"]["text"]["type"], "string",
         "{text}"
     );
+}
+
+/// A web page that a run could not read is said when the draft is written: the draft still says
+/// `decoder: text`.
+#[test]
+fn a_web_page_that_is_no_text_of_its_charset_leaves_a_draft_that_says_why() {
+    let api = Api::start();
+    let workspace = Workspace::new();
+    let text = told(&api.create(&workspace, "guide=unknown-charset", &[]));
+    assert!(
+        text.contains("Stream guide was not read: CLY-EXECUTION-TEXT-ENCODING"),
+        "{text}"
+    );
+    assert!(last(&text).contains(" as a draft. "), "{text}");
+    assert_eq!(workspace.manifest()["streams"][0]["decoder"], "text");
 }
