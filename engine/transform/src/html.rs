@@ -952,13 +952,27 @@ impl<'a> Converter<'a> {
         }
         if let Some(at) = self.ended_by(name, kind) {
             match self.stack[at].past_limit.checked_sub(1) {
-                Some(left) => self.stack[at].past_limit = left,
+                Some(left) => {
+                    self.stack[at].past_limit = left;
+                    self.end_of_unkept(kind);
+                }
                 None => self.close_to(at),
             }
             return;
         }
-        if kind == Kind::Paragraph && self.hidden == 0 && self.capture.is_none() {
-            self.out.block(2);
+        // Past the limit, what has no open element of its name was not counted either.
+        if kind == Kind::Paragraph || self.stack.len() >= MAX_DEPTH {
+            self.end_of_unkept(kind);
+        }
+    }
+
+    /// The break or the space where an element ends that is not one of those kept open.
+    fn end_of_unkept(&mut self, kind: Kind) {
+        if self.hidden == 0 && self.capture.is_none() {
+            if kind.is_block() {
+                self.out.block(2);
+            }
+            self.out.space |= kind == Kind::Apart;
         }
     }
 

@@ -297,6 +297,19 @@ fn broken_markup_is_read_as_far_as_it_can_be() {
     check("", "");
 }
 
+#[test]
+fn words_stay_apart_where_an_element_past_the_depth_limit_ends() {
+    let deep = "<div>".repeat(256);
+    for (element, markdown) in [
+        ("div", "One\n\nTwo"),
+        ("section", "One\n\nTwo"),
+        ("h2", "One\n\nTwo"),
+        ("button", "One Two"),
+    ] {
+        check(&format!("{deep}<{element}>One</{element}>Two"), markdown);
+    }
+}
+
 /// The end tags of what opened past the depth limit end that, and not what hides them.
 #[test]
 fn what_is_hidden_stays_hidden_past_the_depth_limit() {
