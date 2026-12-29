@@ -6,7 +6,7 @@ use std::path::Path;
 
 use chrono::DateTime;
 use clyote_core::commit::MAX_OBJECT_BYTES;
-use clyote_core::destinations::{CommittedTables, DestinationStore};
+use clyote_core::destinations::{CommittedTable, CommittedTables, DestinationStore};
 use clyote_core::output_contract::PAYLOAD_COLUMN;
 use clyote_core::product::header;
 use duckdb::types::{TimeUnit, ValueRef};
@@ -196,6 +196,14 @@ impl Paged {
     }
 }
 
+/// One read of one table: where its next page starts.
+struct Scan {
+    table: String,
+    /// The row id of the next page, `None` for the first.
+    from: Option<i64>,
+    done: bool,
+}
+
 /// The committed tables of one database file.
 pub(crate) struct Tables {
     store: DestinationStore,
@@ -205,6 +213,8 @@ pub(crate) struct Tables {
     schema: String,
     paged: BTreeMap<String, Paged>,
     page_bytes: usize,
+    scans: BTreeMap<u64, Scan>,
+    next_scan: u64,
 }
 
 impl Tables {
@@ -241,6 +251,8 @@ impl Tables {
             schema,
             paged: BTreeMap::new(),
             page_bytes: MAX_OBJECT_BYTES,
+            scans: BTreeMap::new(),
+            next_scan: 0,
         }))
     }
 
@@ -345,39 +357,10 @@ impl Tables {
         })
         .collect()
     }
-}
 
-impl CommittedTables for Tables {
-    fn control(&mut self) -> &mut DestinationStore {
-        &mut self.store
-    }
-
-    fn schema(&mut self, table: &str) -> Result<Option<Value>, String> {
-        let columns = self.columns(table)?;
-        if columns.is_empty() {
-            return Ok(None);
-        }
-        let properties: Map<String, Value> = columns
-            .into_iter()
-            .filter(|(name, _)| name != PAYLOAD_COLUMN)
-            .map(|(name, read)| (name, read.property()))
-            .collect();
-        Ok(Some(json!({"type": "object", "properties": properties})))
-    }
-
-    fn rows(&mut self, table: &str) -> Result<u64, String> {
-        let count: i64 = self
-            .connection()?
-            .query_row(
-                &format!("SELECT count(*) FROM {}", self.qualified(table)),
-                [],
-                |row| row.get(0),
-            )
-            .map_err(|_| format!("the rows of {table} could not be counted"))?;
-        u64::try_from(count).map_err(|_| format!("the rows of {table} could not be counted"))
-    }
-
-    fn page(
+    /// Some rows of `table` as JSON objects, from `from` (`None` at the start), and where the
+    /// next page starts; `None` there when no row is left. A page may be empty before the end.
+    fn page_of(
         &mut self,
         table: &str,
         from: Option<i64>,
@@ -424,6 +407,69 @@ impl CommittedTables for Tables {
             }
         }
         Ok((records, (next <= last).then_some(next)))
+    }
+}
+
+impl CommittedTables for Tables {
+    fn control(&mut self) -> &mut DestinationStore {
+        &mut self.store
+    }
+
+    fn schema(&mut self, table: CommittedTable<'_>) -> Result<Option<Value>, String> {
+        let table = table.target.table.as_str();
+        let columns = self.columns(table)?;
+        if columns.is_empty() {
+            return Ok(None);
+        }
+        let properties: Map<String, Value> = columns
+            .into_iter()
+            .filter(|(name, _)| name != PAYLOAD_COLUMN)
+            .map(|(name, read)| (name, read.property()))
+            .collect();
+        Ok(Some(json!({"type": "object", "properties": properties})))
+    }
+
+    fn rows(&mut self, table: CommittedTable<'_>) -> Result<u64, String> {
+        let table = table.target.table.as_str();
+        let count: i64 = self
+            .connection()?
+            .query_row(
+                &format!("SELECT count(*) FROM {}", self.qualified(table)),
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|_| format!("the rows of {table} could not be counted"))?;
+        u64::try_from(count).map_err(|_| format!("the rows of {table} could not be counted"))
+    }
+
+    fn scan(&mut self, table: CommittedTable<'_>) -> Result<u64, String> {
+        self.next_scan += 1;
+        self.scans.insert(
+            self.next_scan,
+            Scan {
+                table: table.target.table.clone(),
+                from: None,
+                done: false,
+            },
+        );
+        Ok(self.next_scan)
+    }
+
+    fn page(&mut self, scan: u64) -> Result<Option<Vec<Value>>, String> {
+        let Some(read) = self.scans.get(&scan).filter(|read| !read.done) else {
+            return Ok(None);
+        };
+        let (table, from) = (read.table.clone(), read.from);
+        let (records, next) = self.page_of(&table, from)?;
+        if let Some(read) = self.scans.get_mut(&scan) {
+            read.from = next;
+            read.done = next.is_none();
+        }
+        Ok(Some(records))
+    }
+
+    fn close(&mut self, scan: u64) {
+        self.scans.remove(&scan);
     }
 }
 

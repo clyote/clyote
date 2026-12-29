@@ -21,15 +21,15 @@ otel = ["clyote-runtime/otel"]
 otel-otlp = ["otel", "clyote-runtime/otel-otlp"]
 # The cloud secret backend for destinations whose control store needs a Secret Manager credential.
 secrets = ["clyote-runtime/secrets", "clyote-destinations/secrets"]
-# What `export` reads committed objects with. Not chosen by itself: every destination that keeps
-# its rows in objects turns it on.
+# What `export` reads committed rows with. Not chosen by itself: every destination it reads turns
+# it on.
 read-committed = ["dep:clyote-formats"]
 # The GCS staging collector, the GCS control store, the attachment inventory and the repartition writers.
 gcs = ["secrets", "read-committed", "dep:clyote-gcs", "dep:clyote-gcs-client", "dep:clyote-secret-manager", "clyote-runtime/gcs", "clyote-destinations/gcs"]
 # The local-directory destination: `gc --files` collects its orphan raw files and `history` reads its control store.
 local = ["read-committed", "dep:clyote-local", "clyote-destinations/localfs"]
 # The local DuckDB control store that `history` reads for a DuckDB pipeline.
-duckdb = ["dep:clyote-duckdb", "clyote-destinations/duckdb"]
+duckdb = ["read-committed", "dep:clyote-duckdb", "clyote-destinations/duckdb"]
 # `clyote ops expire snapshots pipeline`: snapshot maintenance over a REST catalog, and BigLake's with `iceberg`.
 iceberg-rest = ["clyote-runtime/iceberg-rest"]
 biglake = ["iceberg-rest", "gcs", "clyote-runtime/biglake"]
@@ -45,7 +45,7 @@ databricks = ["gcs", "dep:clyote-databricks", "clyote-destinations/databricks"]
 # The `postgres` source, so that a Pipeline that reads PostgreSQL loads.
 postgres = ["clyote-destinations/postgres"]
 # The PostgreSQL destination control store for `history`.
-postgres-destination = ["dep:clyote-postgres", "clyote-postgres/destination", "clyote-destinations/postgres-destination"]
+postgres-destination = ["read-committed", "dep:clyote-postgres", "clyote-postgres/destination", "clyote-destinations/postgres-destination"]
 # The MySQL destination control store for `history`.
 mysql = ["dep:clyote-mysql", "clyote-destinations/mysql"]
 # The SQL Server destination control store for `history`.

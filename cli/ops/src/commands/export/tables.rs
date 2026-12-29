@@ -1,15 +1,28 @@
 //! The export of a destination that keeps its rows in database tables, such as a DuckDB file.
 
 use super::*;
-use clyote_core::destinations::CommittedTables;
+use clyote_core::commit::ExternalTableRef;
+use clyote_core::destinations::{CommittedTable, CommittedTables};
+use std::cell::Cell;
 
 /// A committed stream of a destination that keeps its rows in tables.
 struct TableStream {
     key: String,
     label: String,
-    table: String,
+    /// The pipeline that wrote the table, and where its commit pointer says the rows are.
+    pipeline_id: String,
+    target: ExternalTableRef,
     /// The columns of the table, as a JSON Schema.
     columns: serde_json::Value,
+}
+
+impl TableStream {
+    fn committed(&self) -> CommittedTable<'_> {
+        CommittedTable {
+            pipeline_id: &self.pipeline_id,
+            target: &self.target,
+        }
+    }
 }
 
 /// The export of a destination that keeps its rows in database tables: the same records, limits
@@ -45,12 +58,14 @@ pub(super) fn export_from_tables(
             Some(&message),
         )
     };
+    let secrets = secret_backend;
     let mut tables = runtime
-        .open_tables(loaded)
+        .open_tables(loaded, &secrets)
         .map_err(failed)?
         .ok_or_else(never)?;
 
-    let mut committed: Vec<(String, String)> = Vec::new();
+    // The stream key, the pipeline that wrote it, and where its rows are.
+    let mut committed: Vec<(String, String, ExternalTableRef)> = Vec::new();
     for pipeline in pipelines {
         let store = tables.control();
         let Some(pointer_object) =
@@ -83,35 +98,41 @@ pub(super) fn export_from_tables(
             pointer
                 .external_streams
                 .into_iter()
-                .map(|(key, view)| (key, view.target.table)),
+                .map(|(key, view)| (key, pipeline.clone(), view.target)),
         );
     }
     if committed.is_empty() {
         return Err(never());
     }
-    committed.sort_by_cached_key(|(key, _)| (stream_label(key), key.clone()));
+    committed.sort_by_cached_key(|(key, _, _)| (stream_label(key), key.clone()));
     if let Some(requested) = args.stream.as_deref().filter(|_| args.stage.is_none()) {
-        let keys: Vec<&str> = committed.iter().map(|(key, _)| key.as_str()).collect();
+        let keys: Vec<&str> = committed.iter().map(|(key, _, _)| key.as_str()).collect();
         let aliases: Vec<(&str, &str)> = committed
             .iter()
-            .map(|(key, table)| (table.as_str(), key.as_str()))
+            .map(|(key, _, target)| (target.table.as_str(), key.as_str()))
             .collect();
         let wanted = requested_stream(args, json, requested, &keys, &aliases)?;
-        committed.retain(|(key, _)| *key == wanted);
+        committed.retain(|(key, _, _)| *key == wanted);
     }
 
     let mut selected = Vec::with_capacity(committed.len());
-    for (key, table) in committed {
-        let columns = tables.schema(&table).map_err(failed)?.ok_or_else(|| {
+    for (key, pipeline_id, target) in committed {
+        let asked = CommittedTable {
+            pipeline_id: &pipeline_id,
+            target: &target,
+        };
+        let columns = tables.schema(asked).map_err(failed)?.ok_or_else(|| {
             failed(format!(
-                "The table {table} is not in {} any more. Run the pipeline again to write it.",
+                "The table {} is not in {} any more. Run the pipeline again to write it.",
+                target.table,
                 path.as_deref().unwrap_or("the database")
             ))
         })?;
         selected.push(TableStream {
             label: stream_label(&key),
             key,
-            table,
+            pipeline_id,
+            target,
             columns,
         });
     }
@@ -122,15 +143,22 @@ pub(super) fn export_from_tables(
     }
 }
 
-/// Every record of `stream`, page by page, to `each` until it returns `false`.
+/// Every record of `stream`, page by page, to `each` until it returns `false`. A failure after
+/// `printed` rows are out says that the output is not complete.
 fn table_records(
     tables: &mut dyn CommittedTables,
     stream: &TableStream,
     args: &ExportArgs,
     json: bool,
+    printed: &Cell<bool>,
     mut each: impl FnMut(&[serde_json::Value]) -> Result<bool, Exit>,
 ) -> Result<(), Exit> {
     let failed = |message: String| {
+        let message = if printed.get() {
+            format!("{message}; the output is not complete")
+        } else {
+            message
+        };
         emit_error(
             args,
             json,
@@ -142,25 +170,32 @@ fn table_records(
     let unreadable = || {
         failed(format!(
             "A row of the table {} does not fit its columns.",
-            stream.table
+            stream.target.table
         ))
     };
-    let mut from = None;
-    loop {
-        let (rows, next) = tables.page(&stream.table, from).map_err(failed)?;
-        if !rows.is_empty() {
-            let batch = clyote_formats::physical_records_batch(&stream.columns, &rows)
-                .map_err(|_| unreadable())?;
-            let records = clyote_formats::batch_records(&batch).map_err(|_| unreadable())?;
-            if !each(&records)? {
-                return Ok(());
-            }
+    let scan = tables.scan(stream.committed()).map_err(failed)?;
+    let read = loop {
+        let rows = match tables.page(scan) {
+            Ok(Some(rows)) => rows,
+            Ok(None) => break Ok(()),
+            Err(message) => break Err(failed(message)),
+        };
+        if rows.is_empty() {
+            continue;
         }
-        match next {
-            Some(next) => from = Some(next),
-            None => return Ok(()),
+        let records = clyote_formats::physical_records_batch(&stream.columns, &rows)
+            .and_then(|batch| clyote_formats::batch_records(&batch));
+        let Ok(records) = records else {
+            break Err(unreadable());
+        };
+        match each(&records) {
+            Ok(true) => {}
+            Ok(false) => break Ok(()),
+            Err(exit) => break Err(exit),
         }
-    }
+    };
+    tables.close(scan);
+    read
 }
 
 fn tables_to_jsonl(
@@ -179,7 +214,7 @@ fn tables_to_jsonl(
         .map_or(TABLE_STREAM_RECORDS, NonZeroUsize::get);
     let mut streams = Vec::with_capacity(selected.len());
     for stream in selected {
-        let total = tables.rows(&stream.table).map_err(|message| {
+        let total = tables.rows(stream.committed()).map_err(|message| {
             emit_error(
                 args,
                 json,
@@ -197,6 +232,7 @@ fn tables_to_jsonl(
     }
 
     let mut reader_gone = false;
+    let printed = Cell::new(false);
     for (stream, shown) in selected.iter().zip(&mut streams) {
         let limit = if args.table {
             emitted.saturating_add(per_stream)
@@ -206,7 +242,7 @@ fn tables_to_jsonl(
         if emitted >= limit {
             break;
         }
-        table_records(tables, stream, args, json, |records| {
+        table_records(tables, stream, args, json, &printed, |records| {
             for record in records {
                 if emitted >= limit {
                     break;
@@ -231,6 +267,7 @@ fn tables_to_jsonl(
                 }
                 emitted += 1;
                 shown.printed += 1;
+                printed.set(!args.table);
             }
             Ok(emitted < limit)
         })?;
@@ -336,7 +373,8 @@ fn write_table(
     let mut writer = clyote_formats::TableParquet::new(BufWriter::new(file), &stream.columns)
         .map_err(|_| unwritten())?;
     let mut records = 0_u64;
-    table_records(tables, stream, args, json, |page| {
+    // A file that was not finished is removed, so nothing of it is left to call incomplete.
+    table_records(tables, stream, args, json, &Cell::new(false), |page| {
         records += page.len() as u64;
         let batch = clyote_formats::physical_records_batch(&stream.columns, page)
             .map_err(|_| unwritten())?;

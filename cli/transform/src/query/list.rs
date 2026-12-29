@@ -147,7 +147,7 @@ fn held(
             .database
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .rows(&relation.name)
+            .rows(relation.committed())
             .map_err(|message| Refusal::during("CLY-QUERY-READ-FAILED", message))?;
         return Ok(Held {
             rows,

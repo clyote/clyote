@@ -18,11 +18,11 @@ use std::time::Duration;
 use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
 use clyote_core::commit::{
-    CommitControlPort, CommitError, CommitPointer, MAX_OBJECT_BYTES,
+    CommitControlPort, CommitError, CommitPointer, ExternalTableRef, MAX_OBJECT_BYTES,
     MAX_OBJECT_DECODE_MEMORY_BYTES, MAX_OBJECT_RECORDS, ObjectRef,
 };
 use clyote_core::destinations::{
-    CommittedTables, DestinationStore, StoreAccess, StoreRefusal, StoreRequest,
+    CommittedTable, CommittedTables, DestinationStore, StoreAccess, StoreRefusal, StoreRequest,
 };
 use clyote_core::execution::{DestinationFormat, ExecutionError};
 use clyote_core::mapping::{CLYOTE_COLUMN_PREFIX, OutputIdentity};
@@ -271,9 +271,19 @@ type Database = Arc<Mutex<Box<dyn CommittedTables>>>;
 #[derive(Clone)]
 struct DatabaseTable {
     database: Database,
-    name: Arc<str>,
+    pipeline_id: Arc<str>,
+    target: Arc<ExternalTableRef>,
     columns: Arc<Value>,
     schema: SchemaRef,
+}
+
+impl DatabaseTable {
+    fn committed(&self) -> CommittedTable<'_> {
+        CommittedTable {
+            pipeline_id: &self.pipeline_id,
+            target: &self.target,
+        }
+    }
 }
 
 impl Relation for DatabaseTable {
@@ -282,36 +292,74 @@ impl Relation for DatabaseTable {
     }
 
     fn scan(&self) -> clyote_transform::Batches {
-        let table = self.clone();
-        let mut from = None;
-        let mut done = false;
-        Box::new(std::iter::from_fn(
-            move || -> Option<Result<RecordBatch, String>> {
-                while !done {
-                    let page = table
-                        .database
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .page(&table.name, from);
-                    let (records, next) = match page {
-                        Ok(page) => page,
-                        Err(message) => {
-                            done = true;
-                            return Some(Err(message));
-                        }
-                    };
-                    done = next.is_none();
-                    from = next;
-                    if !records.is_empty() {
-                        return Some(rows_batch(&table.columns, &records).map_err(|_| {
-                            done = true;
-                            "a row does not fit the columns of its table".to_owned()
-                        }));
-                    }
+        Box::new(DatabaseScan {
+            table: self.clone(),
+            open: None,
+            done: false,
+        })
+    }
+}
+
+/// One scan of a database table, closed when it is dropped: a query that has the rows it needs
+/// leaves the rest unread.
+struct DatabaseScan {
+    table: DatabaseTable,
+    open: Option<u64>,
+    done: bool,
+}
+
+impl DatabaseScan {
+    fn page(&mut self) -> Result<Option<Vec<Value>>, String> {
+        let mut database = self
+            .table
+            .database
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let scan = match self.open {
+            Some(scan) => scan,
+            None => {
+                let scan = database.scan(self.table.committed())?;
+                self.open = Some(scan);
+                scan
+            }
+        };
+        database.page(scan)
+    }
+}
+
+impl Iterator for DatabaseScan {
+    type Item = Result<RecordBatch, String>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        while !self.done {
+            match self.page() {
+                Err(message) => {
+                    self.done = true;
+                    return Some(Err(message));
                 }
-                None
-            },
-        ))
+                Ok(None) => self.done = true,
+                Ok(Some(records)) if records.is_empty() => {}
+                Ok(Some(records)) => {
+                    return Some(rows_batch(&self.table.columns, &records).map_err(|_| {
+                        self.done = true;
+                        "a row does not fit the columns of its table".to_owned()
+                    }));
+                }
+            }
+        }
+        None
+    }
+}
+
+impl Drop for DatabaseScan {
+    fn drop(&mut self) {
+        if let Some(scan) = self.open.take() {
+            self.table
+                .database
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .close(scan);
+        }
     }
 }
 
@@ -319,7 +367,8 @@ impl Relation for DatabaseTable {
 #[derive(Default)]
 struct Opened {
     stores: Vec<Arc<Mutex<DestinationStore>>>,
-    databases: BTreeMap<Option<PathBuf>, Database>,
+    /// By the type of the destination and the place its connection reaches.
+    databases: BTreeMap<(String, String), Database>,
 }
 
 /// The process entry of `clyote-transform query`.
@@ -684,39 +733,54 @@ fn database_table(
     let never = || never_committed(table, asked);
     let cannot_open = |message: String| Refusal::during("CLY-QUERY-READ-FAILED", message);
     let runtime = clyote_core::destinations::runtime(&loaded.destination_type).ok_or_else(never)?;
-    let path = runtime.control_database_path(loaded);
-    let database = match opened.databases.get(&path) {
+    // A connection is shared only by tables of the same place; where that cannot be told, only by
+    // the tables of one pipeline.
+    let place = (
+        loaded.destination_type.clone(),
+        runtime
+            .tables_place(loaded)
+            .unwrap_or_else(|| pipeline_id.to_owned()),
+    );
+    let database = match opened.databases.get(&place) {
         Some(database) => Arc::clone(database),
         None => {
+            let secrets = crate::command::secret_backend;
             let database = Arc::new(Mutex::new(
                 runtime
-                    .open_tables(loaded)
+                    .open_tables(loaded, &secrets)
                     .map_err(cannot_open)?
                     .ok_or_else(never)?,
             ));
-            opened.databases.insert(path, Arc::clone(&database));
+            opened.databases.insert(place, Arc::clone(&database));
             database
         }
     };
-    let (name, columns) = {
+    let (target, columns) = {
         let mut held = database.lock().unwrap_or_else(PoisonError::into_inner);
         let pointer = pointer_of(table, held.control(), pipeline_id, asked)?;
-        let name = pointer
+        let target = pointer
             .external_streams
             .get(key)
             .ok_or_else(never)?
             .target
-            .table
             .clone();
-        let columns = held.schema(&name).map_err(cannot_open)?.ok_or_else(never)?;
-        (name, columns)
+        let committed = CommittedTable {
+            pipeline_id,
+            target: &target,
+        };
+        let columns = held
+            .schema(committed)
+            .map_err(cannot_open)?
+            .ok_or_else(never)?;
+        (target, columns)
     };
     let schema = rows_batch(&columns, &[])
         .map_err(|_| undecodable(table))?
         .schema();
     Ok(DatabaseTable {
         database,
-        name: name.into(),
+        pipeline_id: pipeline_id.into(),
+        target: Arc::new(target),
         columns: Arc::new(columns),
         schema,
     })

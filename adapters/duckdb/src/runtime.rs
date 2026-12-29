@@ -6,8 +6,8 @@ use clyote_core::ValidatedConfiguration;
 use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus};
 use clyote_core::destinations::{
     CommittedTables, DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp,
-    DynSecrets, Prepared, RunInvocation, RunOutputs, RunResult, StoreAccess, StoreRefusal,
-    StoreRequest,
+    DynSecrets, Prepared, RunInvocation, RunOutputs, RunResult, SecretSource, StoreAccess,
+    StoreRefusal, StoreRequest,
 };
 use serde_json::{Value, json};
 
@@ -61,9 +61,18 @@ impl DestinationRuntime for DuckDbRuntime {
         true
     }
 
+    fn is_database_file(&self) -> bool {
+        true
+    }
+
+    fn tables_place(&self, loaded: &ValidatedConfiguration) -> Option<String> {
+        crate::destination_config(loaded).map(|config| config.path.clone())
+    }
+
     fn open_tables(
         &self,
         loaded: &ValidatedConfiguration,
+        _secrets: SecretSource<'_>,
     ) -> Result<Option<Box<dyn CommittedTables>>, String> {
         let config = crate::destination_config(loaded)
             .ok_or("The DuckDB destination block is incomplete.")?;

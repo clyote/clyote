@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use clyote_core::commit::ExternalTableRef;
+
 use super::*;
 
 struct Folder(PathBuf);
@@ -22,6 +24,33 @@ impl Drop for Folder {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+/// The table `name`, as a commit pointer names it.
+fn named(name: &str) -> ExternalTableRef {
+    ExternalTableRef {
+        project: "shop".into(),
+        dataset: "clyote".into(),
+        table: name.into(),
+    }
+}
+
+/// `target` as the reader is asked for it.
+fn asked(target: &ExternalTableRef) -> CommittedTable<'_> {
+    CommittedTable {
+        pipeline_id: "orders",
+        target,
+    }
+}
+
+/// The rows of `table`, as a fresh scan of it gives them first, and whether more follow.
+fn first_page(tables: &mut Tables, table: &str) -> (Vec<Value>, bool) {
+    let target = named(table);
+    let scan = tables.scan(asked(&target)).unwrap();
+    let page = tables.page(scan).unwrap().unwrap();
+    let more = tables.page(scan).unwrap().is_some();
+    tables.close(scan);
+    (page, more)
 }
 
 /// A database as a run leaves it: the control table and the statements of the test.
@@ -89,8 +118,11 @@ fn the_committed_rows_are_read_as_a_local_destination_holds_them() {
          DELETE FROM clyote_orders WHERE id = 2;",
     );
     let mut tables = Tables::open(&path, &Resources::default()).unwrap().unwrap();
-    assert_eq!(tables.rows("clyote_orders"), Ok(2));
-    let schema = tables.schema("clyote_orders").unwrap().unwrap();
+    assert_eq!(tables.rows(asked(&named("clyote_orders"))), Ok(2));
+    let schema = tables
+        .schema(asked(&named("clyote_orders")))
+        .unwrap()
+        .unwrap();
     assert_eq!(
         schema["properties"]["id"],
         json!({"type": ["integer", "null"]})
@@ -100,9 +132,9 @@ fn the_committed_rows_are_read_as_a_local_destination_holds_them() {
         json!({"type": ["string", "null"], "format": "date-time"})
     );
     assert_eq!(schema["properties"].get(PAYLOAD_COLUMN), None);
-    assert_eq!(tables.schema("clyote_missing"), Ok(None));
-    let (rows, next) = tables.page("clyote_orders", None).unwrap();
-    assert_eq!(next, None);
+    assert_eq!(tables.schema(asked(&named("clyote_missing"))), Ok(None));
+    let (rows, more) = first_page(&mut tables, "clyote_orders");
+    assert!(!more);
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0]["id"], json!(1));
     assert_eq!(rows[0]["at"], json!("2026-01-02T03:04:05Z"));
@@ -123,7 +155,7 @@ fn a_table_replaced_by_a_view_of_a_file_reads_nothing() {
         &format!("CREATE VIEW clyote_orders AS SELECT * FROM read_csv('{other}');"),
     );
     let mut tables = Tables::open(&path, &Resources::default()).unwrap().unwrap();
-    assert!(tables.rows("clyote_orders").is_err());
+    assert!(tables.rows(asked(&named("clyote_orders"))).is_err());
 }
 
 #[test]
@@ -139,14 +171,15 @@ fn a_database_no_run_wrote_has_nothing_to_read() {
 
 /// Every row of `table`, page by page, and how many pages that took. It always ends.
 fn every_row(tables: &mut Tables, table: &str) -> (Vec<Value>, usize) {
-    let (mut rows, mut from) = (Vec::new(), None);
-    for pages in 1..100 {
-        let (page, next) = tables.page(table, from).unwrap();
-        rows.extend(page);
-        if next.is_none() {
+    let target = named(table);
+    let scan = tables.scan(asked(&target)).unwrap();
+    let mut rows = Vec::new();
+    for pages in 0..100 {
+        let Some(page) = tables.page(scan).unwrap() else {
+            tables.close(scan);
             return (rows, pages);
-        }
-        from = next;
+        };
+        rows.extend(page);
     }
     panic!("the pages of {table} do not end");
 }
@@ -155,6 +188,37 @@ fn numbers(rows: &[Value]) -> Vec<i64> {
     let mut numbers: Vec<i64> = rows.iter().map(|row| row["n"].as_i64().unwrap()).collect();
     numbers.sort_unstable();
     numbers
+}
+
+/// Two scans of one table are two reads: neither moves the other.
+#[test]
+fn two_scans_of_one_table_each_give_every_row() {
+    let folder = Folder::new("scans");
+    let path = folder.path("shop.duckdb");
+    written(
+        &path,
+        "CREATE TABLE clyote_orders AS SELECT range AS n FROM range(5);",
+    );
+    let mut tables = Tables::open(&path, &Resources::default()).unwrap().unwrap();
+    tables.page_bytes = 1;
+    let target = named("clyote_orders");
+    let first = tables.scan(asked(&target)).unwrap();
+    let second = tables.scan(asked(&target)).unwrap();
+    assert_ne!(first, second);
+    let one = tables.page(first).unwrap().unwrap();
+    let (mut left, mut right) = (one.clone(), Vec::new());
+    while let Some(page) = tables.page(second).unwrap() {
+        right.extend(page);
+    }
+    while let Some(page) = tables.page(first).unwrap() {
+        left.extend(page);
+    }
+    assert_eq!(numbers(&left), [0, 1, 2, 3, 4]);
+    assert_eq!(numbers(&right), [0, 1, 2, 3, 4]);
+    // A scan that was closed gives nothing more.
+    let third = tables.scan(asked(&target)).unwrap();
+    tables.close(third);
+    assert_eq!(tables.page(third), Ok(None));
 }
 
 /// `rowid` is the name DuckDB gives the position of a row. A column of the person with that
@@ -219,7 +283,7 @@ fn a_file_named_like_the_main_schema_is_read() {
             "CREATE TABLE clyote_orders (n BIGINT); INSERT INTO clyote_orders VALUES (1);",
         );
         let mut tables = Tables::open(&path, &Resources::default()).unwrap().unwrap();
-        assert_eq!(tables.rows("clyote_orders"), Ok(1), "{name}");
+        assert_eq!(tables.rows(asked(&named("clyote_orders"))), Ok(1), "{name}");
         assert_eq!(
             numbers(&every_row(&mut tables, "clyote_orders").0),
             [1],
