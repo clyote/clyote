@@ -22,6 +22,7 @@ Coming from 0.1.5? Read [what you can meet](https://github.com/clyote/clyote/blo
 - `run … --sample` shows the rows first, then what the run did, and says nothing of the files of the sample. `--json` is as it was.
 - An `enrich` stage over the table of a `transform` stage needs no `schema` where the SQL gives the type of its key.
 - After `create stage --transform-sql` the `Next:` line no longer asks to edit the SQL it was given.
+- The MCP prompt `create_manifest` is now `create_source`, as the tool is. The former name is still answered and no longer listed.
 
 ### Fixed
 

@@ -101,7 +101,7 @@ The server speaks the Model Context Protocol over stdio only, negotiating revisi
 | `tools/call` | Runs one tool. |
 | `resources/list`, `resources/read` | The read-only schemas and reference documents compiled into the server. |
 | `resources/templates/list` | Returns an empty list (`{"resourceTemplates": []}`). |
-| `prompts/list`, `prompts/get` | The prompts `create_manifest`, `diagnose_run`, `draft_transform` and `explore_data`; see [Prompts](#prompts). |
+| `prompts/list`, `prompts/get` | The prompts `create_source`, `diagnose_run`, `draft_transform` and `explore_data`; see [Prompts](#prompts). |
 | `notifications/cancelled` | Stops the child of the named request, which then gets no response. |
 
 Requests are served one at a time, in the order they arrive. A request other than `initialize` or `ping` before `initialize` is refused. A JSON-RPC batch is refused. A message longer than 1 MiB is answered with a parse error. When the client closes the input, the server answers the requests it has already read and exits. When the process receives SIGTERM, SIGINT or SIGHUP, it ends the child of the request being served without answering that request, flushes its telemetry within five seconds and exits with `0`.
@@ -408,9 +408,9 @@ Read-only documents, compiled into the server, so the agent reads the contract o
 
 ## Prompts
 
-The server offers four prompts: `create_manifest`, which starts the work of writing a manifest from documentation of its API; `diagnose_run`, which triages a failed run; `draft_transform`, which drafts a `transform` stage for a declared schema; and `explore_data`, which explores what a Pipeline committed. A prompt is text for the agent: it runs nothing and calls no tool. `explore_data` reads the Pipeline it is given and the manifest of its source, to name example questions, under the confinement and the allow-lists of a tool; the other three read no file of the project.
+The server offers four prompts: `create_source`, which starts the work of writing a manifest from documentation of its API; `diagnose_run`, which triages a failed run; `draft_transform`, which drafts a `transform` stage for a declared schema; and `explore_data`, which explores what a Pipeline committed. A prompt is text for the agent: it runs nothing and calls no tool. `explore_data` reads the Pipeline it is given and the manifest of its source, to name example questions, under the confinement and the allow-lists of a tool; the other three read no file of the project.
 
-### Prompt `create_manifest`
+### Prompt `create_source`
 
 | Argument | Meaning |
 |---|---|
@@ -454,7 +454,7 @@ The message tells the agent to work from the declared schema only and read no re
 
 The message tells the agent to read `show_pipeline` and `status` first (with nothing committed, to `sample` with `limit` and say that a few rows are not the whole table); to say which columns may hold personal data before it shows rows; to give five questions the data can answer, each with its SQL, and answer the ones the person picks with `query`; to suggest up to three transforms, and up to three enrichments only where there is free text or files, with what they cost; and to write nothing until the person picks one. Clyote calls no model for it.
 
-In Claude Code a server prompt appears as a slash command, `/mcp__<server>__<prompt>`: with the server registered as `clyote`, `/mcp__clyote__create_manifest`. How other clients present a prompt was not checked here.
+In Claude Code a server prompt appears as a slash command, `/mcp__<server>__<prompt>`: with the server registered as `clyote`, `/mcp__clyote__create_source`. How other clients present a prompt was not checked here.
 
 ## Safety
 
