@@ -7,7 +7,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
-## [0.1.6] - 2026-12-29
+## [0.1.6] - 2026-12-30
 
 Coming from 0.1.5? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-015-to-016) first.
 
@@ -22,6 +22,7 @@ Coming from 0.1.5? Read [what you can meet](https://github.com/clyote/clyote/blo
 
 - Over MCP, a destination read with a secret (`password_secret`, `secret` or `control_secret`), or at an `s3` or `azure_blob` `endpoint` of its own, needs `--allow-destination-location`; the refusal gives the entries to add. Pass an AWS key with `--secret-env`.
 - Over MCP, an `--allow-destination-location` entry without a port names PostgreSQL port 5432 alone, for `run` and the other tools that write as for the calls that read. A destination or a `control` place on another port that such an entry allowed is refused: write the port in the entry, as `host:port/schema` or `host:port/database/schema` for a destination, `host:port/database` or `host:port/database/schema` for control records. The refusal prints the entry.
+- Over MCP, an `--allow-destination-location` entry writes an IPv6 address in brackets, as `[2001:db8::1]:5432/shop/public`. Without them the last group could be read as a port, so such an entry no longer names a server.
 - `query` and `export` hold to `CLYOTE_PIPELINE_CONFIG_SHA256`, as `run` does: where it is set, a Pipeline whose file has another digest is refused (`CLY-RUN-PIPELINE-CONFIG-MISMATCH`).
 - `run … --sample` shows the rows first, then what the run did, and says nothing of the files of the sample. `--json` is as it was.
 - An `enrich` stage over the table of a `transform` stage needs no `schema` where the SQL gives the type of its key.
@@ -35,7 +36,7 @@ Coming from 0.1.5? Read [what you can meet](https://github.com/clyote/clyote/blo
 - With an `s3` destination, `data/` could lack the files of later runs, or keep an earlier list with `overwrite`, because a later commit could be taken for an older one (0.1.4 and 0.1.5; earlier releases with `layout: flat_parts`). No row was lost, and `query` and `export` answered right. The next run, with new rows or with none, writes what `data/` lacks.
 - Over MCP, `query` answered a table that was never committed with a command that named the file of the Pipeline. It now names the `run` call, with the Pipeline as the call named it.
 - An `s3` sign-in by the role of the machine or of a Kubernetes service account ended the program with a panic while it read the answer. It is read now.
-- A double whose shortest spelling hides digits of a whole number, such as `1e23`, was refused by a destination as a value that does not fit its column when it came from a DuckDB `DOUBLE`, from a file, or from a MySQL, SQL Server, PostgreSQL CDC or BigQuery CDC column. It is written now.
+- A double whose shortest spelling hides digits of a whole number, such as `1e23`, was refused by a destination as a value that does not fit its column when it came from a DuckDB `DOUBLE`, from a file, or from a MySQL, SQL Server, PostgreSQL CDC or BigQuery CDC column. It is written now, with the digits the double holds, so a field that `protect` hashes gets another hash for such a value ([which values](docs/operations/upgrading.md#from-015-to-016)).
 - `transform` and `enrich` stages of a Pipeline whose control records are in PostgreSQL with a `control_secret`, and views with an `origin.control_secret`, were refused with `CLY-INLINE-SECRET`, in 0.1.0 to 0.1.5.
 - A run killed while it recorded its first rows could leave its `--idempotency-key` refused on every retry (`CLY-COMMIT-INVALID-PREPARED-OUTPUT`), on a stream loaded before (0.1.0 to 0.1.5). No data was lost, and a run with another key, or with none, worked. The same key now runs again.
 
