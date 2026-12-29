@@ -321,7 +321,8 @@ connection is read only: nothing is created, changed or commented.
   the column of a table already loaded to that `numeric(precision,scale)`.
 * **A run during a read.** A run can add and replace rows while a table is read, and the read does not see them. A run
   that changes the columns of the table (a new column, another type for one, or one that may now be empty) waits for
-  the read to end, and fails after `statement_timeout_seconds` (120 by default). While it waits, other sessions that
+  the read to end, for as long as the run has time left (`limits.deadline_seconds`, 600 by default), and then
+  fails; `statement_timeout_seconds` does not shorten that wait. While it waits, other sessions that
   ask for the table wait behind it. A table rewritten after the read began and before it was first read is refused with "the table was changed
   while it was read; ask again".
 * **Servers and poolers.** The connection asks at start-up for `default_transaction_read_only`, `row_security=off` and
