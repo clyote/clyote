@@ -119,6 +119,11 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .map(str::to_owned)
             .ok_or(ExecutionError::SourceJobControl)?;
         let now = self.now;
+        // A page that is downloaded whole is turned into UTF-8 while its headers are here.
+        let text_download = matches!(
+            self.plan.streams[stream_index].decoder,
+            super::super::decode::Decoder::Text
+        );
         let failed_retry_wait = if let Some(key) = &async_plan.failed_retry_wait_config_key {
             let value = self.config.get(key).ok_or(ExecutionError::Configuration)?;
             let seconds = value
@@ -607,7 +612,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     let mut request = downloader.request(&context, &PageState::default(), None)?;
                     let auth_refresh_at =
                         authorize_aux(&async_plan.download, clock.now(), &context, &mut request)?;
-                    bounded_send(
+                    let response = bounded_send(
                         #[cfg(feature = "otel")]
                         metric_stream,
                         observation,
@@ -627,8 +632,18 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                         download_limit,
                         timeout,
                         auth_refresh_at,
-                    )?
-                    .body
+                    )?;
+                    if text_download {
+                        let content_type = response.headers.get("content-type").map(String::as_str);
+                        super::super::decode::text::to_utf8(content_type, response.body).map_err(
+                            |charset| ExecutionError::PageNotText {
+                                page: "of the download".to_owned(),
+                                charset,
+                            },
+                        )?
+                    } else {
+                        response.body
+                    }
                 };
                 if let Some(requester) = &async_plan.delete_requester {
                     let mut delete_config = config.clone();

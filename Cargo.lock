@@ -1205,6 +1205,7 @@ dependencies = [
  "cbc",
  "chrono",
  "chrono-tz",
+ "encoding_rs",
  "flate2",
  "fluent-uri",
  "hex",
@@ -1931,6 +1932,8 @@ dependencies = [
  "datafusion",
  "datafusion-functions-json",
  "object_store",
+ "proptest",
+ "serde_json",
  "tokio",
  "url",
 ]

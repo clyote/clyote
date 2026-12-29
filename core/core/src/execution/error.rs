@@ -1,4 +1,5 @@
 //! The execution error every interpreter stage reports, and its result alias.
+use super::limits::MAXIMUM_RESPONSE_BYTES;
 use crate::mapping::MappingError;
 use std::collections::BTreeMap;
 
@@ -99,7 +100,7 @@ impl SourceHttpStopReason {
     }
     fn from_error(error: &ExecutionError) -> Option<Self> {
         Some(match error {
-            ExecutionError::Budget => Self::Budget,
+            ExecutionError::Budget | ExecutionError::PageTooLarge { .. } => Self::Budget,
             ExecutionError::Deadline => Self::Deadline,
             ExecutionError::WaitExceedsBudget => Self::WaitExceedsBudget,
             ExecutionError::RetryWaitExceedsDeadline { constant, .. } => {
@@ -506,6 +507,18 @@ pub enum ExecutionError {
         primary: Box<ExecutionError>,
         cause: Box<ExecutionError>,
     },
+    /// A `decoder: text` page whose bytes are not text of its charset: that of `Content-Type`,
+    /// UTF-8 without one.
+    PageNotText {
+        page: String,
+        charset: String,
+    },
+    /// A `decoder: text` page larger than `limits.max_response_bytes`. A budget failure that names
+    /// the page.
+    PageTooLarge {
+        page: String,
+        max_response_bytes: usize,
+    },
     Response,
     Secret,
     Sink,
@@ -888,6 +901,7 @@ impl ExecutionError {
             Self::Lease => "CLY-EXECUTION-LEASE",
             Self::SourceJobControl => "CLY-EXECUTION-SOURCE-JOB-CONTROL",
             Self::Cancelled => "CLY-EXECUTION-CANCELLED",
+            Self::PageNotText { .. } => "CLY-EXECUTION-TEXT-ENCODING",
             Self::StreamEventTooLarge => "CLY-EXECUTION-STREAM-EVENT-TOO-LARGE",
             Self::StreamEventTooManyRecords => "CLY-EXECUTION-STREAM-EVENT-TOO-MANY-RECORDS",
             Self::StreamReconnectsExhausted => "CLY-EXECUTION-STREAM-RECONNECTS-EXHAUSTED",
@@ -938,12 +952,25 @@ impl ExecutionError {
             Self::SourceCursorInvalid => "CLY-EXECUTION-SOURCE-CURSOR-INVALID",
             Self::SourceOriginMismatch => "CLY-EXECUTION-SOURCE-ORIGIN-MISMATCH",
             // `primary_error` never returns a wrapper.
-            Self::HttpResponseBudget { .. } => "CLY-RUN-BUDGET",
+            Self::HttpResponseBudget { .. } | Self::PageTooLarge { .. } => "CLY-RUN-BUDGET",
             Self::WithHttpContext { .. }
             | Self::WithOriginReadCause { .. }
             | Self::WithOriginDecodeCause { .. }
             | Self::CursorNotPutBack { .. }
             | Self::RetryWaitExceedsDeadline { .. } => "CLY-EXECUTION-UNKNOWN",
+        }
+    }
+    /// The line that names the page of a `decoder: text` failure, through the wrappers around it:
+    /// its code alone does not say which page.
+    pub(crate) fn page_line(&self) -> Option<String> {
+        match self {
+            Self::PageNotText { .. } | Self::PageTooLarge { .. } => Some(self.to_string()),
+            Self::WithHttpContext { cause, .. } | Self::CursorNotPutBack { cause, .. } => {
+                cause.page_line()
+            }
+            Self::WithOriginReadCause { primary, .. }
+            | Self::WithOriginDecodeCause { primary, .. } => primary.page_line(),
+            _ => None,
         }
     }
     pub fn primary_error(&self) -> &Self {
@@ -953,7 +980,7 @@ impl ExecutionError {
             }
             Self::WithOriginReadCause { primary, .. }
             | Self::WithOriginDecodeCause { primary, .. } => primary.primary_error(),
-            Self::HttpResponseBudget { .. } => &Self::Budget,
+            Self::HttpResponseBudget { .. } | Self::PageTooLarge { .. } => &Self::Budget,
             Self::RetryWaitExceedsDeadline { constant, .. } => {
                 if *constant {
                     &Self::Deadline
@@ -1035,6 +1062,19 @@ impl std::fmt::Display for ExecutionError {
                 "{}: this machine's {provider} login is not sent to {host}. Give {instead}, or set {}={host}.",
                 self.code(),
                 crate::product::env::IDENTITY_HOSTS
+            ),
+            Self::PageNotText { page, charset } => write!(
+                f,
+                "{}: the page {page} is not {charset} text. `decoder: text` reads the charset of Content-Type, else that of the page's `<meta>` tag, else UTF-8. Take the page out of the stream's list, or have the server name its charset.",
+                self.code()
+            ),
+            Self::PageTooLarge {
+                page,
+                max_response_bytes,
+            } => write!(
+                f,
+                "{}: the page {page} is larger than limits.max_response_bytes ({max_response_bytes} bytes). Raise it in the pipeline, to at most {MAXIMUM_RESPONSE_BYTES}.",
+                self.code()
             ),
             Self::WithHttpContext { cause, diagnostic } => write!(f, "{cause}: {diagnostic}"),
             Self::WithOriginReadCause { primary, cause } => write!(f, "{primary}: {cause}"),

@@ -76,6 +76,7 @@ const REPLACED_LITERALS: &[(&str, &[&str])] = &[
     ("JsonDecode", &["encoding"] as &[&str]),
     ("JsonItemsDecode", &["items_path"] as &[&str]),
     ("JsonlDecode", &[] as &[&str]),
+    ("TextDecode", &[] as &[&str]),
     ("NoAuth", &[] as &[&str]),
     ("NoPaging", &[] as &[&str]),
     (

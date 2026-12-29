@@ -7,15 +7,18 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+Coming from 0.1.5? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-015-to-016) first.
+
 ### Added
 
 - `clyote query pipeline` and `clyote export pipeline` read an `s3` and an `azure_blob` destination, with the credentials and the `control` place a run uses. A run that wrote to one ends with the `query` line, as with `local`.
 - `clyote query pipeline` and `clyote export pipeline` read a `postgres` destination, over a read-only connection and one snapshot. The role needs `USAGE` on the schema and `SELECT` on `clyote_control_objects` and on the tables. The SQL never reaches the server, so whole tables are transferred; a `number` without a precision is read as a double. A run that changes the type of a column waits for a read to end. A run that wrote there ends with the `query` line.
 - The MCP `query`, `export`, `status`, `list_runs`, `show_run` and `show_state` tools read an `s3`, an `azure_blob` and a `postgres` destination, and `query` and `export` read a `duckdb` Pipeline with stages. Their command is given only what the destinations of the call need ([what that is](docs/operations/mcp.md#what-a-call-that-reads-is-given)).
+- Web pages for search and retrieval (RAG), experimental: a stream with `decoder: text` reads a page whole, and the SQL of a stage and of `query pipeline` has `html_to_markdown(text)` and `chunk_text(text, size, overlap)`. `create source NAME --url ADDRESS` of an HTML page writes `decoder: text`. A page is read in the charset of `Content-Type`, else of its `<meta>` tag; SQL that calls either function reads its tables a few rows at a time. See [Prepare web pages for search](docs/operations/rag-web-pages.md).
 
 ### Changed
 
-- Over MCP, `export` no longer runs with the whole environment of the server, and `query` and the status tools no longer get fixed sets: each is given what its destinations need. A destination read with a secret (`password_secret`, `secret` or `control_secret`), or at an `s3` or `azure_blob` `endpoint` of its own, now needs `--allow-destination-location`, also an `export` with a `control_secret` that ran without it; the refusal gives the entries to add. An AWS key passed to the server should be passed with `--secret-env`.
+- Over MCP, a destination read with a secret (`password_secret`, `secret` or `control_secret`), or at an `s3` or `azure_blob` `endpoint` of its own, needs `--allow-destination-location`; the refusal gives the entries to add. Pass an AWS key with `--secret-env`.
 
 ### Fixed
 

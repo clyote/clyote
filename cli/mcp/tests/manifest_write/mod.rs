@@ -78,6 +78,17 @@ impl Api {
                     counted.fetch_add(1, Ordering::SeqCst);
                     let request = String::from_utf8_lossy(&request).to_ascii_lowercase();
                     let token = format!("authorization: bearer {BEARER_TOKEN}");
+                    // The one address that asks for no token: a web page.
+                    if request.lines().next().unwrap_or("").contains("/v1/guide ") {
+                        let page = "<!doctype html><html><body><h1>Guide</h1></body></html>";
+                        let _ = write!(
+                            tls,
+                            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",
+                            page.len()
+                        );
+                        let _ = tls.flush();
+                        return;
+                    }
                     let (status, body) = if !request.contains(&token.to_ascii_lowercase()) {
                         ("401 Unauthorized", json!({"error": "unauthorized"}))
                     } else if request.lines().next().unwrap_or("").contains("page=2") {
@@ -425,6 +436,30 @@ fn detect_pagination_and_infer_schema_write_the_manifest_they_read() {
         ],
         &[BEARER_TOKEN],
     );
+}
+
+/// A web page over MCP: `detect_schema` reads it and writes how it is read.
+#[test]
+fn detect_schema_writes_the_text_decoder_for_a_web_page() {
+    let dir = scenario_dir("write-web-page");
+    let work = dir.join("work");
+    let api = Api::start(&dir);
+    let file = "manifests/docs/manifest.yaml";
+    write(
+        &work,
+        file,
+        &format!(
+            "api_version: clyote/v1\nkind: manifest\nid: docs\nversion: 0.1.0\nbase_url: {}\nstreams:\n  - name: guide\n    path: guide\n    method: GET\n",
+            api.base_url
+        ),
+    );
+    let mut session = api.session(&dir, &["--allow-effects"]);
+    let completed = session.call("detect_schema", json!({"manifest": file, "write": true}));
+    let body = succeeded(&completed);
+    assert_eq!(body["written"], file, "{body}");
+    let written = text(&work.join(file));
+    assert!(written.contains("decoder: text"), "{written}");
+    session.finish();
 }
 
 /// With `pipeline`, the file written is the manifest its source names.

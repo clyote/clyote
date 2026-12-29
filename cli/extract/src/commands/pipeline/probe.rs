@@ -102,8 +102,24 @@ pub(crate) struct Page {
     pub(crate) more: bool,
 }
 
+/// Why no page was read.
+pub(crate) struct Unread {
+    pub(crate) why: String,
+    /// The API answered with a web page: see [`records::is_web_page`].
+    pub(crate) web_page: bool,
+}
+
+impl From<String> for Unread {
+    fn from(why: String) -> Self {
+        Self {
+            why,
+            web_page: false,
+        }
+    }
+}
+
 /// Read one page of `stream` through the scratch Pipeline.
-pub(crate) fn read_page(pipeline: &Path, stream: &str) -> Result<Page, String> {
+pub(crate) fn read_page(pipeline: &Path, stream: &str) -> Result<Page, Unread> {
     use clyote_core::execution::{Limits, SystemClock};
     crate::register_for_validation().map_err(|failure| failure.to_string())?;
     let (manifest, mut selected) =
@@ -141,14 +157,14 @@ pub(crate) fn read_page(pipeline: &Path, stream: &str) -> Result<Page, String> {
     );
     // An API that never answered is retried until the two requests of the probe are spent: say
     // why it did not answer, not that they are.
-    let (records, more) = read.map_err(|message| {
-        http.unanswered().map_or(
-            message,
-            |failure| match clyote_core::execution::last_unanswered() {
+    let (records, more) = read.map_err(|message| Unread {
+        why: http.unanswered().map_or(message, |failure| {
+            match clyote_core::execution::last_unanswered() {
                 Some(note) => format!("{failure}: {note}"),
                 None => failure.to_string(),
-            },
-        )
+            }
+        }),
+        web_page: http.web_page(),
     })?;
     Ok(Page {
         records: records.into_iter().map(|(_, record)| record).collect(),
@@ -160,9 +176,38 @@ pub(crate) fn read_page(pipeline: &Path, stream: &str) -> Result<Page, String> {
     })
 }
 
+/// Whether `stream` of the draft reads its response as the JSON records it is by default, so
+/// that a web page there takes `decoder: text`.
+pub(crate) fn reads_json(scratch: &Scratch, stream: &str) -> Result<bool, String> {
+    let manifest = scratch.document()?;
+    Ok(declared_stream(&manifest, stream).is_some_and(|declared| {
+        declared.get("decoder").is_none() && declared.get("records_path").is_none()
+    }))
+}
+
+/// Have `stream` of the draft read a web page whole: `decoder: text` and its one column. The
+/// comments of the draft stay.
+pub(crate) fn set_text_page(scratch: &Scratch, stream: &str) -> Result<(), String> {
+    change_stream(scratch, stream, |found| {
+        records::set_text_decoder(found);
+        found["schema"] = records::text_schema();
+    })
+}
+
 /// Set where the records of `stream` are, from the field a response holds them in. The comments
 /// of the draft stay.
 pub(crate) fn set_records_path(scratch: &Scratch, stream: &str, field: &str) -> Result<(), String> {
+    change_stream(scratch, stream, |found| {
+        records::set_records_path(found, field);
+    })
+}
+
+/// Change what the draft says of `stream`.
+fn change_stream(
+    scratch: &Scratch,
+    stream: &str,
+    change: impl FnOnce(&mut Value),
+) -> Result<(), String> {
     let before = scratch.document()?;
     let mut manifest = before.clone();
     if let Some(found) = manifest["streams"].as_array_mut().and_then(|streams| {
@@ -170,7 +215,7 @@ pub(crate) fn set_records_path(scratch: &Scratch, stream: &str, field: &str) -> 
             .iter_mut()
             .find(|declared| declared["name"].as_str() == Some(stream))
     }) {
-        records::set_records_path(found, field);
+        change(found);
     }
     let text =
         String::from_utf8(scratch.text()?).map_err(|_| "the draft is not text".to_owned())?;

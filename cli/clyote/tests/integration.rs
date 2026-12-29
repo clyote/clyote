@@ -10,6 +10,11 @@ use std::process::{Command, Output, Stdio};
 #[path = "stages.rs"]
 mod stages;
 
+// The page on preparing web pages for search, run as it is written.
+#[cfg(all(feature = "transform", feature = "http", feature = "localfs"))]
+#[path = "web_pages.rs"]
+mod web_pages;
+
 // The rows of a DuckDB destination, read by the commands that read a `local` one. Skips itself in a
 // build without DuckDB.
 #[cfg(all(

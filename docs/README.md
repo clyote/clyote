@@ -12,6 +12,7 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 - [Create a manifest from documentation](operations/create-a-manifest.md)
 - [Run status and Cloud Run logs](operations/run-status-and-logs.md)
 - [Transform](operations/transform.md) and [enrich](operations/enrich.md) stages: they read what Clyote committed.
+- [Prepare web pages for search (RAG)](operations/rag-web-pages.md): web pages read whole, turned into Markdown and cut into chunks (experimental).
 - [Windows operator commands](reference/windows-ops.md) for native PowerShell.
 
 ## Deploy

@@ -215,6 +215,10 @@ fn answer(port: u16, target: &str, authorization: Option<&str>) -> (u16, String)
                 r#"{{"results":[{{"order_id":1,"status":"open"}},{{"order_id":2,"status":"paid"}}],"next":"https://localhost:{port}{path}?page=2"}}"#
             ),
         ),
+        "/v1/guide" => (
+            200,
+            "<!doctype html><html><body><h1>Guide</h1><p>Read me.</p></body></html>".to_owned(),
+        ),
         "/v1/two" => (
             200,
             r#"{"open":[{"order_id":1}],"closed":[{"order_id":2}]}"#.to_owned(),
@@ -482,4 +486,35 @@ fn what_an_openapi_document_declares_is_kept() {
         "{stream}"
     );
     assert!(stream["schema"]["properties"].get("status").is_none());
+}
+
+/// A web page is read whole: the draft says `decoder: text` and its one column, and `detect schema`
+/// writes the same over a draft made without reading, which is what finds it over MCP.
+#[test]
+fn a_web_page_is_written_with_the_text_decoder() {
+    let api = Api::start();
+    let read = Workspace::new();
+    let text = told(&api.create(&read, "guide=guide", &[]));
+    assert!(
+        text.contains("is an HTML page, not JSON: it is read with `decoder: text`"),
+        "{text}"
+    );
+    assert_eq!(
+        last(&text),
+        "Wrote manifests/orders/manifest.yaml. Next: run `clyote create pipeline orders --source orders`."
+    );
+    let stream = read.manifest()["streams"][0].clone();
+    assert_eq!(stream["decoder"], "text");
+    assert_eq!(stream["schema"]["required"], json!(["text"]));
+    assert!(stream.get("pagination").is_none());
+
+    let detected = Workspace::new();
+    told(&api.create(&detected, "guide=guide", &["--offline"]));
+    let text = told(&api.run(&detected, &["detect", "schema", "source", "orders"]));
+    let stream = detected.manifest()["streams"][0].clone();
+    assert_eq!(stream["decoder"], "text", "{text}");
+    assert_eq!(
+        stream["schema"]["properties"]["text"]["type"], "string",
+        "{text}"
+    );
 }

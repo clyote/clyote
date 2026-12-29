@@ -56,14 +56,6 @@ Wave 2 is also what brings AWS support to Clyote as a whole (object storage, con
 
 **Provenance:** each runtime is written from the vendor's own public documentation.
 
-## Reading pages and preparing text
-
-Planned, with no date. None of this is in the program today.
-
-- Read a web page as a source.
-- Convert HTML to Markdown.
-- Split long text into chunks, for search and retrieval (RAG).
-
 ## Cloud providers
 
 Google Cloud, Azure Blob Storage and Amazon S3 have clients in the workspace. The bullets name what is built and what is still planned:
