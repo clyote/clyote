@@ -468,8 +468,10 @@ fn take(mut args: RunArgs, telemetry: &Telemetry, making: Making) -> u8 {
     let _ = take_noted();
     let _ = clyote_core::run_progress::take_cut();
     let mut answer = Answer {
-        held: json,
+        held: json || look.is_some(),
+        errors_held: !json && look.is_some(),
         lines: Vec::new(),
+        errors: Vec::new(),
     };
     // One run for a person and for a program: the extraction and every stage, in their order.
     let code = super::run::execute(&args, &mut answer, &host);
@@ -483,6 +485,9 @@ fn take(mut args: RunArgs, telemetry: &Telemetry, making: Making) -> u8 {
         && let Err(message) = show_rows(&held_at, &folder, rows)
     {
         eprintln!("{message}");
+    }
+    if !json {
+        answer.print(Vec::new());
     }
     // Only a whole sample is kept.
     if code != EXIT_SUCCESS {
@@ -695,10 +700,13 @@ fn refused(refusal: &Refusal, json: bool) -> u8 {
 }
 
 /// The output of the run. With `--json` standard output is held, so that the key `sample` joins
-/// the object of the run once the sample is finished.
+/// the object of the run once the sample is finished. A person who is shown rows reads them
+/// first: all that the run says waits for them.
 struct Answer {
     held: bool,
+    errors_held: bool,
     lines: Vec<String>,
+    errors: Vec<String>,
 }
 
 impl Console for Answer {
@@ -715,7 +723,11 @@ impl Console for Answer {
     }
 
     fn err(&mut self, line: &str) {
-        Process.err(line);
+        if self.errors_held {
+            self.errors.push(line.to_owned());
+        } else {
+            Process.err(line);
+        }
     }
 
     fn err_raw(&mut self, text: &str) {
@@ -740,6 +752,9 @@ impl Answer {
         }
         for line in lines {
             Process.out(&line);
+        }
+        for line in std::mem::take(&mut self.errors) {
+            Process.err(&line);
         }
     }
 }

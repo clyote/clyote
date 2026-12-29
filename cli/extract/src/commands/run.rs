@@ -1149,16 +1149,21 @@ pub(super) fn extract(
                         rows: std::mem::take(&mut rows),
                         since: std::mem::take(&mut since),
                         elapsed: started.elapsed(),
-                        destination: (
-                            manifest.configuration.destination_type.as_str().to_owned(),
-                            tables_folder(&loaded).unwrap_or_else(|| {
-                                manifest
-                                    .configuration
-                                    .destination_bucket
-                                    .as_str()
-                                    .to_owned()
-                            }),
-                        ),
+                        // The folder of a sample is no destination of the person's.
+                        destination: if args.sample_folder.is_some() {
+                            (String::new(), String::new())
+                        } else {
+                            (
+                                manifest.configuration.destination_type.as_str().to_owned(),
+                                tables_folder(&loaded).unwrap_or_else(|| {
+                                    manifest
+                                        .configuration
+                                        .destination_bucket
+                                        .as_str()
+                                        .to_owned()
+                                }),
+                            )
+                        },
                     });
                 }
             }

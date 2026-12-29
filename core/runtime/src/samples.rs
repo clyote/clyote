@@ -544,6 +544,12 @@ pub fn is_area(root: &Path) -> bool {
     fs::symlink_metadata(root.join(MARK)).is_ok_and(|mark| mark.is_file())
 }
 
+/// Whether `path` lies in a sample area: what a run writes there are the files of a sample.
+#[must_use]
+pub fn in_area(path: &Path) -> bool {
+    path.ancestors().any(is_area)
+}
+
 /// A locked sample folder below `key_folder`. It gets the name of a sample only once it is
 /// locked, so that a sweep never takes it for one that was left.
 fn new_sample(key_folder: &Path) -> Result<(PathBuf, File), Refusal> {

@@ -1054,6 +1054,29 @@ fn a_sample_a_person_types_runs_the_enrich_stage_too() {
     assert_eq!(generate_calls(&bundle.model), 2, "{stdout}{stderr}");
 }
 
+/// A person who samples reads the rows first, and no line names the sample's own files.
+#[test]
+fn a_sample_a_person_reads_begins_with_the_rows() {
+    let bundle = Bundle::new("sample-first", "SELECT id, name FROM items", "string", "");
+    let (code, stdout, stderr) = bundle.typed(&[
+        "run",
+        "pipeline",
+        "pipelines/items/pipeline.yaml",
+        "--sample",
+        "--log-format",
+        "human",
+    ]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let said = format!("{stdout}{stderr}");
+    assert!(
+        !said.contains("files added") && !said.contains("Destination:"),
+        "{said}"
+    );
+    let rows = stdout.find("bulbasaur").expect("the rows");
+    let ending = stdout.find("Finished in ").expect("the end of the run");
+    assert!(rows < ending, "{stdout}");
+}
+
 /// `--limit` gives a program the rows of the sample that is kept, as `sample --json` gave those it
 /// only showed: the source's own columns, of all streams together.
 #[test]

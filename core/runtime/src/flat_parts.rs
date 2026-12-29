@@ -20,7 +20,7 @@ use clyote_object_store::flat_parts::{
     flat_parts_pending, place_in_data_folder, publish_flat_parts, published_prefix,
     published_table,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::budget::AfterRunBudget;
@@ -517,6 +517,10 @@ fn say_folder(publication: &StreamPublication, folder: &str) {
         "WARNING"
     };
     if crate::view::for_people() {
+        // The files of a sample are its own: a person reads its rows.
+        if publication.outcome.is_ok() && crate::samples::in_area(Path::new(folder)) {
+            return;
+        }
         let shown = clyote_core::home::shown(std::path::Path::new(folder));
         if crate::log::enabled(severity)
             && let Some(line) = folder_line(publication, &shown)
