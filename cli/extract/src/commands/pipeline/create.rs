@@ -30,6 +30,7 @@ mod source_run;
 mod told;
 mod writing;
 pub(crate) use alone::{Alone, SourceAlone, SourceRequest, source_alone};
+pub(crate) use database::with_namespace;
 use fill::{
     ToFill, ask_value, database_file, fallback, fill_secrets, named_to_fill, put_answer,
     read_expiries, suggestion, unmatched_expiries, written_secrets,

@@ -22,7 +22,7 @@ pub(super) fn reads_tables(kind: &str) -> bool {
 
 /// A `--stream` of `schema.table[:mode]` as `schema/table[:mode]`, the form that names the
 /// namespace, for the kinds whose adapters read the two as one name.
-pub(super) fn with_namespace(kind: &str, request: &str) -> String {
+pub(crate) fn with_namespace(kind: &str, request: &str) -> String {
     if !source_type(kind).is_some_and(|entry| entry.dotted_tables) || request.contains('/') {
         request.to_owned()
     } else {
