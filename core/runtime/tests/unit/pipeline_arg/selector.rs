@@ -205,7 +205,7 @@ fn a_step_with_two_stages_says_how_to_export_the_tables_of_both() {
         .unwrap()
         .remove(0);
     let (mut stage, mut stream) = (None, None);
-    let takes = Takes::StageOrStream(&mut stage, &mut stream, " --out x");
+    let takes = Takes::StageOrStream(&mut stage, &mut stream, Some(" --out x"));
     assert_eq!(
         fill(takes, &chosen, "export"),
         Err(

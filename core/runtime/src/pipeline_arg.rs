@@ -118,7 +118,7 @@ impl PipelineName {
 pub struct PipelineOption {
     /// The pipeline, by name or file; not needed when there is only one.
     #[arg(
-        short = 's',
+        short_alias = 's',
         long = "pipeline",
         alias = "select",
         value_name = "PIPELINE"

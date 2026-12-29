@@ -111,7 +111,7 @@ pub mod telemetry {
     /// named.
     pub const CHECK: &str = "clyote.check";
     pub const LIST_STREAMS: &str = "clyote.list.streams";
-    /// The span of `clyote update`, the look for newer versions.
+    /// The span of `clyote list updates`, the look for newer versions.
     pub const UPDATE: &str = "clyote.update";
     /// The spans of `clyote validate` with the word that says what is checked.
     pub const VALIDATE_PIPELINE: &str = "clyote.validate.pipeline";

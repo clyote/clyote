@@ -23,7 +23,7 @@ pub enum ControlAccess {
     /// Inspect only. Opening the store creates nothing: a database without a control table opens as
     /// no store.
     ReadOnly,
-    /// Write the pointer under the lease rule a run obeys (`state reset`, `history index`).
+    /// Write the pointer under the lease rule a run obeys (`reset state`, `index history`).
     /// Opening creates nothing: a store that does not exist yet opens as `Ok(None)`.
     ReadWrite,
     /// Write the pointer and initialize the control store if no run has made it yet (`state
