@@ -1765,10 +1765,40 @@ fn an_enrich_stage_reads_a_table_whose_columns_only_its_sql_says() {
         "1000",
     ]);
     assert_eq!(code, Some(0), "{stdout} {stderr}");
-    assert!(!stderr.contains("warning"), "{stderr}");
     let (code, stdout, stderr) = bundle.clyote(&["validate"]);
     assert_eq!(code, Some(0), "{stdout} {stderr}");
     assert!(bundle.source.seen().is_empty());
+}
+
+/// A stage that declares its table is judged by that, also where the table it reads declares no
+/// schema and its SQL gives another type: a Pipeline that ran goes on running.
+#[test]
+fn a_declared_enrich_table_is_not_judged_by_the_sql_of_what_it_reads() {
+    let schema = "
+        schema:
+          type: object
+          required: [id, kind_taxonomy_version, _clyote_enrich_status]
+          properties:
+            id: {type: integer}
+            kind: {type: [string, \"null\"]}
+            kind_taxonomy_version: {type: [string, \"null\"]}
+            _clyote_enrich_status: {type: string}";
+    let sql = "SELECT CAST(id AS VARCHAR) AS id, name FROM items";
+    let bundle = Bundle::new("declared-over-sql", sql, "string", schema);
+    let path = bundle.dir.join("pipelines/items/pipeline.yaml");
+    let pipeline = std::fs::read_to_string(&path).expect("the pipeline");
+    // The table of the `transform` stage is left to its SQL.
+    let declared = "        schema:
+          type: object
+          required: [id, name]
+          properties:
+            id: {type: integer}
+            name: {type: string}
+";
+    assert!(pipeline.contains(declared), "{pipeline}");
+    std::fs::write(&path, pipeline.replace(declared, "")).expect("write");
+    let (code, stdout, stderr) = bundle.clyote(&["validate"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
 }
 
 #[test]

@@ -31,7 +31,8 @@ A Pipeline holds its `clyote enrich` work as named stages under `enrich`, a map 
 A stage names what it reads in `input`, `stream: <name>` for the rows `extract` committed, and holds the keys described below.
 `outputs.<table>.schema` is optional. Without it the table has the columns `clyote show pipeline PIPELINE.STAGE` prints, with the key
 columns typed from the input stream. For a table of a `transform` stage that declares no `schema`, they are typed from its
-SQL, where its inputs declare their columns; else write the `schema` of the `enrich` table. A declared schema is compared with those columns by `validate`, by `run pipeline --plan` and at
+SQL, where its inputs declare their columns; else write the `schema` of the `enrich` table. Nothing else is checked
+against that SQL. A declared schema is compared with those columns by `validate`, by `run pipeline --plan` and at
 the start of `run`, before any model call: a column with another type (`ENR-STREAM-SCHEMA-TYPE-MISMATCH`), a required
 column that can be null (`ENR-STREAM-SCHEMA-REQUIRED-NULLABLE`) and a column the stage does not write
 (`ENR-STREAM-SCHEMA-PROPERTY-UNKNOWN`) are refused.

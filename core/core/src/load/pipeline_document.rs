@@ -815,9 +815,8 @@ pub fn register_table_planner(planner: TablePlanner) {
 
 /// The inputs of the stage `id` of `tool` in the Pipeline at `path`, each with the columns the
 /// same document gives it: a stream of the extraction from its manifest and output schema, and an
-/// output of another stage from that stage's declared schema, or for an `enrich` stage from the
-/// SQL of a `transform` stage. Offline; empty for a Pipeline that cannot be read, whose load
-/// reports why.
+/// output of another stage from that stage's declared schema. Offline; empty for a Pipeline that
+/// cannot be read, whose load reports why.
 #[must_use]
 pub fn stage_inputs(path: &Path, tool: crate::transform::Tool, id: &str) -> Vec<StageInput> {
     let Ok(PipelineFile { value: raw, .. }) = read_file(path) else {
@@ -837,12 +836,7 @@ pub fn stage_inputs(path: &Path, tool: crate::transform::Tool, id: &str) -> Vec<
                 None => extraction
                     .as_ref()
                     .and_then(|loaded| committed_schema(loaded, &input.stream)),
-                Some(named) => stage_output_schema(&raw, named).or_else(|| {
-                    // Only what an enrich stage reads: a transform stage is checked as before.
-                    (tool == crate::transform::Tool::Enrich)
-                        .then(|| planned_output_schema(path, &raw, named))
-                        .flatten()
-                }),
+                Some(named) => stage_output_schema(&raw, named),
             };
             StageInput {
                 relation: input.relation,
@@ -886,10 +880,16 @@ fn stage_output_schema(pipeline: &Value, named: &str) -> Option<Value> {
     written_as(schema)
 }
 
-/// [`stage_output_schema`] of a table of a `transform` stage, from the columns its SQL gives.
-fn planned_output_schema(path: &Path, pipeline: &Value, named: &str) -> Option<Value> {
+/// The schema of the rows of the output `named`, `<stage>--<table>`, of a `transform` stage of the
+/// Pipeline at `path`, from the columns its SQL gives. Kept apart from [`stage_inputs`], which
+/// holds what the document declares: what a Pipeline is checked against does not change with it.
+#[must_use]
+pub fn planned_table_schema(path: &Path, named: &str) -> Option<Value> {
+    let PipelineFile {
+        value: pipeline, ..
+    } = read_file(path).ok()?;
     let (stage, table) = named.rsplit_once("--")?;
-    crate::transform::stages(pipeline, crate::transform::Tool::Transform)
+    crate::transform::stages(&pipeline, crate::transform::Tool::Transform)
         .into_iter()
         .find(|entry| entry.id == stage)?;
     written_as(&TABLE_PLANNER.get()?(path, stage, table)?)

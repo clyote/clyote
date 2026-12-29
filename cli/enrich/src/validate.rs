@@ -117,6 +117,9 @@ pub struct Valid {
     pub files: Files,
     /// The columns of the input, when they are known before a run.
     pub(crate) inputs: Option<crate::types::InputColumns>,
+    /// The columns a table that declares no schema is typed from: `inputs`, or else what the SQL of
+    /// a `transform` stage gives.
+    pub(crate) typed_from: Option<crate::types::InputColumns>,
 }
 
 /// The files `validate` read for a block, by table and operation name: the text of each `prompt:`
@@ -185,7 +188,7 @@ fn explain_missing(valid: &Valid, pipeline: &Value, found: &mut [Diagnostic]) {
         })
         .filter_map(|output| {
             let (_, keys) =
-                crate::types::described_schema(&valid.block, output, valid.inputs.as_ref())?;
+                crate::types::described_schema(&valid.block, output, valid.typed_from.as_ref())?;
             Some(format!(
                 "table `{}`: the type of key column `{}` is not known before a run, so write its `schema`",
                 output.table,
@@ -361,7 +364,10 @@ fn read_block(
     }
     let files = read_files(&block, &dir, &mut warnings)?;
     let outputs = reports(&block, &files);
-    derive_schemas(&mut loaded, &block, inputs.as_ref());
+    let typed_from = inputs
+        .clone()
+        .or_else(|| crate::types::planned_columns(&loaded, path));
+    derive_schemas(&mut loaded, &block, typed_from.as_ref());
     Ok((
         Valid {
             loaded,
@@ -370,6 +376,7 @@ fn read_block(
             warnings,
             files,
             inputs,
+            typed_from,
         },
         input,
     ))
@@ -758,7 +765,7 @@ fn write_schema(args: &ValidateArgs, table: &str, console: &mut dyn Console) -> 
         .iter()
         .find(|output| output.table == table)
         .and_then(|output| {
-            crate::types::described_schema(&valid.block, output, valid.inputs.as_ref())
+            crate::types::described_schema(&valid.block, output, valid.typed_from.as_ref())
         });
     match schema {
         Some((schema, _)) => {

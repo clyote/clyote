@@ -460,7 +460,7 @@ fn load_for_run(
         args.stage.as_deref(),
         documents::register,
     )?;
-    validate::derive_schemas(&mut loaded, &valid.block, valid.inputs.as_ref());
+    validate::derive_schemas(&mut loaded, &valid.block, valid.typed_from.as_ref());
     Ok(loaded)
 }
 
