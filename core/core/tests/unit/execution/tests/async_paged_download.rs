@@ -771,7 +771,9 @@ fn a_delegated_job_stream_reads_its_download_with_its_own_decoder() {
         "datetime_format":"%Y-%m-%d", "start_datetime":"2026-09-01"
     });
     full["transformations"] = json!([
-        {"type":"AddFields","fields":[{"path":["date"],"value":"2026-09-27"}]}
+        {"type":"FieldAdd","fields":[
+            {"type":"FieldSpec","path":["date"],"value":"2026-09-27","value_type":"string"}
+        ]}
     ]);
     let mut incremental = full.clone();
     incremental["reader"]["download_decoder"] = json!({"type": "TextDecode"});
