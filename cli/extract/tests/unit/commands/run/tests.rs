@@ -6152,11 +6152,16 @@ fn the_next_command_after_a_run_shows_the_rows_where_export_can_read_them() {
         next_command(path, summary("local", 3).readable(), false),
         "clyote export pipeline orders.yaml --limit 10"
     );
+    // PostgreSQL says it reads its tables once it is registered, which this test does not leave
+    // to another.
     #[cfg(feature = "postgres-destination")]
-    assert_eq!(
-        next_command(path, summary("postgres", 3).readable(), true),
-        "clyote query pipeline orders.yaml"
-    );
+    {
+        crate::register_destinations().expect("the destinations register");
+        assert_eq!(
+            next_command(path, summary("postgres", 3).readable(), true),
+            "clyote query pipeline orders.yaml"
+        );
+    }
     assert_eq!(
         next_command(path, summary("clickhouse", 3).readable(), true),
         "clyote status pipeline orders.yaml"
