@@ -893,6 +893,8 @@ source, the consumed objects of a `files` source).
 
 The hashing functions `md5`, `sha224`, `sha256`, `sha384`, `sha512` and `digest` are available; they add the
 crates `blake2`, `blake3`, `arrayvec` and `constant_time_eq` to the `clyote-transform` build, and about 117 KB to the binary.
+`html_to_markdown(text)` and `chunk_text(text, size, overlap)`, both experimental, prepare web pages and other long texts
+for search: see [Prepare web pages for search](rag-web-pages.md#the-two-sql-functions).
 A bare decimal literal such as `1.5` is binary64 (FLOAT64), as in BigQuery, not an exact decimal as in DuckDB or
 PostgreSQL: for a value that needs its exact digits, cast a string, `CAST('123456789012345.123456' AS DECIMAL(38, 6))`.
 The SQL types are DataFusion's, and a declared column takes them exactly, except that string and binary views and large

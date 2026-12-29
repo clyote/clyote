@@ -387,7 +387,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_stage",
         title: "Add a stage to a pipeline",
-        description: "`clyote create stage`: add a `transform` or `enrich` stage to a pipeline, with starter SQL for transform. A stage reads a stream, or as `STAGE:TABLE` another stage's table. Writes files only; enrich requires `enrich_input`, `enrich_model` and `enrich_max_tokens`. With `plan`, only say what would be written.",
+        description: "`clyote create stage`: add a `transform` or `enrich` stage to a pipeline, with starter SQL for transform, which has `html_to_markdown(text)` and `chunk_text(text, size, overlap)`. A stage reads a stream, or as `STAGE:TABLE` another stage's table. Writes files only; enrich requires `enrich_input`, `enrich_model` and `enrich_max_tokens`. With `plan`, only say what would be written.",
         class: Class::Writes("writes_files"),
         network: false,
         companion: None,
@@ -979,7 +979,11 @@ pub(crate) const TOOLS: &[Tool] = &[
             ROWS_PIPELINE,
             SAMPLED,
             SAMPLED_SOURCE,
-            optional("sql", Kind::Text, "The SELECT."),
+            optional(
+                "sql",
+                Kind::Text,
+                "The SELECT. It has `html_to_markdown(text)` and `chunk_text(text, size, overlap)`.",
+            ),
             optional(
                 "limit",
                 Kind::Integer { min: 1, max: 1000 },
