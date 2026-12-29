@@ -227,7 +227,8 @@ extract:
     max_total_bytes: 268435456
 ```
 
-A page is read in the charset of its `Content-Type`, UTF-8 without one; a `<meta>` tag is not read.
+A page is read in the charset of its `Content-Type`. When that names none, an HTML page is read in the
+charset of its `<meta>` tag, looked for in its first 1024 bytes as a browser does; else in UTF-8.
 
 ## What is not here
 

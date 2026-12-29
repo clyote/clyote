@@ -1065,7 +1065,7 @@ impl std::fmt::Display for ExecutionError {
             ),
             Self::PageNotText { page, charset } => write!(
                 f,
-                "{}: the page {page} is not {charset} text. `decoder: text` reads the charset of Content-Type, and UTF-8 without one. Take the page out of the stream's list, or have the server name its charset.",
+                "{}: the page {page} is not {charset} text. `decoder: text` reads the charset of Content-Type, else that of the page's `<meta>` tag, else UTF-8. Take the page out of the stream's list, or have the server name its charset.",
                 self.code()
             ),
             Self::PageTooLarge {
