@@ -237,8 +237,8 @@ impl PartitionStream for Scan {
                 if !reads.admit(&name, rows, bytes) {
                     return Err(stopped());
                 }
-                // The query dropped the scan: it needs no more of this relation.
                 let Some(max_bytes) = piece_bytes else {
+                    // The query dropped the scan: it needs no more of this relation.
                     if sender.blocking_send(Ok(batch)).is_err() {
                         break;
                     }
