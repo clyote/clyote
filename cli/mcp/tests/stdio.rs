@@ -1182,6 +1182,68 @@ fn sample_and_list_streams_return_the_records_of_the_loopback_source() {
     assert!(!dir.join("work/pipelines/data").exists());
 }
 
+#[test]
+fn the_part_of_a_pipeline_is_read_before_the_call_is_recorded() {
+    let dir = scenario_dir("part-recorded");
+    let work = dir.join("work");
+    write_transform_project(
+        &work,
+        &work.join("pipelines/data"),
+        "transform/item_count.sql",
+        "view",
+        LOCAL_DESTINATION,
+    );
+    write(
+        &work,
+        "pipelines/enrich-pipeline.yaml",
+        &enrich_document(&capped_enrich("derived-items")),
+    );
+    let log = dir.join("audit.jsonl");
+    let mut session = Session::start(&dir, &["--audit-log", log.to_str().unwrap()], &[]);
+    let refused = session.call(
+        "run",
+        json!({"pipeline": "pipelines/enrich-pipeline.yaml.enrich"}),
+    );
+    assert_eq!(codes(&refused), ["CLY-MCP-EFFECTS-DISABLED"], "{refused}");
+    session.finish();
+    let lines = audit_lines(&log);
+    assert_eq!(lines.len(), 1, "{lines:#?}");
+    assert_eq!(lines[0]["effect"], "spends");
+    assert_eq!(lines[0]["arguments"]["step"], "enrich");
+    assert_eq!(
+        lines[0]["arguments"]["pipeline"],
+        "pipelines/enrich-pipeline.yaml"
+    );
+
+    // A Pipeline that is not on the list is answered the same, whether or not it is there, and
+    // nothing is said of its stages.
+    let mut session = Session::start(
+        &dir,
+        &[
+            "--allow-effects",
+            "--allow-pipeline",
+            "pipelines/transform-pipeline.yaml",
+        ],
+        &[],
+    );
+    let answers: Vec<Value> = [
+        "pipelines/enrich-pipeline.yaml.enrich",
+        "pipelines/enrich-pipeline.yaml.nothing",
+        "pipelines/missing.yaml.enrich",
+    ]
+    .into_iter()
+    .map(|pipeline| session.call("run", json!({"pipeline": pipeline})))
+    .collect();
+    for answer in &answers {
+        assert_eq!(codes(answer), ["CLY-MCP-NOT-ALLOWED"], "{answer}");
+        assert_eq!(
+            answer["structuredContent"]["diagnostics"],
+            answers[0]["structuredContent"]["diagnostics"]
+        );
+    }
+    session.finish();
+}
+
 /// The guard checks `pipeline.yaml`. A file named `pipeline.yaml.extract` beside it is another
 /// document, which the step `extract` of the call does not name.
 #[test]

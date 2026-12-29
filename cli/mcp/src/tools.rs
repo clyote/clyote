@@ -514,32 +514,17 @@ pub(crate) fn call(server: &Server, request: Request<'_>, id: &Value) -> Called 
     let tool = TOOLS.iter().find(|tool| tool.name == name);
     let renamed = now_arguments(name, arguments);
     let arguments = renamed.as_ref().unwrap_or(arguments);
-    let call = Call::new(tool, name, arguments);
-    let tool_name = tool.map_or("unknown", |tool| tool.name);
-    // The span starts first, so a call the audit log refuses is a span, a count and an event too.
-    let operation = clyote_runtime::telemetry::Operation::start(
-        "clyote.mcp.tool.call",
-        &[("tool.effect", span_effect(tool, arguments))],
-    );
-    // A call with an effect is recorded before it runs, and does not run when that fails. The
-    // values of `.env` are masked before any line is written.
+    // The values of `.env` are masked before any line is written.
     server
         .mask
         .add_dotenv_named(server.workdir.root(), arguments);
-    let Ok(intent) = audit::begin(server, &call) else {
-        let (mut called, label) = refuse(audit::failure());
-        described(server, tool, arguments, &mut called);
-        operation.finish_with(
-            "failed",
-            &[("tool.name", tool_name), ("refusal.code", label)],
-        );
-        return called;
-    };
     // A server with a config location reads its current version now, and the call keeps it.
     let reading = tool.map_or(Ok(None), |tool| {
         crate::location::enter(&server.policy, tool.name)
     });
-    // `pipeline` as NAME.PART: the call is read as one that gives the part by its argument.
+    // `pipeline` as NAME.PART is read as a call that gives the part by its argument, before the
+    // span and the audit log see it: what the part does is what they record. A call whose part is
+    // refused is recorded as it was written.
     let parts = match (&reading, tool) {
         (Ok(_), Some(tool)) => part::arguments(server, tool, arguments),
         (Ok(_), None) => Ok(None),
@@ -547,6 +532,23 @@ pub(crate) fn call(server: &Server, request: Request<'_>, id: &Value) -> Called 
     };
     let split = parts.as_ref().ok().and_then(Option::as_ref);
     let read = split.unwrap_or(arguments);
+    let call = Call::new(tool, name, read);
+    let tool_name = tool.map_or("unknown", |tool| tool.name);
+    // The span starts first, so a call the audit log refuses is a span, a count and an event too.
+    let operation = clyote_runtime::telemetry::Operation::start(
+        "clyote.mcp.tool.call",
+        &[("tool.effect", span_effect(tool, read))],
+    );
+    // A call with an effect is recorded before it runs, and does not run when that fails.
+    let Ok(intent) = audit::begin(server, &call) else {
+        let (mut called, label) = refuse(audit::failure());
+        described(server, tool, read, &mut called);
+        operation.finish_with(
+            "failed",
+            &[("tool.name", tool_name), ("refusal.code", label)],
+        );
+        return called;
+    };
     let (mut called, refusal) = match (malformed, &parts) {
         (Some(reason), _) => (Called::Invalid(reason), ARGUMENT_INVALID),
         (None, Err(refusal)) => refuse(refusal.clone()),

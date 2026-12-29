@@ -355,21 +355,35 @@ pub(crate) fn allowed(server: &Server, path: &Path, argument: &str) -> Result<()
     crate::reads::check(server, path, argument)
 }
 
+fn off_list(what: &str, argument: &str) -> Refusal {
+    Refusal::new(
+        NOT_ALLOWED,
+        argument,
+        format!("{what} is not on a list this server was started with."),
+    )
+}
+
+/// Refuses a Pipeline that is not on the `--allow-pipeline` list. Nothing of it is read.
+pub(crate) fn on_pipeline_list(
+    server: &Server,
+    path: &Path,
+    argument: &str,
+) -> Result<(), Refusal> {
+    let listed = &server.policy.pipelines;
+    if listed.is_empty() || listed.contains(&as_listed(server, path)) {
+        Ok(())
+    } else {
+        Err(off_list("This Pipeline", argument))
+    }
+}
+
 /// Check the Pipeline itself against the lists. Nothing is learned that the call would not read
 /// anyway: the document is read here once, and a document that cannot be read is not allowed when
 /// a list is set.
 pub(crate) fn listed(server: &Server, path: &Path, argument: &str) -> Result<(), Refusal> {
+    on_pipeline_list(server, path, argument)?;
     let policy = &server.policy;
-    let refuse = |what: &str| {
-        Refusal::new(
-            NOT_ALLOWED,
-            argument,
-            format!("{what} is not on a list this server was started with."),
-        )
-    };
-    if !policy.pipelines.is_empty() && !policy.pipelines.contains(&as_listed(server, path)) {
-        return Err(refuse("This Pipeline"));
-    }
+    let refuse = |what: &str| off_list(what, argument);
     if !policy.locations.is_empty() {
         let document = clyote_core::read_document_value(path, "pipeline")
             .map_err(|_| refuse("The destination of this Pipeline"))?;
