@@ -154,19 +154,36 @@ pub(crate) fn run_keeping(
             pipeline_file.as_deref(),
         ))
         .map_err(|error| error.to_string())?;
-        let body = first_response(
+        let first = first_response(
             &source,
             &manifest,
             &pipeline,
             (namespace.as_deref(), name, *position),
             client,
         );
-        if let Some(body) = body
-            && let Some(said) =
-                super::records::complete_records_path(&mut manifest, *position, name, &body)
-            && !args.quiet
-        {
-            eprintln!("{said}");
+        match first {
+            Some(First::WebPage) => {
+                if let Some(stream) = manifest
+                    .get_mut("streams")
+                    .and_then(|streams| streams.get_mut(*position))
+                {
+                    super::records::set_text_decoder(stream);
+                    if !args.quiet {
+                        eprintln!(
+                            "The response of stream {name} is an HTML page, not JSON: it is read with `decoder: text`, one record with the column `text`."
+                        );
+                    }
+                }
+            }
+            Some(First::Json(body)) => {
+                if let Some(said) =
+                    super::records::complete_records_path(&mut manifest, *position, name, &body)
+                    && !args.quiet
+                {
+                    eprintln!("{said}");
+                }
+            }
+            None => {}
         }
     }
     // The sample is read as the completed manifest reads.
@@ -343,6 +360,13 @@ pub(crate) fn run_keeping(
     Ok(written)
 }
 
+/// What the first response of a stream is.
+enum First {
+    Json(Value),
+    /// A web page, where the stream names no decoder of its own.
+    WebPage,
+}
+
 /// The first response of a stream that declares no `records_path`, from one page read. `None` when
 /// the stream says where its records are, is not read by GET, or could not be read: the sample
 /// that follows says why.
@@ -352,8 +376,9 @@ fn first_response(
     pipeline: &Value,
     (namespace, name, position): (Option<&str>, &str, usize),
     client: impl clyote_core::execution::HttpPort,
-) -> Option<Value> {
+) -> Option<First> {
     let declared = super::resolve_local_ref(manifest, super::stream_at(manifest, position));
+    let decodes = declared.get("decoder").is_some();
     if declared.get("records_path").is_some()
         || declared["method"]
             .as_str()
@@ -392,7 +417,10 @@ fn first_response(
         &mut secrets,
         &mut clock,
     );
-    http.json()
+    if !decodes && http.web_page() {
+        return Some(First::WebPage);
+    }
+    http.json().map(First::Json)
 }
 
 /// Whether the Pipeline reads the stream: it lists it, or lists none.

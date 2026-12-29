@@ -938,7 +938,15 @@ fn look_at_the_api(
     }
     let page = match read_page(&scratch.pipeline, first) {
         Ok(page) => page,
-        Err(message) => return without_sample(first, &message, prompter, asking),
+        Err(unread)
+            if unread.web_page
+                && url_given
+                && streams.len() == 1
+                && probe::reads_json(scratch, first).map_err(refused)? =>
+        {
+            return look_at_the_page(scratch, block, streams, prompter, asking);
+        }
+        Err(unread) => return without_sample(first, &unread.why, prompter, asking),
     };
     if url_given && args.records_path.is_none() {
         let field = match records_field(&page.body) {
@@ -986,7 +994,40 @@ fn look_at_the_api(
             show_sample(first, &page, prompter, asking);
             Ok(())
         }
-        Err(message) => without_sample(first, &message, prompter, asking),
+        Err(unread) => without_sample(first, &unread.why, prompter, asking),
+    }
+}
+
+/// A web page is read whole: say so, write `decoder: text` and show what a run reads.
+fn look_at_the_page(
+    scratch: &Scratch,
+    block: &Block,
+    streams: &[String],
+    prompter: &mut dyn Prompter,
+    asking: bool,
+) -> Result<(), Vec<Problem>> {
+    let first = &streams[0];
+    probe::set_text_page(scratch, first).map_err(refused)?;
+    if view::for_steps() {
+        prompter.tell(&view::step_line(
+            "Response",
+            "an HTML page, not JSON",
+            "(read with decoder: text)",
+        ));
+    } else {
+        prompter.tell(&format!(
+            "The response of stream {first} is an HTML page, not JSON: it is read with `decoder: text`, one record with the column `text`."
+        ));
+    }
+    scratch
+        .write_pipeline(&block.config, &block.secrets, streams)
+        .map_err(refused)?;
+    match read_page(&scratch.pipeline, first) {
+        Ok(page) => {
+            show_sample(first, &page, prompter, asking);
+            Ok(())
+        }
+        Err(unread) => without_sample(first, &unread.why, prompter, asking),
     }
 }
 

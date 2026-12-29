@@ -710,6 +710,11 @@ The same look also tells you once a day, after another command, when something n
     `looked_at`: for each stream read, `stream`, `records_path`, `pagination` (its type), `schema`
     (its number of properties) and `problems`. What was not found is `null`, and the list is empty
     when nothing was read.
+  - A response that is an HTML page, not JSON, is a web page to read whole: the stream is written
+    with [`decoder: text`](clyote-manifest.md#the-text-decoder) and the column `text`, and standard
+    error says so. `looked_at` then has `"decoder": "text"` for the stream. `create pipeline
+    --source URL` of one stream and `detect schema` write the same. With `--offline`, and over the
+    MCP server, whose `create_source` sends nothing, `detect schema` is what finds it.
   - `--offline` contacts no API and writes only what the flags or the document say. It is not taken
     with the address of a document, which would have to be fetched.
 - `clyote detect schema source NAME` reads a bounded sample from the API of a manifest, infers each stream's

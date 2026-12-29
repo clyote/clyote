@@ -576,6 +576,7 @@ struct CapturedExchange {
     request_url: String,
     request_headers: BTreeMap<String, String>,
     request_transport: clyote_core::execution::HttpTransportOptions,
+    response_status: u16,
     response_headers: BTreeMap<String, String>,
     response_body: Vec<u8>,
 }
@@ -611,6 +612,20 @@ impl<H> GetProbeHttpPort<H> {
         self.first_exchange
             .as_ref()
             .map(|exchange| exchange.response_body.as_slice())
+    }
+
+    /// Whether the first response is a web page: see [`super::records::is_web_page`].
+    pub(crate) fn web_page(&self) -> bool {
+        self.first_exchange.as_ref().is_some_and(|exchange| {
+            super::records::is_web_page(
+                exchange.response_status,
+                exchange
+                    .response_headers
+                    .get("content-type")
+                    .map(String::as_str),
+                &exchange.response_body,
+            )
+        })
     }
 }
 
@@ -657,6 +672,7 @@ impl<H: HttpPort> HttpPort for GetProbeHttpPort<H> {
                 request_url: request.url.clone(),
                 request_headers: request.headers.clone(),
                 request_transport: request.transport,
+                response_status: response.status,
                 response_headers: response.headers.clone(),
                 response_body: response.body.clone(),
             });
@@ -1325,6 +1341,7 @@ mod tests {
             request_url: FIRST.to_owned(),
             request_headers: BTreeMap::new(),
             request_transport: Default::default(),
+            response_status: 200,
             response_headers: BTreeMap::new(),
             response_body: first.to_string().into_bytes(),
         };
