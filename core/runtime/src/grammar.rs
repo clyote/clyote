@@ -120,7 +120,7 @@ const fn of_source(words: &'static [&'static str], kinds: &'static [Kind]) -> Ve
     }
 }
 
-/// A command that had other words until 0.1.4. They are taken for ever, and no help lists them.
+/// A command that had other words until 0.1.4. They are taken until 1.0, and no help lists them.
 struct Former {
     was: &'static [&'static str],
     is: &'static [&'static str],
