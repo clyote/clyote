@@ -25,7 +25,8 @@ pub struct Selector {
         value_name = "PIPELINE[.PART]",
         num_args = 1..,
         action = clap::ArgAction::Append,
-        conflicts_with = "name"
+        conflicts_with = "name",
+        hide = true
     )]
     pub select: Vec<String>,
 }
@@ -38,9 +39,14 @@ pub enum Takes<'a> {
     Stage(&'a mut Option<String>),
     /// One stream: the slot of `--stream`.
     Stream(&'a mut Option<String>),
-    /// One stage or one stream. A stream beside a stage is a table of that stage. The text is the
-    /// options of `export` that a command for the tables of every stage keeps.
-    StageOrStream(&'a mut Option<String>, &'a mut Option<String>, &'a str),
+    /// One stage or one stream. A stream beside a stage is a table of that stage. The text, of a
+    /// command that exports, is the options of `export` that a command for the tables of every
+    /// stage keeps.
+    StageOrStream(
+        &'a mut Option<String>,
+        &'a mut Option<String>,
+        Option<&'a str>,
+    ),
 }
 
 /// A part of a pipeline.
@@ -390,8 +396,9 @@ fn fill(takes: Takes<'_>, chosen: &Chosen, command: &str) -> Result<(), String> 
                     name: &chosen.name,
                     sample: false,
                 };
-                let all = format!("{}{options}", asked.export(tables));
-                let all = one_export_reads(&document_of(&chosen.path), *tool).then_some(all);
+                let all = options
+                    .filter(|_| one_export_reads(&document_of(&chosen.path), *tool))
+                    .map(|options| format!("{}{options}", asked.export(tables)));
                 put(stage, &only(*tool, all)?)
             }
             Part::Stream(name) | Part::Word(name) => {

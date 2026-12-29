@@ -120,62 +120,152 @@ const fn of_source(words: &'static [&'static str], kinds: &'static [Kind]) -> Ve
     }
 }
 
+/// A command that had other words until 0.1.4. They are taken for ever, and no help lists them.
+struct Former {
+    was: &'static [&'static str],
+    is: &'static [&'static str],
+}
+
+const fn former(was: &'static [&'static str], is: &'static [&'static str]) -> Former {
+    Former { was, is }
+}
+
+/// An option that had another name until 0.1.4, on the commands that start with these words.
+struct FormerOption {
+    command: &'static [&'static str],
+    was: &'static str,
+    is: &'static str,
+}
+
+const fn option(
+    command: &'static [&'static str],
+    was: &'static str,
+    is: &'static str,
+) -> FormerOption {
+    FormerOption { command, was, is }
+}
+
+/// The commands of one program: those whose name has a kind in front of it, and what had other
+/// words before.
+pub struct Grammar {
+    pub verbs: &'static [Verb],
+    former: &'static [Former],
+    options: &'static [FormerOption],
+    /// The former words of another program, which `help` of this one is asked about.
+    surfaces: &'static [(&'static str, &'static [Former])],
+}
+
+impl Grammar {
+    /// The words the command `words` names had before these, when it had others.
+    pub(crate) fn words_before(&self, words: &[&str]) -> Option<&'static [&'static str]> {
+        self.former
+            .iter()
+            .find(|former| former.is == words)
+            .map(|former| former.was)
+    }
+}
+
 const PIPELINE: &[Kind] = &[Kind::Pipeline];
 const SOURCE: &[Kind] = &[Kind::Source];
 const BOTH: &[Kind] = &[Kind::Pipeline, Kind::Source];
 
 /// The commands of `clyote` itself.
-pub const CLYOTE: &[Verb] = &[
-    of_source(&["remove", "sample"], BOTH),
-    verb(&["list", "streams"], BOTH),
-    verb(&["list", "runs"], PIPELINE),
-    verb(&["list", "repairs"], PIPELINE),
-    verb(&["show", "state"], PIPELINE),
-    verb(&["detect", "pagination"], SOURCE),
-    verb(&["infer", "schema"], SOURCE),
-    verb(
-        &["validate"],
-        &[Kind::Pipeline, Kind::Source, Kind::Project],
-    ),
-    verb(&["check"], BOTH),
-    of_source(&["sample"], BOTH),
-    of_source(&["run"], BOTH),
-    verb(&["serve"], &[Kind::Pipeline, Kind::Project]),
-    verb(&["status"], PIPELINE),
-    of_source(&["export"], BOTH),
-    of_source(&["query"], BOTH),
-    verb(&["repair"], PIPELINE),
-    verb(&["reset", "state"], PIPELINE),
+pub const CLYOTE: Grammar = Grammar {
+    verbs: &[
+        of_source(&["remove", "sample"], BOTH),
+        verb(&["list", "streams"], BOTH),
+        verb(&["list", "runs"], PIPELINE),
+        verb(&["list", "repairs"], PIPELINE),
+        verb(&["show", "state"], PIPELINE),
+        verb(&["detect", "pagination"], SOURCE),
+        verb(&["detect", "schema"], SOURCE),
+        verb(
+            &["validate"],
+            &[Kind::Pipeline, Kind::Source, Kind::Project],
+        ),
+        verb(&["check"], BOTH),
+        of_source(&["sample"], BOTH),
+        of_source(&["run"], BOTH),
+        verb(&["serve"], &[Kind::Pipeline, Kind::Project]),
+        verb(&["status"], PIPELINE),
+        of_source(&["export"], BOTH),
+        of_source(&["query"], BOTH),
+        verb(&["repair"], PIPELINE),
+        verb(&["reset", "state"], PIPELINE),
+    ],
+    former: &[
+        former(&["infer", "schema"], &["detect", "schema"]),
+        former(&["update"], &["list", "updates"]),
+    ],
+    options: &[
+        option(&["sample"], "--show", "--limit"),
+        option(&["query"], "--show", "--limit"),
+        option(&["export"], "--max-records", "--limit"),
+        option(&["detect", "schema"], "--max-pages", "--pages"),
+        option(&["create", "pipeline"], "--mode", "--sync-mode"),
+    ],
+    surfaces: &[("ops", OPS_FORMER), ("enrich", ENRICH_FORMER)],
+};
+
+const OPS_FORMER: &[Former] = &[
+    former(&["history", "audit"], &["audit", "history"]),
+    former(&["history", "index"], &["index", "history"]),
+    former(&["iceberg"], &["expire", "snapshots"]),
+    former(&["flat-parts"], &["publish", "files"]),
+    former(&["attachments", "inventory"], &["list", "attachments"]),
+    former(&["attachments", "sync"], &["copy", "attachments"]),
 ];
 
 /// The commands of `clyote ops`.
-pub const OPS: &[Verb] = &[
-    verb(&["clean"], PIPELINE),
-    verb(&["history", "audit"], PIPELINE),
-    verb(&["history", "index"], PIPELINE),
-    verb(&["iceberg"], PIPELINE),
-    verb(&["flat-parts"], PIPELINE),
-    verb(&["repartition"], PIPELINE),
-    verb(&["attachments", "inventory"], PIPELINE),
-    verb(&["attachments", "sync"], PIPELINE),
+pub const OPS: Grammar = Grammar {
+    verbs: &[
+        verb(&["clean"], PIPELINE),
+        verb(&["audit", "history"], PIPELINE),
+        verb(&["index", "history"], PIPELINE),
+        verb(&["expire", "snapshots"], PIPELINE),
+        verb(&["publish", "files"], PIPELINE),
+        verb(&["repartition"], PIPELINE),
+        verb(&["list", "attachments"], PIPELINE),
+        verb(&["copy", "attachments"], PIPELINE),
+    ],
+    former: OPS_FORMER,
+    options: &[
+        option(&["list", "attachments"], "--max-rows", "--max-records"),
+        option(&["copy", "attachments"], "--max-rows", "--max-records"),
+    ],
+    surfaces: &[],
+};
+
+const ENRICH_FORMER: &[Former] = &[
+    former(&["eval"], &["evaluate"]),
+    former(&["ledger", "release"], &["release", "budget"]),
+    former(&["taxonomy", "propose"], &["propose", "taxonomy"]),
+    former(&["taxonomy", "approve"], &["approve", "taxonomy"]),
+    former(&["taxonomy", "drift"], &["detect", "drift"]),
 ];
 
 /// The commands of `clyote enrich`.
-pub const ENRICH: &[Verb] = &[
-    verb(&["eval"], PIPELINE),
-    verb(&["taxonomy", "propose"], PIPELINE),
-    verb(&["taxonomy", "approve"], PIPELINE),
-    verb(&["taxonomy", "drift"], PIPELINE),
-];
+pub const ENRICH: Grammar = Grammar {
+    verbs: &[
+        verb(&["evaluate"], PIPELINE),
+        verb(&["propose", "taxonomy"], PIPELINE),
+        verb(&["approve", "taxonomy"], PIPELINE),
+        verb(&["detect", "drift"], PIPELINE),
+    ],
+    former: ENRICH_FORMER,
+    options: &[],
+    surfaces: &[],
+};
 
 /// `command`, the words of a command after the program's name, with the kind it takes when none is
 /// written: `run` is `run pipeline`. A command that takes no kind stays as it is.
 #[must_use]
 pub fn written(command: &str) -> String {
-    let (verbs, words) = [("ops ", OPS), ("enrich ", ENRICH)]
+    let (grammar, words) = [("ops ", &OPS), ("enrich ", &ENRICH)]
         .into_iter()
-        .find_map(|(surface, verbs)| Some((verbs, command.strip_prefix(surface)?)))
-        .unwrap_or((CLYOTE, command));
+        .find_map(|(surface, grammar)| Some((grammar, command.strip_prefix(surface)?)))
+        .unwrap_or((&CLYOTE, command));
+    let verbs = grammar.verbs;
     verbs
         .iter()
         .find(|verb| verb.words.join(" ") == words)
@@ -199,6 +289,119 @@ pub struct Rewritten {
 /// # Errors
 /// What to say of words that are no command in either form.
 pub fn rewrite(
+    args: &[OsString],
+    cli: &str,
+    root: &Command,
+    grammar: &Grammar,
+    is_pipeline: &dyn Fn(&str) -> bool,
+) -> Result<Rewritten, String> {
+    let today = todays_words(args, root, grammar);
+    let was_former = today.is_some();
+    let args = today.as_deref().unwrap_or(args);
+    let mut found = kind_before_name(args, cli, root, grammar.verbs, is_pipeline)?;
+    found.old |= was_former;
+    Ok(found)
+}
+
+/// `args` with the words and the option names of 0.1.4 written as today's; `None` when there is
+/// none of them.
+fn todays_words(args: &[OsString], root: &Command, grammar: &Grammar) -> Option<Vec<OsString>> {
+    let globals: Vec<&Arg> = root.get_arguments().collect();
+    let mut at = 1;
+    let mut words: Vec<(usize, &str)> = Vec::new();
+    while let Some(word) = args.get(at).and_then(|word| word.to_str()) {
+        if word == "--" {
+            break;
+        }
+        if word.len() > 1 && word.starts_with('-') {
+            at += 1 + consumed(word, &args[at + 1..], &globals);
+            continue;
+        }
+        words.push((at, word));
+        at += 1;
+    }
+    let mut today = args.to_vec();
+    let mut changed = false;
+    let help = words.first().is_some_and(|(_, word)| *word == "help");
+    let mut tables = vec![(usize::from(help), grammar.former)];
+    if help {
+        for &(surface, former) in grammar.surfaces {
+            if words.get(1).is_some_and(|(_, word)| *word == surface) {
+                tables.push((2, former));
+            }
+        }
+    }
+    let found = tables.into_iter().find_map(|(skip, table)| {
+        let said = words.get(skip..)?;
+        let former = table.iter().find(|former| {
+            said.len() >= former.was.len()
+                && former
+                    .was
+                    .iter()
+                    .zip(said)
+                    .all(|(was, (_, word))| was == word)
+        })?;
+        // The new words were never written with the old ones: `history audit pipeline NAME` is
+        // no command of any release.
+        let after = &said[former.was.len()..];
+        let never = after.len() > 1 && Kind::of(after[0].1).is_some();
+        (!never).then(|| (&said[..former.was.len()], former.is))
+    });
+    if let Some((was, is)) = found {
+        let first = was[0].0;
+        for &(at, _) in was.iter().rev() {
+            today.remove(at);
+        }
+        for (offset, word) in is.iter().enumerate() {
+            today.insert(first + offset, (*word).into());
+        }
+        changed = true;
+    }
+    // The options of the command the words name.
+    let mut command = root;
+    let mut path: Vec<&str> = Vec::new();
+    let mut at = 1;
+    while let Some(word) = today.get(at).and_then(|word| word.to_str()) {
+        if word == "--" {
+            break;
+        }
+        if word.len() > 1 && word.starts_with('-') {
+            at += 1 + consumed(word, &today[at + 1..], &globals);
+            continue;
+        }
+        let Some(next) = command.find_subcommand(word) else {
+            break;
+        };
+        command = next;
+        path.push(next.get_name());
+        at += 1;
+    }
+    let renamed: Vec<&FormerOption> = grammar
+        .options
+        .iter()
+        .filter(|option| path.starts_with(option.command))
+        .collect();
+    for word in today.iter_mut().skip(1) {
+        if word == "--" {
+            break;
+        }
+        let Some(typed) = word.to_str() else {
+            continue;
+        };
+        let new = renamed.iter().find_map(|option| {
+            let rest = typed.strip_prefix(option.was)?;
+            (rest.is_empty() || rest.starts_with('=')).then(|| format!("{}{rest}", option.is))
+        });
+        if let Some(new) = new {
+            *word = new.into();
+            changed = true;
+        }
+    }
+    changed.then_some(today)
+}
+
+/// The kind of a name put before it, where it was not written.
+fn kind_before_name(
     args: &[OsString],
     cli: &str,
     root: &Command,
