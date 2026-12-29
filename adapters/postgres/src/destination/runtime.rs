@@ -3,9 +3,9 @@
 use clyote_core::ValidatedConfiguration;
 use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus};
 use clyote_core::destinations::{
-    DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp, DynSecrets, Prepared,
-    RepairCountRequest, RepairTableCounts, RunInvocation, RunOutputs, RunResult, StoreAccess,
-    StoreRefusal, StoreRequest,
+    CommittedTables, DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp,
+    DynSecrets, Prepared, RepairCountRequest, RepairTableCounts, RunInvocation, RunOutputs,
+    RunResult, SecretSource, StoreAccess, StoreRefusal, StoreRequest,
 };
 use serde_json::{Value, json};
 
@@ -65,6 +65,42 @@ impl DestinationRuntime for PostgresRuntime {
             }
         };
         Ok(store.map(DestinationStore::control_only))
+    }
+
+    fn table_name(&self, loaded: &ValidatedConfiguration, stream_key: &str) -> Option<String> {
+        super::destination_config(loaded)?
+            .table_name(stream_key)
+            .ok()
+    }
+
+    fn reads_tables(&self) -> bool {
+        true
+    }
+
+    fn tables_place(&self, loaded: &ValidatedConfiguration) -> Option<String> {
+        super::destination_config(loaded).map(place_of)
+    }
+
+    fn open_tables(
+        &self,
+        loaded: &ValidatedConfiguration,
+        secrets: SecretSource<'_>,
+    ) -> Result<Option<Box<dyn CommittedTables>>, String> {
+        let config = super::destination_config(loaded)
+            .ok_or("The PostgreSQL destination block is incomplete.")?;
+        let unread = |code: &str| {
+            format!("The password of the PostgreSQL destination could not be read ({code}).")
+        };
+        let mut backend = secrets().map_err(unread)?;
+        let secret = clyote_core::execution::resolve_destination_secret(
+            &mut DynSecrets(&mut *backend),
+            &config.password_secret,
+            None,
+            std::time::Duration::from_secs(10),
+        )
+        .map_err(|_| unread("secret_unavailable"))?;
+        Ok(super::reader::Reader::open(config, &secret.value)?
+            .map(|reader| Box::new(reader) as Box<dyn CommittedTables>))
     }
 
     fn check_control_location(&self, settings: &Value) -> Result<(), (&'static str, &'static str)> {
@@ -204,3 +240,21 @@ impl DestinationRuntime for PostgresRuntime {
         }
     }
 }
+
+/// The server, database, schema and user a reader of `config` signs in to: two Pipelines or stages
+/// share a connection only when all of them are the same.
+fn place_of(config: &super::DestinationConfig) -> String {
+    json!([
+        config.host,
+        config.port,
+        config.database,
+        config.target_schema,
+        config.username,
+        format!("{:?}", config.ssl_mode),
+    ])
+    .to_string()
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/destination/runtime_tests.rs"]
+mod tests;

@@ -473,12 +473,19 @@ fn a_destination_a_query_does_not_read_is_refused_with_every_type_it_reads() {
         "{}",
         written.0
     );
-    // A build with DuckDB reads its tables too, and says so.
-    let named = if clyote_core::destinations::runtime("duckdb").is_some() {
-        "A query reads a `local`, `gcs`, `s3`, `azure_blob` or `duckdb` destination, not `devnull`."
-    } else {
-        "A query reads a `local`, `gcs`, `s3` or `azure_blob` destination, not `devnull`."
-    };
-    assert!(written.0.contains(named), "{}", written.0);
+    // A build that reads the tables of DuckDB or PostgreSQL says so too, after the object stores.
+    let mut types = vec!["local", "gcs", "s3", "azure_blob"];
+    types.extend(
+        clyote_core::destinations::registered_runtime_types()
+            .into_iter()
+            .filter(|kind| matches!(*kind, "duckdb" | "postgres")),
+    );
+    let last = types.pop().expect("a type");
+    let types: Vec<String> = types.iter().map(|kind| format!("`{kind}`")).collect();
+    let named = format!(
+        "A query reads a {} or `{last}` destination, not `devnull`.",
+        types.join(", ")
+    );
+    assert!(written.0.contains(&named), "{}", written.0);
     let _ = std::fs::remove_dir_all(&dir);
 }

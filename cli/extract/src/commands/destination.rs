@@ -325,12 +325,12 @@ fn seen(
             stage,
         ));
     }
-    Ok(!reads_tables(destination_type))
+    Ok(!is_database_file(destination_type))
 }
 
-fn reads_tables(destination_type: &str) -> bool {
+fn is_database_file(destination_type: &str) -> bool {
     clyote_core::destinations::runtime(destination_type)
-        .is_some_and(|runtime| runtime.reads_tables())
+        .is_some_and(|runtime| runtime.is_database_file())
 }
 
 /// Opens the destination of `loaded` for reading, for a type with no access check of its own: its
@@ -378,7 +378,7 @@ fn opens(
 
 /// The code of a destination that cannot be reached: the one a run gives.
 fn unreached_code(destination_type: &str) -> &'static str {
-    if reads_tables(destination_type) || destination_type == "local" {
+    if is_database_file(destination_type) || destination_type == "local" {
         "storage_failed"
     } else {
         "destination_connection_failed"

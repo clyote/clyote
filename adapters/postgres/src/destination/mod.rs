@@ -4,6 +4,7 @@
 //! Layout, in the order a run uses it:
 //!
 //! * [`config`]: the destination document, its validation, and the registration;
+//! * `reader`: the committed tables read for `query` and `export`, over one read-only snapshot;
 //! * `control`: the pipeline, the control table and the transaction-bound control port;
 //! * `block_control`: the same table as the `control` location of another destination;
 //! * `run_views`: the SQL views of the runs beside that table;
@@ -21,6 +22,7 @@ mod config_store;
 mod control;
 mod ddl;
 mod publish;
+mod reader;
 mod receipt;
 mod refusal;
 mod run;

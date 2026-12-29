@@ -887,9 +887,13 @@ fn a_destination_export_does_not_read_is_refused_with_every_type_it_reads() {
     if cfg!(feature = "azure") {
         types.push("azure_blob");
     }
-    if duckdb_compiled() {
-        types.push("duckdb");
-    }
+    // Then those with tables, in the order they were registered.
+    clyote_destinations::register().expect("destination registration");
+    types.extend(
+        clyote_core::destinations::registered_runtime_types()
+            .into_iter()
+            .filter(|kind| matches!(*kind, "duckdb" | "postgres")),
+    );
     assert!(
         stderr.contains(&format!("(supported types: {})", types.join(", "))),
         "{stderr}"

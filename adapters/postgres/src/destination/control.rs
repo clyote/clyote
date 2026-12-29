@@ -26,6 +26,21 @@ pub(crate) struct Connector {
 
 impl Connector {
     pub(crate) fn new(config: &DestinationConfig, password: &str) -> Self {
+        Self::with_settings(config, password, "")
+    }
+
+    /// The same connection for a reader, which the server lets write nothing, refuses to show
+    /// part of a table that a row policy hides, and resolves no name by a schema of its own. A
+    /// server or a pooler that does not take these settings refuses the connection.
+    pub(crate) fn reading(config: &DestinationConfig, password: &str) -> Self {
+        Self::with_settings(
+            config,
+            password,
+            " -c default_transaction_read_only=on -c row_security=off -c search_path=pg_catalog",
+        )
+    }
+
+    fn with_settings(config: &DestinationConfig, password: &str, more: &str) -> Self {
         let mut options = Config::new();
         options
             .host(&config.host)
@@ -39,7 +54,7 @@ impl Connector {
         // UTC makes a `timestamptz` read back in one zone; the timeouts bound every statement and
         // every wait for a lock, so a stuck peer cannot hold a run past its lease.
         options.options(&format!(
-            "-c statement_timeout={timeout_ms}ms -c lock_timeout={timeout_ms}ms -c TimeZone=UTC -c client_min_messages=warning"
+            "-c statement_timeout={timeout_ms}ms -c lock_timeout={timeout_ms}ms -c TimeZone=UTC -c client_min_messages=warning{more}"
         ));
         Self {
             options,

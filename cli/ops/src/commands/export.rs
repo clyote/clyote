@@ -229,7 +229,9 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
         json,
         EXIT_NOT_STARTED,
         "CLY-COMMAND-NOT-COMPILED",
-        Some("Export requires the local, gcs, s3 or azure build feature."),
+        Some(
+            "Export requires the local, gcs, s3, azure, duckdb or postgres-destination build feature.",
+        ),
     ))
 }
 
@@ -380,9 +382,14 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
 #[cfg(feature = "read-committed")]
 fn unsupported_destination(args: &ExportArgs, json: bool, kind: &str) -> Exit {
     let mut supported = supported_destination_types().to_vec();
-    if clyote_core::destinations::runtime("duckdb").is_some_and(|runtime| runtime.reads_tables()) {
-        supported.push("duckdb");
-    }
+    supported.extend(
+        clyote_core::destinations::registered_runtime_types()
+            .into_iter()
+            .filter(|kind| {
+                clyote_core::destinations::runtime(kind)
+                    .is_some_and(|runtime| runtime.reads_tables())
+            }),
+    );
     let supported = supported.join(", ");
     let message = format!(
         "Destination type '{kind}' does not support export (supported types: {supported})."
