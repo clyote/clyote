@@ -71,17 +71,12 @@ fn query_export_and_status_read_a_postgres_destination_over_stdio() {
         ("FASE1_SECRET", BEARER_TOKEN),
         ("PGPASS", password.as_str()),
     ];
-    let place = format!("127.0.0.1/clyote_test/{schema}");
-    let listed: Vec<&str> = secrets
-        .into_iter()
-        .chain(["--allow-destination-location", place.as_str()])
-        .collect();
-
     // A run needs no list. A read hands the password over, so it does.
     let writer: Vec<&str> = ["--allow-effects"].into_iter().chain(secrets).collect();
     let mut unlisted = Session::start(&dir, &writer, &envs);
     let ran = unlisted.call("run", json!({"pipeline": PIPELINE}));
     assert_eq!(ran["isError"], false, "{ran}");
+    let mut entry = String::new();
     for (tool, arguments) in reads() {
         let refused = unlisted.call(tool, arguments);
         assert_eq!(
@@ -92,12 +87,23 @@ fn query_export_and_status_read_a_postgres_destination_over_stdio() {
         let message = refused["structuredContent"]["diagnostics"][0]["message"]
             .as_str()
             .unwrap();
-        assert!(
-            message.contains(&format!("127.0.0.1:{port}/clyote_test/{schema}")),
+        entry = message
+            .split("--allow-destination-location ")
+            .nth(1)
+            .map(|rest| rest.trim_end_matches('.').to_owned())
+            .unwrap_or_default();
+        assert_eq!(
+            entry,
+            format!("127.0.0.1:{port}/clyote_test/{schema}"),
             "{tool}: {message}"
         );
     }
     unlisted.finish();
+    // The entry of the refusal, pasted, is what lets the reads through.
+    let listed: Vec<&str> = secrets
+        .into_iter()
+        .chain(["--allow-destination-location", entry.as_str()])
+        .collect();
 
     let mut session = Session::start(&dir, &listed, &envs);
     let answers: Vec<Value> = reads()
