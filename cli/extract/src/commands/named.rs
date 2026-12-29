@@ -455,21 +455,45 @@ fn run_pipeline(name: PipelineName, mut args: RunArgs) -> ExitCode {
     sample_of_pipeline(&name, sample, args)
 }
 
-/// Whether the word that names the pipeline names a part of it too.
+/// Whether the word that names the pipeline names a part of it too. `raw`, `transformed` and
+/// `enriched` name tables and no part a sample takes: the step that writes them is said.
 fn names_a_part(name: &PipelineName, json: bool) -> Result<bool, ExitCode> {
     let values = name.values();
     let [value] = values.as_slice() else {
         return Ok(false);
     };
     let places = Places::of_values(&values, json)?;
-    // `extract` is the step a sample runs whole, and `raw`, `transformed` and `enriched` name
-    // tables: the run says what to write for each.
-    Ok(split(&places, &places.pipelines(), value)
-        .1
-        .is_some_and(|part| {
-            let first = part.split('.').next();
-            part != "extract" && !matches!(first, Some("raw" | "transformed" | "enriched"))
-        }))
+    let known = places.pipelines();
+    let (pipeline, part) = split(&places, &known, value);
+    let Some(part) = part else {
+        return Ok(false);
+    };
+    let path = known
+        .get(pipeline)
+        .map_or_else(|| places.project.join(pipeline), PathBuf::clone);
+    if let Ok(document) = clyote_core::documents::read_document_value(&path, "pipeline")
+        && !reads_stream(&document, part)
+        && let Some(message) = super::run_select::tables_for_step(pipeline, &document, part, true)
+    {
+        return Err(Refused::Said(message).print(json));
+    }
+    // `extract` is the step a sample runs whole.
+    Ok(part != "extract")
+}
+
+/// Whether a stream the Pipeline selects is named `name` or, with its namespace, `namespace/name`.
+fn reads_stream(document: &serde_json::Value, name: &str) -> bool {
+    let streams = document
+        .pointer("/extract/streams")
+        .or_else(|| document.get("streams"))
+        .and_then(serde_json::Value::as_array);
+    streams.into_iter().flatten().any(|stream| {
+        let held = |key: &str| stream.get(key).and_then(serde_json::Value::as_str);
+        held("name") == Some(name)
+            || name.split_once('/').is_some_and(|(namespace, bare)| {
+                held("namespace") == Some(namespace) && held("name") == Some(bare)
+            })
+    })
 }
 
 /// `run source NAME --sample` with an option that keeps nothing: the rows are only shown.

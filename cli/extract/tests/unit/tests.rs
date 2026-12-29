@@ -407,3 +407,20 @@ impl clyote_core::commit::CommitControlPort for Store {
         Ok(bytes.clone())
     }
 }
+
+#[test]
+fn a_pipeline_named_serve_does_not_make_the_command_serve() {
+    let args = |words: &[&str]| -> Vec<std::ffi::OsString> {
+        words.iter().map(std::ffi::OsString::from).collect()
+    };
+    assert!(is_serve(&args(&["clyote", "serve", "pipeline", "orders"])));
+    assert!(is_serve(&args(&[
+        "clyote",
+        "--log-level",
+        "debug",
+        "serve"
+    ])));
+    assert!(!is_serve(&args(&[
+        "clyote", "run", "pipeline", "serve", "orders"
+    ])));
+}

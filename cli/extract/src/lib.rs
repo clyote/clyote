@@ -944,8 +944,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     if let Some(code) = commands::first_use::not_a_command(&rewritten.args) {
         return code;
     }
-    let serves = rewritten.args.iter().any(|word| word == "serve");
-    if !serves {
+    if !is_serve(&rewritten.args) {
         grammar::keep(&rewritten, clyote_core::product::command::CLI);
     }
     let mut args = rewritten.args;
@@ -1003,6 +1002,19 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     // Said before the log export above ends.
     let _dotenv = clyote_runtime::dotenv_note::SaidAtEnd;
     grammar::said_in_full(dispatch(cli))
+}
+
+/// Whether the command of `args`, the program name first, is `serve`: a Pipeline of that name is
+/// only a word of another command.
+fn is_serve(args: &[OsString]) -> bool {
+    let words: Vec<String> = args
+        .iter()
+        .skip(1)
+        .map(|word| word.to_string_lossy().into_owned())
+        .collect();
+    commands::kinds::past_options(&words)
+        .first()
+        .is_some_and(|command| command == "serve")
 }
 
 /// Which options of `serve` the words gave: clap fills the others with their defaults, which

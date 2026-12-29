@@ -940,6 +940,20 @@ fn a_stage_named_in_the_position_is_sampled_alone() {
     }
 }
 
+/// `transformed` names tables, which a sample does not take for a stream: the step is said.
+#[test]
+fn a_sample_of_tables_says_the_step_that_writes_them() {
+    let bundle = Bundle::new("sample-tables", "SELECT id, name FROM items", "string", "");
+    let written = "pipelines/items/pipeline.yaml.transformed";
+    let (code, stdout, stderr) = bundle.typed(&["run", "pipeline", written, "--sample"]);
+    assert_ne!(code, Some(0), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("`transformed` names tables; the step is `transform`: "),
+        "{stdout}{stderr}"
+    );
+    assert!(bundle.source.seen().is_empty(), "nothing is read");
+}
+
 /// `create stage --transform-sql` writes the SQL as given in place of the starter. SQL that loses
 /// the key it would take is refused, naming `--transform-key`, and leaves the project as it was.
 #[test]
