@@ -398,9 +398,17 @@ fn rows_loaded_into_postgres_are_read_as_those_of_a_local_destination() {
     // A scan that needs one row, then a whole one over the same connection.
     let two = project.rows(
         "pg",
-        "SELECT * FROM (SELECT id FROM big LIMIT 1) AS first_row UNION ALL SELECT count(*) FROM big",
+        "SELECT 'first' AS scan, id AS n FROM (SELECT id FROM big LIMIT 1) AS first_row \
+         UNION ALL SELECT 'whole', count(*) FROM big",
     );
     assert_eq!(two["rows"], 2, "{two}");
+    let whole = two["records"]
+        .as_array()
+        .expect("records")
+        .iter()
+        .find(|record| record["scan"] == "whole")
+        .unwrap_or_else(|| panic!("the whole scan: {two}"));
+    assert_eq!(whole["n"], BIG, "{two}");
 
     let listed = project.json(&["query", "pipeline", "pg", "--json"]);
     let count = |name: &str| {

@@ -271,7 +271,15 @@ fn a_self_join_and_a_limit_read_the_rows_of_a_duckdb_table() {
          union all select count(*) from items",
         "--json",
     ]);
-    assert_eq!(limited["rows"], 2, "{limited}");
+    // The first id and the number of rows, in whatever order the two branches answer.
+    let mut values: Vec<i64> = limited["records"]
+        .as_array()
+        .expect("records")
+        .iter()
+        .map(|record| record["id"].as_i64().expect("a number"))
+        .collect();
+    values.sort_unstable();
+    assert_eq!(values, [1, 2], "{limited}");
 }
 
 /// The SQL of a query never reaches DuckDB: what would read or write a file, or change the engine,
