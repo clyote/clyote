@@ -218,7 +218,7 @@ Then ask in your own words, one step after the other:
 | Load it | "Load all of them." | Runs the pipeline with `run` |
 | Ask the data | "How many orders do we have in each status?" | Runs SQL with `query` over the loaded tables |
 
-The [server](https://github.com/clyote/clyote/blob/main/docs/operations/mcp.md) only reads until you start it with `--allow-effects`: it drafts and plans, reads samples and answers from what is loaded, and saving through its tools and loading need the option. `query` reads what was loaded into a local folder, Cloud Storage or a DuckDB file, and, with `sample`, a kept sample. The rows it returns go to your agent's model, so mind personal data. Experimental.
+The [server](https://github.com/clyote/clyote/blob/main/docs/operations/mcp.md) only reads until you start it with `--allow-effects`: it drafts and plans, reads samples and answers from what is loaded, and saving through its tools and loading need the option. `query` reads what was loaded into a local folder, Cloud Storage, S3, Azure Blob Storage or a DuckDB file, and, with `sample`, a kept sample. The rows it returns go to your agent's model, so mind personal data. Experimental.
 
 ## What is supported
 

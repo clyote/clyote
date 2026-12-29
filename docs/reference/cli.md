@@ -1248,7 +1248,7 @@ name as `code`. See [observability](../operations/observability.md#companion-com
 
 Read-only export of the committed parts or decoded records that a pipeline's commit pointer
 references. It takes no lease, lists no staging prefixes, and writes nothing to the destination store.
-Supported destination types are `local`, `gcs` and `duckdb` (when compiled with their features). A `duckdb` file is opened read only, and `--out` writes the rows of each stream to one file, `<DIR>/<stream>/part-00000000.parquet`; a stream is also named by its table. When the reader
+Supported destination types are `local`, `gcs`, `s3`, `azure_blob` and `duckdb` (when compiled with their features). A bucket or a container is read with the same credentials and `control` place as a run uses. A `duckdb` file is opened read only, and `--out` writes the rows of each stream to one file, `<DIR>/<stream>/part-00000000.parquet`; a stream is also named by its table. When the reader
 of `--jsonl` or of the table closes the pipe, as `| head` does, the export stops and exits 0.
 
 ```sh
@@ -1307,7 +1307,8 @@ JSON, a control column that two joined tables both have is left out.
 
 A Pipeline with a database source (PostgreSQL, MySQL, SQL Server, BigQuery) is queried as one with an `api` source is.
 
-Only the tables the SQL names are read, each from the destination it was committed to, which must be `local`, `gcs` or `duckdb`. A `duckdb`
+Only the tables the SQL names are read, each from the destination it was committed to, which must be `local`, `gcs`, `s3`, `azure_blob` or `duckdb`. A bucket
+or a container is read with the same credentials and `control` place as a run uses. A `duckdb`
 file is opened read only; the SQL runs in the same engine as for `local`, never in DuckDB.
 A table name is lower-case letters, digits and `_`; a stream with another name is read by a transform stage under one
 with `as`. The deadline and the memory are those of the Pipeline and of a transform stage. A query that passes a limit
