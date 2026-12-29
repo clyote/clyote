@@ -217,6 +217,11 @@ impl Spend {
             .saturating_add(self.reserved_tokens)
     }
 
+    /// The tokens reserved for the calls in flight: they give back what they do not use.
+    pub(crate) fn reserved(&self) -> u64 {
+        self.reserved_tokens
+    }
+
     /// Reserves `estimate`, or says which limit it would pass.
     pub(crate) fn reserve(&mut self, estimate: Estimate) -> Result<(), Refused> {
         if self.max_calls.is_some_and(|cap| self.calls >= cap) {

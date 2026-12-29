@@ -8,8 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use clyote_enrich::{
-    Checkpoint, Clock, EnrichBlock, ExecItem, Executor, Level, LimitsConfig, MemoryCache,
-    ModelErrorKind, RunContext, RunOptions, RunOutcome, StopReason, VirtualClock,
+    Checkpoint, Clock, EnrichBlock, ExecItem, Executor, GlobalError, GlobalTokens, Level,
+    LimitReached, LimitsConfig, MemoryCache, ModelErrorKind, RunContext, RunOptions, RunOutcome,
+    StopReason, VirtualClock,
 };
 use common::fake::{self, Fake, error, items};
 
@@ -177,6 +178,117 @@ fn the_pipeline_limit_stops_the_run_before_the_call_that_would_pass_it() {
     );
     // What was paid is in the cache, so the next run converges.
     assert_eq!(harness.cache.len(), 2);
+}
+
+/// A stage that runs 5 calls at once, each reserving the 8000 tokens of its most output and about
+/// 2000 of input, and answered with 1100.
+fn in_flight(max_tokens: u64) -> EnrichBlock {
+    let mut block = limited(max_tokens);
+    block.rate.max_concurrency = 5;
+    block.budget.as_mut().unwrap().max_output_tokens_per_item = Some(8_000);
+    block
+}
+
+#[test]
+fn a_call_that_does_not_fit_waits_for_the_calls_in_flight() {
+    // Room for two reservations and not for three; all five fit once the answers are known.
+    let fake = Fake::new();
+    *fake.0.overlap.lock().unwrap() = vec!["transcript".to_owned()];
+    let harness = Harness::new();
+    let outcome = harness.simple(&in_flight(22_000), &items(5), &fake);
+    assert_eq!(outcome.stop, None);
+    assert_eq!(fake.call_count(), 5);
+    assert_eq!(outcome.rows.len(), 5);
+    assert!(outcome.rows.iter().all(|r| r.status() == "succeeded"));
+    assert_eq!(fake.0.max_in_flight.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn a_run_ends_when_a_call_does_not_fit_with_none_in_flight() {
+    let fake = Fake::new();
+    let harness = Harness::new();
+    let outcome = harness.simple(&in_flight(12_000), &items(5), &fake);
+    let Some(StopReason::TokenLimit(reached)) = &outcome.stop else {
+        panic!("{:?}", outcome.stop);
+    };
+    let made = fake.call_count() as u64;
+    assert!((1..5).contains(&made), "{made}");
+    // Nothing is left reserved: what is used is what the answers cost.
+    assert_eq!(
+        reached.used,
+        made * (fake::INPUT_TOKENS + fake::OUTPUT_TOKENS)
+    );
+    assert!(reached.used <= reached.limit);
+    assert!(reached.used + reached.needed > reached.limit);
+    assert_eq!(outcome.rows.len() as u64, made);
+}
+
+/// An installation total of one run, kept in memory.
+#[derive(Debug)]
+struct Installation {
+    limit: u64,
+    total: std::sync::Mutex<u64>,
+}
+
+impl GlobalTokens for Installation {
+    fn reserve(&self, tokens: u64) -> Result<(), GlobalError> {
+        let mut total = self.total.lock().unwrap();
+        if *total + tokens > self.limit {
+            return Err(GlobalError::Over(LimitReached {
+                level: Level::Global,
+                key: "CLYOTE_TOKEN_LIMIT".to_owned(),
+                pointer: String::new(),
+                used: *total,
+                limit: self.limit,
+                needed: tokens,
+                period: None,
+                ledger: "memory".to_owned(),
+            }));
+        }
+        *total += tokens;
+        Ok(())
+    }
+
+    fn settle(&self, reserved: u64, used: u64) -> Result<(), String> {
+        let mut total = self.total.lock().unwrap();
+        *total = *total - reserved + used;
+        assert!(*total <= self.limit, "the total passed its limit");
+        Ok(())
+    }
+
+    fn check(&self, _: u64) -> Result<(), GlobalError> {
+        Ok(())
+    }
+
+    fn record(&self, _: u64) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[test]
+fn the_installation_total_waits_for_the_calls_in_flight_too() {
+    let fake = Fake::new();
+    *fake.0.overlap.lock().unwrap() = vec!["transcript".to_owned()];
+    let installation = Arc::new(Installation {
+        limit: 22_000,
+        total: std::sync::Mutex::new(0),
+    });
+    let mut options = RunOptions::new("herbarium-memos-enriched", ENRICHED_AT);
+    options.global = Some(installation.clone());
+    let harness = Harness::new();
+    let outcome = harness.run(
+        &in_flight(100_000_000),
+        options,
+        &items(5),
+        &fake,
+        &mut |_| Ok(()),
+    );
+    assert_eq!(outcome.stop, None);
+    assert_eq!(outcome.rows.len(), 5);
+    assert_eq!(
+        *installation.total.lock().unwrap(),
+        5 * (fake::INPUT_TOKENS + fake::OUTPUT_TOKENS)
+    );
 }
 
 #[test]

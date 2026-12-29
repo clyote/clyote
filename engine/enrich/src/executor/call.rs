@@ -32,51 +32,102 @@ impl Shared<'_, '_> {
     }
 
     /// Checks the call against the stage's limits and then the installation's, in that order, and
-    /// reserves its estimate at each level. `false` means the run stopped.
+    /// reserves its estimate at each level. A call reserves the most it may cost, so one that a
+    /// total has no room for waits while other calls of this run are in flight, which give back
+    /// what they do not use. `false` means the run stopped.
     fn reserve(&self, estimate: Estimate, task: &Task) -> bool {
-        let reserved = self.with(|state| {
-            if state.stop.is_some() {
+        loop {
+            let Some(settled) = self.reserve_in_stage(estimate, task) else {
+                return false;
+            };
+            let Some(global) = self.exec.options.global.as_ref() else {
+                return true;
+            };
+            // The ledger is read and written outside the lock: its latency must not hold the
+            // workers that are settling their calls.
+            let Err(error) = global.reserve(estimate.tokens) else {
+                return true;
+            };
+            if !self.refused_by_installation(estimate, task, error, settled) {
                 return false;
             }
-            match state.spend.reserve(estimate) {
-                Ok(()) => {}
-                Err(Refused::Calls(cap)) => {
-                    state.stop(StopReason::CallsExhausted(cap));
-                    self.wake.notify_all();
-                    return false;
-                }
-                Err(Refused::Limit(reached)) => {
-                    state.stop(StopReason::TokenLimit(reached));
-                    self.wake.notify_all();
-                    return false;
-                }
-            }
-            state.stats.provider_calls += 1;
-            state.operations[task.plan].provider_calls += 1;
-            true
-        });
-        if !reserved {
-            return false;
         }
-        let Some(global) = self.exec.options.global.as_ref() else {
-            return true;
-        };
-        // The ledger is read and written outside the lock: its latency must not hold the workers
-        // that are settling their calls.
-        let Err(error) = global.reserve(estimate.tokens) else {
-            return true;
-        };
-        self.with(|state| {
-            state.spend.release(estimate);
-            state.stats.provider_calls -= 1;
-            state.operations[task.plan].provider_calls -= 1;
-            state.stop(match error {
-                GlobalError::Over(reached) => StopReason::TokenLimit(reached),
-                GlobalError::Unreachable(message) => StopReason::Ledger(message),
+    }
+
+    /// Reserves `estimate` against the stage's limits and returns how many calls were settled by
+    /// then. `None` means the run stopped: the call does not fit with none in flight.
+    fn reserve_in_stage(&self, estimate: Estimate, task: &Task) -> Option<u64> {
+        let mut state = locked(&self.state);
+        loop {
+            if state.stop.is_some() {
+                return None;
+            }
+            let Err(refused) = state.spend.reserve(estimate) else {
+                break;
+            };
+            if matches!(refused, Refused::Limit(_)) && state.spend.reserved() > 0 {
+                state = self.await_a_call(state);
+                continue;
+            }
+            state.stop(match refused {
+                Refused::Calls(cap) => StopReason::CallsExhausted(cap),
+                Refused::Limit(reached) => StopReason::TokenLimit(reached),
             });
-        });
+            self.wake.notify_all();
+            return None;
+        }
+        state.stats.provider_calls += 1;
+        state.operations[task.plan].provider_calls += 1;
+        Some(state.settled)
+    }
+
+    /// Takes the stage's reservation back after the installation refused it. `true` asks again: a
+    /// call was settled since `settled`, or one in flight can still give back.
+    fn refused_by_installation(
+        &self,
+        estimate: Estimate,
+        task: &Task,
+        error: GlobalError,
+        settled: u64,
+    ) -> bool {
+        let mut state = locked(&self.state);
+        state.spend.release(estimate);
+        state.stats.provider_calls -= 1;
+        state.operations[task.plan].provider_calls -= 1;
+        self.wake.notify_all();
+        let stop = match error {
+            GlobalError::Over(reached) => {
+                while state.stop.is_none() && state.settled == settled && state.spend.reserved() > 0
+                {
+                    state = self.await_a_call(state);
+                }
+                if state.stop.is_none() && state.settled != settled {
+                    return true;
+                }
+                StopReason::TokenLimit(reached)
+            }
+            GlobalError::Unreachable(message) => StopReason::Ledger(message),
+        };
+        state.stop(stop);
         self.wake.notify_all();
         false
+    }
+
+    /// Waits until a worker has something to tell, such as a call that was settled. A run that was
+    /// cancelled meanwhile stops, so that no further call is made.
+    fn await_a_call<'guard, 'run>(
+        &self,
+        state: MutexGuard<'guard, State<'run>>,
+    ) -> MutexGuard<'guard, State<'run>> {
+        let mut state = self
+            .wake
+            .wait(state)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.context.cancel.load(Ordering::SeqCst) {
+            state.stop(StopReason::Cancelled);
+            self.wake.notify_all();
+        }
+        state
     }
 
     fn settle(&self, task: &Task, estimate: Estimate, charged: u64, charge: Option<Charge>) {
@@ -93,6 +144,7 @@ impl Shared<'_, '_> {
         );
         self.with(|state| {
             state.spend.settle(estimate, actual);
+            state.settled += 1;
             if let Some(charge) = charge {
                 let input = charge.usage.input_tokens;
                 let output = charge.usage.billed_output_tokens().unwrap_or(0);
@@ -105,6 +157,8 @@ impl Shared<'_, '_> {
                 paid.output_tokens += output;
             }
         });
+        // A call that waits for room in a total asks again.
+        self.wake.notify_all();
     }
 
     fn record_charge(&self, charge: Option<Charge>) -> bool {

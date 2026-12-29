@@ -825,7 +825,8 @@ yet. Run it once, with its own idempotency key:
 `clyote enrich` bounds what it spends in tokens, input plus output, the unit the provider bills. Three limits apply, and
 a call is checked against them in this order before it is made: the call, the stage, the installation. Before a call
 `clyote enrich` reserves its worst case (the input it will send plus `max_output_tokens`), and after the call it settles the
-reservation against what the call cost. A limit therefore stops the run before the call that would pass it. A call that
+reservation against what the call cost. A call that a total has no room for waits while other calls of the run are in
+flight, which give back what they did not use; the run stops before the call that does not fit with none in flight. A call that
 ends with no usage from the provider, for example after a timeout, counts as zero, although the provider may bill it.
 
 | Limit | Where it is set | What it bounds |
@@ -867,7 +868,8 @@ tokens it has used; it writes the entry on standard error when it starts, as the
 
 - Before a call the invocation adds the call's worst case to its reserved tokens and writes the record (a
   compare-and-swap on the record's generation), then reads every record of the period and sums used plus reserved.
-  When the sum would pass the limit it takes the reservation back and the run stops. Because every invocation writes
+  When the sum would pass the limit it takes the reservation back; it asks again after each of its calls in flight ends,
+  and the run stops when the call does not fit with none in flight. Because every invocation writes
   its reservation before it reads, two invocations that race see one another's, and neither goes on with a total
   that leaves the other out. After the call the reservation becomes the tokens the call used.
 - **Overshoot bound.** Output never passes the reserved maximum, so the total can pass the limit only by the estimation

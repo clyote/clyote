@@ -654,6 +654,8 @@ struct State<'a> {
     /// Operations whose source has finished, waiting for a worker: `(item, plan)`.
     ready: VecDeque<(usize, usize)>,
     in_flight: usize,
+    /// The reservations settled so far: a call refused by a total asks again after the next one.
+    settled: u64,
     items: Vec<Option<ItemState>>,
     rows: Vec<Option<EnrichedRow>>,
     stop: Option<StopReason>,
@@ -678,6 +680,7 @@ impl<'a> State<'a> {
             next_item: 0,
             ready: VecDeque::new(),
             in_flight: 0,
+            settled: 0,
             items: (0..items).map(|_| None).collect(),
             rows: (0..items).map(|_| None).collect(),
             stop,
