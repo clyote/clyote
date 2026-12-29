@@ -4,6 +4,7 @@ use std::path::Path;
 
 use clyote_core::commit::stream_label;
 use clyote_core::execution::SourceHttpDiagnostic;
+use clyote_core::secrets::named_variable;
 use clyote_core::transform::{Tool, stages as stages_of, unlabelled};
 use clyote_runtime::config_location::Location;
 use clyote_runtime::exit::EXIT_RETRY_LATER;
@@ -1019,7 +1020,7 @@ fn waiting(
         .into_iter()
         .flatten()
         .filter_map(|value| value["reference"].as_str())
-        .map(|reference| format!("`{}`", reference.trim_start_matches("env:")))
+        .map(|reference| format!("`{}`", named_variable(reference).unwrap_or(reference)))
         .collect();
     let mut said = Vec::new();
     if arguments

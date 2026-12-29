@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use clyote_core::product::env::{DOTENV_NAMES, SECRET_REFS, TOKEN_LEDGER, TOKEN_LEDGER_SECRET};
+use clyote_core::secrets::named_variable;
 use clyote_core::transform::{Tool, origin_stage, stages};
 use clyote_runtime::composition::{reference_listed, register_secret_syntaxes};
 use serde_json::{Value, json};
@@ -72,7 +73,7 @@ impl Stores {
     }
 
     fn take(&mut self, reference: &str) {
-        if let Some(name) = reference.strip_prefix("env:") {
+        if let Some(name) = named_variable(reference) {
             self.env_names.insert(name.to_owned());
         } else if names_a_store(reference) {
             self.google |= reference.starts_with("projects/");
@@ -151,7 +152,9 @@ fn secret_settings<'a>(value: &'a Value, found: &mut Vec<&'a str>) {
 
 /// What two references share when they name one secret, whatever the version.
 fn secret_of(reference: &str) -> &str {
-    if reference.starts_with("awssm:") {
+    if named_variable(reference).is_some() {
+        reference.strip_suffix("@1").unwrap_or(reference)
+    } else if reference.starts_with("awssm:") {
         reference.split('#').next().unwrap_or(reference)
     } else if reference.starts_with("projects/") {
         reference.split("/versions/").next().unwrap_or(reference)

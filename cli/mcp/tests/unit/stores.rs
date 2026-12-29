@@ -389,6 +389,9 @@ fn an_address_of_the_documents_own_and_a_secret_need_the_list() {
 fn a_secret_of_the_source_is_not_given_to_a_read() {
     for (name, source, destination) in [
         ("env", "env:SHARED", "env:SHARED"),
+        // `env:NAME@1` is the resolved form of `env:NAME`: one variable.
+        ("env-source-resolved", "env:SHARED@1", "env:SHARED"),
+        ("env-destination-resolved", "env:SHARED", "env:SHARED@1"),
         ("aws", "awssm:orders#token", "awssm:orders#password"),
         (
             "gcp",
@@ -412,6 +415,19 @@ fn a_secret_of_the_source_is_not_given_to_a_read() {
             "{name}: {message}"
         );
     }
+}
+
+#[test]
+fn the_resolved_form_of_a_reference_names_the_same_variable() {
+    let resolved = WAREHOUSE.replace("env:PGPASS", "env:PGPASS@1");
+    let project = Project::new(
+        "resolved",
+        &resolved,
+        &["db.internal/shop/public"],
+        "PGPASS",
+    );
+    let stores = project.admit(None).unwrap();
+    assert_eq!(stores.env_names.iter().collect::<Vec<_>>(), ["PGPASS"]);
 }
 
 #[test]

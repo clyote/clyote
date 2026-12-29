@@ -22,7 +22,7 @@ pub mod expiry;
 mod local;
 mod slash_path;
 
-pub use env::{EnvSecrets, EnvSyntax, RESERVED_VARIABLES, names_reserved_variable};
+pub use env::{EnvSecrets, EnvSyntax, RESERVED_VARIABLES, named_variable, names_reserved_variable};
 pub use local::LocalSecrets;
 pub use slash_path::{Segment, SlashPathSyntax};
 
