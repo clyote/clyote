@@ -185,13 +185,16 @@ struct Frame<'a> {
 }
 
 /// Where the output is: what is written, and what waits to be written before the next word.
-#[derive(Clone, Copy)]
 struct Place {
     length: usize,
+    words: usize,
+    marks: usize,
     newlines: u8,
     space: bool,
     in_line: bool,
     line_quotes: usize,
+    marker: String,
+    marker_width: usize,
 }
 
 /// An emphasis or a link that is open: its two ends in Markdown, and the element it is of.
@@ -238,6 +241,9 @@ struct Output {
     marker_width: usize,
     headings: usize,
     in_cell: bool,
+    /// The words and whole lines written, and where the last word starts in `text`.
+    words: usize,
+    word_at: usize,
     /// Emphases and links not yet written, as they have no text yet, and those written.
     waiting: Vec<Mark>,
     written: Vec<Mark>,
@@ -247,21 +253,37 @@ impl Output {
     fn place(&self) -> Place {
         Place {
             length: self.text.len(),
+            words: self.words,
+            marks: self.written.len(),
             newlines: self.newlines,
             space: self.space,
             in_line: self.in_line,
             line_quotes: self.line_quotes,
+            marker: self.marker.clone(),
+            marker_width: self.marker_width,
         }
     }
 
-    /// Takes back what was written after `place`. The break or the space that stood before it
-    /// stands before what comes next.
+    /// Whether all that was written after `place` is one word, a sign that documentation puts
+    /// beside a heading to link to it.
+    fn only_a_sign_since(&self, place: &Place) -> bool {
+        self.words == place.words + 1
+            && self.written.len() == place.marks
+            && matches!(self.text.get(self.word_at..), Some("¶" | "#" | "§"))
+    }
+
+    /// Takes back what was written after `place`. The break, the space or the marker that stood
+    /// before it stands before what comes next.
     fn return_to(&mut self, place: Place) {
         self.text.truncate(place.length);
         self.newlines = self.newlines.max(place.newlines);
         self.space |= place.space;
         self.in_line = place.in_line;
         self.line_quotes = place.line_quotes;
+        if self.marker.is_empty() {
+            self.marker = place.marker;
+            self.marker_width = place.marker_width;
+        }
     }
 
     /// Everything is on one line: in a heading and in a table cell.
@@ -350,6 +372,7 @@ impl Output {
 
     /// Writes `text` as it is, with no emphasis or link opened before it.
     fn raw(&mut self, text: &str) {
+        self.words += 1;
         self.open_line();
         if self.space {
             self.text.push(' ');
@@ -368,6 +391,8 @@ impl Output {
             self.text.push_str(mark.opening);
             self.written.push(mark);
         }
+        self.words += 1;
+        self.word_at = self.text.len();
         if self.in_cell && word.contains('|') {
             self.text.push_str(&word.replace('|', "\\|"));
         } else {
@@ -377,6 +402,7 @@ impl Output {
 
     /// Writes `line` as a line of its own, as the lines of a code block and of a table are.
     fn whole_line(&mut self, line: &str) {
+        self.words += 1;
         self.newlines = self.newlines.max(1);
         self.open_line();
         if line.is_empty() {
@@ -1006,7 +1032,7 @@ impl<'a> Converter<'a> {
     /// Closes the element at `at` of the stack and those above it, the last first.
     fn close_to(&mut self, at: usize) {
         while self.stack.len() > at {
-            let Some(frame) = self.stack.pop() else {
+            let Some(mut frame) = self.stack.pop() else {
                 return;
             };
             let index = self.stack.len();
@@ -1016,13 +1042,13 @@ impl<'a> Converter<'a> {
             if frame.hides {
                 self.hidden = self.hidden.saturating_sub(1);
             } else if !frame.silent {
-                self.close(&frame, index);
+                self.close(&mut frame, index);
             }
         }
     }
 
     /// What an element that is shown does where it closes.
-    fn close(&mut self, frame: &Frame<'a>, index: usize) {
+    fn close(&mut self, frame: &mut Frame<'a>, index: usize) {
         match frame.kind {
             Kind::Apart => self.out.space = true,
             Kind::Block | Kind::Paragraph | Kind::Definitions => self.out.block(2),
@@ -1052,11 +1078,8 @@ impl<'a> Converter<'a> {
             Kind::Emphasis | Kind::Strong | Kind::Strike => self.out.end_marks_of(index),
             Kind::Link => {
                 self.out.end_marks_of(index);
-                // The sign that documentation puts after a heading to link to it.
-                if let Some(before) = frame.before
-                    && let Some(added) = self.out.text.get(before.length..)
-                    && added.len() <= 8
-                    && matches!(added.trim(), "¶" | "#" | "§")
+                if let Some(before) = frame.before.take()
+                    && self.out.only_a_sign_since(&before)
                 {
                     self.out.return_to(before);
                 }

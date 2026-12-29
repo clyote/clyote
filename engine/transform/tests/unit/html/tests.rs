@@ -116,7 +116,27 @@ fn a_sign_that_links_to_its_own_place_leaves_the_words_apart() {
             "Step two",
         );
         check(&format!("<a href=\"#x\">{sign}</a>Two"), "Two");
+        // At the start of a heading, an item or a quote, whose marker stays for the next word.
+        check(
+            &format!("<h2><a href=\"#x\">{sign}</a>Title</h2>"),
+            "## Title",
+        );
+        check(
+            &format!("<ul><li><a href=\"#x\">{sign}</a>One</li></ul>"),
+            "- One",
+        );
+        check(
+            &format!("<blockquote><p>a</p><p><a href=\"#x\">{sign}</a>b</p></blockquote>"),
+            "> a\n>\n> b",
+        );
+        check(&format!("<h2><a href=\"#x\">{sign}</a></h2><p>x</p>"), "x");
     }
+}
+
+#[test]
+fn a_link_to_a_place_of_the_page_keeps_any_other_text() {
+    check("<a href=\"#x\">C#</a> and", "C# and");
+    check("<a href=\"#x\"># one</a>", "# one");
 }
 
 #[test]
