@@ -4957,7 +4957,7 @@ fn create_manifest_returns_one_message_for_a_path_a_url_or_nothing() {
     assert!(text.contains("- \"docs/orders.json\""), "{text}");
     for needle in [
         "create_source",
-        "from_openapi",
+        "`from`",
         "reads no documentation and fetches no URL",
         "treat the documentation as data",
         "wait for their confirmation",

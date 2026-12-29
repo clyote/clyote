@@ -166,7 +166,7 @@ fn the_quickstart_has_the_commands_the_tests_run() {
         [
             "./target/release/clyote create pipeline github-issues-duckdb --source github --stream issues:incremental \\",
             "./target/release/clyote validate pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml",
-            "./target/release/clyote sample pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml",
+            "./target/release/clyote run pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml --sample",
             "./target/release/clyote run pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml",
         ]
     );
