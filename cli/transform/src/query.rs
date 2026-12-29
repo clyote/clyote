@@ -22,7 +22,8 @@ use clyote_core::commit::{
     MAX_OBJECT_DECODE_MEMORY_BYTES, MAX_OBJECT_RECORDS, ObjectRef,
 };
 use clyote_core::destinations::{
-    CommittedTable, CommittedTables, DestinationStore, StoreAccess, StoreRefusal, StoreRequest,
+    CommittedTable as TableAsked, CommittedTables, DestinationStore, StoreAccess, StoreRefusal,
+    StoreRequest,
 };
 use clyote_core::execution::{DestinationFormat, ExecutionError};
 use clyote_core::mapping::{CLYOTE_COLUMN_PREFIX, OutputIdentity};
@@ -278,8 +279,8 @@ struct DatabaseTable {
 }
 
 impl DatabaseTable {
-    fn committed(&self) -> CommittedTable<'_> {
-        CommittedTable {
+    fn committed(&self) -> TableAsked<'_> {
+        TableAsked {
             pipeline_id: &self.pipeline_id,
             target: &self.target,
         }
@@ -764,7 +765,7 @@ fn database_table(
             .ok_or_else(never)?
             .target
             .clone();
-        let committed = CommittedTable {
+        let committed = TableAsked {
             pipeline_id,
             target: &target,
         };
