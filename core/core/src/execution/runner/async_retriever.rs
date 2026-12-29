@@ -107,6 +107,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         &mut self,
         async_plan: &'p super::super::plan::JobReaderPlan,
         stream_index: usize,
+        decoder: &super::super::decode::Decoder,
         partition: &Map<String, Value>,
         interval: &Map<String, Value>,
         state: &Map<String, Value>,
@@ -119,8 +120,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .map(str::to_owned)
             .ok_or(ExecutionError::SourceJobControl)?;
         let now = self.now;
-        // A page that is downloaded whole is turned into UTF-8 while its headers are here.
-        let decoder = &self.plan.streams[stream_index].decoder;
+        // A page that is downloaded whole is turned into UTF-8 while its headers are here. The
+        // decoder is that of the stream being read: the two streams of a `StateSwitchStream`
+        // may each have their own.
         let text_download = decoder.reads_text().then(|| decoder.clone());
         let failed_retry_wait = if let Some(key) = &async_plan.failed_retry_wait_config_key {
             let value = self.config.get(key).ok_or(ExecutionError::Configuration)?;

@@ -330,8 +330,14 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 &stream.async_retriever
             {
                 self.report.last_ignored_status = None;
-                let Some(download) =
-                    self.run_async_retriever(async_plan, index, partition, interval, state)?
+                let Some(download) = self.run_async_retriever(
+                    async_plan,
+                    index,
+                    &stream.decoder,
+                    partition,
+                    interval,
+                    state,
+                )?
                 else {
                     // Set when an ignored answer is why the job gave nothing, and not when the
                     // provider skipped the job.
