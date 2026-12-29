@@ -55,9 +55,18 @@ pub fn configured_pipeline_digest() -> Option<String> {
 /// For a command that reads the Pipeline at `path` more than once: with a digest pinned, the bytes
 /// that match it are the ones every later read gets, until the returned value is dropped. `Err`
 /// for other bytes, with the message of `CLY-RUN-PIPELINE-CONFIG-MISMATCH`. A file that cannot be read is left to the loader, which says so.
+///
+/// `sample` is the folder of the sample the command reads, and the call comes before the sample is
+/// opened: the pin names the file the person named, which is then only compared, as the sample's
+/// own document takes its path. A document inside that folder is the sample's, not one to pin.
 pub fn hold_pinned_pipeline(
     path: &std::path::Path,
+    sample: Option<&std::path::Path>,
 ) -> Result<Option<clyote_core::candidate::Held>, String> {
+    use clyote_core::candidate::resolved;
+    if sample.is_some_and(|folder| resolved(path).starts_with(resolved(folder))) {
+        return Ok(None);
+    }
     let (Some(pin), Ok(bytes)) = (
         configured_pipeline_digest(),
         clyote_core::candidate::read(path),
@@ -70,10 +79,9 @@ pub fn hold_pinned_pipeline(
             clyote_core::product::env::PIPELINE_CONFIG_SHA256
         ));
     }
-    Ok(Some(clyote_core::candidate::hold([(
-        path.to_path_buf(),
-        bytes,
-    )])))
+    Ok(sample
+        .is_none()
+        .then(|| clyote_core::candidate::hold([(path.to_path_buf(), bytes)])))
 }
 
 /// Whether the Pipeline document's digest matches the pinned one, or no pin is set.

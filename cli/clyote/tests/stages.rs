@@ -1077,6 +1077,71 @@ fn a_sample_a_person_reads_begins_with_the_rows() {
     assert!(rows < ending, "{stdout}");
 }
 
+/// The pin names the Pipeline file as the person wrote it. A sample reads a Pipeline derived from
+/// it, and its rows are asked for under the same pin.
+#[test]
+fn a_sample_is_asked_under_the_pin_of_the_file() {
+    let bundle = Bundle::new("sample-pin", "SELECT id, name FROM items", "string", "");
+    let pipeline = "pipelines/items/pipeline.yaml";
+    let written = std::fs::read(bundle.dir.join(pipeline)).expect("the Pipeline");
+    let right = clyote_core::digest::sha256_hex(&written);
+    let pinned = |digest: &str, args: &[&str]| {
+        let output = bundle
+            .command(args)
+            .env("CLYOTE_PIPELINE_CONFIG_SHA256", digest)
+            .output()
+            .expect("the binary starts");
+        let said = [output.stdout, output.stderr].concat();
+        (
+            output.status.code(),
+            String::from_utf8_lossy(&said).into_owned(),
+        )
+    };
+    let (code, said) = pinned(
+        &right,
+        &[
+            "run",
+            "pipeline",
+            pipeline,
+            "--sample",
+            "--log-format",
+            "human",
+        ],
+    );
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("bulbasaur"), "{said}");
+    assert!(!said.contains("The rows are not shown"), "{said}");
+    for args in [
+        &[
+            "query",
+            "pipeline",
+            pipeline,
+            "--sample",
+            "SELECT name FROM raw.items",
+        ][..],
+        &[
+            "export",
+            "pipeline",
+            pipeline,
+            "--sample",
+            "--jsonl",
+            "--max-records",
+            "1",
+        ][..],
+    ] {
+        let (code, said) = pinned(&right, args);
+        assert_eq!(code, Some(0), "{args:?}\n{said}");
+        assert!(said.contains("bulbasaur"), "{args:?}\n{said}");
+        let (code, said) = pinned(&"0".repeat(64), args);
+        assert_eq!(code, Some(2), "{args:?}\n{said}");
+        assert!(
+            said.contains("CLY-RUN-PIPELINE-CONFIG-MISMATCH"),
+            "{args:?}\n{said}"
+        );
+        assert!(!said.contains("bulbasaur"), "{args:?}\n{said}");
+    }
+}
+
 /// `--limit` gives a program the rows of the sample that is kept, as `sample --json` gave those it
 /// only showed: the source's own columns, of all streams together.
 #[test]

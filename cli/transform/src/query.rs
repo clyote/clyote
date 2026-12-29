@@ -404,6 +404,14 @@ pub fn execute(args: &QueryArgs, console: &mut dyn Console) -> u8 {
             None,
         );
     };
+    let folder = args.sample_folder.as_deref();
+    let _pinned = match clyote_runtime::invocation::hold_pinned_pipeline(path, folder) {
+        Ok(held) => held,
+        Err(message) => {
+            let refusal = Refusal::before("CLY-RUN-PIPELINE-CONFIG-MISMATCH", message);
+            return refuse(console, args.json, refusal);
+        }
+    };
     // Held until the command ends: every load below reads the sample's Pipeline.
     let sample = match args
         .sample_folder
@@ -425,13 +433,6 @@ pub fn execute(args: &QueryArgs, console: &mut dyn Console) -> u8 {
     let sql = match (!args.list).then(|| sql_of(args)).transpose() {
         Ok(sql) => sql,
         Err(refusal) => return refuse(console, args.json, refusal),
-    };
-    let _pinned = match clyote_runtime::invocation::hold_pinned_pipeline(path) {
-        Ok(held) => held,
-        Err(message) => {
-            let refusal = Refusal::before("CLY-RUN-PIPELINE-CONFIG-MISMATCH", message);
-            return refuse(console, args.json, refusal);
-        }
     };
     let loaded = match load::load_pipeline(Some(path), register) {
         Ok(loaded) => loaded,
