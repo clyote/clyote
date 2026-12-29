@@ -1435,7 +1435,7 @@ jq -R -c 'fromjson? | select(.event == "clyote_destination_cleanup_failed") | {c
 
 One wrapper at the dispatch of `clyote` (`cli/extract/src/lib.rs`, table `COMMAND_TELEMETRY`) observes every command that has no span of its own. It starts the shared OpenTelemetry providers once (the same `ProcessTelemetry` as the download of a published manifest; with no OTLP endpoint nothing starts and the command costs nothing), and for the command:
 
-- the span `clyote.<command path>`, with the path as Clap resolves it, `.` between the words and `_` for `-` (`clyote check pipeline` is `clyote.check`); its Status is Error when the command fails, and `outcome` (and `code` for a failure) are attributes;
+- the span `clyote.<command path>`, with the path as Clap resolves it, `.` between the words and `_` for `-` (`clyote check pipeline` is `clyote.check`; a command whose words changed in 0.1.5 keeps the name it had, so that dashboards and alerts go on working); its Status is Error when the command fails, and `outcome` (and `code` for a failure) are attributes;
 - one `clyote.commands` count with `operation`, `outcome` and, for a failure, `code` (see the metrics table below);
 - the `clyote_command_finished` event with the same `operation`, `outcome` and `code`;
 - for a command that ends with exit code 2 (refused before it started), one `clyote.start_failures` count by class: `validation` for `clyote validate`, `other` for the rest. A command that already counts its own refusal by a more exact class (for example `repair`) is not counted a second time.
@@ -1448,12 +1448,12 @@ The commands that reach a network or a destination run inside the span, so the s
 | `clyote.remove.pipeline`, `clyote.remove.manifest`, `clyote.remove.stage`, `clyote.remove.sample` | `clyote remove pipeline`, `remove source`, `remove stage`, `remove sample` |
 | `clyote.list.pipelines`, `clyote.list.manifests`, `clyote.list.samples`, `clyote.list.destinations`, `clyote.list.streams`, `clyote.list.runs`, `clyote.list.repairs`, `clyote.list.config_versions` | `clyote list` of the same thing |
 | `clyote.show.pipeline`, `clyote.show.manifest`, `clyote.show.destination`, `clyote.show.state`, `clyote.show.run` | `clyote show` of the same thing |
-| `clyote.detect.pagination`, `clyote.detect.schema` | `clyote detect pagination source`, `clyote detect schema source` |
+| `clyote.detect.pagination`, `clyote.infer.schema` | `clyote detect pagination source`, `clyote detect schema source` |
 | `clyote.validate`, `clyote.validate.pipeline`, `clyote.validate.manifest`, `clyote.validate.project`, `clyote.check`, `clyote.status` | the command of that name |
 | `clyote.repair` | `clyote repair pipeline`, with `--plan` and `--abandon` too |
 | `clyote.reset.state` | `clyote reset state pipeline` |
 | `clyote.publish.config` | `clyote publish config` |
-| `clyote.list.updates` | `clyote list updates` |
+| `clyote.update` | `clyote list updates` |
 | `clyote.serve.token_digest` | `clyote serve token-digest` |
 
 Not in the wrapper, so never counted twice: `clyote run pipeline` (its own run telemetry, above), `clyote serve pipeline` (its own telemetry with a maintenance block), a download of a published manifest (its own span, count and events, below), and `help`, `completions` and `explain`, which only print. `clyote export pipeline`, `clyote enrich`, `clyote ops` and `clyote mcp` start no span of their own: the process becomes the other surface, which reports under its own service name. `sample`, `check` and `list streams` also export the request series of the [metrics table](#metrics) (`clyote.http.requests`, `clyote.http.request.duration`, `clyote.http.retries`, `clyote.http.backoff.seconds`, `clyote.pages` and the budget-group series, with `pipeline_id` and `stream`) for the source requests they send, on the meter of the wrapper's providers. As for a run, the requests a pipeline's resolvers send while it loads are not counted. `run` records its own.

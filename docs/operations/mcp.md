@@ -452,7 +452,7 @@ The message tells the agent to work from the declared schema only and read no re
 | `pipeline` | Required. The Pipeline file, inside the working directory. |
 | `purpose` | Optional. What the person wants from the data, at most 2000 bytes. |
 
-The message tells the agent to read `show_pipeline` and `status` first (with nothing committed, to `sample` with `show` and say that a few rows are not the whole table); to say which columns may hold personal data before it shows rows; to give five questions the data can answer, each with its SQL, and answer the ones the person picks with `query`; to suggest up to three transforms, and up to three enrichments only where there is free text or files, with what they cost; and to write nothing until the person picks one. Clyote calls no model for it.
+The message tells the agent to read `show_pipeline` and `status` first (with nothing committed, to `sample` with `limit` and say that a few rows are not the whole table); to say which columns may hold personal data before it shows rows; to give five questions the data can answer, each with its SQL, and answer the ones the person picks with `query`; to suggest up to three transforms, and up to three enrichments only where there is free text or files, with what they cost; and to write nothing until the person picks one. Clyote calls no model for it.
 
 In Claude Code a server prompt appears as a slash command, `/mcp__<server>__<prompt>`: with the server registered as `clyote`, `/mcp__clyote__create_manifest`. How other clients present a prompt was not checked here.
 
