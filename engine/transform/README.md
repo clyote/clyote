@@ -92,6 +92,9 @@ because no row was read) or `Engine`.
   characters (1 to 100,000) with at most `overlap` repeated (less than `size`), as a list for `unnest`; each item
   is the JSON text `{"index": 0, "text": "..."}`. Both give `NULL` for `NULL`. See
   [prepare web pages for search](../../docs/operations/rag-web-pages.md).
+  SQL that calls either one reads its tables at most 64 rows at a time (and about a sixteenth of the memory limit of
+  text), and one call makes at most a quarter of that limit or refuses: the memory pool does not count what a function
+  makes, because DataFusion 55.3.0 gives a scalar function no access to it.
 - The hashing functions `md5`, `sha224`, `sha256`, `sha384`, `sha512` and `digest` work (DataFusion's
   `crypto_expressions`). `md5` and `sha224` to `sha512` give lower-case hex text for `md5` and bytes for the SHA family:
   write `encode(sha256(x), 'hex')` for text. The dbt models build surrogate keys with `md5`.

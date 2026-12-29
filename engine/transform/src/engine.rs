@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use arrow::array::RecordBatch;
+use arrow::array::{Array, AsArray, RecordBatch, UInt32Array};
 use arrow::datatypes::SchemaRef;
 use datafusion::catalog::MemorySchemaProvider;
 use datafusion::catalog::streaming::StreamingTable;
@@ -30,7 +30,7 @@ use datafusion::prelude::{DataFrame, SessionConfig, SessionContext};
 use object_store::ObjectStore;
 use url::Url;
 
-use crate::text_functions::FunctionRefusal;
+use crate::text_functions::{FunctionRefusal, PIECE_ROWS, piece_bytes};
 use crate::{LimitKind, Relation, TableName};
 
 /// The input relations of a query, by name.
@@ -191,6 +191,8 @@ struct Scan {
     schema: SchemaRef,
     relation: Arc<dyn Relation>,
     reads: Arc<Reads>,
+    /// The most bytes of text of one piece, in a query that reads in small pieces.
+    piece_bytes: Option<usize>,
 }
 
 impl std::fmt::Debug for Scan {
@@ -210,6 +212,7 @@ impl PartitionStream for Scan {
         let sender = builder.tx();
         let (name, schema) = (self.name.clone(), self.schema.clone());
         let (relation, reads) = (Arc::clone(&self.relation), Arc::clone(&self.reads));
+        let piece_bytes = self.piece_bytes;
         builder.spawn_blocking(move || {
             // The engine sees only that the scan stopped; the reason is in `reads`.
             let stopped = || DataFusionError::Execution("the input scan stopped".to_owned());
@@ -235,14 +238,54 @@ impl PartitionStream for Scan {
                     return Err(stopped());
                 }
                 // The query dropped the scan: it needs no more of this relation.
-                if sender.blocking_send(Ok(batch)).is_err() {
-                    break;
+                let Some(max_bytes) = piece_bytes else {
+                    if sender.blocking_send(Ok(batch)).is_err() {
+                        break;
+                    }
+                    continue;
+                };
+                let mut start = 0;
+                while start < batch.num_rows() {
+                    let piece = piece_at(&batch, start, max_bytes)?;
+                    start += piece.num_rows();
+                    if sender.blocking_send(Ok(piece)).is_err() {
+                        return Ok(());
+                    }
                 }
             }
             Ok(())
         });
         builder.build()
     }
+}
+
+/// The next piece of `batch` from row `start`: at least that row, then as many as stay within
+/// [`PIECE_ROWS`] and `max_bytes` of text. A part of a batch is copied: a slice would be counted
+/// with all the bytes of its batch by every operator that keeps it.
+fn piece_at(batch: &RecordBatch, start: usize, max_bytes: usize) -> DfResult<RecordBatch> {
+    let texts: Vec<_> = batch
+        .columns()
+        .iter()
+        .filter_map(|column| column.as_string_opt::<i32>())
+        .collect();
+    let (mut end, mut bytes) = (start, 0_usize);
+    while end < batch.num_rows() && end - start < PIECE_ROWS {
+        let row: usize = texts
+            .iter()
+            .filter(|text| text.is_valid(end))
+            .map(|text| text.value(end).len())
+            .sum();
+        bytes = bytes.saturating_add(row);
+        if end > start && bytes > max_bytes {
+            break;
+        }
+        end += 1;
+    }
+    if start == 0 && end == batch.num_rows() {
+        return Ok(batch.clone());
+    }
+    let rows = UInt32Array::from_iter_values(start as u32..end as u32);
+    Ok(arrow::compute::take_record_batch(batch, &rows)?)
 }
 
 /// What the query thread tells the caller, in order: the result schema once, each result batch,
@@ -352,11 +395,13 @@ impl Stops {
 
 /// The session both a run and a plan use: the memory pool, the refusal of every object store and
 /// of the disk, one partition, the JSON functions, and `relations` registered as streaming tables
-/// whose reads `reads` counts.
+/// whose reads `reads` counts. `pieces` is for SQL that calls a text function: the tables are read
+/// in small pieces and every operator keeps to that many rows (see [`crate::text_functions`]).
 fn session(
     relations: &Relations,
     max_memory_bytes: u64,
     reads: &Arc<Reads>,
+    pieces: bool,
 ) -> Result<SessionContext, EngineError> {
     let runtime = RuntimeEnvBuilder::new()
         .with_memory_limit(max_memory_bytes as usize, 1.0)
@@ -368,7 +413,7 @@ fn session(
         .map_err(|e| EngineError::Other(e.to_string()))?;
     let mut config = SessionConfig::new()
         .with_target_partitions(1)
-        .with_batch_size(BATCH_ROWS);
+        .with_batch_size(if pieces { PIECE_ROWS } else { BATCH_ROWS });
     // A cast to VARCHAR gives Utf8, the type the destination columns have, not a string view that
     // no declared column can match.
     config.options_mut().sql_parser.map_string_types_to_utf8view = false;
@@ -379,7 +424,7 @@ fn session(
     ctx.register_udf(datafusion::logical_expr::ScalarUDF::new_from_impl(
         crate::json_bool::StrictJsonGetBool::default(),
     ));
-    for function in crate::text_functions::all() {
+    for function in crate::text_functions::all(max_memory_bytes) {
         ctx.register_udf(function);
     }
 
@@ -390,6 +435,7 @@ fn session(
             schema: schema.clone(),
             relation: Arc::clone(relation),
             reads: Arc::clone(reads),
+            piece_bytes: pieces.then(|| piece_bytes(max_memory_bytes)),
         };
         let table = StreamingTable::try_new(schema, vec![Arc::new(scan)])
             .map_err(|e| EngineError::Other(e.to_string()))?;
@@ -443,7 +489,8 @@ fn query(
         return Err(EngineError::Cancelled);
     }
     let reads = Arc::new(Reads::new(limits));
-    let ctx = session(relations, limits.max_memory_bytes, &reads)?;
+    let pieces = crate::check::calls_text_functions(sql);
+    let ctx = session(relations, limits.max_memory_bytes, &reads, pieces)?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -508,7 +555,13 @@ pub(crate) fn plan(
         max_input_rows: 0,
         max_input_bytes: 0,
     };
-    let ctx = session(&empty, max_memory_bytes, &Arc::new(Reads::new(limits)))?;
+    // A plan reads no row, so it needs no pieces.
+    let ctx = session(
+        &empty,
+        max_memory_bytes,
+        &Arc::new(Reads::new(limits)),
+        false,
+    )?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

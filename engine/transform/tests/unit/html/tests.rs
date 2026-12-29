@@ -2,7 +2,10 @@
 
 use proptest::prelude::*;
 
-use super::to_markdown;
+/// The Markdown of a page with no limit on its size.
+fn to_markdown(html: &str) -> String {
+    super::to_markdown(html, usize::MAX).expect("no Markdown passes this")
+}
 
 fn check(html: &str, markdown: &str) {
     assert_eq!(to_markdown(html), markdown, "for {html:?}");

@@ -1,4 +1,9 @@
 //! The SQL functions that prepare text for search: `html_to_markdown` and `chunk_text`.
+//!
+//! The engine's memory pool does not count what a function makes: a function is given its
+//! arguments and the engine's options, not the pool. So a query that calls one of these reads its
+//! input in small pieces ([`PIECE_ROWS`]), and one call makes at most a quarter of the query's
+//! memory, or stops with a sentence.
 
 use std::sync::Arc;
 
@@ -16,33 +21,62 @@ use crate::{chunk, html};
 #[path = "../tests/unit/text_functions/tests.rs"]
 mod tests;
 
-/// The most bytes of chunks that one text gives, and that one batch of texts gives. A small size
-/// with a large overlap repeats a text thousands of times.
-const MAX_TEXT_BYTES: usize = 64 << 20;
-const MAX_BATCH_BYTES: usize = 1 << 30;
+/// The names SQL calls them by.
+pub(crate) const NAMES: [&str; 2] = ["html_to_markdown", "chunk_text"];
 
-/// Why a function stopped a query. The sentence is fixed and holds no value, so it is shown where
+/// The most rows of a batch in a query that calls one of them. A page costs milliseconds to read,
+/// so batches this small cost no time that shows, and 64 large pages are tens of megabytes where
+/// the usual 2,048 would be gigabytes.
+pub(crate) const PIECE_ROWS: usize = 64;
+
+/// The most bytes of chunks that one text gives, whatever the memory is. A small size with a large
+/// overlap repeats a text thousands of times.
+const MAX_TEXT_BYTES: usize = 64 << 20;
+
+/// The most bytes of text that one piece of the input holds, when the query may use `memory`
+/// bytes. A single text that is larger is a piece of its own.
+pub(crate) fn piece_bytes(memory: u64) -> usize {
+    usize::try_from(memory / 16).unwrap_or(usize::MAX)
+}
+
+/// The most bytes one call makes for one batch: a quarter of the memory, so that two calls, one
+/// inside the other, and the piece they read stay inside it.
+fn call_bytes(memory: u64) -> usize {
+    usize::try_from(memory / 4).unwrap_or(usize::MAX)
+}
+
+/// A number of bytes as a sentence names it.
+fn size_name(bytes: usize) -> String {
+    if bytes >= 1 << 20 {
+        format!("{} MiB", bytes >> 20)
+    } else {
+        format!("{bytes} bytes")
+    }
+}
+
+/// Why a function stopped a query. The sentence holds no value of the input, so it is shown where
 /// the engine's own message of a running query is not.
 #[derive(Debug)]
-pub(crate) struct FunctionRefusal(pub(crate) &'static str);
+pub(crate) struct FunctionRefusal(pub(crate) String);
 
 impl std::fmt::Display for FunctionRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.0)
+        f.write_str(&self.0)
     }
 }
 
 impl std::error::Error for FunctionRefusal {}
 
-fn refused(why: &'static str) -> DataFusionError {
-    DataFusionError::External(Box::new(FunctionRefusal(why)))
+fn refused(why: impl Into<String>) -> DataFusionError {
+    DataFusionError::External(Box::new(FunctionRefusal(why.into())))
 }
 
-/// Both functions, as the engine registers them.
-pub(crate) fn all() -> [ScalarUDF; 2] {
+/// Both functions, as the engine registers them for a query that may use `memory` bytes.
+pub(crate) fn all(memory: u64) -> [ScalarUDF; 2] {
+    let max_call_bytes = call_bytes(memory);
     [
-        ScalarUDF::new_from_impl(HtmlToMarkdown::default()),
-        ScalarUDF::new_from_impl(ChunkText::default()),
+        ScalarUDF::new_from_impl(HtmlToMarkdown::new(max_call_bytes)),
+        ScalarUDF::new_from_impl(ChunkText::new(max_call_bytes)),
     ]
 }
 
@@ -86,12 +120,14 @@ fn answer(array: ArrayRef, constant: bool) -> Result<ColumnarValue> {
 #[derive(Debug, PartialEq, Eq, Hash)]
 struct HtmlToMarkdown {
     signature: Signature,
+    max_call_bytes: usize,
 }
 
-impl Default for HtmlToMarkdown {
-    fn default() -> Self {
+impl HtmlToMarkdown {
+    fn new(max_call_bytes: usize) -> Self {
         Self {
             signature: Signature::exact(vec![DataType::Utf8], Volatility::Immutable),
+            max_call_bytes,
         }
     }
 }
@@ -119,13 +155,15 @@ impl ScalarUDFImpl for HtmlToMarkdown {
                 output.append_null();
                 continue;
             };
-            let markdown = html::to_markdown(page);
-            bytes = bytes.saturating_add(markdown.len());
-            if bytes > MAX_BATCH_BYTES {
-                return Err(refused(
-                    "html_to_markdown: the Markdown of one batch of pages passes 1 GiB",
-                ));
-            }
+            // Stopped while the page is read, not after it: a page can give a few times its size.
+            let Some(markdown) = html::to_markdown(page, self.max_call_bytes - bytes) else {
+                return Err(refused(format!(
+                    "html_to_markdown: the Markdown of one batch of pages passes {}, a quarter \
+                     of the transform memory: run it with more memory",
+                    size_name(self.max_call_bytes)
+                )));
+            };
+            bytes += markdown.len();
             output.append_value(markdown);
         }
         answer(Arc::new(output.finish()), constant)
@@ -142,15 +180,17 @@ fn list_of_texts() -> DataType {
 #[derive(Debug, PartialEq, Eq, Hash)]
 struct ChunkText {
     signature: Signature,
+    max_call_bytes: usize,
 }
 
-impl Default for ChunkText {
-    fn default() -> Self {
+impl ChunkText {
+    fn new(max_call_bytes: usize) -> Self {
         Self {
             signature: Signature::exact(
                 vec![DataType::Utf8, DataType::Int64, DataType::Int64],
                 Volatility::Immutable,
             ),
+            max_call_bytes,
         }
     }
 }
@@ -192,6 +232,7 @@ impl ScalarUDFImpl for ChunkText {
         let (texts, sizes, overlaps) = (strings(&texts)?, integers(&sizes)?, integers(&overlaps)?);
         let mut output = ListBuilder::new(StringBuilder::new());
         let mut batch_bytes = 0_usize;
+        let max_text_bytes = MAX_TEXT_BYTES.min(self.max_call_bytes);
         for row in 0..rows {
             if texts.is_null(row) || sizes.is_null(row) || overlaps.is_null(row) {
                 output.append_null();
@@ -199,18 +240,24 @@ impl ScalarUDFImpl for ChunkText {
             }
             let (size, overlap) = (sizes.value(row), overlaps.value(row));
             chunk::check(Some(size), Some(overlap)).map_err(refused)?;
-            let (mut index, mut bytes, mut over) = (0_u64, 0_usize, None);
+            let (mut index, mut bytes, mut over) = (0_u64, 0_usize, None::<String>);
             chunk::chunks(texts.value(row), size as usize, overlap as usize, |piece| {
                 let text = serde_json::Value::from(piece);
                 let item = format!("{{\"index\": {index}, \"text\": {text}}}");
                 bytes = bytes.saturating_add(item.len());
                 batch_bytes = batch_bytes.saturating_add(item.len());
-                if bytes > MAX_TEXT_BYTES {
-                    over = Some(
-                        "chunk_text: the chunks of one text pass 64 MiB: use a smaller overlap",
-                    );
-                } else if batch_bytes > MAX_BATCH_BYTES {
-                    over = Some("chunk_text: the chunks of one batch of texts pass 1 GiB");
+                if bytes > max_text_bytes {
+                    over = Some(format!(
+                        "chunk_text: the chunks of one text pass {}: use a smaller overlap or \
+                         run it with more memory",
+                        size_name(max_text_bytes)
+                    ));
+                } else if batch_bytes > self.max_call_bytes {
+                    over = Some(format!(
+                        "chunk_text: the chunks of one batch of texts pass {}, a quarter of the \
+                         transform memory: use a smaller overlap or run it with more memory",
+                        size_name(self.max_call_bytes)
+                    ));
                 } else {
                     output.values().append_value(item);
                     index += 1;

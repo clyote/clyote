@@ -135,3 +135,61 @@ fn a_wrong_number_from_a_column_stops_the_query_and_says_why() {
         "{error:?}"
     );
 }
+
+/// The batches of a one-output query over `pages`, with `memory` bytes to work in.
+fn batches(sql: &str, memory: u64, pages: &[&str]) -> Result<Vec<RecordBatch>, TransformError> {
+    let limits = Limits {
+        max_memory_bytes: memory,
+        ..LIMITS
+    };
+    let pages: Vec<(Option<&str>, i64)> = pages.iter().map(|page| (Some(*page), 0)).collect();
+    let mut result = run(&input(&pages), &[("out", sql)], &limits)?;
+    Ok(result.remove("out").unwrap_or_default())
+}
+
+#[test]
+fn many_large_pages_are_read_a_few_at_a_time() {
+    let page = "<p>one two three four five six.</p>\n".repeat(2_800);
+    let pages = vec![page.as_str(); 100];
+    let sql = "SELECT html_to_markdown(page) AS markdown FROM pages";
+    let read = batches(sql, 32 << 20, &pages).unwrap();
+    assert_eq!(read.iter().map(RecordBatch::num_rows).sum::<usize>(), 100);
+    // A sixteenth of the memory is 2 MiB of text, about twenty of these pages.
+    assert!(
+        read.iter().all(|batch| batch.num_rows() <= 21),
+        "{:?}",
+        read.iter().map(RecordBatch::num_rows).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn small_pages_are_read_at_most_64_at_a_time() {
+    let pages = vec!["<b>x</b>"; 200];
+    let sql = "SELECT html_to_markdown(page) AS markdown FROM pages";
+    let read = batches(sql, 256 << 20, &pages).unwrap();
+    let rows: Vec<usize> = read.iter().map(RecordBatch::num_rows).collect();
+    assert_eq!(rows, [64, 64, 64, 8]);
+}
+
+#[test]
+fn a_call_that_would_pass_its_memory_is_refused_with_a_sentence() {
+    let text = "x".repeat(5 << 20);
+    for (sql, sentence) in [
+        (
+            "SELECT html_to_markdown(page) AS markdown FROM pages",
+            "html_to_markdown: the Markdown of one batch of pages passes 4 MiB, a quarter of the \
+             transform memory: run it with more memory",
+        ),
+        (
+            "SELECT unnest(chunk_text(page, 1000, 999)) AS chunk FROM pages",
+            "chunk_text: the chunks of one text pass 4 MiB: use a smaller overlap or run it with \
+             more memory",
+        ),
+    ] {
+        let error = batches(sql, 16 << 20, &[&text]).unwrap_err();
+        assert!(
+            matches!(&error, TransformError::Sql { message, .. } if message == sentence),
+            "{error:?}"
+        );
+    }
+}

@@ -192,6 +192,12 @@ is JSON text, `{"index": 0, "text": "..."}`, read with `json_get_int` and `json_
   empty row `unnest` can give for a NULL text.
 - A column selected beside `unnest` is repeated on every chunk: select only what a chunk needs.
 
+**Memory.** SQL that calls either function reads its tables at most 64 rows at a time, and fewer
+when the texts are large. One call may make at most a quarter of the [transform
+memory](transform.md) for the rows it is given; past that the run stops and says so. A column
+selected beside `unnest` is not held to that: a large page repeated on each of its chunks can take
+more memory than the machine has.
+
 ## Start from an address
 
 `create source` reads one page of the address. When it is an HTML page, it says so and writes the

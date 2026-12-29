@@ -57,6 +57,31 @@ pub(crate) fn classify(
     check_numbers(output, sql)
 }
 
+/// Whether the SQL calls `html_to_markdown` or `chunk_text`, so its query reads in small pieces.
+/// SQL that is not one `SELECT` calls neither: it is refused where it is planned.
+pub(crate) fn calls_text_functions(sql: &str) -> bool {
+    let Ok(Statement::Statement(statement)) = select("", sql) else {
+        return false;
+    };
+    visit_expressions(statement.as_ref(), |expression| {
+        let Expr::Function(function) = expression else {
+            return ControlFlow::Continue(());
+        };
+        let name = function.name.0.last().and_then(|part| part.as_ident());
+        match name {
+            Some(name)
+                if crate::text_functions::NAMES
+                    .iter()
+                    .any(|known| name.value.eq_ignore_ascii_case(known)) =>
+            {
+                ControlFlow::Break(())
+            }
+            _ => ControlFlow::Continue(()),
+        }
+    })
+    .is_break()
+}
+
 /// Refuses a `size` or an `overlap` of `chunk_text` that is written in the SQL and is out of
 /// range. Planning refuses them too, but a query over columns that are not declared is not planned
 /// before it runs.

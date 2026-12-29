@@ -922,8 +922,9 @@ impl<'a> Converter<'a> {
     }
 }
 
-/// `html` as Markdown. It never fails: markup that is broken is read as far as it can be.
-pub(crate) fn to_markdown(html: &str) -> String {
+/// `html` as Markdown, or `None` when the Markdown passes `max_bytes`. Nothing else fails:
+/// markup that is broken is read as far as it can be.
+pub(crate) fn to_markdown(html: &str, max_bytes: usize) -> Option<String> {
     let mut converter = Converter {
         tokens: Tokens::new(html),
         stack: Vec::new(),
@@ -943,10 +944,13 @@ pub(crate) fn to_markdown(html: &str) -> String {
             } => converter.start(name, attributes, self_closing),
             Token::End(name) => converter.end(name),
         }
+        if converter.out.text.len() > max_bytes {
+            return None;
+        }
     }
     converter.close_to(0);
     converter.out.end_marks();
     let mut markdown = converter.out.text;
     markdown.truncate(markdown.trim_end().len());
-    markdown
+    (markdown.len() <= max_bytes).then_some(markdown)
 }
