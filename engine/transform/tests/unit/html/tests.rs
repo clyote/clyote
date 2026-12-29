@@ -185,6 +185,28 @@ fn what_a_browser_shows_apart_is_not_joined() {
 }
 
 #[test]
+fn a_box_between_words_keeps_them_apart() {
+    check(
+        "<label><input type=radio>Yes</label><label><input type=radio>No</label>",
+        "Yes No",
+    );
+    check(
+        "<span>Home</span><svg><path/></svg><span>Docs</span>",
+        "Home Docs",
+    );
+    check(
+        "a<img src=x.png alt=y>b<canvas></canvas>c<iframe></iframe>d<textarea>t</textarea>e",
+        "a b c d e",
+    );
+    // What is not drawn keeps nothing apart, and code is as the page wrote it.
+    check(
+        "fo<input type=hidden>o<img hidden>t<img style=display:none>e<wbr>r",
+        "footer",
+    );
+    check("<pre>a<img>b</pre>", "```\nab\n```");
+}
+
+#[test]
 fn a_table_that_lays_a_page_out_is_read_as_blocks() {
     check(
         "<table><tr><td><h1>T</h1><p>body</p></td><td>side</td></tr></table>",

@@ -48,6 +48,9 @@ const HOLDS_HTML: [&str; 8] = [
     "mtext",
 ];
 
+/// The elements a browser draws as a box of their own: the words on its two sides are two.
+const BOXES: [&str; 6] = ["img", "input", "svg", "canvas", "textarea", "iframe"];
+
 /// What an element does to the text.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
@@ -588,6 +591,18 @@ impl<'a> Converter<'a> {
         !self.over
     }
 
+    /// Keeps the words apart where a box that is shown stands between them. Code is verbatim.
+    fn keep_apart(&mut self, name: &str, attributes: &str) {
+        let shown = self.hidden == 0
+            && self.capture.is_none()
+            && BOXES.iter().any(|boxed| name.eq_ignore_ascii_case(boxed))
+            && !is_hidden(name, attributes)
+            && !(name.eq_ignore_ascii_case("input")
+                && attribute(attributes, "type")
+                    .is_some_and(|kind| kind.eq_ignore_ascii_case("hidden")));
+        self.out.space |= shown;
+    }
+
     /// Whether a tag stands in a drawing or a formula, or starts one.
     fn is_foreign(&self, name: &str) -> bool {
         let is_one = |name: &str, list: &[&str]| list.iter().any(|n| name.eq_ignore_ascii_case(n));
@@ -608,6 +623,7 @@ impl<'a> Converter<'a> {
         // `/>` ends an element in XML and in a drawing or a formula. In HTML it says nothing:
         // `<script/>` starts a script, as a browser reads it.
         let whole = self_closing && (self.xml || self.is_foreign(name));
+        self.keep_apart(name, attributes);
         match kind {
             Kind::Root => return,
             Kind::Raw => {
