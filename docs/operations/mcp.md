@@ -482,7 +482,7 @@ An agent writes the documents the server then reads, so the server treats every 
 
 ### What a call that reads is given
 
-`query`, `export`, `status`, `list_runs`, `show_run` and `show_state`, and `sample` of a stage, read what was committed, never a source. Before the command starts, the server reads the documents and gives the command only what the destinations of the call need: that of the Pipeline, that of each stage it reads, and the `control` place of each, the one from `settings.yaml` included.
+`query`, `export`, `status`, `list_runs`, `show_run` and `show_state`, and `sample` of a stage, read what was committed, never a source. Before the command starts, the server reads the documents and gives the command only what the destinations it opens need, and the `control` place of each, the one from `settings.yaml` included. `query`, `export` and `status` open that of the Pipeline and that of each stage; `show_run` and `show_state` that of the Pipeline alone. With `stage`, `export` opens where the stage writes, `status` that and the Pipeline's, and `sample` where the stage reads from.
 
 | What the call reads | Variables of the server it is given, each only when the server has it |
 |---|---|

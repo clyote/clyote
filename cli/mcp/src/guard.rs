@@ -1294,7 +1294,8 @@ pub(crate) fn admit(
                     .any(|usage| matches!(usage, Use::Rows | Use::Status))
                     || (stage.is_some() && matches!(tool.name, "status" | "sample"))
                 {
-                    admitted.stores = crate::stores::admit(server, &path, stage, &argument)?;
+                    let opens = crate::stores::Opens::of(tool.name, stage);
+                    admitted.stores = crate::stores::admit(server, &path, opens, &argument)?;
                     if tool.name == "status" {
                         admitted.stores.add_ledger(server, &path, stage);
                     }

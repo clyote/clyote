@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use clyote_core::product::env::{DOTENV_NAMES, SECRET_REFS, TOKEN_LEDGER, TOKEN_LEDGER_SECRET};
-use clyote_core::transform::{Tool, stages};
+use clyote_core::transform::{Tool, origin_stage, stages};
 use clyote_runtime::composition::{reference_listed, register_secret_syntaxes};
 use serde_json::{Value, json};
 
@@ -198,20 +198,68 @@ fn own_endpoint(block: &Value, kind: &str) -> bool {
         || from_secret("control.endpoint")
 }
 
-/// The destination blocks of `document`: that of the Pipeline, and that of each stage the call
-/// reads, which is each stage when the call names none. `true` for the blocks the call reads.
-fn blocks<'a>(document: &'a Value, stage: Option<&str>) -> Vec<(&'a Value, bool)> {
+/// Which destinations of a Pipeline a call opens.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Opens<'a> {
+    /// The Pipeline's and that of every stage.
+    All,
+    /// The Pipeline's alone: a run record and the committed state are kept there.
+    Pipeline,
+    /// The tables of a stage, where the stage writes: the Pipeline's only when the stage names no
+    /// destination of its own.
+    Table(&'a str),
+    /// The Pipeline's and that of a stage, for its status.
+    Status(&'a str),
+    /// What a stage reads, for its sample, which writes to no destination.
+    Sample(&'a str),
+}
+
+impl<'a> Opens<'a> {
+    /// What the tool `name` opens, with the stage its call names.
+    pub(crate) fn of(name: &str, stage: Option<&'a str>) -> Self {
+        match (name, stage) {
+            ("show_run" | "show_state", _) => Self::Pipeline,
+            ("status", Some(stage)) => Self::Status(stage),
+            ("sample", Some(stage)) => Self::Sample(stage),
+            (_, Some(stage)) => Self::Table(stage),
+            (_, None) => Self::All,
+        }
+    }
+}
+
+/// The destination blocks of `document`: that of the Pipeline and that of each stage. `true` for
+/// the blocks a call that `opens` them reads.
+fn blocks<'a>(document: &'a Value, opens: Opens<'_>) -> Vec<(&'a Value, bool)> {
+    let staged: Vec<(&str, &Value)> = Tool::ALL
+        .into_iter()
+        .flat_map(|tool| stages(document, tool))
+        .filter_map(|entry| Some((entry.id, entry.value.get("destination")?)))
+        .collect();
+    let has_own = |stage: &str| staged.iter().any(|(id, _)| *id == stage);
+    let origin = match opens {
+        Opens::Sample(stage) => origin_stage(document, stage),
+        _ => None,
+    };
     let own = document
         .get("destination")
         .filter(|block| block.is_object())
-        .map(|block| (block, true));
-    let staged = Tool::ALL
-        .into_iter()
-        .flat_map(|tool| stages(document, tool))
-        .filter_map(|entry| {
-            let read = stage.is_none_or(|stage| entry.id == stage);
-            entry.value.get("destination").map(|block| (block, read))
+        .map(|block| {
+            let read = match opens {
+                Opens::All | Opens::Pipeline | Opens::Status(_) => true,
+                Opens::Table(stage) => !has_own(stage),
+                Opens::Sample(_) => origin.is_none(),
+            };
+            (block, read)
         });
+    let staged = staged.iter().map(|&(id, block)| {
+        let read = match opens {
+            Opens::All => true,
+            Opens::Pipeline => false,
+            Opens::Table(stage) | Opens::Status(stage) => id == stage,
+            Opens::Sample(_) => origin == Some(id),
+        };
+        (block, read)
+    });
     own.into_iter().chain(staged).collect()
 }
 
@@ -242,7 +290,7 @@ fn unlisted(argument: &str, secret: bool, entries: Option<BTreeSet<String>>) -> 
 pub(crate) fn admit(
     server: &Server,
     path: &Path,
-    stage: Option<&str>,
+    opens: Opens<'_>,
     argument: &str,
 ) -> Result<Stores, Refusal> {
     let policy = &server.policy;
@@ -262,7 +310,7 @@ pub(crate) fn admit(
     let mut endpoint = false;
     // The kind of each block, which the list is asked about whether this call reads it or not.
     let mut written: BTreeMap<String, (&Value, String)> = BTreeMap::new();
-    for (block, read) in blocks(&document, stage) {
+    for (block, read) in blocks(&document, opens) {
         let kind = destination_kind(path, &json!({ "destination": block }));
         written.insert(block.to_string(), (block, kind.clone()));
         if !read {

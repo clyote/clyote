@@ -2,7 +2,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use super::{Stores, admit};
+use super::{Opens, Stores, admit};
 use crate::child::Running;
 use crate::companion::{self, Executables};
 use crate::confine::{Refusal, Workdir};
@@ -49,7 +49,8 @@ impl Project {
 
     fn admit(&self, stage: Option<&str>) -> Result<Stores, Refusal> {
         let path = self.server.workdir.root().join("pipelines/orders.yaml");
-        admit(&self.server, &path, stage, "pipeline")
+        let opens = stage.map_or(Opens::All, Opens::Table);
+        admit(&self.server, &path, opens, "pipeline")
     }
 
     /// The message of the refusal of a call with no stage.
@@ -132,6 +133,46 @@ fn every_destination_block_is_on_the_list_also_one_the_call_does_not_read() {
     }
     let project = Project::new("stages", document, &["gs://rows", "gs://elsewhere"], "");
     assert!(project.admit(None).unwrap().google);
+}
+
+/// A call is given the secrets of the destinations it opens, and of no other.
+#[test]
+fn a_call_is_given_only_the_secrets_of_the_stores_it_opens() {
+    let block = |host: &str, secret: &str| {
+        format!(
+            "manifest: postgres, config: {{host: {host}, database: shop}}, secrets: {{password_secret: \"env:{secret}\"}}"
+        )
+    };
+    let document = format!(
+        "destination: {{{}}}\ntransform:\n  clean:\n    inputs: [{{stream: items}}]\n    outputs: {{items: {{}}}}\n    destination: {{{}}}\n  down:\n    inputs: [{{stage: clean, table: items}}]\n  side:\n    inputs: [{{stream: items}}]\n",
+        block("db.internal", "OWN"),
+        block("stage.internal", "STAGE"),
+    );
+    let locations = ["db.internal/shop/public", "stage.internal/shop/public"];
+    let project = Project::new("opens", &document, &locations, "OWN,STAGE");
+    let path = project.server.workdir.root().join("pipelines/orders.yaml");
+    for (name, stage, expected) in [
+        ("query", None, &["OWN", "STAGE"][..]),
+        ("export", None, &["OWN", "STAGE"]),
+        ("show_run", None, &["OWN"]),
+        ("show_state", None, &["OWN"]),
+        ("export", Some("clean"), &["STAGE"]),
+        // A stage with no destination of its own writes where the Pipeline does.
+        ("export", Some("down"), &["OWN"]),
+        ("status", Some("clean"), &["OWN", "STAGE"]),
+        // A sample reads what the stage reads and writes to no destination.
+        ("sample", Some("clean"), &["OWN"]),
+        ("sample", Some("down"), &["STAGE"]),
+        ("sample", Some("side"), &["OWN"]),
+    ] {
+        let stores = admit(&project.server, &path, Opens::of(name, stage), "pipeline")
+            .unwrap_or_else(|refusal| panic!("{name} {stage:?}: {}", refusal.message));
+        assert_eq!(
+            stores.env_names.iter().collect::<Vec<_>>(),
+            expected,
+            "{name} {stage:?}"
+        );
+    }
 }
 
 #[test]

@@ -934,6 +934,18 @@ fn writer_of<'a>(pipeline: &'a Value, input: &Input) -> Option<(Tool, Entry<'a>)
     })
 }
 
+/// The id of the stage whose own `destination` holds what the stage `id` reads; `None` where
+/// that is where the Pipeline's extraction writes.
+#[must_use]
+pub fn origin_stage<'a>(pipeline: &'a Value, id: &str) -> Option<&'a str> {
+    let tool = Tool::ALL
+        .into_iter()
+        .find(|tool| stages(pipeline, *tool).iter().any(|entry| entry.id == id))?;
+    let input = inputs_of(pipeline, tool, id).into_iter().next()?;
+    let (_, writer) = writer_of(pipeline, &input)?;
+    writer.value.get("destination").map(|_| writer.id)
+}
+
 /// Where the rows a stage reads are committed, as the file writes it.
 pub(crate) struct Origin<'a> {
     /// The `destination` of the stage that writes them, with that stage's pointer, when it names
