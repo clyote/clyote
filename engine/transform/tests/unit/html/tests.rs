@@ -229,7 +229,8 @@ fn a_self_closing_tag_ends_an_element_only_in_xml_and_in_a_drawing() {
             "after",
         );
     }
-    check("<div><template/>not shown</div>shown", "shown");
+    // `</div>` is part of the template, which nothing ends.
+    check("shown<div><template/>not shown</div>not shown", "shown");
     check("<div><canvas/>not shown</div>shown", "shown");
     check(
         "<svg><foreignObject><script/></foreignObject></svg>alert(1)</script>\
@@ -276,6 +277,32 @@ fn the_guide_names_every_element_that_is_dropped_and_says_the_text_is_not_escape
         assert!(guide.contains(&format!("`{name}`")), "{name}");
     }
     assert!(guide.contains("it is not escaped"));
+}
+
+#[test]
+fn what_stands_in_a_hidden_element_ends_nothing_around_it() {
+    for (page, markdown) in [
+        ("<p>a<template><p>secret</p></template>b</p>", "ab"),
+        (
+            "<ul><li>a<template><li>secret</li></template>b</li></ul>",
+            "- ab",
+        ),
+        (
+            "<p><a href=\"/x\">Go<svg><a>secret</a></svg> on</a></p>",
+            "[Go on](/x)",
+        ),
+        ("<p>a<span hidden><p>secret</p></span>b</p>", "ab"),
+        (
+            "<table><tr><td>a<template><tr><td>secret</template></td></tr></table>",
+            "| a |\n| --- |",
+        ),
+        ("<div><template></div>secret</template>b</div>", "b"),
+        // A hidden element ends where the next of its kind starts, as a shown one does.
+        ("<p hidden>secret<p>b", "b"),
+        ("<ul><li hidden>secret<li>b</ul>", "- b"),
+    ] {
+        check(page, markdown);
+    }
 }
 
 #[test]

@@ -917,12 +917,13 @@ impl<'a> Converter<'a> {
     }
 
     /// Closes the nearest open element that `wanted` accepts, unless one that `stop` accepts is
-    /// nearer.
+    /// nearer, or one that hides its content: what is hidden ends nothing around it, so that none
+    /// of it is shown. A hidden element that is itself the one wanted ends.
     fn close_nearest(&mut self, wanted: impl Fn(Kind) -> bool, stop: impl Fn(Kind) -> bool) {
         let nearest = self
             .stack
             .iter()
-            .rposition(|open| wanted(open.kind) || stop(open.kind));
+            .rposition(|open| wanted(open.kind) || stop(open.kind) || open.hides);
         if let Some(at) = nearest
             && wanted(self.stack[at].kind)
         {
@@ -936,11 +937,15 @@ impl<'a> Converter<'a> {
             open.name.eq_ignore_ascii_case(name)
                 || matches!((open.kind, kind), (Kind::Heading(_), Kind::Heading(_)))
         };
-        // A stray end tag inside a table does not close what the table is in.
-        let stops = |open: &Frame<'a>| match kind {
-            Kind::Table => false,
-            Kind::RowGroup | Kind::Row | Kind::Cell => open.kind == Kind::Table,
-            _ => matches!(open.kind, Kind::Table | Kind::Cell),
+        // A stray end tag inside a table does not close what the table is in, and one inside a
+        // template nothing around it.
+        let stops = |open: &Frame<'a>| {
+            open.name.eq_ignore_ascii_case("template")
+                || match kind {
+                    Kind::Table => false,
+                    Kind::RowGroup | Kind::Row | Kind::Cell => open.kind == Kind::Table,
+                    _ => matches!(open.kind, Kind::Table | Kind::Cell),
+                }
         };
         self.stack
             .iter()
