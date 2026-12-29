@@ -36,9 +36,11 @@ use crate::tools::{Arguments, Kind, Server, Tool, WRITE, pointer};
 
 mod alone;
 mod outputs;
+mod pins;
 pub(crate) use alone::ID_ONLY;
 use alone::{manifest_alone, sample_asked, sample_place, source_alone};
 use outputs::{pin_output, stage_outputs};
+use pins::{Pinned, digest_of, pin_documents};
 
 pub(crate) const NOT_ALLOWED: &str = "CLY-MCP-NOT-ALLOWED";
 pub(crate) const CONFIRM_REQUIRED: &str = "CLY-MCP-CONFIRM-REQUIRED";
@@ -204,83 +206,6 @@ impl Policy {
             )
         })
     }
-}
-
-/// A file a call named, and what it held when the guard let the call through.
-struct Pinned {
-    path: PathBuf,
-    digest: Option<String>,
-    resolved: Option<PathBuf>,
-}
-
-impl Pinned {
-    fn take(path: PathBuf) -> Self {
-        Self::read(path).0
-    }
-
-    /// The pin of `path`, and the bytes it is of.
-    fn read(path: PathBuf) -> (Self, Option<Vec<u8>>) {
-        let bytes = bytes_of(&path);
-        let digest = bytes.as_deref().map(clyote_core::digest::sha256_hex);
-        let resolved = Workdir::resolve(&path);
-        (
-            Self {
-                path,
-                digest,
-                resolved,
-            },
-            bytes,
-        )
-    }
-}
-
-/// Pins the Pipeline at `path`, the `settings.yaml` of its folder, there or not, and the manifest
-/// it names, and holds what was pinned: until the returned value is dropped every check reads
-/// exactly those bytes. A file that changes, or appears, is noticed by [`Admitted::verify`].
-fn pin_documents(
-    workdir: &Workdir,
-    path: &Path,
-) -> (Vec<Pinned>, [clyote_core::candidate::Held; 2]) {
-    let mut pins = Vec::new();
-    let mut pin = |file: PathBuf| {
-        let (pinned, bytes) = Pinned::read(file.clone());
-        pins.push(pinned);
-        bytes.map(|bytes| (file, bytes))
-    };
-    // The Pipeline first: it says which manifest is read.
-    let own = clyote_core::candidate::hold(pin(path.to_path_buf()));
-    let settings = clyote_core::settings::file_of(path).filter(|file| {
-        file.parent().is_some_and(|folder| {
-            folder.starts_with(workdir.root()) || crate::location::holds(folder)
-        })
-    });
-    let mut others: Vec<_> = settings.clone().and_then(&mut pin).into_iter().collect();
-    for linked in workdir.bundle_documents(path) {
-        if settings.as_ref() != Some(&linked) {
-            others.extend(pin(linked));
-        }
-    }
-    let others = clyote_core::candidate::hold(others);
-    (pins, [own, others])
-}
-
-/// The bytes of a file of at most 16 MiB, or `None` for a file that cannot be read.
-fn bytes_of(path: &Path) -> Option<Vec<u8>> {
-    use std::io::Read;
-    if !path.is_file() {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|file| file.take(16 * 1024 * 1024).read_to_end(&mut bytes))
-        .ok()?;
-    Some(bytes)
-}
-
-fn digest_of(path: &Path) -> Option<String> {
-    bytes_of(path)
-        .as_deref()
-        .map(clyote_core::digest::sha256_hex)
 }
 
 /// What the guard let through: the paths of the call as they were resolved, once.
