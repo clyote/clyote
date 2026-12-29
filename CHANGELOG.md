@@ -26,8 +26,8 @@ Coming from 0.1.5? Read [what you can meet](https://github.com/clyote/clyote/blo
 
 ### Fixed
 
-- An `enrich` stage with several calls at once ended `limit_reached` far below its token limit, because each call reserves the most it may cost. A call now waits for the calls in flight to give back what they did not use, and the run ends only when it does not fit with none in flight.
 - An `enrich` stage that was cancelled, reached its deadline or lost its lease while a call waited to be retried still sent that call. No call is made after any of the three.
+- An `enrich` stage with several calls at once ended `limit_reached` far below its token limit, because each call reserves the most it may cost. A call now waits for the calls in flight to give back what they did not use, and the run ends only when it does not fit with none in flight.
 - Over MCP, `query` answered a table that was never committed with a command that named the file of the Pipeline. It now names the `run` call, with the Pipeline as the call named it.
 - An `s3` sign-in by the role of the machine or of a Kubernetes service account ended the program with a panic while it read the answer. It is read now.
 
