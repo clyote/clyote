@@ -700,7 +700,7 @@ fn free_to_create(directory: &Path, relative: &Path) -> Result<(), Problem> {
 /// Creates `path` with `content`, and fails when something has the name. The file is noted for
 /// removal once it is this command's.
 fn create_anew(path: &Path, content: &str, cleanup: &mut Cleanup) -> Result<(), Vec<Problem>> {
-    let failed = |error| vec![io_problem("write", path, &error)];
+    let failed = |error: std::io::Error| vec![io_problem("write", path, &error)];
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
