@@ -743,9 +743,9 @@ pub fn open(folder: &Path, pipeline: Option<&Path>) -> Result<Opened, Refusal> {
 
 /// Takes the lock of a finished sample to read it. A child that another thread of its maker forks
 /// holds the lock for a moment after the sample was finished, so a held lock is asked for again for
-/// about 100 ms.
+/// about 1 s.
 fn lock_of_finished(lock: &File) -> Result<(), TryLockError> {
-    let until = Instant::now() + Duration::from_millis(100);
+    let until = Instant::now() + Duration::from_secs(1);
     loop {
         match lock.try_lock_shared() {
             Err(TryLockError::WouldBlock) if Instant::now() < until => {
