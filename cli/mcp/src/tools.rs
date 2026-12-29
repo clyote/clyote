@@ -1080,6 +1080,51 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    /// The ledger that `settings.yaml` names is opened with the sign-in of its store, unless a
+    /// variable of the server names another.
+    #[test]
+    #[cfg(unix)]
+    fn the_ledger_of_the_settings_file_is_read_with_the_google_sign_in() {
+        use crate::stores::Stores;
+        let root =
+            std::env::temp_dir().join(format!("clyote-mcp-ledger-file-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("pipelines")).unwrap();
+        let pipeline = root.join("pipelines/orders.yaml");
+        std::fs::write(
+            &pipeline,
+            "id: orders\nenrich:\n  label:\n    reads: [items]\n",
+        )
+        .unwrap();
+        let google = |ledger: &str, names: &[&str]| {
+            std::fs::write(
+                root.join("settings.yaml"),
+                format!(
+                    "api_version: clyote/v1\nkind: settings\nenrich:\n  token_limit: 1000\n  token_ledger: {ledger}\n"
+                ),
+            )
+            .unwrap();
+            let settings = clyote_core::settings::of_pipeline(&pipeline)
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                settings
+                    .token_variable(clyote_core::product::env::TOKEN_LEDGER)
+                    .as_deref(),
+                Some(ledger)
+            );
+            let mut stores = Stores::default();
+            stores.add_ledger(&given_server(names, ""), &pipeline, Some("label"));
+            stores.google
+        };
+        assert!(google("gs://ledger-bucket/ledger", &[]));
+        assert!(!google("/srv/ledger", &[]));
+        assert!(!google(
+            "gs://ledger-bucket/ledger",
+            &["CLYOTE_TOKEN_LEDGER"]
+        ));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     /// A server given the variables `names`, each with a value of its own, and the list of
     /// `--secret-env` `secret`.
     #[cfg(unix)]

@@ -42,7 +42,7 @@ pub(crate) struct Stores {
 impl Stores {
     /// Adds what the status of `stage` reads beside its stores when it is an `enrich` stage of
     /// the Pipeline at `pipeline`: the installation's token limit and its ledger, as the
-    /// environment of the server names them.
+    /// environment of the server names them, else the `settings.yaml` of the Pipeline.
     pub(crate) fn add_ledger(&mut self, server: &Server, pipeline: &Path, stage: Option<&str>) {
         self.ledger = stage.is_some_and(|stage| {
             clyote_core::read_document_value(pipeline, "pipeline").is_ok_and(|document| {
@@ -61,7 +61,15 @@ impl Stores {
                 .find(|(name, _)| name == wanted)
                 .map(|(_, value)| value.to_string_lossy().into_owned())
         };
-        self.google |= given(TOKEN_LEDGER).is_some_and(|url| url.starts_with("gs://"));
+        // A variable that is set wins over the file, whatever it holds. A file that cannot be
+        // used gives nothing: the command says what is wrong with it.
+        let ledger = given(TOKEN_LEDGER).or_else(|| {
+            clyote_core::settings::of_pipeline(pipeline)
+                .ok()
+                .flatten()?
+                .token_variable(TOKEN_LEDGER)
+        });
+        self.google |= ledger.is_some_and(|address| address.trim().starts_with("gs://"));
         if let Some(reference) = given(TOKEN_LEDGER_SECRET) {
             self.take(&reference);
         }
