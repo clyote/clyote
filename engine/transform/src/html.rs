@@ -48,6 +48,9 @@ const HOLDS_HTML: [&str; 8] = [
     "mtext",
 ];
 
+/// The elements a browser draws as a box of their own: the words on its two sides are two.
+const BOXES: [&str; 6] = ["img", "input", "svg", "canvas", "textarea", "iframe"];
+
 /// What an element does to the text.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
@@ -182,13 +185,16 @@ struct Frame<'a> {
 }
 
 /// Where the output is: what is written, and what waits to be written before the next word.
-#[derive(Clone, Copy)]
 struct Place {
     length: usize,
+    words: usize,
+    marks: usize,
     newlines: u8,
     space: bool,
     in_line: bool,
     line_quotes: usize,
+    marker: String,
+    marker_width: usize,
 }
 
 /// An emphasis or a link that is open: its two ends in Markdown, and the element it is of.
@@ -235,6 +241,9 @@ struct Output {
     marker_width: usize,
     headings: usize,
     in_cell: bool,
+    /// The words and whole lines written, and where the last word starts in `text`.
+    words: usize,
+    word_at: usize,
     /// Emphases and links not yet written, as they have no text yet, and those written.
     waiting: Vec<Mark>,
     written: Vec<Mark>,
@@ -244,21 +253,37 @@ impl Output {
     fn place(&self) -> Place {
         Place {
             length: self.text.len(),
+            words: self.words,
+            marks: self.written.len(),
             newlines: self.newlines,
             space: self.space,
             in_line: self.in_line,
             line_quotes: self.line_quotes,
+            marker: self.marker.clone(),
+            marker_width: self.marker_width,
         }
     }
 
-    /// Takes back what was written after `place`. The break or the space that stood before it
-    /// stands before what comes next.
+    /// Whether all that was written after `place` is one word, a sign that documentation puts
+    /// beside a heading to link to it.
+    fn only_a_sign_since(&self, place: &Place) -> bool {
+        self.words == place.words + 1
+            && self.written.len() == place.marks
+            && matches!(self.text.get(self.word_at..), Some("¶" | "#" | "§"))
+    }
+
+    /// Takes back what was written after `place`. The break, the space or the marker that stood
+    /// before it stands before what comes next.
     fn return_to(&mut self, place: Place) {
         self.text.truncate(place.length);
         self.newlines = self.newlines.max(place.newlines);
         self.space |= place.space;
         self.in_line = place.in_line;
         self.line_quotes = place.line_quotes;
+        if self.marker.is_empty() {
+            self.marker = place.marker;
+            self.marker_width = place.marker_width;
+        }
     }
 
     /// Everything is on one line: in a heading and in a table cell.
@@ -347,6 +372,7 @@ impl Output {
 
     /// Writes `text` as it is, with no emphasis or link opened before it.
     fn raw(&mut self, text: &str) {
+        self.words += 1;
         self.open_line();
         if self.space {
             self.text.push(' ');
@@ -365,6 +391,8 @@ impl Output {
             self.text.push_str(mark.opening);
             self.written.push(mark);
         }
+        self.words += 1;
+        self.word_at = self.text.len();
         if self.in_cell && word.contains('|') {
             self.text.push_str(&word.replace('|', "\\|"));
         } else {
@@ -374,6 +402,7 @@ impl Output {
 
     /// Writes `line` as a line of its own, as the lines of a code block and of a table are.
     fn whole_line(&mut self, line: &str) {
+        self.words += 1;
         self.newlines = self.newlines.max(1);
         self.open_line();
         if line.is_empty() {
@@ -508,8 +537,14 @@ fn address(attributes: &str) -> Address {
 /// Whether `text`, after a `&`, is read as a character reference: `#` and a number, with or
 /// without its `;`, or a name and `;`.
 fn starts_reference(text: &str) -> bool {
-    let name = text.bytes().take_while(u8::is_ascii_alphanumeric).count();
-    text.starts_with('#') || (name > 0 && text.as_bytes().get(name) == Some(&b';'))
+    let Some(number) = text.strip_prefix('#') else {
+        let name = text.bytes().take_while(u8::is_ascii_alphanumeric).count();
+        return name > 0 && text.as_bytes().get(name) == Some(&b';');
+    };
+    match number.strip_prefix(['x', 'X']) {
+        Some(hex) => hex.starts_with(|c: char| c.is_ascii_hexdigit()),
+        None => number.starts_with(|c: char| c.is_ascii_digit()),
+    }
 }
 
 struct Converter<'a> {
@@ -582,6 +617,18 @@ impl<'a> Converter<'a> {
         !self.over
     }
 
+    /// Keeps the words apart where a box that is shown stands between them. Code is verbatim.
+    fn keep_apart(&mut self, name: &str, attributes: &str) {
+        let shown = self.hidden == 0
+            && self.capture.is_none()
+            && BOXES.iter().any(|boxed| name.eq_ignore_ascii_case(boxed))
+            && !is_hidden(name, attributes)
+            && !(name.eq_ignore_ascii_case("input")
+                && attribute(attributes, "type")
+                    .is_some_and(|kind| kind.eq_ignore_ascii_case("hidden")));
+        self.out.space |= shown;
+    }
+
     /// Whether a tag stands in a drawing or a formula, or starts one.
     fn is_foreign(&self, name: &str) -> bool {
         let is_one = |name: &str, list: &[&str]| list.iter().any(|n| name.eq_ignore_ascii_case(n));
@@ -602,6 +649,7 @@ impl<'a> Converter<'a> {
         // `/>` ends an element in XML and in a drawing or a formula. In HTML it says nothing:
         // `<script/>` starts a script, as a browser reads it.
         let whole = self_closing && (self.xml || self.is_foreign(name));
+        self.keep_apart(name, attributes);
         match kind {
             Kind::Root => return,
             Kind::Raw => {
@@ -911,12 +959,13 @@ impl<'a> Converter<'a> {
     }
 
     /// Closes the nearest open element that `wanted` accepts, unless one that `stop` accepts is
-    /// nearer.
+    /// nearer, or one that hides its content: what is hidden ends nothing around it, so that none
+    /// of it is shown. A hidden element that is itself the one wanted ends.
     fn close_nearest(&mut self, wanted: impl Fn(Kind) -> bool, stop: impl Fn(Kind) -> bool) {
         let nearest = self
             .stack
             .iter()
-            .rposition(|open| wanted(open.kind) || stop(open.kind));
+            .rposition(|open| wanted(open.kind) || stop(open.kind) || open.hides);
         if let Some(at) = nearest
             && wanted(self.stack[at].kind)
         {
@@ -930,11 +979,15 @@ impl<'a> Converter<'a> {
             open.name.eq_ignore_ascii_case(name)
                 || matches!((open.kind, kind), (Kind::Heading(_), Kind::Heading(_)))
         };
-        // A stray end tag inside a table does not close what the table is in.
-        let stops = |open: &Frame<'a>| match kind {
-            Kind::Table => false,
-            Kind::RowGroup | Kind::Row | Kind::Cell => open.kind == Kind::Table,
-            _ => matches!(open.kind, Kind::Table | Kind::Cell),
+        // A stray end tag inside a table does not close what the table is in, and one inside a
+        // template nothing around it.
+        let stops = |open: &Frame<'a>| {
+            open.name.eq_ignore_ascii_case("template")
+                || match kind {
+                    Kind::Table => false,
+                    Kind::RowGroup | Kind::Row | Kind::Cell => open.kind == Kind::Table,
+                    _ => matches!(open.kind, Kind::Table | Kind::Cell),
+                }
         };
         self.stack
             .iter()
@@ -952,20 +1005,34 @@ impl<'a> Converter<'a> {
         }
         if let Some(at) = self.ended_by(name, kind) {
             match self.stack[at].past_limit.checked_sub(1) {
-                Some(left) => self.stack[at].past_limit = left,
+                Some(left) => {
+                    self.stack[at].past_limit = left;
+                    self.end_of_unkept(kind);
+                }
                 None => self.close_to(at),
             }
             return;
         }
-        if kind == Kind::Paragraph && self.hidden == 0 && self.capture.is_none() {
-            self.out.block(2);
+        // Past the limit, what has no open element of its name was not counted either.
+        if kind == Kind::Paragraph || self.stack.len() >= MAX_DEPTH {
+            self.end_of_unkept(kind);
+        }
+    }
+
+    /// The break or the space where an element ends that is not one of those kept open.
+    fn end_of_unkept(&mut self, kind: Kind) {
+        if self.hidden == 0 && self.capture.is_none() {
+            if kind.is_block() {
+                self.out.block(2);
+            }
+            self.out.space |= kind == Kind::Apart;
         }
     }
 
     /// Closes the element at `at` of the stack and those above it, the last first.
     fn close_to(&mut self, at: usize) {
         while self.stack.len() > at {
-            let Some(frame) = self.stack.pop() else {
+            let Some(mut frame) = self.stack.pop() else {
                 return;
             };
             let index = self.stack.len();
@@ -975,13 +1042,13 @@ impl<'a> Converter<'a> {
             if frame.hides {
                 self.hidden = self.hidden.saturating_sub(1);
             } else if !frame.silent {
-                self.close(&frame, index);
+                self.close(&mut frame, index);
             }
         }
     }
 
     /// What an element that is shown does where it closes.
-    fn close(&mut self, frame: &Frame<'a>, index: usize) {
+    fn close(&mut self, frame: &mut Frame<'a>, index: usize) {
         match frame.kind {
             Kind::Apart => self.out.space = true,
             Kind::Block | Kind::Paragraph | Kind::Definitions => self.out.block(2),
@@ -1011,11 +1078,8 @@ impl<'a> Converter<'a> {
             Kind::Emphasis | Kind::Strong | Kind::Strike => self.out.end_marks_of(index),
             Kind::Link => {
                 self.out.end_marks_of(index);
-                // The sign that documentation puts after a heading to link to it.
-                if let Some(before) = frame.before
-                    && let Some(added) = self.out.text.get(before.length..)
-                    && added.len() <= 8
-                    && matches!(added.trim(), "¶" | "#" | "§")
+                if let Some(before) = frame.before.take()
+                    && self.out.only_a_sign_since(&before)
                 {
                     self.out.return_to(before);
                 }

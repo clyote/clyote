@@ -89,6 +89,11 @@ fn only_addresses_of_the_allowed_schemes_and_relative_ones_are_written() {
         ("../up/a:b", "../up/a:b"),
         ("//host.example/x", "//host.example/x"),
         ("page?at=10:30", "page?at=10:30"),
+        ("page?x=1&#top", "page?x=1&#top"),
+        ("page?x=1&amp;#xyz", "page?x=1&#xyz"),
+        ("page?x=1&#", "page?x=1&#"),
+        ("a&amp;#58;b", "a%26#58;b"),
+        ("a&amp;#X3a;b", "a%26#X3a;b"),
         ("a&amp;lt;b", "a%26lt;b"),
         ("a`b\\c", "a%60b%5Cc"),
     ] {
@@ -111,7 +116,27 @@ fn a_sign_that_links_to_its_own_place_leaves_the_words_apart() {
             "Step two",
         );
         check(&format!("<a href=\"#x\">{sign}</a>Two"), "Two");
+        // At the start of a heading, an item or a quote, whose marker stays for the next word.
+        check(
+            &format!("<h2><a href=\"#x\">{sign}</a>Title</h2>"),
+            "## Title",
+        );
+        check(
+            &format!("<ul><li><a href=\"#x\">{sign}</a>One</li></ul>"),
+            "- One",
+        );
+        check(
+            &format!("<blockquote><p>a</p><p><a href=\"#x\">{sign}</a>b</p></blockquote>"),
+            "> a\n>\n> b",
+        );
+        check(&format!("<h2><a href=\"#x\">{sign}</a></h2><p>x</p>"), "x");
     }
+}
+
+#[test]
+fn a_link_to_a_place_of_the_page_keeps_any_other_text() {
+    check("<a href=\"#x\">C#</a> and", "C# and");
+    check("<a href=\"#x\"># one</a>", "# one");
 }
 
 #[test]
@@ -180,6 +205,28 @@ fn what_a_browser_shows_apart_is_not_joined() {
 }
 
 #[test]
+fn a_box_between_words_keeps_them_apart() {
+    check(
+        "<label><input type=radio>Yes</label><label><input type=radio>No</label>",
+        "Yes No",
+    );
+    check(
+        "<span>Home</span><svg><path/></svg><span>Docs</span>",
+        "Home Docs",
+    );
+    check(
+        "a<img src=x.png alt=y>b<canvas></canvas>c<iframe></iframe>d<textarea>t</textarea>e",
+        "a b c d e",
+    );
+    // What is not drawn keeps nothing apart, and code is as the page wrote it.
+    check(
+        "fo<input type=hidden>o<img hidden>t<img style=display:none>e<wbr>r",
+        "footer",
+    );
+    check("<pre>a<img>b</pre>", "```\nab\n```");
+}
+
+#[test]
 fn a_table_that_lays_a_page_out_is_read_as_blocks() {
     check(
         "<table><tr><td><h1>T</h1><p>body</p></td><td>side</td></tr></table>",
@@ -224,7 +271,8 @@ fn a_self_closing_tag_ends_an_element_only_in_xml_and_in_a_drawing() {
             "after",
         );
     }
-    check("<div><template/>not shown</div>shown", "shown");
+    // `</div>` is part of the template, which nothing ends.
+    check("shown<div><template/>not shown</div>not shown", "shown");
     check("<div><canvas/>not shown</div>shown", "shown");
     check(
         "<svg><foreignObject><script/></foreignObject></svg>alert(1)</script>\
@@ -274,6 +322,32 @@ fn the_guide_names_every_element_that_is_dropped_and_says_the_text_is_not_escape
 }
 
 #[test]
+fn what_stands_in_a_hidden_element_ends_nothing_around_it() {
+    for (page, markdown) in [
+        ("<p>a<template><p>secret</p></template>b</p>", "ab"),
+        (
+            "<ul><li>a<template><li>secret</li></template>b</li></ul>",
+            "- ab",
+        ),
+        (
+            "<p><a href=\"/x\">Go<svg><a>secret</a></svg> on</a></p>",
+            "[Go on](/x)",
+        ),
+        ("<p>a<span hidden><p>secret</p></span>b</p>", "ab"),
+        (
+            "<table><tr><td>a<template><tr><td>secret</template></td></tr></table>",
+            "| a |\n| --- |",
+        ),
+        ("<div><template></div>secret</template>b</div>", "b"),
+        // A hidden element ends where the next of its kind starts, as a shown one does.
+        ("<p hidden>secret<p>b", "b"),
+        ("<ul><li hidden>secret<li>b</ul>", "- b"),
+    ] {
+        check(page, markdown);
+    }
+}
+
+#[test]
 fn quotes_breaks_and_references() {
     check(
         "<blockquote><p>one</p><p>two</p></blockquote><p>after</p>",
@@ -295,6 +369,19 @@ fn broken_markup_is_read_as_far_as_it_can_be() {
     check("</", "</");
     check("<", "<");
     check("", "");
+}
+
+#[test]
+fn words_stay_apart_where_an_element_past_the_depth_limit_ends() {
+    let deep = "<div>".repeat(256);
+    for (element, markdown) in [
+        ("div", "One\n\nTwo"),
+        ("section", "One\n\nTwo"),
+        ("h2", "One\n\nTwo"),
+        ("button", "One Two"),
+    ] {
+        check(&format!("{deep}<{element}>One</{element}>Two"), markdown);
+    }
 }
 
 /// The end tags of what opened past the depth limit end that, and not what hides them.
@@ -460,4 +547,141 @@ proptest! {
         prop_assert!(markdown.len() <= 48 * html.len() + 64, "{html:?} gave {markdown:?}");
         prop_assert_eq!(to_markdown(&html), markdown);
     }
+}
+
+/// Whole pages as sites write them, so that a change of what a page gives is seen here.
+#[test]
+fn whole_ordinary_pages_give_this_markdown() {
+    let documentation = r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Install - Docs</title>
+  <link rel="stylesheet" href="/s.css">
+  <script>var x = "<p>no</p>";</script>
+</head>
+<body>
+<header><a href="/">Docs</a></header>
+<nav>
+  <ul>
+    <li><a href="/start">Start</a></li>
+    <li><a href="/install">Install</a>
+      <ul>
+        <li><a href="/install/linux">Linux</a></li>
+        <li><a href="/install/mac">macOS</a></li>
+      </ul>
+    </li>
+  </ul>
+</nav>
+<main>
+  <h1>Install <a class="headerlink" href="#install">¶</a></h1>
+  <p>Get the <strong>latest</strong> release from <a href="https://example.com/releases">the releases page</a>, then run:</p>
+  <pre><code class="language-sh">curl -LO https://example.com/tool.tar.gz
+tar xf tool.tar.gz
+</code></pre>
+  <table>
+    <thead><tr><th>System</th><th>File</th></tr></thead>
+    <tbody>
+      <tr><td>Linux</td><td><code>tool.tar.gz</code></td></tr>
+      <tr><td>macOS</td><td><code>tool.pkg</code></td></tr>
+    </tbody>
+  </table>
+  <p><img src="/flow.png" alt="flow"></p>
+  <ol>
+    <li>Unpack the file.</li>
+    <li>Move it:
+      <ul><li>to <code>/usr/local/bin</code></li></ul>
+    </li>
+  </ol>
+</main>
+<footer><p>&copy; 2026 Example</p></footer>
+</body>
+</html>
+"##;
+    check(
+        documentation,
+        r#"[Docs](/)
+
+- [Start](/start)
+- [Install](/install)
+  - [Linux](/install/linux)
+  - [macOS](/install/mac)
+
+# Install
+
+Get the **latest** release from [the releases page](https://example.com/releases), then run:
+
+```sh
+curl -LO https://example.com/tool.tar.gz
+tar xf tool.tar.gz
+```
+
+| System | File |
+| --- | --- |
+| Linux | `tool.tar.gz` |
+| macOS | `tool.pkg` |
+
+1. Unpack the file.
+2. Move it:
+   - to `/usr/local/bin`
+
+© 2026 Example"#,
+    );
+
+    let post = r##"<!doctype html>
+<html><head><title>Notes</title><style>.x{}</style></head>
+<body>
+<article>
+  <header>
+    <h1><a href="#top">#</a>Release notes</h1>
+    <p>By <em>Ana</em> on <time datetime="2026-12-29">29 December</time></p>
+  </header>
+  <p>We shipped three things:<br>speed, safety and docs.</p>
+  <blockquote>
+    <p>It just works.</p>
+    <p>A reader</p>
+  </blockquote>
+  <h2>What changed</h2>
+  <ul>
+    <li><p>Faster reads.</p></li>
+    <li><p>Safer links, see <a href="/safety?x=1&amp;y=2#top">why</a>.</p></li>
+  </ul>
+  <p><button>Share</button><button>Follow</button></p>
+  <div hidden><p>Draft text</p></div>
+  <hr>
+  <p>Comments are closed.</p>
+</article>
+<script>track();</script>
+</body></html>
+"##;
+    check(
+        post,
+        "# Release notes\n\nBy *Ana* on 29 December\n\nWe shipped three things:\n\
+         speed, safety and docs.\n\n> It just works.\n>\n> A reader\n\n## What changed\n\n\
+         - Faster reads.\n- Safer links, see [why](/safety?x=1&y=2#top).\n\nShare Follow\n\n\
+         ---\n\nComments are closed.",
+    );
+
+    let xhtml = r##"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head><title/><script type="text/javascript" src="a.js"/></head>
+<body>
+<h1>Prices</h1>
+<div class="empty"/>
+<p>All in <abbr title="euro">EUR</abbr>.<br/>Updated weekly.</p>
+<table>
+<tr><th>Plan</th><th>Price</th></tr>
+<tr><td>Free</td><td/></tr>
+<tr><td>Team</td><td>12</td></tr>
+</table>
+<p><img src="x.png" alt=""/>Contact <a href="mailto:sales@example.com">sales</a></p>
+</body>
+</html>
+"##;
+    check(
+        xhtml,
+        "# Prices\n\nAll in EUR.\nUpdated weekly.\n\n| Plan | Price |\n| --- | --- |\n\
+         | Free | |\n| Team | 12 |\n\nContact [sales](mailto:sales@example.com)",
+    );
 }
