@@ -13,6 +13,34 @@ fn a_written_message_is_masked_and_on_one_line_also_under_protect() {
     assert!(shown.as_str().ends_with("reads no smaller window"));
 }
 
+#[test]
+fn an_address_is_masked_and_not_given_where_a_mask_could_miss_a_value() {
+    let page = "https://api.example.invalid/sk-live-0123456789/page";
+    let secrets = RunSecrets::default();
+    secrets.hide("sk-live-0123456789");
+    let shown = secrets.address(page).unwrap();
+    assert!(!shown.as_str().contains("sk-live"), "{}", shown.as_str());
+    assert!(shown.as_str().ends_with("/page"), "{}", shown.as_str());
+
+    let short = RunSecrets::default();
+    short.hide_value(&serde_json::json!("{\"pin\":\"1234\"}"));
+    assert!(
+        short
+            .address("https://api.example.invalid/1234/page")
+            .is_none()
+    );
+    let number = RunSecrets::default();
+    number.hide_value(&serde_json::json!("{\"pin\":123456}"));
+    assert!(
+        number
+            .address("https://api.example.invalid/123456/page")
+            .is_none()
+    );
+    let protects = RunSecrets::default();
+    protects.protect();
+    assert!(protects.address(page).is_none());
+}
+
 fn refused_answer(said: &str) -> HttpResponse {
     HttpResponse {
         status: 401,

@@ -157,13 +157,13 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
     }
 
     /// The address of a page as a message names it: no query or fragment, and the secrets of
-    /// the run masked.
+    /// the run masked. Only the stream is named where a mask could miss a value.
     fn page_name(&self, url: &str) -> String {
         let address = url.split(['?', '#']).next().unwrap_or(url);
-        self.usage
-            .secrets()
-            .written(address)
-            .map_or_else(String::new, |name| name.as_str().to_owned())
+        self.usage.secrets().address(address).map_or_else(
+            || "of the stream".to_owned(),
+            |name| name.as_str().to_owned(),
+        )
     }
 
     /// The failure of a response that passed the `granted` bytes of its request. A

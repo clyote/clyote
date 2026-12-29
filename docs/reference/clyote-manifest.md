@@ -350,6 +350,8 @@ which page it was.
 - One response holds at most `limits.max_response_bytes` of the pipeline: 8 MiB without it, and at
   most 33554432 (32 MiB). A larger page fails with `CLY-RUN-BUDGET`, which names the page and the
   setting.
+- Neither failure names the page in a run with `protect`, or with a secret that holds a number or a
+  text shorter than 8 characters among its JSON fields: the address could hold such a value.
 - A gzipped page is read with `decoder: {type: gzip, decoder: text}`, with the same charsets,
   limit and failures. The limit is that of the page once it is unzipped.
 - It cannot be the decoder inside `zip`, nor that of a job's download, which takes `json`,
