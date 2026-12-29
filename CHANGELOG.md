@@ -11,6 +11,7 @@ Coming from 0.1.4? Read [what you can meet](https://github.com/clyote/clyote/blo
 
 ### Added
 
+- Web pages for search and retrieval (RAG), experimental: a stream with `decoder: text` reads a page whole, and the SQL of a stage and of `query` has `html_to_markdown(text)` and `chunk_text(text, size, overlap)`. `create source NAME --url ADDRESS` of an HTML page writes `decoder: text`. See [Prepare web pages for search](docs/operations/rag-web-pages.md).
 - `clyote run source NAME` loads a source into this machine: it makes the pipeline of that name when there is none, writing to `local`, and runs it.
 - A sample is `clyote run source NAME --sample` or `clyote run pipeline NAME --sample`: it shows rows and keeps them on this machine, says until when and the command that deletes them, and prints the `clyote query` line. `--no-keep` keeps nothing, and `--limit`, `--all-records`, `--record`, `--replay`, `--state` and `--input` go with `--sample` too. The MCP `sample` tool keeps nothing.
 - `clyote check source NAME` reaches a source with no pipeline, and `clyote list samples` lists the samples kept on this machine.
