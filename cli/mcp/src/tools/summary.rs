@@ -174,6 +174,9 @@ pub(super) fn described(
         reply,
     );
     say_beside_location(server, tool.name, arguments, reply);
+    if tool.name == "query" {
+        commit_by_call(arguments, reply);
+    }
     let pipeline = pipeline.or_else(|| {
         let wrote = tool.name == "create_pipeline"
             && !reply.is_error
@@ -238,6 +241,63 @@ fn in_argument_words(tool: &ServerTool, arguments: &Map<String, Value>, body: &m
         _ => "stream",
     };
     in_failure_parts(body, &|text| with_arguments(text, tool, stream));
+}
+
+/// What `query` says of a table that is not committed, up to the command that would commit it.
+const NOT_COMMITTED: &str = " has no committed rows. `clyote run ";
+
+/// Where `query` names the command that commits a table, name the call of `run`, with the
+/// Pipeline as this call named it: the command has its file, and an agent calls tools.
+fn commit_by_call(arguments: &Map<String, Value>, reply: &mut Reply) {
+    let pipeline = arguments.get("pipeline").and_then(Value::as_str);
+    in_failure_parts(&mut reply.body, &|text| {
+        as_call(text, pipeline).unwrap_or_else(|| text.to_owned())
+    });
+}
+
+/// `text` with its `run` command written as the call of `run` that does the same, when `text`
+/// says that a table is not committed.
+fn as_call(text: &str, pipeline: Option<&str>) -> Option<String> {
+    let (table, rest) = text.split_once(NOT_COMMITTED)?;
+    let (command, after) = rest.split_once('`')?;
+    let (_, after) = after.split_once(" commits it.")?;
+    let mut given = Vec::new();
+    if let Some(source) = command.strip_prefix("source ") {
+        let source = source.strip_suffix(" --sample").unwrap_or(source);
+        given.push(format!("`source: \"{source}\"`"));
+    } else {
+        let part = command.strip_prefix("pipeline ")?;
+        let part = part.split_once(" --").map_or(part, |(part, _)| part);
+        given.extend(pipeline.map(|name| format!("`pipeline: \"{name}\"`")));
+        // The command of a sample names no stage: a sample is of the whole Pipeline.
+        let stage = table
+            .rsplit_once(" of the ")
+            .and_then(|(_, stage)| stage.split_once(" stage "))
+            .map(|(_, stage)| stage)
+            .filter(|stage| part.trim_end_matches('\'').ends_with(&format!(".{stage}")));
+        given.extend(stage.map(|stage| format!("`stage: \"{stage}\"`")));
+    }
+    if command.contains(" --sample") {
+        given.push("`sample: true`".to_owned());
+    }
+    let enriches = command.ends_with(" --with-enrich");
+    if enriches {
+        given.push("`with_enrich: true`".to_owned());
+    }
+    let with = match given.split_last() {
+        None => String::new(),
+        Some((last, [])) => format!(" with {last}"),
+        Some((last, first)) => format!(" with {} and {last}", first.join(", ")),
+    };
+    let costs = if enriches {
+        ", which calls a model and costs money"
+    } else {
+        ""
+    };
+    let after = after.replace("add `--sample`", "call `query` with `sample: true`");
+    Some(format!(
+        "{table} has no committed rows. Call `run`{with} to commit it{costs}.{after}"
+    ))
 }
 
 /// Write a command that lists as the tool that does the same: an agent calls tools.
@@ -1373,6 +1433,63 @@ mod tests {
             &mut reply,
         );
         reply.body
+    }
+
+    #[test]
+    fn a_table_not_committed_names_the_call_and_the_pipeline_by_its_name() {
+        let said = |pipeline: Option<&str>, message: &str| {
+            let mut reply = Reply {
+                body: json!({"diagnostics": [{"message": message}]}),
+                is_error: true,
+            };
+            let mut arguments = Map::new();
+            if let Some(pipeline) = pipeline {
+                arguments.insert("pipeline".to_owned(), Value::from(pipeline));
+            }
+            commit_by_call(&arguments, &mut reply);
+            reply.body["diagnostics"][0]["message"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        assert_eq!(
+            said(
+                Some("birds"),
+                "the table kinds of the transform stage kinds has no committed rows. \
+                 `clyote run pipeline /abs/path/pipeline.yaml.kinds` commits it. \
+                 There is a sample: add `--sample`."
+            ),
+            "the table kinds of the transform stage kinds has no committed rows. Call `run` with \
+             `pipeline: \"birds\"` and `stage: \"kinds\"` to commit it. There is a sample: call \
+             `query` with `sample: true`."
+        );
+        assert_eq!(
+            said(
+                Some("birds"),
+                "the table notes of the enrich stage notes has no committed rows. \
+                 `clyote run pipeline '/a b/pipeline.yaml.notes' --with-enrich`, which calls a \
+                 model and costs money, commits it."
+            ),
+            "the table notes of the enrich stage notes has no committed rows. Call `run` with \
+             `pipeline: \"birds\"`, `stage: \"notes\"` and `with_enrich: true` to commit it, which \
+             calls a model and costs money."
+        );
+        assert_eq!(
+            said(
+                None,
+                "the stream items has no committed rows. `clyote run pipeline birds` commits it."
+            ),
+            "the stream items has no committed rows. Call `run` to commit it."
+        );
+        assert_eq!(
+            said(
+                None,
+                "the stream items has no committed rows. `clyote run source birds --sample` \
+                 commits it."
+            ),
+            "the stream items has no committed rows. Call `run` with `source: \"birds\"` and \
+             `sample: true` to commit it."
+        );
     }
 
     #[test]
