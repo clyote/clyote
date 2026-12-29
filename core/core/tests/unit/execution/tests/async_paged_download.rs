@@ -630,9 +630,20 @@ fn a_gzipped_text_page_is_read_as_a_text_page() {
     );
     let not_text = ExecutionError::PageNotText {
         page: page(),
-        charset: "UTF-8".to_owned(),
+        charset: Some("UTF-8"),
     };
     assert_eq!(read(None, b"caf\xe9", limit), Err(not_text.to_string()));
+    // An answer may echo a secret as its charset: the message repeats nothing of it.
+    let said = read(
+        Some("text/html; charset=synthetic-secret-1234"),
+        b"a",
+        limit,
+    )
+    .expect_err("an unknown charset");
+    assert!(
+        said.contains("a charset that is not known") && !said.contains("synthetic"),
+        "{said}"
+    );
     // Small as it arrives, too large once it is unzipped.
     let too_large = ExecutionError::PageTooLarge {
         page: page(),
@@ -703,9 +714,19 @@ fn a_text_download_is_one_record_in_the_charset_of_its_response() {
         download(Some("text/html; charset=utf-8"), b"caf\xe9"),
         Err(ExecutionError::PageNotText {
             page: "of the download".to_owned(),
-            charset: "UTF-8".to_owned(),
+            charset: Some("UTF-8"),
         })
     );
+    let unknown = download(Some("text/html; charset=synthetic-secret-1234"), b"a")
+        .expect_err("an unknown charset");
+    assert_eq!(
+        unknown,
+        ExecutionError::PageNotText {
+            page: "of the download".to_owned(),
+            charset: None,
+        }
+    );
+    assert!(!unknown.to_string().contains("synthetic"), "{unknown}");
 
     source["streams"][0]["reader"]["download_decoder"] =
         json!({"type": "GzipDecode", "decoder": {"type": "TextDecode"}});

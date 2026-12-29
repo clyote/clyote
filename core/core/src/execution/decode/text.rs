@@ -7,15 +7,28 @@ use encoding_rs::{Encoding, UTF_8, UTF_16BE, UTF_16LE, WINDOWS_1252, X_USER_DEFI
 #[path = "../../../tests/unit/execution/decode/text_tests.rs"]
 mod tests;
 
-/// The longest charset name a refusal repeats.
-const MAX_LABEL: usize = 32;
-
 /// How far into a page a `<meta>` tag is looked for, as a browser does.
 const PRESCAN_BYTES: usize = 1024;
 
-/// The charset that a `Content-Type` value names.
+/// The charset that a `Content-Type` value names. A `;` inside a quoted value of another
+/// parameter is part of that value: a quote opens one only right after its `=`.
 fn label(content_type: &str) -> Option<&str> {
-    content_type.split(';').skip(1).find_map(|parameter| {
+    let (mut quoted, mut escaped, mut after_equals) = (false, false, false);
+    let parameters = content_type.split(move |c: char| {
+        if quoted {
+            match c {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                '"' => quoted = false,
+                _ => {}
+            }
+            return false;
+        }
+        quoted = after_equals && c == '"';
+        after_equals = c == '=' || (after_equals && c.is_ascii_whitespace());
+        c == ';'
+    });
+    parameters.skip(1).find_map(|parameter| {
         let (name, value) = parameter.split_once('=')?;
         let value = value.trim().trim_matches(['"', '\'']);
         (name.trim().eq_ignore_ascii_case("charset") && !value.is_empty()).then_some(value)
@@ -154,24 +167,19 @@ fn charset_of_content(content: &[u8]) -> Option<&[u8]> {
 }
 
 /// `body` as UTF-8 text. A byte order mark says the charset first, then `content_type`, then, for
-/// an HTML page, its `<meta>` tag, and without any of them it is UTF-8. `Err` holds the name of the charset the bytes are not text of, or
-/// that is not known.
+/// an HTML page, its `<meta>` tag, and without any of them it is UTF-8. `Err` holds the charset
+/// the bytes are not text of, or `None` when `content_type` names one that is not known: what it
+/// names there is header text of the answer, which may echo a secret, so no message repeats it.
 pub(in crate::execution) fn to_utf8(
     content_type: Option<&str>,
     mut body: Vec<u8>,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, Option<&'static str>> {
     let (encoding, mark) = match Encoding::for_bom(&body) {
         Some(found) => found,
         None => match content_type.and_then(label) {
             Some(named) => match Encoding::for_label(named.as_bytes()) {
                 Some(encoding) => (encoding, 0),
-                None => {
-                    return Err(named
-                        .chars()
-                        .filter(char::is_ascii_graphic)
-                        .take(MAX_LABEL)
-                        .collect());
-                }
+                None => return Err(None),
             },
             None => {
                 let named = is_html(content_type).then(|| declared(&body)).flatten();
@@ -184,11 +192,11 @@ pub(in crate::execution) fn to_utf8(
     if encoding == UTF_8 {
         return match std::str::from_utf8(&body) {
             Ok(_) => Ok(body),
-            Err(_) => Err(encoding.name().to_owned()),
+            Err(_) => Err(Some(encoding.name())),
         };
     }
     encoding
         .decode_without_bom_handling_and_without_replacement(&body)
         .map(|text| text.into_owned().into_bytes())
-        .ok_or_else(|| encoding.name().to_owned())
+        .ok_or(Some(encoding.name()))
 }

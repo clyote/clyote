@@ -2,7 +2,7 @@
 
 use super::to_utf8;
 
-fn read(content_type: Option<&str>, body: &[u8]) -> Result<String, String> {
+fn read(content_type: Option<&str>, body: &[u8]) -> Result<String, Option<&'static str>> {
     to_utf8(content_type, body.to_vec()).map(|text| String::from_utf8(text).expect("UTF-8"))
 }
 
@@ -11,7 +11,7 @@ fn a_page_without_a_charset_is_utf_8() {
     assert_eq!(read(None, "café".as_bytes()).unwrap(), "café");
     assert_eq!(read(Some("text/html"), b"a").unwrap(), "a");
     assert_eq!(read(Some("text/html"), b"").unwrap(), "");
-    assert_eq!(read(None, b"caf\xe9"), Err("UTF-8".to_owned()));
+    assert_eq!(read(None, b"caf\xe9"), Err(Some("UTF-8")));
 }
 
 #[test]
@@ -29,11 +29,25 @@ fn the_content_type_names_the_charset() {
     );
     assert_eq!(
         read(Some("text/html; charset=shift_jis"), b"\x93"),
-        Err("Shift_JIS".to_owned())
+        Err(Some("Shift_JIS"))
     );
+    // Nothing of a name that is not known comes back.
+    assert_eq!(read(Some("text/html; charset=no-such"), b"a"), Err(None));
+}
+
+/// A `;` inside a quoted value starts no parameter, and a quote elsewhere in a value hides none.
+#[test]
+fn a_quoted_parameter_names_no_charset() {
+    for content_type in [
+        r#"text/html; profile="x;charset=latin1"; charset=utf-8"#,
+        r#"text/html; profile = "x\";charset=latin1"; charset=utf-8"#,
+        r#"text/html; charset="utf-8"; profile=";charset=latin1""#,
+    ] {
+        assert_eq!(read(Some(content_type), "é".as_bytes()).unwrap(), "é");
+    }
     assert_eq!(
-        read(Some("text/html; charset=no-such"), b"a"),
-        Err("no-such".to_owned())
+        read(Some(r#"text/html; title=5"; charset=latin1"#), b"\xe9").unwrap(),
+        "é"
     );
 }
 
@@ -89,11 +103,7 @@ fn a_meta_tag_that_is_not_one_of_a_page_names_nothing() {
         (None, b"<meta content='text/html; charset=latin1'>caf\xe9"),
         (None, b"<metadata charset=latin1>caf\xe9"),
     ] {
-        assert_eq!(
-            read(content_type, page),
-            Err("UTF-8".to_owned()),
-            "{page:?}"
-        );
+        assert_eq!(read(content_type, page), Err(Some("UTF-8")), "{page:?}");
     }
 }
 
