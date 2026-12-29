@@ -263,6 +263,26 @@ fn blocks<'a>(document: &'a Value, opens: Opens<'_>) -> Vec<(&'a Value, bool)> {
     own.into_iter().chain(staged).collect()
 }
 
+/// Whether the source of the Pipeline at `path` reads in Cloud Storage: a file or folder at a
+/// `gs://` address, or a view over a bucket.
+fn source_in_cloud_storage(path: &Path, document: &Value) -> bool {
+    fn names_it(value: &Value) -> bool {
+        match value {
+            Value::String(text) => text.starts_with("gs://"),
+            Value::Object(map) => map.values().any(names_it),
+            Value::Array(items) => items.iter().any(names_it),
+            _ => false,
+        }
+    }
+    let manifest = clyote_core::resolve_pipeline_blocks(path, document)
+        .and_then(|blocks| blocks.source_manifest_path)
+        .and_then(|manifest| clyote_core::read_document_value(&manifest, "manifest").ok());
+    document.get("source").is_some_and(names_it)
+        || manifest.is_some_and(|manifest| {
+            names_it(&manifest) || manifest.pointer("/origin/bucket").is_some()
+        })
+}
+
 /// The refusal of a call whose stores the list of `--allow-destination-location` does not name:
 /// it says the entries to add.
 fn unlisted(argument: &str, secret: bool, entries: Option<BTreeSet<String>>) -> Refusal {
@@ -336,6 +356,10 @@ pub(crate) fn admit(
             }
             stores.take(reference);
         }
+    }
+    // The sample of a stage of a `files` or `view` source reads that source, as the stage does.
+    if matches!(opens, Opens::Sample(_)) {
+        stores.google |= source_in_cloud_storage(path, &document);
     }
     let secret = stores.hands_a_secret() || endpoint;
     if secret || !policy.locations.is_empty() {

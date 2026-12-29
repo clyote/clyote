@@ -545,3 +545,44 @@ fn each_type_says_which_cloud_and_which_secrets_the_read_needs() {
         assert_eq!(project.admit(None).unwrap(), expected, "{name}");
     }
 }
+
+#[test]
+fn the_sample_of_a_stage_is_given_the_google_login_for_a_source_in_cloud_storage() {
+    let document = "source:\n  manifest: raw\ndestination:\n  manifest: local\n  config: {path: data, format: parquet}\ntransform:\n  clean:\n    inputs: [{stream: orders}]\n    outputs: {}\n";
+    let files = "api_version: clyote/v1\nkind: files\nformat: parquet\nstreams:\n  - name: orders\n    path: ";
+    let view = "api_version: clyote/v1\nkind: clyote-view\nstreams: [{name: orders}]\norigin: ";
+    for (name, manifest, google) in [
+        (
+            "files-bucket",
+            format!("{files}gs://raw-bucket/orders/\n"),
+            true,
+        ),
+        (
+            "files-folder",
+            format!("{files}file:///srv/orders/\n"),
+            false,
+        ),
+        (
+            "view-bucket",
+            format!("{view}{{pipeline_id: raw, bucket: raw-bucket}}\n"),
+            true,
+        ),
+        (
+            "view-folder",
+            format!("{view}{{pipeline_id: raw, path: data}}\n"),
+            false,
+        ),
+    ] {
+        let project = Project::new(name, document, &[], "");
+        std::fs::create_dir_all(project.root.join("manifests/raw")).unwrap();
+        std::fs::write(project.root.join("manifests/raw/manifest.yaml"), manifest).unwrap();
+        let path = project.server.workdir.root().join("pipelines/orders.yaml");
+        let opens = Opens::of("sample", Some("clean"));
+        let stores = admit(&project.server, &path, opens, "pipeline").expect("the call is taken");
+        assert_eq!(stores.google, google, "{name}");
+        // Only the sample reads the source: a query of the stage's tables does not.
+        let opens = Opens::of("query", Some("clean"));
+        let stores = admit(&project.server, &path, opens, "pipeline").expect("the call is taken");
+        assert!(!stores.google, "{name}");
+    }
+}
