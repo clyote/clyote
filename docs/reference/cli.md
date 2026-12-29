@@ -769,6 +769,9 @@ another Pipeline of the project, with `=AS` to name the relation, and reads ever
 without it. Its default table takes the stage's name, with `_` for `-` (`<stage>_<stream>` for each stream when it reads several), and gets `_2`, `_3` when the file already writes that name; `--transform-table TABLE=RELATION` gives another. An enrich stage reads one stream, or one `STAGE:TABLE`, and names its table the same way.
 A transform stage gets `output.write_mode: overwrite`, and the command says that its tables are
 replaced in each run, when [that is accepted](../operations/transform.md#replacing-the-tables-of-a-stage).
+`--transform-sql TABLE=SELECT...`, once for each output table, writes that SQL to `sql/<table>.sql` in place of the
+starter, which copies the columns; a table it names needs no `--transform-table` when the stage has one input, and
+the key of a table that gets one is a column of its result (`--transform-key TABLE=COLUMN`).
 A stage of a Pipeline that extracts needs a `local` or `gcs` destination: for another one the command
 says so before it reads any option of the stage.
 
