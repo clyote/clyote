@@ -32,6 +32,19 @@ const MAX_ADDRESS_BYTES: usize = 2048;
 /// The schemes a link is written with, besides relative addresses. A list of what is refused
 /// would have to know every way a renderer of Markdown reads a scheme.
 const SCHEMES: [&str; 4] = ["http", "https", "mailto", "tel"];
+/// The elements that are not HTML: a drawing and a formula.
+const FOREIGN: [&str; 2] = ["svg", "math"];
+/// The elements of a drawing or a formula whose content is HTML again.
+const HOLDS_HTML: [&str; 8] = [
+    "foreignObject",
+    "desc",
+    "annotation-xml",
+    "mi",
+    "mo",
+    "mn",
+    "ms",
+    "mtext",
+];
 
 /// What an element does to the text.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -504,21 +517,40 @@ struct Converter<'a> {
     tables: Vec<Table>,
     capture: Option<Capture>,
     out: Output,
+    /// The page is XHTML: it starts with an XML declaration.
+    xml: bool,
 }
 
 impl<'a> Converter<'a> {
+    /// Whether a tag stands in a drawing or a formula, or starts one.
+    fn is_foreign(&self, name: &str) -> bool {
+        let is_one = |name: &str, list: &[&str]| list.iter().any(|n| name.eq_ignore_ascii_case(n));
+        is_one(name, &FOREIGN)
+            || self
+                .stack
+                .iter()
+                .rev()
+                .find_map(|open| {
+                    let foreign = is_one(open.name, &FOREIGN);
+                    (foreign || is_one(open.name, &HOLDS_HTML)).then_some(foreign)
+                })
+                .unwrap_or(false)
+    }
+
     fn start(&mut self, name: &'a str, attributes: &'a str, self_closing: bool) {
         let kind = Kind::of(name);
+        // `/>` ends an element in XML and in a drawing or a formula. In HTML it says nothing:
+        // `<script/>` starts a script, as a browser reads it.
+        let whole = self_closing && (self.xml || self.is_foreign(name));
         match kind {
             Kind::Root => return,
             Kind::Raw => {
-                // Inside a drawing, `<style/>` is a whole element.
-                if !(self_closing && self.hidden > 0) {
+                if !whole {
                     self.tokens.skip_raw(name);
                 }
                 return;
             }
-            Kind::Dropped if self_closing => return,
+            Kind::Dropped if whole => return,
             _ => {}
         }
         self.imply(kind);
@@ -580,6 +612,9 @@ impl<'a> Converter<'a> {
             self.open(&mut frame, attributes);
         }
         self.stack.push(frame);
+        if whole {
+            self.close_to(self.stack.len() - 1);
+        }
     }
 
     /// What an element that is shown does where it opens.
@@ -1001,6 +1036,9 @@ pub(crate) fn to_markdown(html: &str, max_bytes: usize) -> Option<String> {
         tables: Vec::new(),
         capture: None,
         out: Output::default(),
+        xml: html
+            .trim_start_matches(|c: char| c == '\u{feff}' || c.is_whitespace())
+            .starts_with("<?xml"),
     };
     while let Some(token) = converter.tokens.next() {
         match token {

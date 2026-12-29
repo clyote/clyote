@@ -209,6 +209,36 @@ fn what_a_reader_does_not_see_is_dropped() {
     check("<p>a</p><script>never ends", "a");
 }
 
+/// In HTML the `/` of `<script/>` says nothing: what follows is the script.
+#[test]
+fn a_self_closing_tag_ends_an_element_only_in_xml_and_in_a_drawing() {
+    for (hidden, end) in [
+        ("<div hidden>", "</div>"),
+        ("<div aria-hidden=true>", "</div>"),
+        ("<div style=display:none>", "</div>"),
+        ("<dialog>", "</dialog>"),
+        ("<template>", "</template>"),
+    ] {
+        check(
+            &format!("{hidden}<script/>{end}alert(1)</script>{end}after"),
+            "after",
+        );
+    }
+    check("<div><template/>not shown</div>shown", "shown");
+    check("<div><canvas/>not shown</div>shown", "shown");
+    check(
+        "<svg><foreignObject><script/></foreignObject></svg>alert(1)</script>\
+         </foreignObject></svg>after",
+        "after",
+    );
+    check("a<svg/> <math><mi/><script/></math>b", "a b");
+    check(
+        "<?xml version=\"1.0\"?><html><body><script src=\"a.js\"/><title/><iframe/><textarea/>\
+         <p>kept</p><div hidden=\"hidden\"/><p>also</p></body></html>",
+        "kept\n\nalso",
+    );
+}
+
 #[test]
 fn quotes_breaks_and_references() {
     check(
