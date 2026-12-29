@@ -1998,7 +1998,7 @@ fn a_run_that_finds_nothing_new_writes_what_data_lacks() {
 struct Meanwhile {
     bucket: Bucket,
     record: String,
-    then: Option<Box<dyn FnOnce()>>,
+    then: Option<Box<dyn FnOnce() + Send>>,
 }
 
 impl CommitControlPort for Meanwhile {
@@ -2050,7 +2050,7 @@ impl CommitControlPort for Meanwhile {
 
 #[test]
 fn a_publisher_whose_pointer_was_replaced_follows_the_one_in_store() {
-    let loaded = Arc::new(loaded());
+    let loaded = loaded();
     let bucket = Bucket::default();
     let rows = |id: u32| vec![(200, json!({"items": [{"id": id}]}))];
     let first = run(&bucket, &loaded, "run-1", 0, rows(1)).unwrap();
@@ -2058,8 +2058,10 @@ fn a_publisher_whose_pointer_was_replaced_follows_the_one_in_store() {
     let second = run(&bucket, &loaded, "run-2", 1, rows(2)).unwrap();
     let (record, _) = publication_record(&bucket);
     let then = {
-        let (bucket, loaded) = (bucket.clone(), loaded.clone());
+        let bucket = bucket.clone();
+        // A port is `Send`, so the run made here loads the same documents itself.
         Box::new(move || {
+            let loaded = self::loaded();
             let third = run(&bucket, &loaded, "run-3", 2, rows(3)).unwrap();
             assert_eq!(publish(&bucket, &loaded, &third).published, 1);
         })
