@@ -487,7 +487,7 @@ An agent writes the documents the server then reads, so the server treats every 
 | What the call reads | Variables of the server it is given, each only when the server has it |
 |---|---|
 | anything | the base of [the closed environment](#safety), the proxy (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`), `OTEL_EXPORTER_OTLP_*`, `OTEL_SDK_DISABLED`, `CLYOTE_INSTANCE_MEMORY_BYTES`, `CLYOTE_IDENTITY_HOSTS`; `query` and `export` also the configuration pin and the spill limits |
-| a `gcs` or `bigquery` store, a secret of Secret Manager, or a source in Cloud Storage that the `sample` of a stage reads | `GOOGLE_APPLICATION_CREDENTIALS`, `GOOGLE_CLOUD_QUOTA_PROJECT`, `HOME`; the status tools also `CLYOTE_CONTROL_BUCKET` |
+| a `gcs` or `bigquery` store, a `databricks` destination without a `control` block, a secret of Secret Manager, or a source in Cloud Storage that the `sample` of a stage reads | `GOOGLE_APPLICATION_CREDENTIALS`, `GOOGLE_CLOUD_QUOTA_PROJECT`, `HOME`; the status tools also `CLYOTE_CONTROL_BUCKET` |
 | an `s3` store, or an `awssm:` reference | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_PROFILE`, `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CONFIG_FILE`, `AWS_REGION`, `AWS_DEFAULT_REGION`, `AWS_WEB_IDENTITY_TOKEN_FILE`, `AWS_ROLE_ARN`, `AWS_ROLE_SESSION_NAME` |
 | an `azure_blob` store | `AZURE_FEDERATED_TOKEN_FILE`, `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_AUTHORITY_HOST`, `AZURE_STORAGE_SERVICE_ENDPOINT` |
 | a secret reference | `CLYOTE_LOCAL_SECRETS_FILE`, and the variable an `env:` reference names, when it is on `--secret-env` |

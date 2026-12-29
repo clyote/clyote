@@ -546,6 +546,35 @@ fn each_type_says_which_cloud_and_which_secrets_the_read_needs() {
     }
 }
 
+/// The status tools read the records of a `databricks` or a `bigquery` destination in the bucket
+/// `CLYOTE_CONTROL_BUCKET` names, so they are given it and its login. A `control` block of
+/// `databricks` names another place, and then they are not.
+#[test]
+fn the_records_in_the_control_bucket_are_read_with_the_google_login() {
+    for (name, destination, google) in [
+        ("databricks", "manifest: databricks\n  config: {}", true),
+        ("bigquery", "manifest: bigquery\n  config: {}", true),
+        (
+            "databricks-elsewhere",
+            "manifest: databricks\n  config:\n    control: {type: s3, bucket: records}",
+            false,
+        ),
+    ] {
+        let project = Project::new(
+            &format!("bucket-{name}"),
+            &format!("destination:\n  {destination}\n"),
+            &[],
+            "",
+        );
+        let path = project.server.workdir.root().join("pipelines/orders.yaml");
+        for tool in ["status", "list_runs", "show_run", "show_state"] {
+            let stores = admit(&project.server, &path, Opens::of(tool, None), "pipeline")
+                .unwrap_or_else(|refusal| panic!("{name} {tool}: {}", refusal.message));
+            assert_eq!(stores.google, google, "{name} {tool}");
+        }
+    }
+}
+
 #[test]
 fn the_sample_of_a_stage_is_given_the_google_login_for_a_source_in_cloud_storage() {
     let document = "source:\n  manifest: raw\ndestination:\n  manifest: local\n  config: {path: data, format: parquet}\ntransform:\n  clean:\n    inputs: [{stream: orders}]\n    outputs: {}\n";

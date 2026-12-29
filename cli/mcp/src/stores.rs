@@ -369,8 +369,10 @@ pub(crate) fn admit(
         }
         stores.kind(&kind);
         let fields = block.get("config").unwrap_or(block);
-        if let Some(control) = fields.pointer("/control/type").and_then(Value::as_str) {
-            stores.kind(control);
+        match fields.pointer("/control/type").and_then(Value::as_str) {
+            Some(control) => stores.kind(control),
+            // With no `control` block these records are in the bucket of `CLYOTE_CONTROL_BUCKET`.
+            None => stores.google |= kind == "databricks",
         }
         endpoint |= own_endpoint(block, &kind);
         let mut references = Vec::new();
