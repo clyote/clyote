@@ -299,6 +299,8 @@ fn tables_to_jsonl(
             return reader_left(args, json);
         }
     }
+    // Every row is read: whoever takes the output slowly holds no run back.
+    tables.release();
     finish_rows(stdout, &streams, args, json)
 }
 
@@ -347,6 +349,7 @@ fn tables_to_directory(
             "files": [target.display().to_string()],
         }));
     }
+    tables.release();
     let totals = (plan.len() as u64, total_bytes, total_records);
     say_exported(out, &reports, totals, args, json);
     Ok(ExitCode::from(EXIT_SUCCESS))
