@@ -350,7 +350,9 @@ which page it was.
 - One response holds at most `limits.max_response_bytes` of the pipeline: 8 MiB without it, and at
   most 33554432 (32 MiB). A larger page fails with `CLY-RUN-BUDGET`, which names the page and the
   setting.
-- It cannot be the decoder inside `zipfile`, nor that of a job's download, which takes `json`,
+- A gzipped page is read with `decoder: {type: gzip, decoder: text}`, with the same charsets,
+  limit and failures. The limit is that of the page once it is unzipped.
+- It cannot be the decoder inside `zip`, nor that of a job's download, which takes `json`,
   `jsonl`, `csv` or `xml`.
 
 [Prepare web pages for search (RAG)](../operations/rag-web-pages.md) uses it from a source to a

@@ -89,6 +89,36 @@ impl Decoder {
         }
     }
 
+    /// Whether the body is read as one text, gzipped or not.
+    pub(super) fn reads_text(&self) -> bool {
+        match self {
+            Self::Text => true,
+            Self::Gzip(inner) => inner.reads_text(),
+            _ => false,
+        }
+    }
+
+    /// The body of a [`reads_text`](Self::reads_text) decoder with its gzip undone, as
+    /// [`decode`](Self::decode) undoes it, so that its charset can be read. `None` when the text
+    /// passes `max_bytes`.
+    pub(super) fn unzipped_text(&self, body: Vec<u8>, max_bytes: usize) -> Result<Option<Vec<u8>>> {
+        let Self::Gzip(inner) = self else {
+            return Ok(Some(body));
+        };
+        if !body.starts_with(&[0x1f, 0x8b]) {
+            return inner.unzipped_text(body, max_bytes);
+        }
+        let mut decoded = Vec::new();
+        flate2::read::MultiGzDecoder::new(body.as_slice())
+            .take(max_bytes.saturating_add(1) as u64)
+            .read_to_end(&mut decoded)
+            .map_err(|_| ExecutionError::Response)?;
+        if decoded.len() > max_bytes {
+            return Ok(None);
+        }
+        inner.unzipped_text(decoded, max_bytes)
+    }
+
     pub(super) fn decode(
         &self,
         body: &[u8],

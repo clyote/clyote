@@ -565,6 +565,85 @@ fn a_paged_download_hands_each_page_to_the_sink_before_asking_for_the_next() {
     );
 }
 
+fn gzip(body: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(body).unwrap();
+    encoder.finish().unwrap()
+}
+
+/// A page that is gzipped inside the response is read as one that is not: its charset, its byte
+/// order mark, the limit of its size and what is said when it fails.
+#[test]
+fn a_gzipped_text_page_is_read_as_a_text_page() {
+    let (mut source, pipeline) = documents();
+    let stream = &mut source["streams"][0];
+    stream["reader"]["decoder"] = json!({"type": "GzipDecode", "decoder": {"type": "TextDecode"}});
+    stream["reader"]["record_select"]["extractor"]["field_path"] = json!([]);
+    stream["schema_source"]["schema"] = json!({"type": "object"});
+    let plan = compile(&source, &pipeline).expect("gzip around text compiles");
+    let read = |content_type: Option<&str>, body: &[u8], response_bytes: usize| {
+        let mut http = AsyncHttp::new(vec![(200, gzip(body))]);
+        if let Some(content_type) = content_type {
+            http.replies[0]
+                .headers
+                .insert("content-type".to_owned(), content_type.to_owned());
+        }
+        let limits = Limits {
+            response_bytes,
+            ..Limits::default()
+        };
+        let mut sink = Sink::default();
+        let outcome = plan.execute(
+            &mut http,
+            &mut Secrets::default(),
+            &mut Time::default(),
+            &mut sink,
+            &limits,
+            Mode::Extract,
+            &BTreeMap::new(),
+        );
+        let records: Vec<Value> = sink.pages.into_iter().flat_map(|page| page.1).collect();
+        outcome
+            .map(|_| records)
+            .map_err(|error| error.primary_error().to_string())
+    };
+    let page = || "https://example.invalid/items".to_owned();
+    let limit = Limits::default().response_bytes;
+
+    for (content_type, body) in [
+        (
+            Some("text/html; charset=iso-8859-1"),
+            &b"<p>caf\xe9</p>"[..],
+        ),
+        (None, b"\xef\xbb\xbf<p>caf\xc3\xa9</p>"),
+    ] {
+        assert_eq!(
+            read(content_type, body, limit),
+            Ok(vec![json!({"text": "<p>café</p>"})]),
+            "{content_type:?}"
+        );
+    }
+    assert_eq!(
+        read(None, b"<meta charset=latin1>caf\xe9", limit),
+        Ok(vec![json!({"text": "<meta charset=latin1>café"})])
+    );
+    let not_text = ExecutionError::PageNotText {
+        page: page(),
+        charset: "UTF-8".to_owned(),
+    };
+    assert_eq!(read(None, b"caf\xe9", limit), Err(not_text.to_string()));
+    // Small as it arrives, too large once it is unzipped.
+    let too_large = ExecutionError::PageTooLarge {
+        page: page(),
+        max_response_bytes: 100,
+    };
+    assert_eq!(
+        read(None, "a".repeat(10_000).as_bytes(), 100),
+        Err(too_large.to_string())
+    );
+}
+
 /// A finished job whose file is a web page: the whole download is one record, in the charset the
 /// response or the page names, and a file that is not text of it stops the run.
 #[test]
@@ -626,5 +705,35 @@ fn a_text_download_is_one_record_in_the_charset_of_its_response() {
             page: "of the download".to_owned(),
             charset: "UTF-8".to_owned(),
         })
+    );
+
+    source["streams"][0]["reader"]["download_decoder"] =
+        json!({"type": "GzipDecode", "decoder": {"type": "TextDecode"}});
+    let plan = compile(&source, &pipeline).expect("a gzipped text download compiles");
+    let mut http = AsyncHttp::new(vec![
+        (200, br#"{"id":"job-1"}"#.to_vec()),
+        (200, DONE.to_vec()),
+        (200, gzip(b"<meta charset=latin1>caf\xe9")),
+    ]);
+    let mut control = AsyncControl {
+        run_id: "run-1".into(),
+        ..Default::default()
+    };
+    let mut sink = Sink::default();
+    execute_async_fixture(
+        &plan,
+        &mut http,
+        &mut Time::default(),
+        &mut sink,
+        &mut control,
+        &Limits::default(),
+    )
+    .expect("a gzipped page is read");
+    assert_eq!(
+        sink.pages
+            .into_iter()
+            .flat_map(|page| page.1)
+            .collect::<Vec<_>>(),
+        vec![json!({"text": "<meta charset=latin1>café"})]
     );
 }
