@@ -400,7 +400,7 @@ fn file_rows() -> Vec<FileRow> {
             files: &TRIO,
             code: 64,
             stdout: "",
-            stderr: "error: invalid value '0' for '--pages <N>': 0 is not in 1..18446744073709551615\n\nRun 'clyote help sample pipeline' for its arguments.\n",
+            stderr: "error: invalid value '0' for '--pages <N>': 0 is not in 1..18446744073709551615\n\nRun 'clyote help run source' for its arguments.\n",
         },
         FileRow {
             args: &[
@@ -418,7 +418,7 @@ fn file_rows() -> Vec<FileRow> {
             files: &TRIO,
             code: 64,
             stdout: "",
-            stderr: "{\"error\":\"usage\",\"help\":[\"sample\",\"pipeline\"],\"help_command\":\"clyote help sample pipeline\",\"message\":\"error: invalid value '0' for '--pages <N>': 0 is not in 1..18446744073709551615\\n\\nRun 'clyote help sample pipeline' for its arguments.\"}\n",
+            stderr: "{\"error\":\"usage\",\"help\":[\"run\",\"source\"],\"help_command\":\"clyote help run source\",\"message\":\"error: invalid value '0' for '--pages <N>': 0 is not in 1..18446744073709551615\\n\\nRun 'clyote help run source' for its arguments.\"}\n",
         },
     ]
 }
