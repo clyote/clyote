@@ -88,9 +88,8 @@ fn query_export_and_status_read_a_postgres_destination_over_stdio() {
             .as_str()
             .unwrap();
         entry = message
-            .split("--allow-destination-location ")
-            .nth(1)
-            .map(|rest| rest.trim_end_matches('.').to_owned())
+            .rsplit_once("--allow-destination-location ")
+            .map(|(_, entry)| entry.trim_end_matches('.').to_owned())
             .unwrap_or_default();
         assert_eq!(
             entry,
