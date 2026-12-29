@@ -47,10 +47,10 @@ use config::{list_config_versions, publish_config};
 pub(crate) use environment::{ChildEnvironment, command_for};
 use listing::{list_pipelines, update};
 use maintenance::{
-    command_report, ops_clean, ops_flat_parts, ops_history_index, ops_iceberg, ops_repartition,
-    repair,
+    command_report, ops_clean, ops_expire_snapshots, ops_index_history, ops_publish_files,
+    ops_repartition, repair,
 };
-use manifest::{create_manifest, detect_pagination, infer_schema};
+use manifest::{create_manifest, detect_pagination, detect_schema};
 pub(crate) use output::catalog as output_schema_catalog;
 pub(crate) use output::offered as output_schemas_offered;
 use refusal::{Dispatched, NOT_REFUSED, UNKNOWN_TOOL, refuse};
@@ -70,10 +70,15 @@ type FeatureCommand = (
     &'static str,
 );
 pub(crate) const FEATURE_COMMANDS: &[FeatureCommand] = &[
-    ("ops_iceberg", &["iceberg"], Some(Companion::Ops), "iceberg"),
     (
-        "ops_attachments_sync",
-        &["attachments", "sync"],
+        "ops_expire_snapshots",
+        &["expire", "snapshots"],
+        Some(Companion::Ops),
+        "iceberg",
+    ),
+    (
+        "ops_copy_attachments",
+        &["copy", "attachments"],
         Some(Companion::Ops),
         "http",
     ),
@@ -153,8 +158,12 @@ pub(crate) struct Tool {
 }
 
 /// Arguments a tool still takes and no longer lists, so that a call written for 0.1.x works:
-/// a published manifest comes into a project with `create_pipeline` and its `source`.
-const UNLISTED: [(&str, &str); 1] = [("create_source", "from_registry")];
+/// a published manifest comes into a project with `create_pipeline` and its `source`, and `from`
+/// takes a document.
+const UNLISTED: [(&str, &str); 2] = [
+    ("create_source", "from_registry"),
+    ("create_source", "from_openapi"),
+];
 
 pub(crate) fn unlisted(tool: &str, argument: &str) -> bool {
     UNLISTED.contains(&(tool, argument))
@@ -181,7 +190,7 @@ impl Tool {
             }
             // Every stream and stage, not one: its own consent.
             "reset_state" if enabled("start_over") => deletes("start_over"),
-            "create_source" | "detect_pagination" | "infer_schema"
+            "create_source" | "detect_pagination" | "detect_schema"
                 if enabled(WRITE) && !enabled("plan") =>
             {
                 Class::Writes("writes_files")
@@ -206,12 +215,12 @@ impl Tool {
                 deletes("repartition_apply")
             }
             // Without `out` the file is the Pipeline's own, and no name is typed for it.
-            "enrich_taxonomy_approve" if !arguments.contains_key("out") => {
+            "enrich_approve_taxonomy" if !arguments.contains_key("out") => {
                 deletes("taxonomy_approve")
             }
-            "ops_flat_parts" if enabled("prune") => deletes("flat_parts"),
-            "ops_history_index" if enabled("plan") => Class::Read,
-            "ops_history_index" if enabled("remove") || enabled("collect") => {
+            "ops_publish_files" if enabled("prune") => deletes("flat_parts"),
+            "ops_index_history" if enabled("plan") => Class::Read,
+            "ops_index_history" if enabled("remove") || enabled("collect") => {
                 deletes("history_index")
             }
             _ => self.class,
@@ -228,8 +237,8 @@ impl Tool {
             | "run"
             | "repair"
             | "reset_state"
-            | "ops_iceberg"
-            | "enrich_taxonomy_propose"
+            | "ops_expire_snapshots"
+            | "enrich_propose_taxonomy"
             | "publish_config" => Some("plan"),
             _ => None,
         }
@@ -319,7 +328,7 @@ fn input_schema(tool: &Tool, effects: bool) -> Value {
         // and neither do the arguments of `run` that no plan takes.
         let idle = !effects
             && match property.name {
-                "plan" => matches!(tool.name, "detect_pagination" | "infer_schema"),
+                "plan" => matches!(tool.name, "detect_pagination" | "detect_schema"),
                 "confirm" | "max_runs" | "idempotency_key" => tool.name == "run",
                 _ => false,
             };
@@ -428,15 +437,72 @@ fn span_effect(tool: Option<&Tool>, arguments: &Map<String, Value>) -> &'static 
     tool.map_or("unknown", |tool| tool.class_for(arguments).effect())
 }
 
-/// The name of the tool that answers `name`: a tool that was called a manifest's is still
-/// answered by that name, and listed by the one it has now.
+/// The name of the tool that answers `name`: a tool that had another name is still answered by
+/// it, and listed by the one it has now.
 fn now_named(name: &str) -> &str {
     match name {
         "list_manifests" => "list_sources",
         "show_manifest" => "show_source",
         "create_manifest" => "create_source",
+        "update" => "list_updates",
+        "infer_schema" => "detect_schema",
+        "ops_iceberg" => "ops_expire_snapshots",
+        "ops_flat_parts" => "ops_publish_files",
+        "ops_history_index" => "ops_index_history",
+        "enrich_taxonomy_propose" => "enrich_propose_taxonomy",
+        "enrich_taxonomy_approve" => "enrich_approve_taxonomy",
+        "enrich_taxonomy_drift" => "enrich_detect_drift",
+        "ops_attachments_inventory" => "ops_list_attachments",
+        "ops_attachments_sync" => "ops_copy_attachments",
+        "ops_history_audit" => "ops_audit_history",
         name => name,
     }
+}
+
+/// The arguments that had another name: the tool, that name and the one listed.
+const FORMER_ARGUMENTS: [(&str, &str, &str); 5] = [
+    ("create_pipeline", "mode", "sync_mode"),
+    ("sample", "show", "limit"),
+    ("query", "max_records", "limit"),
+    ("export", "max_records", "limit"),
+    ("detect_schema", "max_pages", "pages"),
+];
+
+/// `arguments` with the former names of `tool`'s written as today's; `None` when there is none.
+/// The `from` of `create_source` that names a document is read as `from_openapi`, which the guard
+/// takes as a path.
+fn now_arguments(tool: &str, arguments: &Map<String, Value>) -> Option<Map<String, Value>> {
+    let document = |value: &Value| {
+        value.as_str().is_some_and(|value| {
+            value.contains("://")
+                || [".json", ".yaml", ".yml"]
+                    .iter()
+                    .any(|end| value.ends_with(end))
+        })
+    };
+    let mut renames: Vec<(&str, &str)> = FORMER_ARGUMENTS
+        .iter()
+        .filter(|(of, was, is)| {
+            *of == tool && arguments.contains_key(*was) && !arguments.contains_key(*is)
+        })
+        .map(|&(_, was, is)| (was, is))
+        .collect();
+    if tool == "create_source"
+        && arguments.get("from").is_some_and(document)
+        && !arguments.contains_key("from_openapi")
+    {
+        renames.push(("from", "from_openapi"));
+    }
+    if renames.is_empty() {
+        return None;
+    }
+    let mut today = arguments.clone();
+    for (was, is) in renames {
+        if let Some(value) = today.remove(was) {
+            today.insert(is.to_owned(), value);
+        }
+    }
+    Some(today)
 }
 
 /// Call the tool `request` names for request `id`, and record the call in the audit log when there
@@ -451,6 +517,8 @@ pub(crate) fn call(server: &Server, request: Request<'_>, id: &Value) -> Called 
     };
     let name = now_named(name);
     let tool = TOOLS.iter().find(|tool| tool.name == name);
+    let renamed = now_arguments(name, arguments);
+    let arguments = renamed.as_ref().unwrap_or(arguments);
     let call = Call::new(tool, name, arguments);
     let tool_name = tool.map_or("unknown", |tool| tool.name);
     // The span starts first, so a call the audit log refuses is a span, a count and an event too.
@@ -1285,7 +1353,7 @@ mod tests {
     #[test]
     fn a_tool_of_one_of_several_arguments_says_the_rule_and_enforces_it() {
         const EXACTLY_A_SOURCE: &str = "Give exactly one of `pipeline` or `manifest`.";
-        const A_SOURCE: &str = "Give at least one of `url` or `from_openapi` or `from`.";
+        const A_SOURCE: &str = "Give at least one of `url` or `from`.";
         const A_TARGET: &str = "Give exactly one of `pipeline` or `manifest` or `serve_project`.";
         const A_STEP: &str = "Give exactly one of `out` or `from_plan`.";
         const A_SUBJECT: &str = "Give exactly one of `pipeline` or `source`.";
@@ -1296,7 +1364,7 @@ mod tests {
             ("export", A_SUBJECT),
             ("create_source", A_SOURCE),
             ("detect_pagination", EXACTLY_A_SOURCE),
-            ("infer_schema", EXACTLY_A_SOURCE),
+            ("detect_schema", EXACTLY_A_SOURCE),
             ("validate", A_TARGET),
             ("ops_repartition", A_STEP),
         ];
@@ -1330,7 +1398,7 @@ mod tests {
                 "create_source",
                 json!({"name": "a", "url": "https://api.example.com", "from_registry": true})
             ),
-            "`from_registry` takes neither `url` nor `from_openapi`."
+            "`from_registry` takes neither `url` nor a document."
         );
         assert_eq!(
             refused(
@@ -1362,9 +1430,9 @@ mod tests {
                 "create_source",
                 json!({"from": "official:pokeapi", "url": "https://api.example.com"})
             ),
-            "`from` takes neither `url` nor `from_openapi`."
+            "`from` takes neither `url` nor a document."
         );
-        for name in ["detect_pagination", "infer_schema"] {
+        for name in ["detect_pagination", "detect_schema"] {
             assert_eq!(refused(name, json!({})), EXACTLY_A_SOURCE);
             assert_eq!(
                 refused(name, json!({"pipeline": "c.yaml", "manifest": "a"})),
@@ -1495,11 +1563,11 @@ mod tests {
             "It changes the configuration of an AI client on the person's machine: the person runs it.",
         ),
         (
-            "clyote enrich eval",
+            "clyote enrich evaluate",
             "It calls models and spends tokens, and its labelled set holds data the agent should not hand over: run it from a shell.",
         ),
         (
-            "clyote enrich ledger release",
+            "clyote enrich release budget",
             "The installation-wide ledger can release reservations still held by live runs. The operator verifies the run has stopped before releasing its reservations from a shell.",
         ),
     ];
@@ -1509,15 +1577,15 @@ mod tests {
     /// words, one command for each kind.
     fn without_kind<'a>(binary: &str, mut path: Vec<&'a str>) -> Vec<&'a str> {
         use clyote_runtime::grammar::{CLYOTE, ENRICH, OPS};
-        let verbs = match binary {
-            "clyote" => CLYOTE,
-            "clyote ops" => OPS,
-            "clyote enrich" => ENRICH,
+        let grammar = match binary {
+            "clyote" => &CLYOTE,
+            "clyote ops" => &OPS,
+            "clyote enrich" => &ENRICH,
             _ => return path,
         };
         if let Some((&("pipeline" | "source" | "project"), verb)) = path.split_last()
             && verb != ["validate"]
-            && verbs.iter().any(|known| known.words == verb)
+            && grammar.verbs.iter().any(|known| known.words == verb)
         {
             path.pop();
         }
@@ -1862,6 +1930,17 @@ mod tests {
             ("list_manifests", "list_sources"),
             ("show_manifest", "show_source"),
             ("create_manifest", "create_source"),
+            ("update", "list_updates"),
+            ("infer_schema", "detect_schema"),
+            ("ops_iceberg", "ops_expire_snapshots"),
+            ("ops_flat_parts", "ops_publish_files"),
+            ("ops_history_index", "ops_index_history"),
+            ("enrich_taxonomy_propose", "enrich_propose_taxonomy"),
+            ("enrich_taxonomy_approve", "enrich_approve_taxonomy"),
+            ("enrich_taxonomy_drift", "enrich_detect_drift"),
+            ("ops_attachments_inventory", "ops_list_attachments"),
+            ("ops_attachments_sync", "ops_copy_attachments"),
+            ("ops_history_audit", "ops_audit_history"),
         ] {
             assert_eq!(now_named(former), named);
             assert!(TOOLS.iter().all(|tool| tool.name != former), "{former}");
@@ -2033,7 +2112,7 @@ mod tests {
                 "all",
             ),
             (
-                "infer_schema",
+                "detect_schema",
                 json!({"pipeline": "c", "source_secret": ["t=env:T"]}),
                 "source_secret",
             ),
@@ -2161,7 +2240,7 @@ mod tests {
             ("repair", json!({"plan": true}), "none"),
             ("repair", json!({"abandon": "r"}), "repair_abandon"),
             ("repair", json!({"abandon": "r", "plan": true}), "none"),
-            ("ops_iceberg", json!({"plan": true}), "none"),
+            ("ops_expire_snapshots", json!({"plan": true}), "none"),
             ("ops_clean", json!({}), "none"),
             ("ops_clean", json!({"cache": true}), "writes_destination"),
             ("ops_repartition", json!({"out": "p.json"}), "writes_files"),
@@ -2194,8 +2273,8 @@ mod tests {
                 json!({"write": true, "plan": true}),
                 "none",
             ),
-            ("infer_schema", json!({"write": false}), "none"),
-            ("infer_schema", json!({"write": true}), "writes_files"),
+            ("detect_schema", json!({"write": false}), "none"),
+            ("detect_schema", json!({"write": true}), "writes_files"),
             (
                 "create_source",
                 json!({"from_registry": true}),
@@ -2304,7 +2383,7 @@ mod tests {
     fn a_taxonomy_approval_needs_no_out_and_is_still_confirmed() {
         let tool = TOOLS
             .iter()
-            .find(|tool| tool.name == "enrich_taxonomy_approve")
+            .find(|tool| tool.name == "enrich_approve_taxonomy")
             .unwrap();
         let required = input_schema(tool, true)["required"].clone();
         let required = required.as_array().unwrap();
@@ -2418,18 +2497,22 @@ mod tests {
         // names in the working directory, which records the words it got.
         let log = dir.join("words.log");
         for word in [
+            "approve",
+            "audit",
             "cache",
             "clean",
+            "copy",
             "detect",
-            "flat-parts",
+            "expire",
             "gc",
-            "history",
-            "iceberg",
+            "index",
+            "list",
+            "propose",
+            "publish",
             "repair",
             "repartition",
             "reset",
             "run",
-            "taxonomy",
         ] {
             let script = format!("echo \"$0 $*\" >> '{}'\n", log.display());
             std::fs::write(dir.join(word), script).unwrap();
@@ -2537,7 +2620,7 @@ mod tests {
                         assert!(words.is_empty(), "{} {given:?}: {words}", tool.name);
                     }
                     // A command that removes unless told otherwise is told to only look.
-                    let asks = ["reset", "clean", "iceberg"];
+                    let asks = ["reset", "clean", "expire"];
                     if said
                         .first()
                         .is_some_and(|script| asks.iter().any(|word| script.ends_with(word)))

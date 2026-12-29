@@ -4,7 +4,7 @@
 //!
 //! `list_runs`, `show_run` and `show_state` are not here: the server refuses a `local`
 //! destination for them, and the cloud and DuckDB stores they read are not on this machine.
-//! `ops_iceberg` needs a build feature. Their recorded results are validated by the unit test of
+//! `ops_expire_snapshots` needs a build feature. Their recorded results are validated by the unit test of
 //! `src/tools/output.rs` (`cli/mcp/tests/fixtures/results/`).
 
 use serde_json::json;

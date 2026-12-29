@@ -265,7 +265,7 @@ pub(crate) const TOOLS: &[Tool] = &[
                 "`STREAM=COLUMN:datetime|incrementing`.",
             ),
             optional(
-                "mode",
+                "sync_mode",
                 Kind::Choice(&["full_refresh", "incremental"]),
                 "Default sync mode.",
             ),
@@ -305,12 +305,12 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "url",
                 Kind::Text,
-                "API base URL: `https://`, no user info, query or fragment. Replaces the servers of `from_openapi`.",
+                "API base URL: `https://`, no user info, query or fragment. Replaces the servers of a document.",
             ),
             optional(
                 "stream",
                 Kind::Texts { max: MAX_STREAMS },
-                "With `url`, `NAME=PATH` for each stream: the path, from the base URL, may end in a query. Default: the last part of `url`'s path. With `from_openapi`, only names.",
+                "With `url`, `NAME=PATH` for each stream: the path, from the base URL, may end in a query. Default: the last part of `url`'s path. With a document, only names.",
             ),
             optional(
                 "param",
@@ -325,12 +325,12 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "records_path",
                 Kind::Texts { max: MAX_STREAMS },
-                "Where a stream's records are, `NAME=FIELD[.FIELD...]`. Default: as the document says, else the whole response. With `from_openapi`, one stream.",
+                "Where a stream's records are, `NAME=FIELD[.FIELD...]`. Default: as the document says, else the whole response. With a document, one stream.",
             ),
             optional(
                 "primary_key",
                 Kind::Texts { max: MAX_STREAMS },
-                "A stream's primary key, `NAME=FIELD[,FIELD...]`. With `from_openapi`, one stream.",
+                "A stream's primary key, `NAME=FIELD[,FIELD...]`. With a document, one stream.",
             ),
             optional(
                 "auth",
@@ -362,7 +362,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional(
                 "from",
                 Kind::Text,
-                "A `source` as `create_pipeline` takes it: copied into manifests/<name> of `dir`, yours to edit. One of the project needs another `name`. It writes.",
+                "An OpenAPI 3 document in the working directory to derive the manifest from. Or a `source` as `create_pipeline` takes it: copied into manifests/<name> of `dir`, yours to edit; one of the project needs another `name`, and it writes.",
             ),
             optional(
                 "from_registry",
@@ -530,7 +530,7 @@ pub(crate) const TOOLS: &[Tool] = &[
         ["--json"]
     ),
     Tool {
-        name: "update",
+        name: "list_updates",
         title: "",
         description: "Only looks, and changes nothing: the newest release, and the published sources the Pipelines name, with the line to write.",
         class: Class::Read,
@@ -703,9 +703,9 @@ pub(crate) const TOOLS: &[Tool] = &[
         call: detect_pagination,
     },
     Tool {
-        name: "infer_schema",
+        name: "detect_schema",
         title: "Infer stream schemas",
-        description: "`clyote infer schema source`: sample the source; return the manifest YAML with a schema for streams that declare none.",
+        description: "`clyote detect schema source`: sample the source; return the manifest YAML with a schema for streams that declare none.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -721,7 +721,7 @@ pub(crate) const TOOLS: &[Tool] = &[
                 "Infer only this stream. Default: every stream.",
             ),
             optional(
-                "max_pages",
+                "pages",
                 Kind::Integer { min: 1, max: 10 },
                 "Pages to read per stream. Default 3.",
             ),
@@ -738,7 +738,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             WRITE_BACK,
             ALWAYS_PLAN,
         ],
-        call: infer_schema,
+        call: detect_schema,
     },
     Tool {
         name: "validate",
@@ -797,7 +797,7 @@ pub(crate) const TOOLS: &[Tool] = &[
                 "Pages per stream. Default 1.",
             ),
             optional(
-                "show",
+                "limit",
                 Kind::Integer { min: 1, max: 100 },
                 "Records to return, which can hold personal data. Default none.",
             ),
@@ -947,7 +947,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             STREAM,
             STAGE,
             optional(
-                "max_records",
+                "limit",
                 Kind::Integer { min: 1, max: 10000 },
                 "Most rows to return. Default 20.",
             ),
@@ -981,7 +981,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             SAMPLED_SOURCE,
             optional("sql", Kind::Text, "The SELECT."),
             optional(
-                "max_records",
+                "limit",
                 Kind::Integer { min: 1, max: 1000 },
                 "Most rows to return. Default 50.",
             ),
@@ -1030,9 +1030,9 @@ pub(crate) const TOOLS: &[Tool] = &[
         call: reset_state,
     },
     Tool {
-        name: "ops_iceberg",
+        name: "ops_expire_snapshots",
         title: "",
-        description: "`clyote ops iceberg pipeline`: expire old snapshots of the published Iceberg tables.",
+        description: "`clyote ops expire snapshots pipeline`: expire old snapshots of the published Iceberg tables.",
         class: Class::Deletes {
             effect: "iceberg",
             scope: None,
@@ -1057,15 +1057,15 @@ pub(crate) const TOOLS: &[Tool] = &[
             ),
             OPTIONAL_CONFIRM,
         ],
-        call: ops_iceberg,
+        call: ops_expire_snapshots,
     },
     command_tool!(
-        "ops_attachments_inventory",
+        "ops_list_attachments",
         "Inventory committed attachment metadata.",
         Class::Read,
         true,
         Some(Companion::Ops),
-        ["attachments", "inventory", "pipeline"],
+        ["list", "attachments", "pipeline"],
         [
             DESTINATION_PIPELINE,
             required("stream", Kind::Text, "Stream name."),
@@ -1088,12 +1088,12 @@ pub(crate) const TOOLS: &[Tool] = &[
         []
     ),
     command_tool!(
-        "ops_attachments_sync",
+        "ops_copy_attachments",
         "Copy attachments from a pinned committed stream.",
         Class::Writes("writes_destination"),
         true,
         Some(Companion::Ops),
-        ["attachments", "sync", "pipeline"],
+        ["copy", "attachments", "pipeline"],
         [
             DESTINATION_PIPELINE,
             required("stream", Kind::Text, "Stream name."),
@@ -1123,7 +1123,7 @@ pub(crate) const TOOLS: &[Tool] = &[
         []
     ),
     Tool {
-        name: "ops_flat_parts",
+        name: "ops_publish_files",
         title: "",
         description: "Finish publishing flat parts; with `prune`, also delete published names outside each stream's list.",
         class: Class::Writes("writes_destination"),
@@ -1135,7 +1135,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             optional("prune", Kind::Boolean, "Delete stray flat part names."),
             OPTIONAL_CONFIRM,
         ],
-        call: ops_flat_parts,
+        call: ops_publish_files,
     },
     Tool {
         name: "ops_clean",
@@ -1173,18 +1173,18 @@ pub(crate) const TOOLS: &[Tool] = &[
         call: ops_clean,
     },
     command_tool!(
-        "ops_history_audit",
+        "ops_audit_history",
         "Verify a committed archive chain.",
         Class::Read,
         true,
         Some(Companion::Ops),
-        ["history", "audit", "pipeline"],
+        ["audit", "history", "pipeline"],
         [DESTINATION_PIPELINE, TIMEOUT],
         ["pipeline"],
         ["--json"]
     ),
     Tool {
-        name: "ops_history_index",
+        name: "ops_index_history",
         title: "",
         description: "Build the run index of a Pipeline's commit history; `remove` takes it away; `collect` deletes unreferenced index objects and needs `confirm`: `<pipeline id>:history_index`.",
         class: Class::Writes("changes_state"),
@@ -1211,7 +1211,7 @@ pub(crate) const TOOLS: &[Tool] = &[
             ),
             OPTIONAL_CONFIRM,
         ],
-        call: ops_history_index,
+        call: ops_index_history,
     },
     Tool {
         name: "ops_repartition",
@@ -1232,7 +1232,7 @@ pub(crate) const TOOLS: &[Tool] = &[
         call: ops_repartition,
     },
     Tool {
-        name: "enrich_taxonomy_propose",
+        name: "enrich_propose_taxonomy",
         title: "",
         description: "Draft a taxonomy with the approved Pipeline and token limits. Calls a paid model: without `confirm`, or with `plan`, it only answers with the plan (host, model, calls, texts, cost).",
         class: Class::Spends,
@@ -1270,7 +1270,7 @@ pub(crate) const TOOLS: &[Tool] = &[
         call: taxonomy_propose,
     },
     command_tool!(
-        "enrich_taxonomy_approve",
+        "enrich_approve_taxonomy",
         "Approve an edited taxonomy draft.",
         Class::Deletes {
             effect: "taxonomy_approve",
@@ -1278,7 +1278,7 @@ pub(crate) const TOOLS: &[Tool] = &[
         },
         false,
         Some(Companion::Enrich),
-        ["taxonomy", "approve", "pipeline"],
+        ["approve", "taxonomy", "pipeline"],
         [
             COMPANION_PIPELINE,
             STAGE,
@@ -1296,12 +1296,12 @@ pub(crate) const TOOLS: &[Tool] = &[
         ["--json"]
     ),
     command_tool!(
-        "enrich_taxonomy_drift",
+        "enrich_detect_drift",
         "Check recorded classification statistics and draft a revision if needed.",
         Class::Writes("writes_destination"),
         true,
         Some(Companion::Enrich),
-        ["taxonomy", "drift", "pipeline"],
+        ["detect", "drift", "pipeline"],
         [
             COMPANION_PIPELINE,
             STAGE,

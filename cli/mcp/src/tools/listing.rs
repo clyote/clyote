@@ -1,4 +1,4 @@
-//! `clyote list pipelines` and `clyote update` for a call: the tools that answer about every
+//! `clyote list pipelines` and `clyote list updates` for a call: the tools that answer about every
 //! Pipeline of a project.
 use super::*;
 
@@ -27,7 +27,7 @@ pub(super) fn update(
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
     let dir = admitted.path("dir");
-    let mut argv = words(&["update", "--json"]);
+    let mut argv = words(&["list", "updates", "--json"]);
     argv.push(path_flag("--dir", dir));
     let mut reply = command_report(clyote(server, id, admitted, argv)?);
     if let Some(output) = reply.body.get_mut("output") {

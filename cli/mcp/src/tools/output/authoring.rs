@@ -15,12 +15,12 @@ pub(super) const NAMES: &[&str] = &[
     "list_config_versions",
     "publish_config",
     "list_sources",
-    "update",
+    "list_updates",
     "list_destinations",
     "list_pipelines",
     "show_source",
     "show_destination",
-    "infer_schema",
+    "detect_schema",
     "detect_pagination",
 ];
 
@@ -494,7 +494,7 @@ pub(super) fn success(name: &str) -> Option<Success> {
                                 "streams": counter(),
                                 "auth": {"type": ["string", "null"], "description": "The authentication type of the manifest."},
                                 "secrets": {"type": "array", "items": {"type": "string"}, "description": "The config schema entries marked secret."},
-                                "gaps": {"type": "integer", "description": "With `from_openapi`: the number of things the document did not give, each a `# GAP:` line of the manifest. Such a report has no `streams`, `auth` or `secrets`."}
+                                "gaps": {"type": "integer", "description": "With a document as `from`: the number of things the document did not give, each a `# GAP:` line of the manifest. Such a report has no `streams`, `auth` or `secrets`."}
                             }),
                             &["status", "id"],
                         ),
@@ -506,7 +506,7 @@ pub(super) fn success(name: &str) -> Option<Success> {
             success.properties.extend(written_keys());
             success.or(&["output"])
         }
-        "infer_schema" => {
+        "detect_schema" => {
             let mut success = keys(
                 vec![(
                     "manifest",
@@ -534,7 +534,7 @@ pub(super) fn success(name: &str) -> Option<Success> {
         }
         "show_source" => document(any_of([source_describe(), json!({"type": "object"})])),
         "list_sources" => document(source_list()),
-        "update" => document(newer_versions()),
+        "list_updates" => document(newer_versions()),
         "list_destinations" => document(destination_list()),
         "show_destination" => document(any_of([destination_describe(), json!({"type": "object"})])),
         "list_pipelines" => document(pipeline_list()),

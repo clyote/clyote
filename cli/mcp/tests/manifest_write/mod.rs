@@ -1,4 +1,4 @@
-//! `write` on `create_manifest`, `detect_pagination` and `infer_schema`, over stdio with the real
+//! `write` on `create_manifest`, `detect_pagination` and `detect_schema`, over stdio with the real
 //! `clyote`: the command writes its own file, only where effects are allowed, and an agent with no
 //! file tools goes from an API to a run.
 //!
@@ -22,7 +22,7 @@ use super::{
 /// The variable that holds the API's token.
 const TOKEN: &str = "ORDERS_TOKEN";
 
-const WRITTEN_TOOLS: &[&str] = &["create_source", "detect_pagination", "infer_schema"];
+const WRITTEN_TOOLS: &[&str] = &["create_source", "detect_pagination", "detect_schema"];
 
 /// The file of the manifest `orders-api`, under the working directory.
 const ORDERS: &str = "manifests/orders-api/manifest.yaml";
@@ -328,7 +328,7 @@ fn detect_pagination_and_infer_schema_write_the_manifest_they_read() {
     std::fs::write(&file, &draft).unwrap();
 
     let mut read_only = api.session(&dir, &[]);
-    for tool in ["detect_pagination", "infer_schema"] {
+    for tool in ["detect_pagination", "detect_schema"] {
         let refused = read_only.call(tool, with(&arguments, json!({"write": true})));
         assert_eq!(codes(&refused), ["CLY-MCP-EFFECTS-DISABLED"], "{refused}");
     }
@@ -336,7 +336,7 @@ fn detect_pagination_and_infer_schema_write_the_manifest_they_read() {
     assert_eq!(text(&file), draft);
     read_only.finish();
 
-    for tool in ["detect_pagination", "infer_schema"] {
+    for tool in ["detect_pagination", "detect_schema"] {
         let start = text(&file);
         // Without `write` the answer is what it was, and the file stays.
         let answered = session.call(tool, arguments.clone());
@@ -383,7 +383,7 @@ fn detect_pagination_and_infer_schema_write_the_manifest_they_read() {
     std::fs::create_dir_all(work.join("linked")).unwrap();
     std::os::unix::fs::symlink(&outside, work.join("linked/manifest.yaml")).unwrap();
     let requests = api.requests();
-    for tool in ["detect_pagination", "infer_schema"] {
+    for tool in ["detect_pagination", "detect_schema"] {
         let refused = session.call(
             tool,
             with(
@@ -401,7 +401,7 @@ fn detect_pagination_and_infer_schema_write_the_manifest_they_read() {
     assert_eq!(text(&outside), draft);
 
     let (transcript, stderr) = session.finish();
-    for tool in ["detect_pagination", "infer_schema"] {
+    for tool in ["detect_pagination", "detect_schema"] {
         assert_eq!(
             effects(&log, tool),
             [
@@ -453,8 +453,8 @@ fn write_through_a_pipeline_completes_the_manifest_its_source_names() {
     );
     succeeded(&pipeline);
     for (tool, then) in [
-        ("detect_pagination", "Call infer_schema."),
-        ("infer_schema", "Call validate."),
+        ("detect_pagination", "Call detect_schema."),
+        ("detect_schema", "Call validate."),
     ] {
         let before = text(&file);
         let completed = session.call(tool, json!({"pipeline": "orders", "write": true}));
@@ -484,8 +484,8 @@ fn an_agent_without_file_tools_goes_from_an_api_to_a_run() {
     let manifest = succeeded(&created)["written"].clone();
     assert_eq!(manifest, ORDERS, "{created}");
     for (tool, then) in [
-        ("detect_pagination", "Call infer_schema."),
-        ("infer_schema", "Call create_pipeline."),
+        ("detect_pagination", "Call detect_schema."),
+        ("detect_schema", "Call create_pipeline."),
     ] {
         let completed = session.call(
             tool,

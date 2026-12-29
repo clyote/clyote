@@ -12,12 +12,12 @@ use super::{Success, any_of, counter, document, keys, object};
 #[cfg(test)]
 pub(super) const NAMES: &[&str] = &[
     "export",
-    "ops_attachments_inventory",
-    "ops_attachments_sync",
-    "ops_flat_parts",
+    "ops_list_attachments",
+    "ops_copy_attachments",
+    "ops_publish_files",
     "ops_clean",
-    "ops_history_audit",
-    "ops_history_index",
+    "ops_audit_history",
+    "ops_index_history",
     "ops_repartition",
 ];
 
@@ -52,7 +52,7 @@ fn provenance() -> Value {
     )
 }
 
-/// `clyote ops attachments inventory`: `InventoryReport`.
+/// `clyote ops list attachments`: `InventoryReport`.
 fn inventory() -> Value {
     let item = object(
         props([
@@ -122,7 +122,7 @@ fn inventory() -> Value {
     )
 }
 
-/// `clyote ops attachments sync`: `SyncReport`.
+/// `clyote ops copy attachments`: `SyncReport`.
 fn sync() -> Value {
     note(
         object(
@@ -169,7 +169,7 @@ fn export() -> Value {
     })
 }
 
-/// `clyote ops flat-parts`: the report of each stream.
+/// `clyote ops publish files`: the report of each stream.
 fn flat_parts() -> Value {
     let outcome = object(
         props([
@@ -320,7 +320,7 @@ fn gc() -> Value {
     )
 }
 
-/// `clyote ops history audit`: `HistoryAuditReport`.
+/// `clyote ops audit history`: `HistoryAuditReport`.
 fn history_audit() -> Value {
     note(
         object(
@@ -349,7 +349,7 @@ fn history_audit() -> Value {
     )
 }
 
-/// `clyote ops history index`: `RunIndexReport` for a build or a removal, `CollectReport` with
+/// `clyote ops index history`: `RunIndexReport` for a build or a removal, `CollectReport` with
 /// `collect`. With `plan`, either says what would be done, and `applied` is false.
 fn history_index() -> Value {
     note(
@@ -432,8 +432,8 @@ fn repartition_apply() -> Value {
 
 pub(super) fn success(name: &str) -> Option<Success> {
     Some(match name {
-        "ops_attachments_inventory" => document(inventory()),
-        "ops_attachments_sync" => document(sync()),
+        "ops_list_attachments" => document(inventory()),
+        "ops_copy_attachments" => document(sync()),
         "export" => keys(
             vec![
                 ("records", export()),
@@ -446,10 +446,10 @@ pub(super) fn success(name: &str) -> Option<Success> {
             ],
             &["records", "rows_total"],
         ),
-        "ops_flat_parts" => document(flat_parts()),
+        "ops_publish_files" => document(flat_parts()),
         "ops_clean" => document(any_of([gc(), super::enrich::cache_prune()])),
-        "ops_history_audit" => document(history_audit()),
-        "ops_history_index" => document(history_index()),
+        "ops_audit_history" => document(history_audit()),
+        "ops_index_history" => document(history_index()),
         "ops_repartition" => document(any_of([repartition_plan(), repartition_apply()])),
         _ => return None,
     })

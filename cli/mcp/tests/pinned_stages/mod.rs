@@ -315,11 +315,11 @@ fn a_proposal_is_planned_before_it_is_paid_and_its_labels_are_asked_for_first() 
     let checked = session.call("validate", json!({"pipeline": PIPELINE}));
     let next = checked["structuredContent"]["next"].as_str().unwrap();
     assert!(
-        next.contains("enrich_taxonomy_propose") && next.contains("`topic` of stage `notes`"),
+        next.contains("enrich_propose_taxonomy") && next.contains("`topic` of stage `notes`"),
         "{checked}"
     );
     let propose = json!({"pipeline": PIPELINE, "stage": "notes", "operation": "topic"});
-    let plan = session.call("enrich_taxonomy_propose", propose.clone());
+    let plan = session.call("enrich_propose_taxonomy", propose.clone());
     let content = &plan["structuredContent"];
     assert_eq!(content["status"], "confirm_required", "{plan}");
     assert_eq!(
@@ -332,7 +332,7 @@ fn a_proposal_is_planned_before_it_is_paid_and_its_labels_are_asked_for_first() 
 
     let mut confirmed = propose;
     confirmed["confirm"] = json!("fase1-bearer:taxonomy_propose");
-    let drafted = session.call("enrich_taxonomy_propose", confirmed);
+    let drafted = session.call("enrich_propose_taxonomy", confirmed);
     assert_eq!(drafted["structuredContent"]["status"], "ok", "{drafted}");
     assert!(model.calls() > 0);
     let bearer = format!("Bearer {MODEL_KEY}");

@@ -608,10 +608,10 @@ fn bundle(
             "The project directory must exist.",
         ));
     }
-    // `update` reads the Pipelines and the manifests of the project.
+    // `list_updates` reads the Pipelines and the manifests of the project.
     let catalogs: &[bool] = match tool.name {
         "list_pipelines" => &[true],
-        "update" => &[true, false],
+        "list_updates" => &[true, false],
         _ => &[false],
     };
     for &listing_pipelines in catalogs {
@@ -746,7 +746,7 @@ fn source_manifest(pipeline: &Path) -> Option<PathBuf> {
     clyote_core::resolve_pipeline_blocks(pipeline, &document)?.source_manifest_path
 }
 
-/// The file `detect_pagination` and `infer_schema` write with `write`: the manifest they read, of
+/// The file `detect_pagination` and `detect_schema` write with `write`: the manifest they read, of
 /// the call or of its Pipeline. It must be inside the working directory, links followed.
 fn completed_manifest(server: &Server, admitted: &mut Admitted) -> Result<(), Refusal> {
     let named = admitted.path("manifest");
@@ -1159,7 +1159,7 @@ fn asks_a_model(tool: &Tool, arguments: &Arguments<'_>) -> bool {
         }
         "sample" | "status" => stage,
         // With and without `confirm`: the plan refuses the endpoint the call would.
-        "enrich_taxonomy_propose" => true,
+        "enrich_propose_taxonomy" => true,
         _ => false,
     }
 }
@@ -1243,10 +1243,10 @@ pub(crate) fn admit(
             return Err(Refusal::new(
                 ARGUMENT_INVALID,
                 &argument,
-                "`from_openapi` takes a file inside the working directory, not an address.",
+                "`from` takes a source, or a file inside the working directory: not an address.",
             )
             .with_hint(
-                "Download the document into the working directory, then give its path in `from_openapi`.",
+                "Download the document into the working directory, then give its path in `from`.",
             ));
         }
         if matches!(
@@ -1291,7 +1291,7 @@ pub(crate) fn admit(
                         "The output path is occupied.",
                     ));
                 }
-                if tool.name == "enrich_taxonomy_approve" {
+                if tool.name == "enrich_approve_taxonomy" {
                     pin_taxonomy_temporary(server, &path, &argument, &mut admitted)?;
                 }
                 admitted.pins.push(Pinned::take(path.clone()));
@@ -1365,7 +1365,7 @@ pub(crate) fn admit(
     if tool.name != "create_source" && arguments.value(WRITE) == Some(&Value::Bool(true)) {
         completed_manifest(server, &mut admitted)?;
     }
-    if tool.name == "enrich_taxonomy_approve" && arguments.text("out").is_none() {
+    if tool.name == "enrich_approve_taxonomy" && arguments.text("out").is_none() {
         pin_default_taxonomy(server, &mut admitted)?;
     }
     if arguments.value("sample") == Some(&Value::Bool(true)) {
@@ -1382,7 +1382,7 @@ pub(crate) fn admit(
         confirmed(admitted.pipeline(), arguments, effect, scope)?;
         server.policy.spend_destructive_call()?;
     }
-    if tool.name == "ops_attachments_sync" && !server.policy.locations.is_empty() {
+    if tool.name == "ops_copy_attachments" && !server.policy.locations.is_empty() {
         let bucket = arguments.text("target_bucket").unwrap_or_default();
         let prefix = arguments
             .text("target_prefix")

@@ -30,7 +30,7 @@ pub(super) const NAMES: &[&str] = &[
     "run",
     "show_pipeline",
     "show_run",
-    "ops_iceberg",
+    "ops_expire_snapshots",
 ];
 
 pub(super) fn success(name: &str) -> Option<Success> {
@@ -84,7 +84,7 @@ pub(super) fn success(name: &str) -> Option<Success> {
             enrich::describe(),
         ])),
         "show_run" => document(any_of([status(), json!({"type": "object"})])),
-        "ops_iceberg" => keys(
+        "ops_expire_snapshots" => keys(
             vec![(
                 "output",
                 json!({

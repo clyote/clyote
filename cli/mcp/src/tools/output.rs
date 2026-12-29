@@ -384,7 +384,7 @@ mod tests {
 
     /// The tools whose only key of a success is absent when the command printed nothing: the
     /// shape requires no key of them (a maintenance of no table, a result written to a file).
-    const OPTIONAL_OUTPUT: &[&str] = &["ops_iceberg"];
+    const OPTIONAL_OUTPUT: &[&str] = &["ops_expire_snapshots"];
 
     /// Every tool, the ones that real runs cannot reach (a service, a model, a build feature) among
     /// them, has a recorded success that its schema accepts, and the schema is not empty: a key it

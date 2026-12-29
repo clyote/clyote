@@ -483,7 +483,7 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "create_stage",
     "list_pipelines",
     "list_sources",
-    "update",
+    "list_updates",
     "list_destinations",
     "list_streams",
     "list_runs",
@@ -494,7 +494,7 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "show_state",
     "show_run",
     "detect_pagination",
-    "infer_schema",
+    "detect_schema",
     "validate",
     "check",
     "sample",
@@ -504,10 +504,10 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "query",
     "repair",
     "reset_state",
-    "ops_attachments_inventory",
+    "ops_list_attachments",
     "ops_clean",
-    "ops_history_audit",
-    "enrich_taxonomy_propose",
+    "ops_audit_history",
+    "enrich_propose_taxonomy",
 ];
 
 /// A gate with a shared Cargo target can pin its matching executables in one directory.
@@ -820,7 +820,7 @@ fn the_tools_and_the_resources_are_listed() {
         .collect();
     let names: Vec<&str> = names
         .into_iter()
-        .filter(|name| *name != "ops_iceberg")
+        .filter(|name| *name != "ops_expire_snapshots")
         .collect();
     assert_eq!(names, READ_ONLY_TOOLS);
     for tool in tools {
@@ -910,7 +910,7 @@ fn every_listed_tool_has_a_schema_a_client_takes() {
                 "Give exactly one of `pipeline` or `manifest`.",
             ),
             (
-                "infer_schema",
+                "detect_schema",
                 json!({}),
                 "Give exactly one of `pipeline` or `manifest`.",
             ),
@@ -1357,7 +1357,7 @@ fn the_manifest_tools_return_what_the_commands_print() {
     let before = std::fs::read(dir.join("work").join(manifest_file("native"))).unwrap();
     for (tool, arguments) in [
         (
-            "infer_schema",
+            "detect_schema",
             json!({"pipeline": "pipelines/pipeline.yaml", "max_pages": 1}),
         ),
         (
@@ -1407,13 +1407,13 @@ fn a_manifest_that_shares_an_id_gets_no_secret_of_the_pipeline() {
 
     // The secret is there to be taken: through the Pipeline it reaches the Pipeline's source.
     let read = session.call(
-        "infer_schema",
+        "detect_schema",
         json!({"pipeline": "pipelines/pipeline.yaml", "force": true, "max_pages": 1}),
     );
     assert_eq!(read["isError"], false, "{read}");
     assert!(source.request_count() > 0, "{read}");
 
-    for tool in ["detect_pagination", "infer_schema"] {
+    for tool in ["detect_pagination", "detect_schema"] {
         for manifest in ["downloaded/manifest.yaml", own.as_str()] {
             let before = source.request_count();
             let refused = session.call(tool, json!({"manifest": manifest, "force": true}));
@@ -1534,7 +1534,7 @@ fn the_prompts_create_manifest_and_explore_data_can_be_followed() {
             "create_source",
             "create_pipeline",
             "detect_pagination",
-            "infer_schema",
+            "detect_schema",
             "validate",
             "sample",
             "check",
@@ -1612,7 +1612,7 @@ fn the_prompts_create_manifest_and_explore_data_can_be_followed() {
         "detect_pagination",
         json!({"pipeline": pipeline, "stream": "items"}),
     );
-    let inferred = answer(&mut session, "infer_schema", this.clone());
+    let inferred = answer(&mut session, "detect_schema", this.clone());
     write(
         &work,
         "manifests/shop/manifest.yaml",
@@ -1820,7 +1820,7 @@ fn no_credential_is_in_any_response_or_in_the_log() {
             assert_eq!(failed["isError"], true, "{failed}");
             source.fault(Fault::None);
             session.call(
-                "infer_schema",
+                "detect_schema",
                 json!({"pipeline": "pipelines/pipeline.yaml"}),
             );
             session.call(
@@ -2649,7 +2649,7 @@ fn a_secret_that_a_companion_prints_is_masked_in_its_result_and_in_the_log() {
         ],
     );
     let ran = session.call(
-        "enrich_taxonomy_drift",
+        "enrich_detect_drift",
         json!({"pipeline": "pipelines/enrich-pipeline.yaml", "operation": "summary"}),
     );
     let result = ran.to_string();
@@ -2683,8 +2683,8 @@ fn a_server_with_no_companion_beside_it_offers_no_companion_tool() {
         .collect();
     assert!(names.contains(&"run"), "{names:?}");
     assert!(!names.contains(&"ops_clean"), "{names:?}");
-    assert!(!names.contains(&"enrich_taxonomy_drift"), "{names:?}");
-    let refused = session.call("enrich_taxonomy_drift", json!({"pipeline": "c.yaml"}));
+    assert!(!names.contains(&"enrich_detect_drift"), "{names:?}");
+    let refused = session.call("enrich_detect_drift", json!({"pipeline": "c.yaml"}));
     assert_eq!(codes(&refused), ["CLY-MCP-COMPANION-UNAVAILABLE"]);
     let (_, log) = session.finish();
     let log = String::from_utf8_lossy(&log);
@@ -3129,7 +3129,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             "100",
             "--pass-env",
             "CLYOTE_ENRICH_MCP_PIPELINE_SHA256",
-            // `update` asks the server of this machine for the newest release.
+            // `list_updates` asks the server of this machine for the newest release.
             "--pass-env",
             "CLYOTE_TEST_RELEASE_URL",
         ],
@@ -3199,7 +3199,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
         ),
         ("show_source", json!({"name": "pokeapi", "dir": "."})),
         (
-            "infer_schema",
+            "detect_schema",
             json!({
                 "pipeline": "pipelines/pipeline.yaml",
                 "stream": "items",
@@ -3329,7 +3329,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             json!({"pipeline": "pipelines/reset-pipeline.yaml"}),
         ),
         ("list_sources", json!({"dir": "."})),
-        ("update", json!({"dir": "."})),
+        ("list_updates", json!({"dir": "."})),
         ("list_destinations", json!({})),
         ("show_destination", json!({"name": "local"})),
         ("list_pipelines", json!({"dir": "."})),
@@ -3355,7 +3355,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
         ),
         ("help", json!({})),
         (
-            "ops_attachments_inventory",
+            "ops_list_attachments",
             json!({
                 "pipeline": "pipelines/reset-pipeline.yaml", "stream": "items", "pointer_generation": 1,
                 "descriptor": "external.yaml", "format": "parquet"
@@ -3370,7 +3370,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             json!({"pipeline": "pipelines/reset-pipeline.yaml", "sql": "SELECT 1"}),
         ),
         (
-            "ops_flat_parts",
+            "ops_publish_files",
             json!({"pipeline": "pipelines/reset-pipeline.yaml", "prune": true, "confirm": "probe-reset:flat_parts"}),
         ),
         (
@@ -3378,11 +3378,11 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             json!({"pipeline": "pipelines/reset-pipeline.yaml", "files": true, "timeout_seconds": 1, "delete": true, "confirm": "probe-reset:gc"}),
         ),
         (
-            "ops_history_audit",
+            "ops_audit_history",
             json!({"pipeline": "pipelines/reset-pipeline.yaml", "timeout_seconds": 1}),
         ),
         (
-            "ops_history_index",
+            "ops_index_history",
             json!({"pipeline": "pipelines/reset-pipeline.yaml", "collect": true, "timeout_seconds": 1, "confirm": "probe-reset:history_index"}),
         ),
         (
@@ -3398,21 +3398,21 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             json!({"pipeline": "pipelines/enrich-pipeline.yaml", "cache": true, "keep": ["pipelines/local-pipeline.yaml"], "retention_days": 31, "delete": true, "confirm": "probe-enrich:cache_prune"}),
         ),
         (
-            "enrich_taxonomy_propose",
+            "enrich_propose_taxonomy",
             json!({"pipeline": "pipelines/enrich-pipeline.yaml", "operation": "classify", "name": "topics", "version": 1, "sample_size": 1}),
         ),
         (
-            "enrich_taxonomy_approve",
+            "enrich_approve_taxonomy",
             json!({"pipeline": "pipelines/enrich-pipeline.yaml", "operation": "classify", "draft": "external.yaml", "out": "topics.yaml", "by": "operator", "confirm": "probe-enrich:taxonomy_approve:topics.yaml"}),
         ),
         (
-            "enrich_taxonomy_drift",
+            "enrich_detect_drift",
             json!({"pipeline": "pipelines/enrich-pipeline.yaml", "operation": "classify", "name": "topics", "window_days": 1}),
         ),
     ];
 
     let tested: std::collections::BTreeSet<&str> = cases.iter().map(|(name, _)| *name).collect();
-    let gated = ["ops_iceberg", "ops_attachments_sync"];
+    let gated = ["ops_expire_snapshots", "ops_copy_attachments"];
     let default_tools: std::collections::BTreeSet<&str> = listed
         .iter()
         .map(String::as_str)
@@ -3556,7 +3556,7 @@ fn a_read_only_server_offers_and_runs_no_tool_with_an_effect() {
         .collect();
     let names: Vec<&str> = names
         .into_iter()
-        .filter(|name| *name != "ops_iceberg")
+        .filter(|name| *name != "ops_expire_snapshots")
         .collect();
     assert_eq!(names, READ_ONLY_TOOLS);
     let effects = [
@@ -3587,14 +3587,14 @@ fn a_read_only_server_offers_and_runs_no_tool_with_an_effect() {
         ),
         ("create_pipeline", json!({})),
         ("create_stage", json!({})),
-        ("ops_flat_parts", json!({})),
+        ("ops_publish_files", json!({})),
         ("ops_clean", json!({"delete": true})),
         ("ops_clean", json!({"cache": true})),
-        ("ops_history_index", json!({"collect": true})),
+        ("ops_index_history", json!({"collect": true})),
         ("ops_repartition", json!({})),
-        ("enrich_taxonomy_propose", json!({})),
-        ("enrich_taxonomy_approve", json!({})),
-        ("enrich_taxonomy_drift", json!({})),
+        ("enrich_propose_taxonomy", json!({})),
+        ("enrich_approve_taxonomy", json!({})),
+        ("enrich_detect_drift", json!({})),
     ];
     for (tool, arguments) in &effects {
         let refused = session.call(tool, arguments.clone());
@@ -3648,7 +3648,7 @@ fn every_destructive_tool_refuses_without_the_typed_confirmation() {
     assert!(destructive.contains(&"reset_state"));
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
-        if name == "enrich_taxonomy_approve" {
+        if name == "enrich_approve_taxonomy" {
             assert!(
                 tool["inputSchema"]["required"]
                     .as_array()
@@ -4810,7 +4810,7 @@ fn the_server_announces_prompts_and_lists_four() {
     let order = [
         "create_source",
         "detect_pagination",
-        "infer_schema",
+        "detect_schema",
         "create_pipeline",
         "validate",
         "sample",

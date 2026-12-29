@@ -639,6 +639,12 @@ fn start(cli: &Cli) -> Result<Server, String> {
             None => Some(&server.clyote),
         };
         let Some(program) = program else { continue };
+        // The help lists the command with the kind of the name after its words.
+        let is_the_command = |said: &serde_json::Value| {
+            path.iter()
+                .enumerate()
+                .all(|(at, word)| said[at].as_str() == Some(*word))
+        };
         let args: Vec<&str> = ["help", "--json"]
             .into_iter()
             .chain(path.iter().copied())
@@ -647,7 +653,7 @@ fn start(cli: &Cli) -> Result<Server, String> {
             && output.exit_code == Some(0)
             && !output.stdout_cut
             && let Ok(help) = serde_json::from_slice::<serde_json::Value>(&output.stdout)
-            && help["commands"][0]["path"] == serde_json::json!(path)
+            && is_the_command(&help["commands"][0]["path"])
             && help["commands"][0]["available"] != false
         {
             server.feature_commands.insert(name);

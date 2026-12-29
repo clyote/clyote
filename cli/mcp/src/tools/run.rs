@@ -1,4 +1,4 @@
-//! The calls that may spend, `clyote run` and `clyote enrich taxonomy propose`, and of
+//! The calls that may spend, `clyote run` and `clyote enrich propose taxonomy`, and of
 //! `clyote reset state`: what each is told when the typed confirmation is missing, and the digest
 //! the operator approves a spending call with.
 use super::*;
@@ -45,7 +45,7 @@ pub(super) fn run(
     Ok(reply)
 }
 
-/// `clyote enrich taxonomy propose`, which calls a paid model and so follows [`run`]: without the
+/// `clyote enrich propose taxonomy`, which calls a paid model and so follows [`run`]: without the
 /// typed confirmation the call is the plan and no model is asked; with it, the operator must have
 /// approved the Pipeline's digest, and the command is pinned to those bytes.
 /// The words of the `clyote run` that answers a call. A source is admitted only with `sample`, and
@@ -109,7 +109,7 @@ pub(super) fn taxonomy_propose(
     let pinned = (!plan)
         .then(|| approved_enrich(server, admitted.pipeline()))
         .transpose()?;
-    let mut argv = words(&["taxonomy", "propose", "pipeline", "--json"]);
+    let mut argv = words(&["propose", "taxonomy", "pipeline", "--json"]);
     for name in ["operation", "name", "version", "sample_size"] {
         arguments.flag(name, &format!("--{}", name.replace('_', "-")), &mut argv);
     }
