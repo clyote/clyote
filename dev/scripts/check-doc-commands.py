@@ -61,8 +61,8 @@ def verbs_of_a_kind():
     text = (RUNTIME / "grammar.rs").read_text(encoding="utf-8")
     verbs = set()
     for constant, prefix in (("CLYOTE", ()), ("OPS", ("ops",)), ("ENRICH", ("enrich",))):
-        start = text.index(f"const {constant}: &[Verb]")
-        body = text[start : text.index("];", start)]
+        start = text.index("verbs:", text.index(f"const {constant}: Grammar"))
+        body = text[start : text.index("former:", start)]
         for words in re.findall(r"(?:verb|of_source)\(\s*&\[([^\]]*)\]", body):
             verbs.add(prefix + tuple(re.findall(r'"([^"]+)"', words)))
     return verbs

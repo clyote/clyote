@@ -940,6 +940,78 @@ fn a_stage_named_in_the_position_is_sampled_alone() {
     }
 }
 
+/// `transformed` names tables, which a sample does not take for a stream: the step is said.
+#[test]
+fn a_sample_of_tables_says_the_step_that_writes_them() {
+    let bundle = Bundle::new("sample-tables", "SELECT id, name FROM items", "string", "");
+    let written = "pipelines/items/pipeline.yaml.transformed";
+    let (code, stdout, stderr) = bundle.typed(&["run", "pipeline", written, "--sample"]);
+    assert_ne!(code, Some(0), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("`transformed` names tables; the step is `transform`: "),
+        "{stdout}{stderr}"
+    );
+    assert!(bundle.source.seen().is_empty(), "nothing is read");
+}
+
+/// `create stage --transform-sql` writes the SQL as given in place of the starter. SQL that loses
+/// the key it would take is refused, naming `--transform-key`, and leaves the project as it was.
+#[test]
+fn a_stage_takes_its_sql_and_a_refused_one_changes_nothing() {
+    let bundle = Bundle::new("sql", "SELECT id, name FROM items", "string", "");
+    let path = bundle.dir.join("pipelines/items/pipeline.yaml");
+    let before = std::fs::read_to_string(&path).expect("read");
+    let sql = "SELECT substr(name, 1, 1) AS \"initial\", count(*) AS n\nFROM items\nWHERE name <> 'a=b'\nGROUP BY 1";
+    let given = format!("letters={sql}");
+    let create = |more: &[&str]| {
+        let mut args = vec![
+            "create",
+            "stage",
+            "letters",
+            "--kind",
+            "transform",
+            "--pipeline",
+            "pipelines/items/pipeline.yaml",
+            "--transform-sql",
+            given.as_str(),
+        ];
+        args.extend(more);
+        bundle.typed(&args)
+    };
+
+    let (code, stdout, stderr) = create(&[]);
+    assert_ne!(code, Some(0), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("--transform-key letters=COLUMN"),
+        "{stdout}{stderr}"
+    );
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), before);
+    assert!(!bundle.dir.join("pipelines/items/sql/letters.sql").exists());
+
+    let (code, stdout, stderr) = create(&["--transform-key", "letters=initial"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let written = std::fs::read_to_string(bundle.dir.join("pipelines/items/sql/letters.sql"))
+        .expect("the SQL file");
+    assert_eq!(written, format!("{sql}\n"));
+
+    let (code, result, stderr) = bundle.run("first", &[]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    let (code, stdout, stderr) = bundle.typed(&[
+        "query",
+        "pipeline",
+        "pipelines/items/pipeline.yaml",
+        "SELECT initial FROM letters ORDER BY initial",
+    ]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let answer: Value = serde_json::from_str(stdout.trim()).expect("one object");
+    assert_eq!(
+        answer["records"].as_array().map(Vec::len),
+        Some(2),
+        "{answer}"
+    );
+    assert_eq!(answer["records"][0]["initial"], "b", "{answer}");
+}
+
 /// With `--with-enrich` the enrich stage calls the model on the sampled rows, and no store of the
 /// Pipeline is made.
 #[test]
@@ -958,6 +1030,45 @@ fn a_sample_with_enrich_calls_the_model_on_the_sampled_rows() {
     assert_eq!(generate_calls(&bundle.model), 2, "{result}");
     assert!(stderr.contains("paid for again by the run"), "{stderr}");
     assert!(!bundle.dir.join("data").exists(), "{stderr}");
+}
+
+/// The same, as a person types it: the rows are shown and the same stages run.
+#[test]
+fn a_sample_a_person_types_runs_the_enrich_stage_too() {
+    let bundle = Bundle::new(
+        "sample-enrich-typed",
+        "SELECT id, name FROM items",
+        "string",
+        "",
+    );
+    let (code, stdout, stderr) = bundle.typed(&[
+        "run",
+        "pipeline",
+        "pipelines/items/pipeline.yaml",
+        "--sample",
+        "--with-enrich",
+    ]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("bulbasaur"), "{stdout}{stderr}");
+    assert_eq!(generate_calls(&bundle.model), 2, "{stdout}{stderr}");
+}
+
+/// `--limit` gives a program the rows of the sample that is kept, as `sample --json` gave those it
+/// only showed: the source's own columns, of all streams together.
+#[test]
+fn a_sample_gives_a_program_the_rows_that_limit_asks_for() {
+    let bundle = Bundle::new("sample-limit", "SELECT id, name FROM items", "string", "");
+    let (code, result, stderr) = sample(&bundle, &["--limit", "1"]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert_eq!(result["sample"]["streams"][0]["rows"], 2, "{result}");
+    let shown = result["shown_records"].as_array().expect("the rows");
+    assert_eq!(shown.len(), 1, "{result}");
+    assert_eq!(shown[0]["stream"], "[null,\"items\"]", "{result}");
+    assert_eq!(shown[0]["record"]["name"], "bulbasaur", "{result}");
+    assert!(
+        !shown[0]["record"].to_string().contains("_clyote_"),
+        "{result}"
+    );
 }
 
 #[test]
@@ -1009,6 +1120,32 @@ fn a_sample_with_a_failed_stage_is_not_kept() {
             && !stderr.contains("clyote run pipeline items.species-stage"),
         "{stderr}"
     );
+}
+
+/// The same, as a person types it: what was read is shown, and no sample is kept.
+#[test]
+fn a_sample_a_person_types_with_a_failed_stage_is_not_kept() {
+    let bundle = Bundle::new(
+        "sample-failed-typed",
+        "SELECT id, CAST(name AS BIGINT) AS name FROM items",
+        "integer",
+        "",
+    );
+    let pipeline = "pipelines/items/pipeline.yaml";
+    let (code, stdout, stderr) = bundle.typed(&["run", "pipeline", pipeline, "--sample"]);
+    assert_eq!(code, Some(3), "{stdout}{stderr}");
+    assert!(stdout.contains("bulbasaur"), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("The sample was not kept. A sample made before stays as it was."),
+        "{stderr}"
+    );
+    assert!(
+        !stdout.contains("are kept on this machine"),
+        "{stdout}{stderr}"
+    );
+    let (code, _, stderr) = bundle.typed(&["query", pipeline, "SELECT 1", "--sample"]);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.contains("CLY-SAMPLE-NOT-FOUND"), "{stderr}");
 }
 
 /// `query --sample` and `export --sample` answer over the rows of the sample; without one, no
@@ -1248,6 +1385,44 @@ fn a_plan_says_where_a_stage_with_a_destination_of_its_own_writes() {
         "{stdout}"
     );
     assert!(bundle.source.seen().is_empty(), "{stderr}");
+}
+
+#[test]
+fn a_sample_of_the_extraction_runs_no_stage() {
+    let bundle = Bundle::new("extract-alone", "SELECT id, name FROM items", "string", "");
+    let (code, stdout, stderr) = bundle.typed(&["run", "pipeline", "items.extract", "--sample"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    assert!(
+        stderr.contains("The extraction alone is read, so these rows are not kept."),
+        "{stderr}"
+    );
+    let (code, stdout, stderr) =
+        bundle.typed(&["query", "pipeline", "items", "SELECT 1", "--sample"]);
+    assert_eq!(code, Some(2), "{stdout} {stderr}");
+    assert!(
+        stderr.contains("clyote run pipeline items --sample"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn a_sample_of_one_stage_connects_to_no_collector() {
+    let bundle = Bundle::new("one-quiet", "SELECT id, name FROM items", "string", "");
+    let (code, first, stderr) = bundle.run("key-1", &["-s", EXTRACT]);
+    assert_eq!(code, Some(0), "{first} {stderr}");
+    let collector = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    collector.set_nonblocking(true).expect("a port");
+    let endpoint = format!("http://{}", collector.local_addr().expect("a port"));
+    let mut command = bundle.command(&["run", "pipeline", "items.species-stage", "--sample"]);
+    command
+        .env("HOME", bundle.dir.join("home"))
+        .env("NO_PROXY", "127.0.0.1")
+        .env("OTEL_EXPORTER_OTLP_ENDPOINT", &endpoint);
+    let output = command.output().expect("the binary starts");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    let connected = collector.accept().map(|(_, from)| from);
+    assert!(connected.is_err(), "{connected:?} {stderr}");
 }
 
 #[test]

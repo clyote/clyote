@@ -4,7 +4,8 @@
 //! `layout: flat_parts` publishes it under `[<prefix>/]data/<pipeline>/<table>/`, or under
 //! `[<prefix>/]raw/` for a stream already published there.
 //!
-//! The hidden area has four reserved directories and nothing else at its root:
+//! The hidden area has four reserved directories at its root, and a `local` destination that lands
+//! files as they are keeps one more, `files/`, with the digest and type of each:
 //!
 //! - `staging/`: staged output, `[<prefix>/]_clyote/staging/<pipeline>/<run>/<attempt>/...`.
 //! - `control/`: mutable run state (commit pointers, run records, prepared commits, outcomes,

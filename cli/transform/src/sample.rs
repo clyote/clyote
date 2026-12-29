@@ -31,7 +31,7 @@ use crate::command::{check_pipeline, register};
 use crate::develop::read_parquet;
 use crate::transform::run::{SqlProducer, TransformPlan, output_configurations, plan_of};
 
-/// The rows shown of each output when `--show` does not say.
+/// The rows shown of each output when `--limit` does not say.
 const SHOWN_ROWS: usize = 10;
 
 #[derive(clap::Args, Clone, Default)]
@@ -47,7 +47,7 @@ pub struct SampleArgs {
     #[arg(long, value_name = "FILE")]
     pub input: Option<PathBuf>,
     /// The most rows to print of each output [default 10].
-    #[arg(long, value_name = "N")]
+    #[arg(long = "limit", alias = "show", value_name = "N")]
     pub show: Option<usize>,
     /// Print the rows as JSON.
     #[arg(long)]

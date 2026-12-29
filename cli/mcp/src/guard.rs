@@ -24,8 +24,7 @@ use clyote_runtime::suggest;
 use serde_json::Value;
 
 use crate::confine::{
-    ARGUMENT_INVALID, PATH_OUTSIDE, Refusal, SOURCE_TYPE_REFUSED, Use, Workdir, not_from_home,
-    stage_destinations,
+    ARGUMENT_INVALID, Refusal, SOURCE_TYPE_REFUSED, Use, Workdir, not_from_home, stage_destinations,
 };
 #[cfg(test)]
 use crate::places::within;
@@ -36,8 +35,10 @@ use crate::stores::Stores;
 use crate::tools::{Arguments, Kind, Server, Tool, WRITE, pointer};
 
 mod alone;
-pub(crate) use alone::{ID_ONLY, names_a_place};
+mod outputs;
+pub(crate) use alone::ID_ONLY;
 use alone::{manifest_alone, sample_asked, sample_place, source_alone};
+use outputs::{pin_output, stage_outputs};
 
 pub(crate) const NOT_ALLOWED: &str = "CLY-MCP-NOT-ALLOWED";
 pub(crate) const CONFIRM_REQUIRED: &str = "CLY-MCP-CONFIRM-REQUIRED";
@@ -360,21 +361,35 @@ pub(crate) fn allowed(server: &Server, path: &Path, argument: &str) -> Result<()
     crate::reads::check(server, path, argument)
 }
 
+fn off_list(what: &str, argument: &str) -> Refusal {
+    Refusal::new(
+        NOT_ALLOWED,
+        argument,
+        format!("{what} is not on a list this server was started with."),
+    )
+}
+
+/// Refuses a Pipeline that is not on the `--allow-pipeline` list. Nothing of it is read.
+pub(crate) fn on_pipeline_list(
+    server: &Server,
+    path: &Path,
+    argument: &str,
+) -> Result<(), Refusal> {
+    let listed = &server.policy.pipelines;
+    if listed.is_empty() || listed.contains(&as_listed(server, path)) {
+        Ok(())
+    } else {
+        Err(off_list("This Pipeline", argument))
+    }
+}
+
 /// Check the Pipeline itself against the lists. Nothing is learned that the call would not read
 /// anyway: the document is read here once, and a document that cannot be read is not allowed when
 /// a list is set.
 pub(crate) fn listed(server: &Server, path: &Path, argument: &str) -> Result<(), Refusal> {
+    on_pipeline_list(server, path, argument)?;
     let policy = &server.policy;
-    let refuse = |what: &str| {
-        Refusal::new(
-            NOT_ALLOWED,
-            argument,
-            format!("{what} is not on a list this server was started with."),
-        )
-    };
-    if !policy.pipelines.is_empty() && !policy.pipelines.contains(&as_listed(server, path)) {
-        return Err(refuse("This Pipeline"));
-    }
+    let refuse = |what: &str| off_list(what, argument);
     if !policy.locations.is_empty() {
         let document = clyote_core::read_document_value(path, "pipeline")
             .map_err(|_| refuse("The destination of this Pipeline"))?;
@@ -555,42 +570,6 @@ fn pin_default_taxonomy(server: &Server, admitted: &mut Admitted) -> Result<(), 
             .inside(server.workdir.root(), parent, &argument)?;
         pin_taxonomy_temporary(server, &parent.join(name), &argument, admitted)?;
     }
-    Ok(())
-}
-
-fn pin_output(
-    workdir: &Workdir,
-    base: &Path,
-    relative: &Path,
-    argument: &str,
-    admitted: &mut Admitted,
-) -> Result<(), Refusal> {
-    let path = base.join(relative);
-    let text = path.to_str().ok_or_else(|| {
-        Refusal::new(
-            ARGUMENT_INVALID,
-            argument,
-            "A UTF-8 output path is required.",
-        )
-    })?;
-    if workdir.inside(workdir.root(), text, argument)? != path {
-        return Err(Refusal::new(
-            PATH_OUTSIDE,
-            argument,
-            "A generated file cannot follow a symbolic link.",
-        ));
-    }
-    if path
-        .symlink_metadata()
-        .is_ok_and(|metadata| !metadata.is_file() && !metadata.is_dir())
-    {
-        return Err(Refusal::new(
-            ARGUMENT_INVALID,
-            argument,
-            "The generated path is occupied by a special file.",
-        ));
-    }
-    admitted.pins.push(Pinned::take(path));
     Ok(())
 }
 
@@ -1341,6 +1320,7 @@ pub(crate) fn admit(
                 if tool.name == "create_stage" {
                     let inputs = arguments.value("transform_input");
                     crate::reads::check_added(server, inputs, &path, &argument)?;
+                    stage_outputs(server, arguments, &path, &argument, &mut admitted)?;
                 }
                 if asks_a_model(tool, arguments) {
                     let document =

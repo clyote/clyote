@@ -338,7 +338,7 @@ fn help_json_lists_the_commands_of_every_surface() {
     };
     assert_eq!(
         refused(&["ops", "clean", "pipeline"]),
-        serde_json::json!(["--log-format", "--verbose", "--dotenv", "--config-location"])
+        serde_json::json!(["--log-format", "--verbose", "--config-location"])
     );
     assert_eq!(refused(&["run", "pipeline"]), serde_json::Value::Null);
 }

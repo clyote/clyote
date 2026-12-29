@@ -145,12 +145,12 @@ fn the_quickstart_block_has_the_commands_the_tests_run() {
         .filter(|line| line.starts_with("clyote "))
         .map(|line| line.split_whitespace().nth(1).unwrap())
         .collect();
-    assert_eq!(commands, ["create", "sample", "run"]);
+    assert_eq!(commands, ["create", "run", "run"]);
     let network = script
         .find(FIRST_NETWORK_STEP)
         .expect("step 2 opens the commands that send requests");
     assert!(script.find("clyote create").unwrap() < network);
-    assert!(network < script.find("clyote sample").unwrap());
+    assert!(network < script.find("--sample").unwrap());
 }
 
 #[test]

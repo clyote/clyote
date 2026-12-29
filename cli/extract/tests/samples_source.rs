@@ -274,6 +274,18 @@ fn the_address_of_a_list_is_looked_at_and_sampled_with_no_pipeline() {
     ]));
     assert!(said(&output).contains("paid"), "{}", said(&output));
     assert!(world.files().is_empty());
+    // The recording takes the document that was read, which no file holds.
+    for (folder, command) in [
+        ("checked", &["check", "source", &address][..]),
+        ("sampled", &["run", "source", &address, "--sample"]),
+    ] {
+        let recording = world.0.join(folder);
+        let mut command = command.to_vec();
+        command.extend(["--record", recording.to_str().unwrap()]);
+        done(with_certificate(&command));
+        assert!(recording.join("pipeline.yaml").is_file(), "{folder}");
+    }
+    assert!(world.files().is_empty());
     // Looking writes no sample.
     refused(
         with_certificate(&["query", "--source", &address, "--sample", "SELECT 1"]),

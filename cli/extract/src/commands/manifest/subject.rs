@@ -119,6 +119,34 @@ fn manifest_file(name: &str, dir: &Path) -> Result<PathBuf, String> {
     }
 }
 
+/// `detect` completes a manifest of the project. A published source is none, and declares `what`
+/// itself: that is said in place of a file that is not there.
+pub(crate) fn refuse_published(args: &SubjectArgs, what: &str) -> Result<(), String> {
+    use clyote_core::product::command::CLI;
+    use clyote_runtime::source_names::Known;
+    let Some(name) = args.name.as_deref() else {
+        return Ok(());
+    };
+    let dir = args.dir();
+    let holds = |folder: &Path| {
+        folder
+            .join("manifests")
+            .join(name)
+            .join("manifest.yaml")
+            .is_file()
+    };
+    if manifest_file(name, &dir).is_ok()
+        || project_dir::own().is_some_and(|own| holds(&own))
+        || crate::commands::source::ships(name)
+        || crate::commands::first_use::find(name, &dir) != Known::Source
+    {
+        return Ok(());
+    }
+    Err(not_found(format!(
+        "`{name}` is a published source, which declares its {what} already: there is nothing to detect. To change it, edit a copy: `{CLI} create source NAME --from {name}`."
+    )))
+}
+
 /// The refusal of a manifest argument that names nothing.
 fn not_found(message: String) -> String {
     Problem::new("CLY-MANIFEST-NOT-FOUND", "source", "/source", message).text()

@@ -123,7 +123,7 @@ fn key_of(asked: &str, project: &Path) -> Key {
 }
 
 /// The version that `asked` names, as in `id@1.2.3`. A `@` of a path or of an address names none.
-fn version_of(asked: &str) -> Option<String> {
+pub(crate) fn version_of(asked: &str) -> Option<String> {
     let text = asked.strip_prefix(PREFIX).unwrap_or(asked);
     match source_name(&format!("{PREFIX}{text}")) {
         SourceName::Official(named) => Some(named.version),
@@ -442,7 +442,6 @@ pub(crate) fn run(name: &PipelineName, mut args: RunArgs, telemetry: &Telemetry)
         named,
         untouched: "No destination was written to.",
         held_at: found.pipeline.clone(),
-        transforms: false,
     };
     let code = take(args, telemetry, making);
     if code == EXIT_SUCCESS {

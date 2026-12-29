@@ -581,3 +581,22 @@ fn a_command_that_changes_something_has_a_plan_and_asks() {
         "an exception names no command that changes something"
     );
 }
+
+#[test]
+fn a_pipeline_named_serve_does_not_make_the_command_serve() {
+    let args = |words: &[&str]| -> Vec<std::ffi::OsString> {
+        words.iter().map(std::ffi::OsString::from).collect()
+    };
+    assert!(crate::is_serve(&args(&[
+        "clyote", "serve", "pipeline", "orders"
+    ])));
+    assert!(crate::is_serve(&args(&[
+        "clyote",
+        "--log-level",
+        "debug",
+        "serve"
+    ])));
+    assert!(!crate::is_serve(&args(&[
+        "clyote", "run", "pipeline", "serve", "orders"
+    ])));
+}

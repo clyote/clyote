@@ -205,7 +205,7 @@ command before it touches storage, and it carries the diagnostic code named in t
 | Iceberg tables | refused, `CLY-DESTINATION-ICEBERG-FORMAT-INVALID` | yes | refused, `CLY-DESTINATION-ICEBERG-FORMAT-INVALID` | refused, `CLY-DESTINATION-ICEBERG-FORMAT-INVALID` | refused, `CLY-DESTINATION-ICEBERG-FORMAT-INVALID` |
 | File landing reference reader | yes | yes | yes | yes | yes |
 | `clyote export pipeline` | yes | yes | yes | yes | yes |
-| `clyote ops attachments` | yes | yes | yes | yes | yes |
+| `clyote ops list attachments pipeline`, `clyote ops copy attachments pipeline` | yes | yes | yes | yes | yes |
 | Readers through `clyote-view` (the origins of Clyote, transform and enrich stages) | yes | yes | yes | yes | yes |
 | Events | yes | yes | yes | yes | yes |
 

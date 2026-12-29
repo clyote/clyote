@@ -7,6 +7,22 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Added
+
+- `clyote query pipeline` and `clyote export pipeline` read an `s3` and an `azure_blob` destination, with the credentials and the `control` place a run uses. A run that wrote to one ends with the `query` line, as with `local`.
+- `clyote query pipeline` and `clyote export pipeline` read a `postgres` destination, over a read-only connection and one snapshot. The role needs `USAGE` on the schema and `SELECT` on `clyote_control_objects` and on the tables. The SQL never reaches the server, so whole tables are transferred; a `number` without a precision is read as a double. A run that changes the type of a column waits for a read to end. A run that wrote there ends with the `query` line.
+- The MCP `query`, `export`, `status`, `list_runs`, `show_run` and `show_state` tools read an `s3`, an `azure_blob` and a `postgres` destination, and `query` and `export` read a `duckdb` Pipeline with stages. Their command is given only what the destinations of the call need ([what that is](docs/operations/mcp.md#what-a-call-that-reads-is-given)).
+
+### Changed
+
+- Over MCP, `export` no longer runs with the whole environment of the server, and `query` and the status tools no longer get fixed sets: each is given what its destinations need. A destination read with a secret (`password_secret`, `secret` or `control_secret`), or at an `s3` or `azure_blob` `endpoint` of its own, now needs `--allow-destination-location`, also an `export` with a `control_secret` that ran without it; the refusal gives the entries to add. An AWS key passed to the server should be passed with `--secret-env`.
+
+### Fixed
+
+- An `s3` sign-in by the role of the machine or of a Kubernetes service account ended the program with a panic while it read the answer. It is read now.
+
+## [0.1.5] - 2026-12-29
+
 Coming from 0.1.4? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-014-to-015) first.
 
 ### Added
@@ -14,15 +30,12 @@ Coming from 0.1.4? Read [what you can meet](https://github.com/clyote/clyote/blo
 - `clyote run source NAME` loads a source into this machine: it makes the pipeline of that name when there is none, writing to `local`, and runs it.
 - A sample is `clyote run source NAME --sample` or `clyote run pipeline NAME --sample`: it shows rows and keeps them on this machine, says until when and the command that deletes them, and prints the `clyote query` line. `--no-keep` keeps nothing, and `--limit`, `--all-records`, `--record`, `--replay`, `--state` and `--input` go with `--sample` too. The MCP `sample` tool keeps nothing.
 - `clyote check source NAME` reaches a source with no pipeline, and `clyote list samples` lists the samples kept on this machine.
-- `clyote query pipeline` and `clyote export pipeline` read an `s3` and an `azure_blob` destination, with the credentials and the `control` place a run uses. A run that wrote to one ends with the `query` line, as with `local`.
-- `clyote query pipeline` and `clyote export pipeline` read a `postgres` destination, over a read-only connection and one snapshot. The role needs `USAGE` on the schema and `SELECT` on `clyote_control_objects` and on the tables. The SQL never reaches the server, so whole tables are transferred; a `number` without a precision is read as a double. A run that changes the type of a column waits for a read to end. A run that wrote there ends with the `query` line.
-- The MCP `query`, `export`, `status`, `list_runs`, `show_run` and `show_state` tools read an `s3`, an `azure_blob` and a `postgres` destination, and `query` and `export` read a `duckdb` Pipeline with stages. Their command is given only what the destinations of the call need ([what that is](docs/operations/mcp.md#what-a-call-that-reads-is-given)).
 - SQL names tables as `raw.NAME`, `transformed.NAME` and `enriched.NAME`; a name alone works where one table has it. `clyote query pipeline NAME` with no SQL lists the tables with their rows, columns, step and folder, and the MCP `query` tool does the same with no `sql`.
 - `clyote export pipeline NAME.raw`, `NAME.transformed` and `NAME.enriched` export those tables, whole or one (`NAME.transformed.TABLE`). An export of `NAME` alone names the tables it left out.
+- `clyote create stage --kind transform --transform-sql TABLE=SELECT...` writes that SQL in place of the starter, and so does `transform_sql` of MCP's `create_stage`, so an agent with only the MCP can write a transform. The stage is planned before anything is written. Tables a `--transform-table` gives in the wrong order are refused with the right one.
 
 ### Changed
 
-- Over MCP, `export` no longer runs with the whole environment of the server, and `query` and the status tools no longer get fixed sets: each is given what its destinations need. A destination read with a secret (`password_secret`, `secret` or `control_secret`), or at an `s3` or `azure_blob` `endpoint` of its own, now needs `--allow-destination-location`, also an `export` with a `control_secret` that ran without it; the refusal gives the entries to add. An AWS key passed to the server should be passed with `--secret-env`.
 - Commands read verb, kind, name: a name always has its kind in front of it (`run pipeline orders`, `show source mysql`, `ops clean pipeline orders`). The former forms (`run orders`, `sample --source pokeapi`, `serve --serve-project FILE`) do what they did, on the pipeline, with the same output and exit codes; at a terminal one dim line gives the full form. They go at 1.0.
 - One verb for each action, also inside `ops` and `enrich`: `detect schema source` (was `infer schema`), `list updates` (was `update`), `ops audit history`, `ops index history`, `ops list attachments`, `ops copy attachments`, `ops expire snapshots` (was `ops iceberg`), `ops publish files` (was `ops flat-parts`), `enrich evaluate`, `enrich release budget`, `enrich propose taxonomy`, `enrich approve taxonomy` and `enrich detect drift`. The MCP tools follow, such as `detect_schema` and `list_updates`; the former names are answered.
 - One option for each meaning: `--limit` is the most rows printed (was `--show`, and `--max-records` of `export`), `--sync-mode` (was `--mode`), `--from` of `create source` takes an OpenAPI document too (was `--from-openapi`), `--max-records` of `ops` (was `--max-rows`), and one stream of a pipeline is written `NAME.STREAM` (was `--stream`). `create pipeline --source` takes a document or the address of a list, and its `--url` is the base URL of an OpenAPI document. `--help` no longer lists `--select`, `--dotenv` and `create pipeline --all`. What 0.1.4 accepts still works, and [the upgrade notes](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-014-to-015) list each former form.
@@ -40,7 +53,6 @@ Coming from 0.1.4? Read [what you can meet](https://github.com/clyote/clyote/blo
 
 ### Fixed
 
-- An `s3` sign-in by the role of the machine or of a Kubernetes service account ended the program with a panic while it read the answer. It is read now.
 - The documentation and the Pipeline schema say where the tables of `extract` and of the stages lie, with and without `raw_path` or `path`.
 - A sample finished a moment before is no longer refused as replaced while another process of the same command still holds its lock.
 - A `local` destination keeps the content type and SHA-256 of a landed file, so a `reused` file is still read by an `enrich` stage. A file an earlier release landed is downloaded once more for its type. A row that fails with `input_missing` names the column that has no value.

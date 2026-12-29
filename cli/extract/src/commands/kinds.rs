@@ -103,7 +103,7 @@ pub(crate) const TABLE: &[Row] = &[
     row("stage", "run pipeline", "PIPELINE.transform.STAGE", "run one alone"),
     row("stage", "serve pipeline", "PIPELINE.transform.STAGE --rules FILE", "run one after an upstream run"),
     row("stage", "status pipeline", "PIPELINE.transform.STAGE", "the last run of one"),
-    row("stage", "export pipeline", "PIPELINE.transform --out DIR", "write the tables of the stages to files"),
+    row("stage", "export pipeline", "PIPELINE.transformed --out DIR", "write the tables of the stages to files"),
     row("stage", "enrich evaluate pipeline", "PIPELINE.enrich.STAGE --operation NAME --set FILE --models A,B", "compare models on labelled rows"),
     row("stage", "enrich propose taxonomy pipeline", "PIPELINE.enrich.STAGE --plan", "draft a taxonomy"),
     row("stage", "enrich approve taxonomy pipeline", "PIPELINE.enrich.STAGE --draft FILE --by NAME", "approve a draft"),

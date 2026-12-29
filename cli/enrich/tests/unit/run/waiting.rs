@@ -524,7 +524,7 @@ fn the_approve_command_names_the_draft_file() {
 
     assert!(
         said.ends_with(
-            " enrich approve taxonomy p.yaml.tag --operation topic --draft taxonomies/topic.v1.draft.yaml --by NAME"
+            " enrich approve taxonomy pipeline p.yaml.tag --operation topic --draft taxonomies/topic.v1.draft.yaml --by NAME"
         ),
         "{said}"
     );

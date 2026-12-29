@@ -15,6 +15,7 @@ use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use serde_json::Value;
 use std::{
     ffi::OsString,
+    io::Write as _,
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -37,6 +38,9 @@ pub(crate) struct AddArgs {
     /// The output table of an input, TABLE=RELATION. Repeatable. Default the stage's name with `_`, and `_<stream>` after it when it reads several streams.
     #[arg(long = "transform-table", value_name = "NAME=RELATION")]
     transform_table: Vec<String>,
+    /// The SQL of an output table, TABLE=SELECT: the first `=` splits. Repeatable. It goes to `sql/TABLE.sql` in place of the starter, and the table has the columns it gives. A table named here needs no --transform-table. Tables are read by the stream's name, and JSON text with json_get_str(column, 'key').
+    #[arg(long = "transform-sql", value_name = "TABLE=SELECT")]
+    transform_sql: Vec<String>,
     /// The deduplication key of a table, TABLE=COLUMN[,COLUMN]. Default the stream's primary key.
     #[arg(long = "transform-key", value_name = "TABLE=COLUMNS")]
     transform_key: Vec<String>,
@@ -309,6 +313,7 @@ fn refuse_foreign_flags(args: &AddArgs) -> Result<(), Problem> {
     } else {
         let options = vec![
             ("--transform-table", !args.transform_table.is_empty()),
+            ("--transform-sql", !args.transform_sql.is_empty()),
             ("--transform-key", !args.transform_key.is_empty()),
         ];
         ("transform", options)
@@ -433,6 +438,7 @@ fn build(
                 stage: args.transform_stage.clone(),
                 inputs: args.stream.clone(),
                 tables: args.transform_table.clone(),
+                sql: args.transform_sql.clone(),
                 keys: args.transform_key.clone(),
                 stage_tables,
                 declare,
@@ -473,6 +479,24 @@ fn build(
 
 fn io_problem(action: &str, path: &Path, error: &std::io::Error) -> Problem {
     Problem::refused(format!("cannot {action} {}: {error}", path.display()))
+}
+
+/// What to say after a refusal of a key that was taken from the input, for SQL that was given and
+/// does not keep it. Nothing when the refusal is another, or the key was given.
+fn key_advice(sql: &[String], keys: &[String], refusal: &str) -> String {
+    let table_of = |entry: &String| entry.split_once('=').map(|(table, _)| table.to_owned());
+    sql.iter()
+        .filter_map(table_of)
+        .find(|table| {
+            refusal.contains(&format!("output `{table}`: primary_key column"))
+                && !keys.iter().any(|key| table_of(key).as_ref() == Some(table))
+        })
+        .map(|table| {
+            format!(
+                "\nThe input's key is not a column of this result: name the key of the result with --transform-key {table}=COLUMN[,COLUMN]."
+            )
+        })
+        .unwrap_or_default()
 }
 
 /// The tool's own offline check of the stage, as a child on the Pipeline held with it.
@@ -566,13 +590,7 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
         )]);
     }
     for (relative, _) in &first.files {
-        let target = directory.join(relative);
-        if target.exists() {
-            return Err(vec![Problem::refused(format!(
-                "{} exists: `create stage` writes no file over another",
-                target.display()
-            ))]);
-        }
+        free_to_create(&directory, relative).map_err(|problem| vec![problem])?;
     }
 
     // The starter files and the new Pipeline are held at their paths while they are checked.
@@ -629,8 +647,9 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
             });
         }
         ToolValidation::Failed(text) => {
+            let advice = key_advice(&args.transform_sql, &args.transform_key, &text);
             return Err(vec![Problem::refused(format!(
-                "{} refused the stage, so nothing was written: {text}",
+                "{} refused the stage, so nothing was written: {text}{advice}",
                 tool.key()
             ))]);
         }
@@ -652,6 +671,45 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
     })
 }
 
+/// Whether the starter file `relative` can be created: nothing has its name, a link that leads
+/// nowhere included, and no folder between the Pipeline's folder and the file is a link.
+fn free_to_create(directory: &Path, relative: &Path) -> Result<(), Problem> {
+    let mut folder = directory.to_path_buf();
+    for component in relative.parent().into_iter().flat_map(Path::components) {
+        folder.push(component);
+        if folder
+            .symlink_metadata()
+            .is_ok_and(|metadata| metadata.file_type().is_symlink())
+        {
+            return Err(Problem::refused(format!(
+                "{} is a link: `create stage` writes into folders of the Pipeline's own",
+                folder.display()
+            )));
+        }
+    }
+    let target = directory.join(relative);
+    if target.symlink_metadata().is_ok() {
+        return Err(Problem::refused(format!(
+            "{} exists: `create stage` writes no file over another",
+            target.display()
+        )));
+    }
+    Ok(())
+}
+
+/// Creates `path` with `content`, and fails when something has the name. The file is noted for
+/// removal once it is this command's.
+fn create_anew(path: &Path, content: &str, cleanup: &mut Cleanup) -> Result<(), Vec<Problem>> {
+    let failed = |error: std::io::Error| vec![io_problem("write", path, &error)];
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(failed)?;
+    cleanup.0.push(path.to_path_buf());
+    file.write_all(content.as_bytes()).map_err(failed)
+}
+
 /// Writes the starter files, then replaces the Pipeline with `inserted`.
 fn write(
     path: &Path,
@@ -667,8 +725,8 @@ fn write(
             .unwrap_or("pipeline.yaml"),
         std::process::id()
     ));
-    cleanup.0.push(temporary.clone());
     for (relative, content) in files {
+        free_to_create(directory, relative).map_err(|problem| vec![problem])?;
         let target = directory.join(relative);
         if let Some(parent) = target.parent() {
             if !parent.exists() {
@@ -677,12 +735,9 @@ fn write(
             std::fs::create_dir_all(parent)
                 .map_err(|error| vec![io_problem("create", parent, &error)])?;
         }
-        std::fs::write(&target, content)
-            .map_err(|error| vec![io_problem("write", &target, &error)])?;
-        cleanup.0.push(target);
+        create_anew(&target, content, &mut cleanup)?;
     }
-    std::fs::write(&temporary, inserted)
-        .map_err(|error| vec![io_problem("write", &temporary, &error)])?;
+    create_anew(&temporary, inserted, &mut cleanup)?;
     std::fs::rename(&temporary, path).map_err(|error| vec![io_problem("replace", path, &error)])?;
     // The files and the new Pipeline stay: nothing is removed from here on.
     cleanup.0.clear();

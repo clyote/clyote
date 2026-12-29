@@ -314,14 +314,20 @@ fn a_files_source_with_a_stage_has_no_sample() {
         "pipelines/totals.sql",
         "SELECT 1 AS id, sum(amount) AS total FROM orders\n",
     );
-    let output = project.run(&["run", "orders", "--sample"]);
-    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
-    assert!(
-        said(&output).contains("CLY-SAMPLE-IN-PLACE")
-            && said(&output).contains("clyote run pipeline orders.totals --sample"),
-        "{}",
-        said(&output)
-    );
+    // The form that is taught refuses as the former one: it never shows the rows instead.
+    for arguments in [
+        &["run", "orders", "--sample"][..],
+        &["run", "pipeline", "orders", "--sample"],
+    ] {
+        let output = project.run(arguments);
+        assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+        assert!(
+            said(&output).contains("CLY-SAMPLE-IN-PLACE")
+                && said(&output).contains("clyote run pipeline orders.totals --sample"),
+            "{}",
+            said(&output)
+        );
+    }
     assert!(files_below(&project.samples(), &|path| !of_the_area(path)).is_empty());
 }
 

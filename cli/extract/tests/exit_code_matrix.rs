@@ -383,6 +383,34 @@ struct FileRow {
     stderr: &'static str,
 }
 
+/// The three documents of these rows reach the binary as one Pipeline (`document_args`), so the
+/// words it parses are a sample of a pipeline, and the help of a refused value is that of
+/// `run pipeline`.
+#[test]
+fn the_three_documents_of_a_row_are_one_pipeline_to_the_binary() {
+    let dir = std::env::temp_dir().join(format!("clyote-exit-matrix-{}-trio", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (file, contents) in TRIO {
+        std::fs::write(dir.join(file), contents).unwrap();
+    }
+    let words = [
+        "sample",
+        "--source",
+        "source.yaml",
+        "--pipeline",
+        "pipeline.yaml",
+        "--destination",
+        "destination.yaml",
+        "--pages",
+        "1",
+    ]
+    .map(str::to_owned);
+    let parsed = document_args::expand_in(&words, &dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(parsed[..4], ["sample", "--pages", "1", "--pipeline"]);
+    assert_eq!(parsed.len(), 5, "{parsed:?}");
+}
+
 fn file_rows() -> Vec<FileRow> {
     vec![
         FileRow {
@@ -400,7 +428,7 @@ fn file_rows() -> Vec<FileRow> {
             files: &TRIO,
             code: 64,
             stdout: "",
-            stderr: "error: invalid value '0' for '--pages <N>': 0 is not in 1..18446744073709551615\n\nRun 'clyote help sample pipeline' for its arguments.\n",
+            stderr: "error: invalid value '0' for '--pages <N>': 0 is not in 1..18446744073709551615\n\nRun 'clyote help run pipeline' for its arguments.\n",
         },
         FileRow {
             args: &[
@@ -418,7 +446,7 @@ fn file_rows() -> Vec<FileRow> {
             files: &TRIO,
             code: 64,
             stdout: "",
-            stderr: "{\"error\":\"usage\",\"help\":[\"sample\",\"pipeline\"],\"help_command\":\"clyote help sample pipeline\",\"message\":\"error: invalid value '0' for '--pages <N>': 0 is not in 1..18446744073709551615\\n\\nRun 'clyote help sample pipeline' for its arguments.\"}\n",
+            stderr: "{\"error\":\"usage\",\"help\":[\"run\",\"pipeline\"],\"help_command\":\"clyote help run pipeline\",\"message\":\"error: invalid value '0' for '--pages <N>': 0 is not in 1..18446744073709551615\\n\\nRun 'clyote help run pipeline' for its arguments.\"}\n",
         },
     ]
 }
