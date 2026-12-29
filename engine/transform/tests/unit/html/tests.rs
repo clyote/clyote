@@ -89,6 +89,11 @@ fn only_addresses_of_the_allowed_schemes_and_relative_ones_are_written() {
         ("../up/a:b", "../up/a:b"),
         ("//host.example/x", "//host.example/x"),
         ("page?at=10:30", "page?at=10:30"),
+        ("page?x=1&#top", "page?x=1&#top"),
+        ("page?x=1&amp;#xyz", "page?x=1&#xyz"),
+        ("page?x=1&#", "page?x=1&#"),
+        ("a&amp;#58;b", "a%26#58;b"),
+        ("a&amp;#X3a;b", "a%26#X3a;b"),
         ("a&amp;lt;b", "a%26lt;b"),
         ("a`b\\c", "a%60b%5Cc"),
     ] {

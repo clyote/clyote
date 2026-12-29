@@ -508,8 +508,14 @@ fn address(attributes: &str) -> Address {
 /// Whether `text`, after a `&`, is read as a character reference: `#` and a number, with or
 /// without its `;`, or a name and `;`.
 fn starts_reference(text: &str) -> bool {
-    let name = text.bytes().take_while(u8::is_ascii_alphanumeric).count();
-    text.starts_with('#') || (name > 0 && text.as_bytes().get(name) == Some(&b';'))
+    let Some(number) = text.strip_prefix('#') else {
+        let name = text.bytes().take_while(u8::is_ascii_alphanumeric).count();
+        return name > 0 && text.as_bytes().get(name) == Some(&b';');
+    };
+    match number.strip_prefix(['x', 'X']) {
+        Some(hex) => hex.starts_with(|c: char| c.is_ascii_hexdigit()),
+        None => number.starts_with(|c: char| c.is_ascii_digit()),
+    }
 }
 
 struct Converter<'a> {
