@@ -3176,7 +3176,6 @@ mod tests {
     fn a_pipeline_off_the_list_is_refused_before_it_is_read() {
         let root = std::env::temp_dir().join(format!("clyote-mcp-off-list-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("pipelines")).unwrap();
         for (name, document) in [
             (
                 "orders",
@@ -3188,13 +3187,17 @@ mod tests {
                 "destination:\n  manifest: local\n  config: {path: data}\n",
             ),
         ] {
-            let file = root.join(format!("pipelines/{name}.yaml"));
+            // A Pipeline is found by its name in a folder of that name.
+            let folder = root.join(format!("pipelines/{name}"));
+            std::fs::create_dir_all(&folder).unwrap();
+            let file = folder.join("pipeline.yaml");
             std::fs::write(file, format!("id: {name}\n{document}")).unwrap();
         }
         let mut server = plain_server();
         server.workdir = Workdir::open(&root).unwrap();
         let listed = |server: &Server, name: &str| {
-            vec![server.workdir.root().join(format!("pipelines/{name}.yaml"))]
+            let file = format!("pipelines/{name}/pipeline.yaml");
+            vec![server.workdir.root().join(file)]
         };
         server.policy.pipelines = listed(&server, "listed");
         let said = |server: &Server, tool: &str, pipeline: &str| {
@@ -3220,7 +3223,7 @@ mod tests {
             "show_state",
             "show_run",
         ] {
-            for pipeline in ["pipelines/orders.yaml", "orders", "tables"] {
+            for pipeline in ["pipelines/orders/pipeline.yaml", "orders", "tables"] {
                 assert_eq!(said(&server, tool, pipeline), off, "{tool} {pipeline}");
             }
         }
@@ -3230,25 +3233,30 @@ mod tests {
         // The same for a Pipeline that a serve project or `keep` names.
         std::fs::write(
             root.join("serve.yaml"),
-            "pipelines:\n  - pipeline: pipelines/orders.yaml\n",
+            "pipelines:\n  - pipeline: pipelines/orders/pipeline.yaml\n",
         )
         .unwrap();
-        for (tool, arguments) in [
+        let messages = [
             ("validate", json!({"serve_project": "serve.yaml"})),
             (
                 "ops_clean",
                 json!({"pipeline": "listed", "cache": true, "keep": ["orders"]}),
             ),
-        ] {
-            let tool = TOOLS.iter().find(|entry| entry.name == tool).unwrap();
+        ]
+        .map(|(name, arguments)| {
+            let tool = TOOLS.iter().find(|entry| entry.name == name).unwrap();
             let arguments = arguments.as_object().unwrap();
             let checked = Arguments::checked(tool, arguments).unwrap();
             let class = tool.class_for(arguments);
             let Err(refusal) = crate::guard::admit(&server, tool, &checked, class) else {
-                panic!("{} is refused", tool.name)
+                panic!("{name} is refused")
             };
-            assert_eq!(refusal.message, off, "{}", tool.name);
-        }
+            (name, refusal.message)
+        });
+        assert_eq!(
+            messages,
+            [("validate", off.to_owned()), ("ops_clean", off.to_owned())]
+        );
         // On the list, NAME.PART reaches the rule of a read with a secret as the two arguments.
         server.policy.pipelines = listed(&server, "orders");
         let message = said(&server, "export", "orders.clean");
