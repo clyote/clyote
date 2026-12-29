@@ -261,26 +261,28 @@ fn as_call(text: &str, pipeline: Option<&str>) -> Option<String> {
     let (table, rest) = text.split_once(&format!(" has no committed rows. `{cli} run "))?;
     let (command, after) = rest.split_once('`')?;
     let (_, after) = after.split_once(" commits it.")?;
+    let (kind, words) = command.split_once(' ')?;
+    let (named, options) = first_word(words);
+    let option = |name: &str| options.split(' ').any(|word| word == name);
     let mut given = Vec::new();
-    if let Some(source) = command.strip_prefix("source ") {
-        let source = source.strip_suffix(" --sample").unwrap_or(source);
-        given.push(format!("`source: \"{source}\"`"));
-    } else {
-        let part = command.strip_prefix("pipeline ")?;
-        let part = part.split_once(" --").map_or(part, |(part, _)| part);
-        given.extend(pipeline.map(|name| format!("`pipeline: \"{name}\"`")));
-        // The command of a sample names no stage: a sample is of the whole Pipeline.
-        let stage = table
-            .rsplit_once(" of the ")
-            .and_then(|(_, stage)| stage.split_once(" stage "))
-            .map(|(_, stage)| stage)
-            .filter(|stage| part.trim_end_matches('\'').ends_with(&format!(".{stage}")));
-        given.extend(stage.map(|stage| format!("`stage: \"{stage}\"`")));
+    match kind {
+        "source" => given.push(format!("`source: \"{named}\"`")),
+        "pipeline" => {
+            given.extend(pipeline.map(|name| format!("`pipeline: \"{name}\"`")));
+            // The command of a sample names no stage: a sample is of the whole Pipeline.
+            let stage = table
+                .rsplit_once(" of the ")
+                .and_then(|(_, stage)| stage.split_once(" stage "))
+                .map(|(_, stage)| stage)
+                .filter(|stage| named.trim_end_matches('\'').ends_with(&format!(".{stage}")));
+            given.extend(stage.map(|stage| format!("`stage: \"{stage}\"`")));
+        }
+        _ => return None,
     }
-    if command.contains(" --sample") {
+    if option("--sample") {
         given.push("`sample: true`".to_owned());
     }
-    let enriches = command.ends_with(" --with-enrich");
+    let enriches = option("--with-enrich");
     if enriches {
         given.push("`with_enrich: true`".to_owned());
     }
@@ -298,6 +300,22 @@ fn as_call(text: &str, pipeline: Option<&str>) -> Option<String> {
     Some(format!(
         "{table} has no committed rows. Call `run`{with} to commit it{costs}.{after}"
     ))
+}
+
+/// The first word of `command` as a shell reads it, and what follows it: a path in quotes is one
+/// word, whatever it holds.
+fn first_word(command: &str) -> (&str, &str) {
+    let (mut quoted, mut escaped) = (false, false);
+    for (at, character) in command.char_indices() {
+        match character {
+            _ if escaped => escaped = false,
+            '\'' => quoted = !quoted,
+            '\\' if !quoted => escaped = true,
+            ' ' if !quoted => return command.split_at(at),
+            _ => {}
+        }
+    }
+    (command, "")
 }
 
 /// Write a command that lists as the tool that does the same: an agent calls tools.
@@ -1473,6 +1491,16 @@ mod tests {
             "the table notes of the enrich stage notes has no committed rows. Call `run` with \
              `pipeline: \"birds\"`, `stage: \"notes\"` and `with_enrich: true` to commit it, which \
              calls a model and costs money."
+        );
+        // What a quoted path holds is no option of the command.
+        assert_eq!(
+            said(
+                Some("pages"),
+                "the table clean of the transform stage clean has no committed rows. \
+                 `clyote run pipeline 'pipelines/pages --sample/pipeline.yaml.clean'` commits it."
+            ),
+            "the table clean of the transform stage clean has no committed rows. Call `run` with \
+             `pipeline: \"pages\"` and `stage: \"clean\"` to commit it."
         );
         assert_eq!(
             said(
