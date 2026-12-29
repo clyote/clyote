@@ -418,9 +418,6 @@ pub(crate) fn admit(
                 })
                 .collect::<Option<Vec<_>>>()
                 .map(|entries| entries.into_iter().flatten().collect());
-            let of_origin = origin
-                .as_ref()
-                .is_some_and(|(origin, _)| refused.iter().any(|(block, _)| *block == origin));
             return Err(unlisted(argument, secret, entries));
         }
     }

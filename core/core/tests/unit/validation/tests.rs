@@ -61,10 +61,7 @@ fn the_origin_of_a_view_may_name_the_secret_of_its_control_records_and_never_hol
     };
     let control = json!({"type": "postgres", "host": "db.internal", "database": "ops",
         "username": "clyote", "target_schema": "control"});
-    assert_eq!(
-        view(json!({"control": control, "control_secret": "env:CONTROL_PASSWORD"})),
-        []
-    );
+    assert!(view(json!({"control": control, "control_secret": "env:CONTROL_PASSWORD"})).is_empty());
     let refused = |path: &str| vec![("CLY-INLINE-SECRET", path.to_owned())];
     assert_eq!(
         view(json!({"control": control, "control_secret": "do-not-print"})),
