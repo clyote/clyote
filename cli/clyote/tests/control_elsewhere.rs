@@ -41,6 +41,12 @@ const MANIFEST: &str = include_str!(
     "../../extract/tests/fixtures/audit-battery/native/manifests/fase1-items/manifest.yaml"
 );
 
+/// The password of the disposable PostgreSQL server, which only a test with a `postgres` control
+/// place reads.
+fn password() -> String {
+    std::env::var("CLYOTE_TEST_POSTGRES_PASSWORD").unwrap_or_else(|_| "clyote-test".to_owned())
+}
+
 struct Bundle {
     dir: PathBuf,
     gcs: FakeGcs,
@@ -147,6 +153,7 @@ transform:
             .env("GOOGLE_APPLICATION_CREDENTIALS", &nowhere)
             .env("GCE_METADATA_HOST", "127.0.0.1:9")
             .env("NO_GCE_CHECK", "true")
+            .env("CLYOTE_TEST_PG_PASSWORD", password())
             .env("CLYOTE_GCS_LOOPBACK_ENDPOINT", self.gcs.endpoint());
         let output = command.output().expect("the binary starts");
         (
@@ -244,6 +251,78 @@ fn settings_yaml_never_moves_the_records_of_a_pipeline_that_has_run() {
     bundle.source.set_phase(Phase::B);
     let (code, stdout, stderr) = bundle.clyote(&["run", PIPELINE, "--idempotency-key", "third"]);
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+}
+
+#[cfg(feature = "postgres-destination")]
+#[test]
+#[ignore = "needs a disposable PostgreSQL server: dev/scripts/test-postgres-local.sh"]
+fn a_command_that_reads_creates_nothing_in_a_postgres_control_place() {
+    assert_eq!(
+        std::env::var("CLYOTE_TEST_POSTGRES_DISPOSABLE").as_deref(),
+        Ok("1"),
+        "set CLYOTE_TEST_POSTGRES_DISPOSABLE=1 for an owned disposable fixture"
+    );
+    let port: u16 = std::env::var("CLYOTE_TEST_POSTGRES_PORT")
+        .ok()
+        .and_then(|port| port.parse().ok())
+        .expect("CLYOTE_TEST_POSTGRES_PORT must name the disposable server");
+    let schema = format!("control_reading_{}", std::process::id());
+    let block = format!(
+        "    control:
+      type: postgres
+      host: 127.0.0.1
+      port: {port}
+      database: clyote_test
+      username: clyote_test
+      target_schema: {schema}
+      ssl_mode: disable
+  secrets:
+    control_secret: env:CLYOTE_TEST_PG_PASSWORD
+"
+    );
+    let bundle = Bundle::new("reading", &block);
+    bundle.run("first");
+    let mut server = postgres::Config::new()
+        .host("127.0.0.1")
+        .port(port)
+        .user("clyote_test")
+        .password(password())
+        .dbname("clyote_test")
+        .connect(postgres::NoTls)
+        .expect("connect");
+    let dropped = "clyote_control_checks";
+    let made = |server: &mut postgres::Client| -> bool {
+        server
+            .query_one(
+                "SELECT to_regclass($1::text) IS NOT NULL",
+                &[&format!("\"{schema}\".{dropped}")],
+            )
+            .expect("look for the view")
+            .get(0)
+    };
+    assert!(made(&mut server), "the run made the views");
+    server
+        .batch_execute(&format!("DROP VIEW \"{schema}\".{dropped}"))
+        .expect("drop a view");
+
+    let exported = bundle.ok(&["export", PIPELINE, "--jsonl", "--max-records", "1000"]);
+    assert!(exported.contains("item-001"), "{exported}");
+    bundle.ok(&[
+        "query",
+        PIPELINE,
+        "SELECT count(*) AS n FROM item_names",
+        "--json",
+    ]);
+    bundle.ok(&["status", PIPELINE, "--json"]);
+    assert!(!made(&mut server), "a command that reads made a view");
+
+    // A run writes, so it makes the view again.
+    bundle.source.set_phase(Phase::B);
+    bundle.run("second");
+    assert!(made(&mut server), "the run did not make the view again");
+    server
+        .batch_execute(&format!("DROP SCHEMA \"{schema}\" CASCADE"))
+        .expect("drop the schema of the test");
 }
 
 fn walk(bundle: &Bundle) {

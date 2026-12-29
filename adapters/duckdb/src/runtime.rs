@@ -45,7 +45,7 @@ impl DestinationRuntime for DuckDbRuntime {
             .and_then(|object| crate::Resources::parse(object).ok())
             .ok_or(invalid)?;
         let path = std::path::Path::new(path.as_ref());
-        if request.access == StoreAccess::ExistingOnly && !path.is_file() {
+        if request.access != StoreAccess::Create && !path.is_file() {
             return Ok(None);
         }
         let store = crate::DuckDbControlStore::open_shared(path, &resources)

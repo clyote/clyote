@@ -63,6 +63,9 @@ impl DestinationRuntime for PostgresRuntime {
             StoreAccess::ExistingOnly => {
                 super::PgControlStore::open_existing(&config, &secret.value).map_err(failed)?
             }
+            StoreAccess::ReadOnly => {
+                super::PgControlStore::open_to_read(&config, &secret.value).map_err(failed)?
+            }
         };
         Ok(store.map(DestinationStore::control_only))
     }

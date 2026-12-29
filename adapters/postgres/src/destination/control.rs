@@ -317,8 +317,23 @@ impl PgControlStore {
         config: &DestinationConfig,
         password: &str,
     ) -> Result<Option<Self>, OpenError> {
-        let mut session =
-            Session::open(Connector::new(config, password)).map_err(|_| OpenError::Connect)?;
+        Self::existing(config, Connector::new(config, password))
+    }
+
+    /// [`Self::open_existing`] for a command that only reads: the server lets the session, and
+    /// every session that replaces it, write nothing. See [`Connector::reading`].
+    pub fn open_to_read(
+        config: &DestinationConfig,
+        password: &str,
+    ) -> Result<Option<Self>, OpenError> {
+        Self::existing(config, Connector::reading(config, password))
+    }
+
+    fn existing(
+        config: &DestinationConfig,
+        connector: Connector,
+    ) -> Result<Option<Self>, OpenError> {
+        let mut session = Session::open(connector).map_err(|_| OpenError::Connect)?;
         let objects = qualified(&config.target_schema, CONTROL_TABLE);
         let client = session.client().map_err(|_| OpenError::Connect)?;
         let exists: bool = client

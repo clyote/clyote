@@ -186,6 +186,11 @@ query_features=http,gcs,localfs,secrets,ops,transform,postgres-destination
 for test in rows_loaded_into_postgres_are_read_as_those_of_a_local_destination a_query_over_postgres_sends_no_sql_and_says_why_it_cannot_read; do
   check query "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote --no-default-features --features "$query_features" --test integration "query_postgres::$test" -- --ignored --exact --nocapture
 done
+# cli/clyote/tests/control_elsewhere.rs: `query`, `export` and `status` of a bucket Pipeline whose
+# `control` block is this server create nothing on it. A loopback server stands in for the bucket.
+for test in a_command_that_reads_creates_nothing_in_a_postgres_control_place; do
+  check control "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote --no-default-features --features "$query_features" --test integration "control_elsewhere::$test" -- --ignored --exact --nocapture
+done
 # cli/mcp/tests/postgres_reads: `query`, `export` and `status` of the same kind of destination over
 # MCP. The server starts the `clyote` beside it, which is the one the loop above built.
 for test in query_export_and_status_read_a_postgres_destination_over_stdio; do

@@ -628,7 +628,7 @@ fn store_of(loaded: &ValidatedConfiguration) -> Result<Option<DestinationStore>,
         destination_bytes: &loaded.destination_bytes,
         bucket: &destination.bucket,
         prefix: &destination.prefix,
-        access: StoreAccess::ExistingOnly,
+        access: StoreAccess::ReadOnly,
         secrets: &secrets,
     }) {
         Ok(store) => Ok(store),

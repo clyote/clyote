@@ -370,7 +370,7 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
         destination_bytes: &loaded.destination_bytes,
         bucket: &destination.bucket,
         prefix: &destination.prefix,
-        access: StoreAccess::ExistingOnly,
+        access: StoreAccess::ReadOnly,
         secrets: &secrets,
     }) {
         Ok(Some(store)) => store,

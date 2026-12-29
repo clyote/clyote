@@ -22,6 +22,9 @@ pub enum StoreAccess {
     Create,
     /// Nothing is created: a destination that holds nothing yet opens as `None`.
     ExistingOnly,
+    /// As [`Self::ExistingOnly`], for a command that only reads: nothing is written through the
+    /// store, and a database is read in a session the server lets write nothing.
+    ReadOnly,
 }
 
 /// Why a runtime did not open a store.

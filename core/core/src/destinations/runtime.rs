@@ -207,7 +207,7 @@ pub trait DestinationRuntime: Send + Sync {
 
     /// Opens the store of this destination for a tool that reads and writes beside a run: its
     /// control records under the destination prefix's hidden root, or its data objects by their
-    /// full names. `Ok(None)` when [`StoreAccess::ExistingOnly`] finds nothing yet.
+    /// full names. `Ok(None)` when an access other than [`StoreAccess::Create`] finds nothing yet.
     ///
     /// # Errors
     /// [`StoreRefusal::Unsupported`] when the destination has no such store (the default).

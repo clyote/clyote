@@ -194,7 +194,7 @@ impl DestinationRuntime for RedshiftRuntime {
         let db = session(&config, &self.connector).map_err(StoreRefusal::Failed)?;
         let store = match request.access {
             StoreAccess::Create => Control::open(db).map(Some),
-            StoreAccess::ExistingOnly => Control::open_existing(db),
+            StoreAccess::ExistingOnly | StoreAccess::ReadOnly => Control::open_existing(db),
         }
         .map_err(|_| StoreRefusal::Failed("destination_control_unavailable"))?;
         Ok(store.map(DestinationStore::control_only))

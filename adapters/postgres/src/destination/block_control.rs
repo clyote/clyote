@@ -119,6 +119,9 @@ pub(crate) fn open(request: StoreRequest<'_>) -> Result<Option<DestinationStore>
         StoreAccess::ExistingOnly => {
             PgControlStore::open_existing(&config, &secret.value).map_err(failed)?
         }
+        StoreAccess::ReadOnly => {
+            PgControlStore::open_to_read(&config, &secret.value).map_err(failed)?
+        }
     };
     Ok(store.map(|inner| {
         DestinationStore::control_only(BlockControlStore {

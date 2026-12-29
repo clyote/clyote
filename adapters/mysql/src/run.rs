@@ -66,7 +66,7 @@ impl DestinationRuntime for MysqlRuntime {
         let options = config.options(credential.value);
         let store = match request.access {
             StoreAccess::Create => Control::open(options).map(Some),
-            StoreAccess::ExistingOnly => Control::open_existing(options),
+            StoreAccess::ExistingOnly | StoreAccess::ReadOnly => Control::open_existing(options),
         }
         .map_err(|_| StoreRefusal::Failed("destination_control_unavailable"))?;
         Ok(store.map(DestinationStore::control_only))
