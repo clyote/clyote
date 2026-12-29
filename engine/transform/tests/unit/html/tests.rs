@@ -279,6 +279,25 @@ fn what_is_hidden_stays_hidden_past_the_depth_limit() {
     }
 }
 
+/// Code is held until its element ends, and grows where it is written: both stop at the limit,
+/// not after it.
+#[test]
+fn the_limit_holds_while_code_is_collected_and_written() {
+    let nested = "<blockquote><ul><li>".repeat(6);
+    for page in [
+        format!("<pre>{}", "x ".repeat(20_000)),
+        format!("<code>{}", "x<br>".repeat(20_000)),
+        format!("{nested}<pre>{}</pre>", "x\n".repeat(400)),
+        format!("<pre>{}</pre>", "`".repeat(600)),
+        format!("<code>{}</code>", "`".repeat(600)),
+    ] {
+        let mut converter = super::Converter::new(&page, 1000);
+        assert!(!converter.read(), "{}", &page[..40]);
+        // At most the prefix of one line past it.
+        assert!(converter.held() <= 1100, "{} held", converter.held());
+    }
+}
+
 /// Inputs that would make a tree builder slow or make it run out of stack.
 #[test]
 fn hostile_pages_cost_what_their_length_costs() {

@@ -522,9 +522,65 @@ struct Converter<'a> {
     out: Output,
     /// The page is XHTML: it starts with an XML declaration.
     xml: bool,
+    /// The most bytes of text held, and whether that was passed, so that reading stops.
+    limit: usize,
+    over: bool,
 }
 
 impl<'a> Converter<'a> {
+    fn new(html: &'a str, limit: usize) -> Self {
+        Self {
+            tokens: Tokens::new(html),
+            stack: Vec::new(),
+            hidden: 0,
+            lists: 0,
+            tables: Vec::new(),
+            capture: None,
+            out: Output::default(),
+            xml: html
+                .trim_start_matches(|c: char| c == '\u{feff}' || c.is_whitespace())
+                .starts_with("<?xml"),
+            limit,
+            over: false,
+        }
+    }
+
+    /// The bytes of text held: what is written and the code that waits to be.
+    fn held(&self) -> usize {
+        let waiting = self
+            .capture
+            .as_ref()
+            .map_or(0, |capture| capture.text.len());
+        self.out.text.len().saturating_add(waiting)
+    }
+
+    /// Whether `more` bytes can be held too. When they cannot, the page is read no further.
+    fn room_for(&mut self, more: usize) -> bool {
+        self.over |= self.held().saturating_add(more) > self.limit;
+        !self.over
+    }
+
+    /// Reads the page. `false` when its Markdown passes the limit.
+    fn read(&mut self) -> bool {
+        while let Some(token) = self.tokens.next() {
+            match token {
+                Token::Text(text) => self.text(text),
+                Token::Start {
+                    name,
+                    attributes,
+                    self_closing,
+                } => self.start(name, attributes, self_closing),
+                Token::End(name) => self.end(name),
+            }
+            if !self.room_for(0) {
+                return false;
+            }
+        }
+        self.close_to(0);
+        self.out.end_marks();
+        !self.over
+    }
+
     /// Whether a tag stands in a drawing or a formula, or starts one.
     fn is_foreign(&self, name: &str) -> bool {
         let is_one = |name: &str, list: &[&str]| list.iter().any(|n| name.eq_ignore_ascii_case(n));
@@ -991,7 +1047,8 @@ impl<'a> Converter<'a> {
         }
     }
 
-    /// Writes the code of an element that closed.
+    /// Writes the code of an element that closed, when it has room: what it becomes is measured
+    /// before it is made, as indents, quotes and backticks make it many times the code.
     fn code(&mut self, capture: &Capture) {
         let text: String = capture
             .text
@@ -1003,10 +1060,17 @@ impl<'a> Converter<'a> {
             if text.is_empty() {
                 return;
             }
-            let fence = "`".repeat(longest_backticks(text).max(2) + 1);
+            let ticks = longest_backticks(text).max(2) + 1;
+            if !self.room_for(text.len().saturating_add(ticks.saturating_mul(2))) {
+                return;
+            }
+            let fence = "`".repeat(ticks);
             self.out.block(2);
             self.out.whole_line(&format!("{fence}{}", capture.language));
             for line in text.split('\n') {
+                if !self.room_for(line.len()) {
+                    return;
+                }
                 self.out.whole_line(line);
             }
             self.out.whole_line(&fence);
@@ -1015,10 +1079,17 @@ impl<'a> Converter<'a> {
         }
         let spaced_before = text.starts_with(char::is_whitespace);
         let spaced_after = text.ends_with(char::is_whitespace);
-        let code = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut code = String::with_capacity(text.len());
+        for word in text.split_whitespace() {
+            if !code.is_empty() {
+                code.push(' ');
+            }
+            code.push_str(word);
+        }
         self.out.space |= spaced_before;
-        if !code.is_empty() {
-            let fence = "`".repeat(longest_backticks(&code) + 1);
+        let ticks = longest_backticks(&code) + 1;
+        if !code.is_empty() && self.room_for(code.len().saturating_add(ticks.saturating_mul(2))) {
+            let fence = "`".repeat(ticks);
             let pad = if code.starts_with('`') || code.ends_with('`') {
                 " "
             } else {
@@ -1034,9 +1105,12 @@ impl<'a> Converter<'a> {
             return;
         }
         let text = entities::decode(text, false);
-        match &mut self.capture {
-            Some(capture) => capture.text.push_str(&text),
-            None => self.out.words(&text),
+        if self.capture.is_none() {
+            self.out.words(&text);
+        } else if self.room_for(text.len())
+            && let Some(capture) = &mut self.capture
+        {
+            capture.text.push_str(&text);
         }
     }
 }
@@ -1044,34 +1118,10 @@ impl<'a> Converter<'a> {
 /// `html` as Markdown, or `None` when the Markdown passes `max_bytes`. Nothing else fails:
 /// markup that is broken is read as far as it can be.
 pub(crate) fn to_markdown(html: &str, max_bytes: usize) -> Option<String> {
-    let mut converter = Converter {
-        tokens: Tokens::new(html),
-        stack: Vec::new(),
-        hidden: 0,
-        lists: 0,
-        tables: Vec::new(),
-        capture: None,
-        out: Output::default(),
-        xml: html
-            .trim_start_matches(|c: char| c == '\u{feff}' || c.is_whitespace())
-            .starts_with("<?xml"),
-    };
-    while let Some(token) = converter.tokens.next() {
-        match token {
-            Token::Text(text) => converter.text(text),
-            Token::Start {
-                name,
-                attributes,
-                self_closing,
-            } => converter.start(name, attributes, self_closing),
-            Token::End(name) => converter.end(name),
-        }
-        if converter.out.text.len() > max_bytes {
-            return None;
-        }
+    let mut converter = Converter::new(html, max_bytes);
+    if !converter.read() {
+        return None;
     }
-    converter.close_to(0);
-    converter.out.end_marks();
     let mut markdown = converter.out.text;
     markdown.truncate(markdown.trim_end().len());
     (markdown.len() <= max_bytes).then_some(markdown)
