@@ -14,6 +14,7 @@ use arrow_schema::DataType;
 use clyote_core::execution::retained_value_bytes;
 use clyote_core::execution::{DeduplicationProgress, DestinationFormat, ExecutionError};
 use clyote_core::mapping::OutputIdentity;
+use clyote_core::mapping::value_forms::number_of_double;
 use parquet::arrow::ProjectionMask;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -869,10 +870,10 @@ fn avro_value_to_json(value: AvroValue) -> Result<Value, ExecutionError> {
         Avro::Boolean(value) => Ok(Value::Bool(value)),
         Avro::Int(value) => Ok(json!(value)),
         Avro::Long(value) => Ok(json!(value)),
-        Avro::Float(value) => serde_json::Number::from_f64(f64::from(value))
+        Avro::Float(value) => number_of_double(f64::from(value))
             .map(Value::Number)
             .ok_or(ExecutionError::Sink),
-        Avro::Double(value) => serde_json::Number::from_f64(value)
+        Avro::Double(value) => number_of_double(value)
             .map(Value::Number)
             .ok_or(ExecutionError::Sink),
         Avro::String(value) => Ok(Value::String(value)),
@@ -942,7 +943,7 @@ pub(super) fn parquet_cell(
                 .ok_or(ExecutionError::Sink)?
                 .value(row)
         )),
-        DataType::Float64 => serde_json::Number::from_f64(
+        DataType::Float64 => number_of_double(
             array
                 .as_any()
                 .downcast_ref::<Float64Array>()

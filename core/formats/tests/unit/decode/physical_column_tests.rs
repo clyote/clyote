@@ -1,6 +1,8 @@
 use crate::earlier_schema::{Earlier, held_columns};
 use arrow_schema::{DataType, Field, Schema};
 use clyote_core::execution::ExecutionError;
+use clyote_core::mapping::value_forms::number_of_double;
+use serde_json::Value;
 
 fn schema(with_ids: bool) -> Schema {
     let id = |field: Field, index: i32| {
@@ -101,4 +103,28 @@ fn a_column_that_became_optional_or_wider_is_read() {
         .unwrap()
         .unwrap();
     assert!(earlier.widens());
+}
+
+/// A double whose shortest spelling hides digits of a whole number, as `1e23`, is read back from
+/// a file as a number that every writer takes again: a deduplicating run rewrites such a file, and
+/// `export --out` writes its rows.
+#[test]
+fn a_large_double_is_read_as_a_number_that_can_be_written_again() {
+    let expected = Value::Number(number_of_double(1e23).expect("a finite number"));
+    assert_eq!(expected.to_string(), "99999999999999991611392.0");
+
+    let array = arrow_array::Float64Array::from(vec![1e23]);
+    let parquet = super::parquet_cell(&array, &DataType::Float64, 0).expect("the Parquet cell");
+    assert_eq!(parquet, expected);
+
+    let avro = super::avro_value_to_json(apache_avro::types::Value::Double(1e23));
+    assert_eq!(avro.expect("the Avro value"), expected);
+
+    // The text the CSV and JSON Lines writers give that double.
+    let field = crate::csv_read::Field {
+        text: 1e23_f64.to_string(),
+        quoted: false,
+    };
+    let text = crate::csv_read::typed_value(&field, &DataType::Float64, false);
+    assert_eq!(text.expect("the text"), expected);
 }

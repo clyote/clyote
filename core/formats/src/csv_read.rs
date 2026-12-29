@@ -12,6 +12,7 @@ use super::earlier_schema::{held_columns, midnight, rounded_number};
 use super::parquet_encoding::ParquetColumns;
 use arrow_schema::{DataType, TimeUnit};
 use clyote_core::execution::ExecutionError;
+use clyote_core::mapping::value_forms::number_of_double;
 use serde_json::Value;
 
 const UTF8_BOM: &[u8] = b"\xEF\xBB\xBF";
@@ -171,7 +172,7 @@ pub(crate) fn typed_value(
                     .ok_or(ExecutionError::Sink)?;
                 return rounded_number(integer);
             }
-            serde_json::Number::from_f64(value)
+            number_of_double(value)
                 .map(Value::Number)
                 .ok_or(ExecutionError::Sink)
         }

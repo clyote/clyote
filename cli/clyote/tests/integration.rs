@@ -30,6 +30,10 @@ mod duckdb_rows;
 #[path = "history_index_remove.rs"]
 mod history_index_remove;
 
+#[cfg(all(feature = "ops", feature = "files", feature = "localfs"))]
+#[path = "large_numbers.rs"]
+mod large_numbers;
+
 #[cfg(all(feature = "ops", feature = "localfs"))]
 #[path = "argument_refusals.rs"]
 mod argument_refusals;
