@@ -1057,7 +1057,14 @@ mod tests {
             stores.add_ledger(&server, &pipeline, stage);
             read_environment(&server, &stores, true)
                 .into_iter()
-                .filter(|entry| entry.starts_with("CLYOTE_TOKEN"))
+                .filter(|entry| {
+                    [
+                        clyote_core::product::env::TOKEN_LIMIT,
+                        clyote_core::product::env::TOKEN_LEDGER,
+                    ]
+                    .iter()
+                    .any(|name| entry.starts_with(name))
+                })
                 .collect::<Vec<_>>()
         };
         for stage in [None, Some("clean")] {
