@@ -247,7 +247,7 @@ pub fn reserve_record_metadata(
     // therefore proves that the pointer held this run's reservation, so a pointer that now
     // holds another run's was replaced. A run that dies between the two writes has published
     // nothing (contexts are returned only after both), and its retry writes what is missing.
-    let (allocation, unrecorded) = if let Some(record) = store.read(&record_path, timeout)? {
+    let (mut allocation, unrecorded) = if let Some(record) = store.read(&record_path, timeout)? {
         // A different invocation may have replaced this run's checkpoint ordinal.
         // Its immutable allocation predates those checkpoints, so resuming it would
         // reuse raw IDs. Refuse rather than guess an extraction position. A release up
@@ -344,11 +344,12 @@ pub fn reserve_record_metadata(
             .create_immutable(&record_path, bytes, timeout)
             .is_err()
     {
-        // The answer of a write that happened can be lost.
+        // The answer of a write that happened can be lost, and an attempt that lost its lease can
+        // have written the record late. What is recorded is what every retry reads.
         let record = store
             .read(&record_path, timeout)?
             .ok_or(CommitError::StoreFailure)?;
-        decode_allocation(record, &candidate)?;
+        allocation = decode_allocation(record, &candidate)?;
     }
     let contexts = allocation
         .streams

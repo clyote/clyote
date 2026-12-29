@@ -854,6 +854,41 @@ fn a_reservation_whose_record_write_failed_keeps_what_the_pointer_holds() {
     assert_eq!(record.streams["items"].extracted_at, held.extracted_at);
 }
 
+/// An attempt that lost its lease writes the record between the read and the write of the one that
+/// took over: both, and every retry, give the rows the time that is recorded.
+#[test]
+fn a_record_written_late_by_an_earlier_attempt_is_the_one_that_counts() {
+    let recorded = {
+        let mut store = published_once();
+        let fence = claim(&mut store, "second", "attempt-1", now());
+        reserve(&mut store, "second", "attempt-1", fence, now(), false).unwrap();
+        store.objects[SECOND_RECORD].clone()
+    };
+    let earlier = read_allocation(recorded.clone()).unwrap().streams["items"].extracted_at;
+
+    let later = now() + ChronoDuration::seconds(5);
+    let mut store = published_once();
+    let fence = claim(&mut store, "second", "attempt-2", later);
+    store.fail_create_on = Some(store.create_calls + 1);
+    // The first read finds no record; the one after the failed write finds the late one.
+    store.before_read = Some((
+        SECOND_RECORD,
+        Box::new(move |store| {
+            store.before_read = Some((
+                SECOND_RECORD,
+                Box::new(move |store| {
+                    store.objects.insert(SECOND_RECORD.to_owned(), recorded);
+                }),
+            ));
+        }),
+    ));
+    let (_, contexts) = reserve(&mut store, "second", "attempt-2", fence, later, false).unwrap();
+    assert_eq!(contexts["items"].extracted_at, earlier);
+    let (_, again) = reserve(&mut store, "second", "attempt-2", fence, later, false).unwrap();
+    assert_eq!(again["items"].extracted_at, contexts["items"].extracted_at);
+    assert_eq!(again["items"].loaded_at, contexts["items"].loaded_at);
+}
+
 /// A release up to 0.1.5 wrote the record first. A run that ended before its pointer write
 /// stays refused, and the run says what to do.
 #[test]
