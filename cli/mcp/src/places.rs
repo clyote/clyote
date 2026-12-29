@@ -403,14 +403,50 @@ pub(crate) fn destination_kind(pipeline: &Path, holder: &Value) -> String {
         .unwrap_or_default()
 }
 
-/// The refusal of a destination that the list does not allow.
-pub(crate) fn unlisted_destination(argument: &str, setting: Option<&str>, what: &str) -> Refusal {
+/// The entry that names the PostgreSQL server of the part of `block` that was refused for
+/// `setting`, as [`destination_allowed`] gives it: the control records, else the destination.
+/// `None` where that part reaches no such server, or its place cannot be told.
+pub(crate) fn postgres_entry(
+    workdir: &Workdir,
+    directory: &Path,
+    kind: &str,
+    block: &Value,
+    setting: Option<&str>,
+) -> Option<String> {
+    let fields = block.get("config").unwrap_or(block);
+    match setting {
+        Some(CONTROL) => {
+            let control = fields.get(CONTROL)?.get("type")?.as_str()?;
+            if control != "postgres" {
+                return None;
+            }
+            control_places(workdir, directory, block)??.pop()
+        }
+        None if kind == "postgres" => whole_places(fields)?.pop(),
+        _ => None,
+    }
+}
+
+/// The refusal of a destination that the list does not allow, with the `entry` that would
+/// allow it where one is known.
+pub(crate) fn unlisted_destination(
+    argument: &str,
+    setting: Option<&str>,
+    what: &str,
+    entry: Option<String>,
+) -> Refusal {
     let message = match setting {
         Some(CONTROL) => "The `control` block of the destination, or that of the settings.yaml beside the Pipeline, names a place for the control records that no --allow-destination-location entry names, or takes it from a secret, which cannot be compared. An operator can add it as gs://bucket, s3://bucket, azure://account/container or host/database.".to_owned(),
         Some(setting) => format!(
             "The destination sets `{setting}`, an address that no --allow-destination-location entry names. An operator can add one as https://host[:port], with /bucket after it for a bucket behind its own endpoint."
         ),
         None => what.to_owned(),
+    };
+    let message = match entry {
+        Some(entry) => format!(
+            "{message} An operator can start the server with --allow-destination-location {entry}."
+        ),
+        None => message,
     };
     Refusal::new(NOT_ALLOWED, argument, message)
 }

@@ -164,6 +164,52 @@ fn an_entry_without_a_port_allows_the_default_port_alone() {
     assert!(allowed(Some(6432), "db.internal:6432/shop", false));
 }
 
+/// A tool that writes says the entry to add for a PostgreSQL server that no entry names, which
+/// for a port that is not 5432 holds the port.
+#[test]
+fn the_refusal_of_a_postgres_place_on_another_port_says_the_entry() {
+    let control = "destination:\n  manifest: gcs\n  config:\n    bucket: rows\n    control: {type: postgres, host: db.internal, port: 6432, database: ctl, target_schema: state}\n";
+    let own = "destination:\n  manifest: postgres\n  config: {host: db.internal, port: 6432, database: shop, user: writer}\n  secrets: {password_secret: \"env:PGPASS\"}\n";
+    for (name, document, short, entry) in [
+        (
+            "control-port",
+            control,
+            "db.internal/ctl",
+            "db.internal:6432/ctl/state",
+        ),
+        (
+            "own-port",
+            own,
+            "db.internal/shop",
+            "db.internal:6432/shop/public",
+        ),
+    ] {
+        let listed = Project::new(name, document, &["gs://rows", short], "");
+        let path = listed.server.workdir.root().join("pipelines/orders.yaml");
+        let refusal = crate::guard::listed(&listed.server, &path, "pipeline")
+            .expect_err("the call is refused");
+        assert!(
+            refusal
+                .message
+                .ends_with(&format!("--allow-destination-location {entry}.")),
+            "{name}: {}",
+            refusal.message
+        );
+        let allowed = Project::new(
+            &format!("{name}-added"),
+            document,
+            &["gs://rows", short, entry],
+            "",
+        );
+        let path = allowed.server.workdir.root().join("pipelines/orders.yaml");
+        assert_eq!(
+            crate::guard::listed(&allowed.server, &path, "pipeline").map_err(|no| no.message),
+            Ok(()),
+            "{name}"
+        );
+    }
+}
+
 /// A bucket with its scheme takes a prefix in an entry, as a container and an address do.
 #[test]
 fn an_entry_may_name_a_prefix_of_a_bucket_with_its_scheme() {

@@ -29,7 +29,7 @@ use crate::confine::{
 #[cfg(test)]
 use crate::places::within;
 use crate::places::{
-    destination_allowed, destination_kind, locations_allowed, unlisted_destination,
+    destination_allowed, destination_kind, locations_allowed, postgres_entry, unlisted_destination,
 };
 use crate::stores::Stores;
 use crate::tools::{Arguments, Kind, Server, Tool, WRITE, pointer};
@@ -379,25 +379,27 @@ pub(crate) fn listed(server: &Server, path: &Path, argument: &str) -> Result<(),
             .into_iter()
             .map(|block| serde_json::json!({ "destination": block }));
         for holder in std::iter::once(document.clone()).chain(named) {
-            let unlisted = |setting| {
+            let unlisted = |setting, entry| {
                 unlisted_destination(
                     argument,
                     setting,
                     "The destination of this Pipeline is not on a list this server was started with.",
+                    entry,
                 )
             };
             let block = holder
                 .get("destination")
                 .filter(|block| block.is_object())
-                .ok_or_else(|| unlisted(None))?;
-            destination_allowed(
-                &server.workdir,
-                &policy.locations,
-                path.parent().unwrap_or(server.workdir.root()),
-                &destination_kind(path, &holder),
-                block,
-            )
-            .map_err(unlisted)?;
+                .ok_or_else(|| unlisted(None, None))?;
+            let directory = path.parent().unwrap_or(server.workdir.root());
+            let kind = destination_kind(path, &holder);
+            let workdir = &server.workdir;
+            destination_allowed(workdir, &policy.locations, directory, &kind, block).map_err(
+                |setting| {
+                    let entry = postgres_entry(workdir, directory, &kind, block, setting);
+                    unlisted(setting, entry)
+                },
+            )?;
         }
     }
     Ok(())
@@ -915,20 +917,20 @@ fn create_paths(
                     "The settings.yaml beside this Pipeline could not be read.",
                 )
             })?;
-        destination_allowed(
-            workdir,
-            &server.policy.locations,
-            target.parent().unwrap_or(dir),
-            &destination_kind(&target, &holder),
-            &holder["destination"],
-        )
-        .map_err(|setting| {
-            unlisted_destination(
-                at,
-                setting,
-                "The new destination must name an explicit location on the allow-list.",
-            )
-        })?;
+        let directory = target.parent().unwrap_or(dir);
+        let kind = destination_kind(&target, &holder);
+        let block = &holder["destination"];
+        destination_allowed(workdir, &server.policy.locations, directory, &kind, block).map_err(
+            |setting| {
+                let entry = postgres_entry(workdir, directory, &kind, block, setting);
+                unlisted_destination(
+                    at,
+                    setting,
+                    "The new destination must name an explicit location on the allow-list.",
+                    entry,
+                )
+            },
+        )?;
     }
     Ok(())
 }
