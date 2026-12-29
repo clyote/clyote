@@ -1450,15 +1450,16 @@ The commands that reach a network or a destination run inside the span, so the s
 | `clyote.show.pipeline`, `clyote.show.manifest`, `clyote.show.destination`, `clyote.show.state`, `clyote.show.run` | `clyote show` of the same thing |
 | `clyote.detect.pagination`, `clyote.infer.schema` | `clyote detect pagination source`, `clyote detect schema source` |
 | `clyote.validate`, `clyote.validate.pipeline`, `clyote.validate.manifest`, `clyote.validate.project`, `clyote.check`, `clyote.status` | the command of that name |
+| `clyote.sample` | the former `sample` command, which is still read. A sample written `run ... --sample` gives no span |
 | `clyote.repair` | `clyote repair pipeline`, with `--plan` and `--abandon` too |
 | `clyote.reset.state` | `clyote reset state pipeline` |
 | `clyote.publish.config` | `clyote publish config` |
 | `clyote.update` | `clyote list updates` |
 | `clyote.serve.token_digest` | `clyote serve token-digest` |
 
-**A sample sends no telemetry.** `clyote run pipeline --sample` and `clyote run source --sample` start no exporter, so no span, metric or log of theirs reaches a collector, whether the environment or `settings.yaml` names one. The events on standard error are the same, each with `sample: true`.
+**A sample written `run ... --sample` sends no telemetry.** `clyote run pipeline --sample` and `clyote run source --sample` start no exporter, so no command span, and no other span, metric or log of theirs, reaches a collector, whether the environment or `settings.yaml` names one. The events on standard error are the same, each with `sample: true`. The former `sample` command is the exception: it is observed like the commands of this table, as it was, and sends the `clyote.sample` span, its count and its event.
 
-Not in the wrapper, so never counted twice: `clyote run pipeline` (its own run telemetry, above), `clyote serve pipeline` (its own telemetry with a maintenance block), a download of a published manifest (its own span, count and events, below), and `help`, `completions` and `explain`, which only print. `clyote export pipeline`, `clyote enrich`, `clyote ops` and `clyote mcp` start no span of their own: the process becomes the other surface, which reports under its own service name. `sample`, `check` and `list streams` also export the request series of the [metrics table](#metrics) (`clyote.http.requests`, `clyote.http.request.duration`, `clyote.http.retries`, `clyote.http.backoff.seconds`, `clyote.pages` and the budget-group series, with `pipeline_id` and `stream`) for the source requests they send, on the meter of the wrapper's providers. As for a run, the requests a pipeline's resolvers send while it loads are not counted. `run` records its own.
+Not in the wrapper, so never counted twice: `clyote run pipeline` (its own run telemetry, above), `clyote serve pipeline` (its own telemetry with a maintenance block), a download of a published manifest (its own span, count and events, below), and `help`, `completions` and `explain`, which only print. `clyote export pipeline`, `clyote enrich`, `clyote ops` and `clyote mcp` start no span of their own: the process becomes the other surface, which reports under its own service name. The former `sample` command, `check` and `list streams` also export the request series of the [metrics table](#metrics) (`clyote.http.requests`, `clyote.http.request.duration`, `clyote.http.retries`, `clyote.http.backoff.seconds`, `clyote.pages` and the budget-group series, with `pipeline_id` and `stream`) for the source requests they send, on the meter of the wrapper's providers. As for a run, the requests a pipeline's resolvers send while it loads are not counted. `run` records its own.
 
 ### Source pull events
 

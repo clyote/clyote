@@ -277,9 +277,9 @@ secrets of its source and of its destination; with `--json` these are the `confi
 reference itself is never printed.
 
 With an OpenTelemetry endpoint set, every command above except `help`, `completions`, `explain` and the four of the other surfaces (each of those reports for itself) is one span
-`clyote.<command path>` (`clyote.sample`, `clyote.show.state`), one `clyote.commands` count with its `operation`,
+`clyote.<command path>` (`clyote.check`, `clyote.show.state`), one `clyote.commands` count with its `operation`,
 `outcome` and, for a failure, `code`, and one `clyote_command_finished` event; `run`, `serve` and the download of a published manifest
-keep their own, and `export` reports as `clyote ops`. `run --sample`, `check` and `list streams` also export the `clyote.http.*` request metrics of the requests they send to a source. See [observability](../operations/observability.md#clyote-commands). Without an endpoint nothing starts.
+keep their own, and `export` reports as `clyote ops`. `check` and `list streams` also export the `clyote.http.*` request metrics of the requests they send to a source. A sample written `run ... --sample` sends no telemetry; the former `sample` command still sends the `clyote.sample` span. See [observability](../operations/observability.md#clyote-commands). Without an endpoint nothing starts.
 
 ## Where create writes
 

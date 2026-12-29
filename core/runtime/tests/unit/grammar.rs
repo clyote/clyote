@@ -354,3 +354,11 @@ fn a_line_that_may_hold_a_secret_is_not_said_again() {
         assert!(!may_hold_a_secret(&words(line)), "{line}");
     }
 }
+
+#[test]
+fn a_former_sample_that_names_its_pipeline_by_option_is_of_a_pipeline() {
+    old(
+        "clyote sample --pages 1 --pipeline p.yaml",
+        "clyote sample pipeline --pages 1 --pipeline p.yaml --no-keep",
+    );
+}
