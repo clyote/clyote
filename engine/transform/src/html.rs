@@ -20,7 +20,8 @@ mod tests;
 
 use tokens::{Token, Tokens, attribute};
 
-/// The most elements kept open. What opens below this depth is read without its own formatting.
+/// The most elements kept open. What opens below this depth is read without its own formatting,
+/// and only counted on the open element of the same name, so that its end tag ends nothing else.
 const MAX_DEPTH: usize = 256;
 /// The most levels of lists and quotes that the indent of a line shows.
 const MAX_SHOWN_LEVELS: usize = 6;
@@ -175,6 +176,8 @@ struct Frame<'a> {
     /// A list: the number of its next item, and the items it has had.
     number: i64,
     items: usize,
+    /// The elements of its name that opened past the depth limit and have not ended.
+    past_limit: usize,
 }
 
 /// Where the output is: what is written, and what waits to be written before the next word.
@@ -553,7 +556,11 @@ impl<'a> Converter<'a> {
             Kind::Dropped if whole => return,
             _ => {}
         }
-        self.imply(kind);
+        // Past the limit, inside a hidden element, the lists and tables that keep an end from
+        // being implied may not be open here: nothing is, so that nothing hidden is shown.
+        if !(self.hidden > 0 && self.stack.len() >= MAX_DEPTH) {
+            self.imply(kind);
+        }
         let silent = self.hidden > 0 || self.capture.is_some();
         if let Some(capture) = &mut self.capture {
             // The lines of highlighted code are often one element each.
@@ -594,6 +601,9 @@ impl<'a> Converter<'a> {
                 self.out.block(2);
             }
             self.out.space |= !silent && kind == Kind::Apart;
+            if !whole && let Some(at) = self.ended_by(name, kind) {
+                self.stack[at].past_limit += 1;
+            }
             return;
         }
         let mut frame = Frame {
@@ -605,6 +615,7 @@ impl<'a> Converter<'a> {
             before: None,
             number: 1,
             items: 0,
+            past_limit: 0,
         };
         if hides {
             self.hidden += 1;
@@ -856,14 +867,8 @@ impl<'a> Converter<'a> {
         }
     }
 
-    fn end(&mut self, name: &str) {
-        let kind = Kind::of(name);
-        match kind {
-            // What follows `</body>` is still read.
-            Kind::Root => return,
-            Kind::Break => return self.start("br", "", false),
-            _ => {}
-        }
+    /// The open element that the end tag of `name` ends.
+    fn ended_by(&self, name: &str, kind: Kind) -> Option<usize> {
         let closes = |open: &Frame<'a>| {
             open.name.eq_ignore_ascii_case(name)
                 || matches!((open.kind, kind), (Kind::Heading(_), Kind::Heading(_)))
@@ -874,14 +879,25 @@ impl<'a> Converter<'a> {
             Kind::RowGroup | Kind::Row | Kind::Cell => open.kind == Kind::Table,
             _ => matches!(open.kind, Kind::Table | Kind::Cell),
         };
-        let nearest = self
-            .stack
+        self.stack
             .iter()
-            .rposition(|open| closes(open) || stops(open));
-        if let Some(at) = nearest
-            && closes(&self.stack[at])
-        {
-            self.close_to(at);
+            .rposition(|open| closes(open) || stops(open))
+            .filter(|&at| closes(&self.stack[at]))
+    }
+
+    fn end(&mut self, name: &str) {
+        let kind = Kind::of(name);
+        match kind {
+            // What follows `</body>` is still read.
+            Kind::Root => return,
+            Kind::Break => return self.start("br", "", false),
+            _ => {}
+        }
+        if let Some(at) = self.ended_by(name, kind) {
+            match self.stack[at].past_limit.checked_sub(1) {
+                Some(left) => self.stack[at].past_limit = left,
+                None => self.close_to(at),
+            }
             return;
         }
         if kind == Kind::Paragraph && self.hidden == 0 && self.capture.is_none() {

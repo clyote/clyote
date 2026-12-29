@@ -263,6 +263,22 @@ fn broken_markup_is_read_as_far_as_it_can_be() {
     check("", "");
 }
 
+/// The end tags of what opened past the depth limit end that, and not what hides them.
+#[test]
+fn what_is_hidden_stays_hidden_past_the_depth_limit() {
+    for (depth, hidden) in [
+        (256, "<div hidden><div></div>LEAKED</div>"),
+        (255, "<svg><svg></svg>LEAKED</svg>"),
+        (256, "<svg><svg></svg>LEAKED</svg>"),
+        (256, "<div hidden><div><div></div></div>LEAKED</div>"),
+        (256, "<li hidden><ul><li></li></ul>LEAKED</li>"),
+        (256, "<p hidden><span><p></p></span>LEAKED</p>"),
+    ] {
+        let page = format!("{}{hidden}seen", "<div>".repeat(depth));
+        assert_eq!(to_markdown(&page), "seen", "{depth} and {hidden:?}");
+    }
+}
+
 /// Inputs that would make a tree builder slow or make it run out of stack.
 #[test]
 fn hostile_pages_cost_what_their_length_costs() {
