@@ -514,7 +514,8 @@ fn write_recording<H: HttpPort>(
         .args
         .pipeline
         .as_deref()
-        .map(std::fs::read)
+        // A source read with no Pipeline has its document held, not written.
+        .map(clyote_core::candidate::read)
         .transpose()
         .map_err(|_| {
             ExecutionFailure::Recording(Failure {
