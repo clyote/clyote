@@ -828,7 +828,7 @@ fn clyote_reading(
     status: bool,
     argv: Vec<OsString>,
 ) -> Result<Captured, Stop> {
-    let mut command = command_for_read(server, &server.clyote, admitted.stores(), status);
+    let mut command = command_for_read(server, &server.clyote, &admitted.stores, status);
     name_stage_tools(server, &mut command);
     spawn(
         server,

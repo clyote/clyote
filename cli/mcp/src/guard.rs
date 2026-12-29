@@ -245,7 +245,7 @@ pub(crate) struct Admitted {
     kept: Vec<PathBuf>,
     pins: Vec<Pinned>,
     /// What a call that reads what was committed opens; none for any other call.
-    stores: Stores,
+    pub(crate) stores: Stores,
 }
 
 impl Admitted {
@@ -258,11 +258,6 @@ impl Admitted {
             pins: Vec::new(),
             stores: Stores::default(),
         }
-    }
-
-    /// What the call reads of the stores of its Pipeline.
-    pub(crate) fn stores(&self) -> &Stores {
-        &self.stores
     }
 
     /// A call whose paths a test gives, without the checks of [`admit`].
