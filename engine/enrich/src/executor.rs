@@ -656,6 +656,9 @@ struct State<'a> {
     in_flight: usize,
     /// The reservations settled so far: a call refused by a total asks again after the next one.
     settled: u64,
+    /// The calls reserved in the stage that the installation's total has not answered yet: each
+    /// may be refused, and then it is no call.
+    asking: u64,
     items: Vec<Option<ItemState>>,
     rows: Vec<Option<EnrichedRow>>,
     stop: Option<StopReason>,
@@ -681,6 +684,7 @@ impl<'a> State<'a> {
             ready: VecDeque::new(),
             in_flight: 0,
             settled: 0,
+            asking: 0,
             items: (0..items).map(|_| None).collect(),
             rows: (0..items).map(|_| None).collect(),
             stop,
@@ -726,8 +730,19 @@ impl Shared<'_, '_> {
         self.wake.notify_all();
     }
 
+    /// Stops a run that was cancelled: its caller asked, or it passed its deadline or lost its
+    /// lease. `true` when the run is stopped, for this or another reason.
+    fn stop_if_cancelled(&self, state: &mut State<'_>) -> bool {
+        if state.stop.is_none() && self.context.cancel.load(Ordering::SeqCst) {
+            state.stop(StopReason::Cancelled);
+            self.wake.notify_all();
+        }
+        state.stop.is_some()
+    }
+
+    /// Whether no further call may be made.
     fn stopped(&self) -> bool {
-        self.with(|state| state.stop.is_some())
+        self.with(|state| self.stop_if_cancelled(state))
     }
 
     /// One worker thread: claims operations until there are none.

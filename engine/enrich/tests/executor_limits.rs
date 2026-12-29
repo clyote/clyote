@@ -4,7 +4,7 @@
 mod common;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use clyote_enrich::{
@@ -289,6 +289,122 @@ fn the_installation_total_waits_for_the_calls_in_flight_too() {
         *installation.total.lock().unwrap(),
         5 * (fake::INPUT_TOKENS + fake::OUTPUT_TOKENS)
     );
+}
+
+/// An installation total that answers as a test says, for the request of each number.
+struct Scripted {
+    asked: AtomicUsize,
+    held: std::sync::Mutex<u64>,
+    grants: Box<dyn Fn(usize) -> bool + Send + Sync>,
+}
+
+impl Scripted {
+    fn new(grants: impl Fn(usize) -> bool + Send + Sync + 'static) -> Arc<Self> {
+        Arc::new(Self {
+            asked: AtomicUsize::new(0),
+            held: std::sync::Mutex::new(0),
+            grants: Box::new(grants),
+        })
+    }
+}
+
+impl std::fmt::Debug for Scripted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Scripted")
+    }
+}
+
+impl GlobalTokens for Scripted {
+    fn reserve(&self, tokens: u64) -> Result<(), GlobalError> {
+        if !(self.grants)(self.asked.fetch_add(1, Ordering::SeqCst)) {
+            return Err(GlobalError::Over(LimitReached {
+                level: Level::Global,
+                key: "CLYOTE_TOKEN_LIMIT".to_owned(),
+                pointer: String::new(),
+                used: 0,
+                limit: 0,
+                needed: tokens,
+                period: None,
+                ledger: "memory".to_owned(),
+            }));
+        }
+        *self.held.lock().unwrap() += tokens;
+        Ok(())
+    }
+
+    fn settle(&self, reserved: u64, used: u64) -> Result<(), String> {
+        let mut held = self.held.lock().unwrap();
+        *held = *held - reserved + used;
+        Ok(())
+    }
+
+    fn check(&self, _: u64) -> Result<(), GlobalError> {
+        Ok(())
+    }
+
+    fn record(&self, _: u64) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// A call that the installation has not answered for is not yet one of the run's calls: it must
+/// not stop the run for another worker, as it may be refused.
+#[test]
+fn a_call_that_the_installation_has_not_answered_does_not_use_up_the_calls() {
+    let fake = Fake::scripted(|_, _| {
+        // The first call is still in flight when the second request is refused.
+        std::thread::sleep(Duration::from_millis(500));
+        None
+    });
+    let mut block = transcripts(3);
+    block.limits = Some(LimitsConfig {
+        max_calls_per_run: Some(2),
+        ..LimitsConfig::default()
+    });
+    let mut options = RunOptions::new("herbarium-memos-enriched", ENRICHED_AT);
+    options.global = Some(Scripted::new(|request| {
+        if request == 1 {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        request != 1
+    }));
+    let harness = Harness::new();
+    let outcome = harness.run(&block, options, &items(3), &fake, &mut |_| Ok(()));
+    assert_eq!(fake.call_count(), 2);
+    assert_eq!(outcome.stop, Some(StopReason::CallsExhausted(2)));
+}
+
+#[test]
+fn a_cancellation_while_the_installation_is_asked_makes_no_call_and_holds_nothing() {
+    let harness = Harness::new();
+    let cancel = harness.cancel.clone();
+    let installation = Scripted::new(move |_| {
+        cancel.store(true, Ordering::SeqCst);
+        true
+    });
+    let mut options = RunOptions::new("herbarium-memos-enriched", ENRICHED_AT);
+    options.global = Some(installation.clone());
+    let fake = Fake::new();
+    let outcome = harness.run(&transcripts(1), options, &items(3), &fake, &mut |_| Ok(()));
+    assert_eq!(fake.call_count(), 0);
+    assert_eq!(outcome.stop, Some(StopReason::Cancelled));
+    assert_eq!(*installation.held.lock().unwrap(), 0);
+}
+
+#[test]
+fn a_cancellation_during_a_retry_wait_sends_no_retry() {
+    let harness = Harness::new();
+    let fake = Fake::scripted({
+        let cancel = harness.cancel.clone();
+        move |_, _| {
+            cancel.store(true, Ordering::SeqCst);
+            Some(Err(error(ModelErrorKind::RateLimited)))
+        }
+    });
+    let outcome = harness.simple(&transcripts(1), &items(1), &fake);
+    assert_eq!(fake.call_count(), 1);
+    assert_eq!(outcome.stop, Some(StopReason::Cancelled));
+    assert!(outcome.rows.is_empty());
 }
 
 #[test]
