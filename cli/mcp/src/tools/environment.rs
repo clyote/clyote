@@ -65,6 +65,9 @@ pub(crate) enum ChildEnvironment {
     /// What the command that reads a source is given, without the secrets: for a command that
     /// reads none, yet may need the settings the operator passed on, such as a proxy.
     Unkeyed,
+    /// [`Self::Probe`] with the token limit and the ledger of the installation, which the
+    /// description of an `enrich` stage names.
+    Limits,
     Companion,
 }
 
@@ -82,8 +85,8 @@ fn every_child(name: &OsStr) -> bool {
         || crate::BASE_ENVIRONMENT.iter().any(|base| name == *base)
 }
 
-/// The token limit and the ledger of the installation, which only the status of an `enrich` stage
-/// reads.
+/// The token limit and the ledger of the installation, which only the status and the description
+/// of an `enrich` stage read.
 const LEDGER: [&str; 7] = [
     clyote_core::product::env::TOKEN_LIMIT,
     clyote_core::product::env::TOKEN_LIMIT_PERIOD,
@@ -136,6 +139,7 @@ impl ChildEnvironment {
         );
         match self {
             Self::Probe => false,
+            Self::Limits => name.is_some_and(|name| LEDGER.contains(&name)),
             Self::Clyote | Self::Unkeyed => true,
             Self::Companion => {
                 cloud
@@ -167,7 +171,9 @@ impl ChildEnvironment {
     pub(super) fn overrides(self) -> &'static [(&'static str, &'static str)] {
         match self {
             Self::Clyote => &[],
-            Self::Probe | Self::Unkeyed | Self::Companion => &[(DOTENV, "off"), (DOTENV_NAMES, "")],
+            Self::Probe | Self::Unkeyed | Self::Limits | Self::Companion => {
+                &[(DOTENV, "off"), (DOTENV_NAMES, "")]
+            }
         }
     }
 }
@@ -201,7 +207,10 @@ pub(crate) fn command_for(
                 .map(|(name, value)| (name, value)),
         )
         .envs(environment.overrides().iter().copied());
-    if !matches!(environment, ChildEnvironment::Probe) {
+    if !matches!(
+        environment,
+        ChildEnvironment::Probe | ChildEnvironment::Limits
+    ) {
         crate::location::pass_to(&mut command);
     }
     published_only(&mut command);

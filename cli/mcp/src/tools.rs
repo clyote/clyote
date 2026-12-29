@@ -1288,6 +1288,7 @@ mod tests {
             ChildEnvironment::Probe,
             ChildEnvironment::Clyote,
             ChildEnvironment::Unkeyed,
+            ChildEnvironment::Limits,
             ChildEnvironment::Companion,
         ] {
             assert!(environment.allows(folder));
@@ -1315,7 +1316,10 @@ mod tests {
                 "{name}"
             );
             assert!(!ChildEnvironment::Probe.allows(OsStr::new(name)), "{name}");
+            assert!(ChildEnvironment::Limits.allows(OsStr::new(name)), "{name}");
         }
+        // What describes an enrich stage is given those and no login.
+        assert!(!ChildEnvironment::Limits.allows(adc));
         // Without the secrets: what the operator passed on stays, such as a proxy.
         let mut server = plain_server();
         server.environment = vec![

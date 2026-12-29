@@ -431,7 +431,16 @@ pub(super) fn show_pipeline(
 ) -> Result<Reply, Stop> {
     let mut argv = words(&["show", "pipeline", "--json"]);
     name_part(&mut argv, arguments, admitted, &["stage"]);
-    let captured = clyote_with(server, id, admitted, ChildEnvironment::Probe, argv)?;
+    // The description of an enrich stage names the installation's token limit.
+    let environment = if arguments
+        .text("stage")
+        .is_some_and(|stage| is_enrich_stage(admitted.pipeline(), stage))
+    {
+        ChildEnvironment::Limits
+    } else {
+        ChildEnvironment::Probe
+    };
+    let captured = clyote_with(server, id, admitted, environment, argv)?;
     Ok(report(captured, Shape::Json))
 }
 
