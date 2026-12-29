@@ -742,3 +742,19 @@ fn a_sample_of_a_source_read_as_it_is_opens_no_destination() {
         assert_eq!(refusal.code, NOT_ALLOWED, "{name}: {}", refusal.message);
     }
 }
+
+/// The entries a refusal gives name the address of its own of a catalog too: started with them,
+/// the call is taken.
+#[test]
+fn the_entries_of_a_refusal_name_an_address_of_a_catalog() {
+    let document = "destination:\n  manifest: gcs\n  config:\n    bucket: rows\n    iceberg:\n      catalog: {uri: \"https://catalog.example/api\"}\n";
+    let project = Project::new("catalog", document, &["gs://rows"], "");
+    let message = project.refused();
+    assert!(
+        message.contains("--allow-destination-location https://catalog.example"),
+        "{message}"
+    );
+    let listed = ["gs://rows", "https://catalog.example"];
+    let project = Project::new("catalog-listed", document, &listed, "");
+    project.admit(None).expect("the call is taken");
+}

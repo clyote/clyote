@@ -33,35 +33,43 @@ fn address_entry(entry: &str) -> Option<String> {
     Some(format!("{}{path}", origin(entry)?))
 }
 
-/// The first address setting of a destination block whose origin no entry names. A setting filled
-/// from `secrets` cannot be compared, so no entry names it.
-fn unlisted_address(entries: &[String], block: &Value) -> Option<&'static str> {
+/// Each address setting of a destination block whose origin no entry names, with that origin.
+/// `None` for a setting that cannot be compared, such as one filled from `secrets`, which no
+/// entry names.
+fn unlisted_addresses<'a>(
+    entries: &'a [String],
+    block: &'a Value,
+) -> impl Iterator<Item = (&'static str, Option<String>)> + 'a {
     let fields = block.get("config").unwrap_or(block);
-    let value_of = |holder: &Value, setting: &str| {
+    let value_of = move |setting: &str| {
         setting
             .split('.')
-            .try_fold(holder, |node, part| node.get(part))
-            .cloned()
+            .try_fold(fields, |node, part| node.get(part))
     };
-    ADDRESS_SETTINGS.into_iter().find(|setting| {
+    ADDRESS_SETTINGS.into_iter().filter_map(move |setting| {
         if block
             .get("secrets")
             .is_some_and(|secrets| secrets.get(setting).is_some())
         {
-            return true;
+            return Some((setting, None));
         }
-        let Some(value) = value_of(fields, setting) else {
-            return false;
+        let Some(origin) = value_of(setting)?.as_str().and_then(origin) else {
+            return Some((setting, None));
         };
-        let Some(origin) = value.as_str().and_then(origin) else {
-            return true;
-        };
-        (*setting, origin.as_str()) != BIGLAKE
-            && !entries
+        let listed = (setting, origin.as_str()) == BIGLAKE
+            || entries
                 .iter()
                 .filter_map(|entry| address_entry(entry))
-                .any(|entry| within(&entry, &origin))
+                .any(|entry| within(&entry, &origin));
+        (!listed).then_some((setting, Some(origin)))
     })
+}
+
+/// The first of [`unlisted_addresses`].
+fn unlisted_address(entries: &[String], block: &Value) -> Option<&'static str> {
+    unlisted_addresses(entries, block)
+        .next()
+        .map(|(setting, _)| setting)
 }
 
 /// Whether the list `entries` allow the destination block `block`, of the type `kind`. The refusal
@@ -191,16 +199,29 @@ pub(crate) fn entries_for(
     let mut add = Vec::new();
     if !read_allowed(workdir, entries, directory, kind, &bare) {
         let fields = bare.get("config").unwrap_or(&bare);
-        add.extend(if kind == "postgres" {
-            whole_places(fields)?.pop().into_iter().collect()
+        let place_listed = if kind == "postgres" {
+            named_whole(entries, fields)
         } else {
-            // An address of its own, and a container, come with their prefix first.
-            let narrowest_last = kind == "azure_blob" || fields.get("endpoint").is_some();
-            entry_of(
-                location_values(workdir, directory, kind, fields)?,
-                narrowest_last,
-            )
-        });
+            location_values(workdir, directory, kind, fields)
+                .is_some_and(|places| locations_allowed(workdir, entries, &places))
+        };
+        if !place_listed {
+            add.extend(if kind == "postgres" {
+                whole_places(fields)?.pop().into_iter().collect()
+            } else {
+                // An address of its own, and a container, come with their prefix first.
+                let narrowest_last = kind == "azure_blob" || fields.get("endpoint").is_some();
+                entry_of(
+                    location_values(workdir, directory, kind, fields)?,
+                    narrowest_last,
+                )
+            });
+        }
+        // An address of its own that neither the list nor the entry of the place names.
+        let named = [entries, add.as_slice()].concat();
+        for (_, origin) in unlisted_addresses(&named, &bare) {
+            add.push(origin?);
+        }
     }
     if !control_allowed(workdir, entries, directory, block) {
         add.extend(records_entry(workdir, directory, block)?);
