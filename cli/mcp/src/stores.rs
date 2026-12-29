@@ -9,7 +9,7 @@ use std::path::Path;
 
 use clyote_core::product::env::{DOTENV_NAMES, SECRET_REFS, TOKEN_LEDGER, TOKEN_LEDGER_SECRET};
 use clyote_core::secrets::named_variable;
-use clyote_core::transform::{Tool, origin_stage, stages};
+use clyote_core::transform::{Tool, origin_stage, reads_a_stage, stages};
 use clyote_runtime::composition::{reference_listed, register_secret_syntaxes};
 use serde_json::{Value, json};
 
@@ -234,8 +234,13 @@ impl<'a> Opens<'a> {
 }
 
 /// The destination blocks of `document`: that of the Pipeline and that of each stage. `true` for
-/// the blocks a call that `opens` them reads.
-fn blocks<'a>(document: &'a Value, opens: Opens<'_>) -> Vec<(&'a Value, bool)> {
+/// the blocks a call that `opens` them reads. `source_as_it_is` says that the stages of this
+/// Pipeline read its source and not rows it committed.
+fn blocks<'a>(
+    document: &'a Value,
+    opens: Opens<'_>,
+    source_as_it_is: bool,
+) -> Vec<(&'a Value, bool)> {
     let staged: Vec<(&str, &Value)> = Tool::ALL
         .into_iter()
         .flat_map(|tool| stages(document, tool))
@@ -253,7 +258,10 @@ fn blocks<'a>(document: &'a Value, opens: Opens<'_>) -> Vec<(&'a Value, bool)> {
             let read = match opens {
                 Opens::All | Opens::Pipeline | Opens::Status(_) => true,
                 Opens::Table(stage) => !has_own(stage),
-                Opens::Sample(_) => origin.is_none(),
+                // The sample of a stage that reads the source as it is opens no destination.
+                Opens::Sample(stage) => {
+                    origin.is_none() && (!source_as_it_is || reads_a_stage(document, stage))
+                }
             };
             (block, read)
         });
@@ -274,6 +282,17 @@ fn source_manifest(path: &Path, document: &Value) -> Option<Value> {
     clyote_core::resolve_pipeline_blocks(path, document)
         .and_then(|blocks| blocks.source_manifest_path)
         .and_then(|manifest| clyote_core::read_document_value(&manifest, "manifest").ok())
+}
+
+/// Whether the stages of the Pipeline read its source as it is: a `files` or `view` source holds
+/// data at rest, which no run of the Pipeline commits first.
+fn source_read_as_it_is(path: &Path, document: &Value) -> bool {
+    source_manifest(path, document).is_some_and(|manifest| {
+        matches!(
+            manifest["kind"].as_str(),
+            Some("files" | "view" | clyote_core::product::document::VIEW_KIND)
+        )
+    })
 }
 
 /// Whether the source of the Pipeline at `path` reads in Cloud Storage: a file or folder at a
@@ -364,7 +383,8 @@ pub(crate) fn admit(
     let mut endpoint = false;
     // The kind of each block, which the list is asked about whether this call reads it or not.
     let mut written: BTreeMap<String, (&Value, String)> = BTreeMap::new();
-    for (block, read) in blocks(&document, opens) {
+    let as_it_is = matches!(opens, Opens::Sample(_)) && source_read_as_it_is(path, &document);
+    for (block, read) in blocks(&document, opens, as_it_is) {
         let kind = destination_kind(path, &json!({ "destination": block }));
         written.insert(block.to_string(), (block, kind.clone()));
         if !read {

@@ -934,6 +934,17 @@ fn writer_of<'a>(pipeline: &'a Value, input: &Input) -> Option<(Tool, Entry<'a>)
     })
 }
 
+/// Whether a stage of this file writes what the stage `id` reads: its rows are then where that
+/// stage wrote them, and not in the source of a Pipeline whose stages read the source as it is.
+#[must_use]
+pub fn reads_a_stage(pipeline: &Value, id: &str) -> bool {
+    Tool::ALL
+        .into_iter()
+        .find(|tool| stages(pipeline, *tool).iter().any(|entry| entry.id == id))
+        .and_then(|tool| inputs_of(pipeline, tool, id).into_iter().next())
+        .is_some_and(|input| writer_of(pipeline, &input).is_some())
+}
+
 /// The id of the stage whose own `destination` holds what the stage `id` reads; `None` where
 /// that is where the Pipeline's extraction writes.
 #[must_use]

@@ -24,8 +24,8 @@ pub use block::{MAX_OUTPUTS, TransformBlock, TransformOutput, order_column_is_ty
 pub use stage::{
     Companion, Entry, Replacement, Step, Tool, check as check_stages, check_bundle,
     check_replacements, check_tables_written_once, companion, in_place, note_stage, origin_stage,
-    own_store, remap_all, replaces_tables, retarget, run_order, select, shown_in, stages,
-    strip_stages, unlabelled, writes_to,
+    own_store, reads_a_stage, remap_all, replaces_tables, retarget, run_order, select, shown_in,
+    stages, strip_stages, unlabelled, writes_to,
 };
 /// Stages: the `clyote-transform` and `enrich` keys as maps from a stage id to a stage.
 pub(crate) use stage::{inputs_of, origin_of_stage, stage_pointer};

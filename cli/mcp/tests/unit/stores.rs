@@ -713,3 +713,32 @@ fn the_records_of_a_view_that_sign_in_are_a_place_of_the_list() {
         assert!(run(&mut open, &[&root]).is_ok(), "{name}");
     }
 }
+
+/// The sample of a stage that reads a `files` or `view` source writes nothing and opens no
+/// destination, so it asks for neither its secret nor its place. A stage that reads what another
+/// stage wrote there does.
+#[test]
+fn a_sample_of_a_source_read_as_it_is_opens_no_destination() {
+    let document = "source:\n  manifest: raw\ndestination:\n  manifest: gcs\n  config:\n    bucket: rows\n    control: {type: postgres, host: cp.internal, database: ctl, target_schema: clyote}\n    control_secret: \"env:CTLPASS\"\ntransform:\n  clean:\n    inputs: [{stream: orders}]\n    outputs: {orders: {}}\n  totals:\n    inputs: [{stage: clean, table: orders}]\n    outputs: {}\n";
+    let files = "api_version: clyote/v1\nkind: files\nformat: parquet\nstreams:\n  - name: orders\n    path: file:///srv/orders/\n";
+    let view = "api_version: clyote/v1\nkind: clyote-view\nstreams: [{name: orders}]\norigin: {pipeline_id: raw, path: data}\n";
+    for (name, manifest) in [("as-it-is-files", files), ("as-it-is-view", view)] {
+        let project = Project::new(name, document, &[], "");
+        std::fs::create_dir_all(project.root.join("manifests/raw")).unwrap();
+        std::fs::write(project.root.join("manifests/raw/manifest.yaml"), manifest).unwrap();
+        let path = project.server.workdir.root().join("pipelines/orders.yaml");
+        let sample = |stage| {
+            admit(
+                &project.server,
+                &path,
+                Opens::of("sample", Some(stage)),
+                "pipeline",
+            )
+        };
+        let stores =
+            sample("clean").unwrap_or_else(|refusal| panic!("{name}: {}", refusal.message));
+        assert!(stores.env_names.is_empty(), "{name}");
+        let refusal = sample("totals").expect_err("it reads the destination");
+        assert_eq!(refusal.code, NOT_ALLOWED, "{name}: {}", refusal.message);
+    }
+}
