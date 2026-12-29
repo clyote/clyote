@@ -44,6 +44,9 @@ enum Kind {
     Raw,
     /// An element whose content is markup that is not text of the page.
     Dropped,
+    /// An element a browser shows apart from what stands next to it, on the same line: a choice
+    /// of a list, a button.
+    Apart,
     Block,
     Paragraph,
     Heading(u8),
@@ -83,6 +86,7 @@ impl Kind {
             b"script" | b"style" | b"title" | b"textarea" | b"iframe" | b"noembed"
             | b"noframes" | b"noscript" | b"xmp" | b"plaintext" => Self::Raw,
             b"svg" | b"template" | b"canvas" => Self::Dropped,
+            b"select" | b"option" | b"optgroup" | b"button" => Self::Apart,
             b"p" => Self::Paragraph,
             b"h1" => Self::Heading(1),
             b"h2" => Self::Heading(2),
@@ -97,7 +101,7 @@ impl Kind {
             b"dt" => Self::Term,
             b"dd" => Self::Definition,
             b"blockquote" => Self::Quote,
-            b"pre" => Self::Pre,
+            b"pre" | b"listing" => Self::Pre,
             b"code" | b"kbd" | b"samp" | b"tt" => Self::Code,
             b"em" | b"i" => Self::Emphasis,
             b"strong" | b"b" => Self::Strong,
@@ -110,7 +114,7 @@ impl Kind {
             b"address" | b"article" | b"aside" | b"caption" | b"center" | b"details"
             | b"dialog" | b"div" | b"fieldset" | b"figcaption" | b"figure" | b"footer"
             | b"form" | b"header" | b"hgroup" | b"main" | b"nav" | b"section" | b"summary"
-            | b"legend" => Self::Block,
+            | b"legend" | b"search" => Self::Block,
             _ => Self::Inline,
         }
     }
@@ -525,10 +529,14 @@ impl<'a> Converter<'a> {
                 return;
             }
             Kind::Rule => {
-                if !silent && !is_hidden(name, attributes) && !self.out.flat() {
-                    self.out.block(2);
-                    self.out.raw("---");
-                    self.out.block(2);
+                if !silent && !is_hidden(name, attributes) {
+                    if self.out.flat() {
+                        self.out.space = true;
+                    } else {
+                        self.out.block(2);
+                        self.out.raw("---");
+                        self.out.block(2);
+                    }
                 }
                 return;
             }
@@ -540,6 +548,7 @@ impl<'a> Converter<'a> {
             if !silent && kind.is_block() {
                 self.out.block(2);
             }
+            self.out.space |= !silent && kind == Kind::Apart;
             return;
         }
         let mut frame = Frame {
@@ -564,6 +573,7 @@ impl<'a> Converter<'a> {
     fn open(&mut self, frame: &mut Frame<'a>, attributes: &'a str) {
         let index = self.stack.len();
         match frame.kind {
+            Kind::Apart => self.out.space = true,
             Kind::Block | Kind::Paragraph | Kind::Definitions | Kind::Term => self.out.block(2),
             Kind::Definition => self.out.block(1),
             Kind::Heading(level) => {
@@ -852,6 +862,7 @@ impl<'a> Converter<'a> {
     /// What an element that is shown does where it closes.
     fn close(&mut self, frame: &Frame<'a>, index: usize) {
         match frame.kind {
+            Kind::Apart => self.out.space = true,
             Kind::Block | Kind::Paragraph | Kind::Definitions => self.out.block(2),
             Kind::Term | Kind::Definition | Kind::Pre => self.out.block(1),
             Kind::Heading(_) => {

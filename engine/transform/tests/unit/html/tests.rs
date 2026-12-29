@@ -107,6 +107,30 @@ fn words_of_a_list_in_a_cell_or_a_heading_stay_apart() {
 }
 
 #[test]
+fn what_a_browser_shows_apart_is_not_joined() {
+    check(
+        "<p><select><option>npm</option><option>yarn</option></select></p>",
+        "npm yarn",
+    );
+    check(
+        "<select><optgroup label=OS><option>Linux<option>macOS</optgroup></select>",
+        "Linux macOS",
+    );
+    check(
+        "<button>Save</button><button>Cancel</button>",
+        "Save Cancel",
+    );
+    check(
+        "<table><tr><td>a<hr>b</td></tr></table>",
+        "| a b |\n| --- |",
+    );
+    check("<search>Find</search>it", "Find\n\nit");
+    check("<listing>a\n b</listing>", "```\na\n b\n```");
+    let deep = "<div>".repeat(256);
+    check(&format!("{deep}<option>npm<option>yarn"), "npm yarn");
+}
+
+#[test]
 fn a_table_that_lays_a_page_out_is_read_as_blocks() {
     check(
         "<table><tr><td><h1>T</h1><p>body</p></td><td>side</td></tr></table>",
