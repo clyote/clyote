@@ -3261,7 +3261,7 @@ mod tests {
         server.policy.pipelines = listed(&server, "orders");
         let message = said(&server, "export", "orders.clean");
         assert!(
-            message.contains("--allow-destination-location db.internal:5432/shop/public"),
+            message.contains("--allow-destination-location db.internal/shop/public"),
             "{message}"
         );
         std::fs::remove_dir_all(&root).unwrap();
