@@ -44,6 +44,44 @@ fn a_destination_setting_may_name_a_secret_but_never_hold_one() {
 }
 
 #[test]
+fn the_origin_of_a_view_may_name_the_secret_of_its_control_records_and_never_hold_it() {
+    crate::secrets::register_syntax(std::sync::Arc::new(crate::secrets::EnvSyntax));
+    let view = |origin: Value| {
+        let mut errors = Vec::new();
+        inspect_inline_secrets(
+            &json!({"kind": crate::product::document::VIEW_KIND, "origin": origin}),
+            "source",
+            "",
+            &mut errors,
+        );
+        errors
+            .iter()
+            .map(|error| (error.code, error.path.clone()))
+            .collect::<Vec<_>>()
+    };
+    let control = json!({"type": "postgres", "host": "db.internal", "database": "ops",
+        "username": "clyote", "target_schema": "control"});
+    assert_eq!(
+        view(json!({"control": control, "control_secret": "env:CONTROL_PASSWORD"})),
+        []
+    );
+    let refused = |path: &str| vec![("CLY-INLINE-SECRET", path.to_owned())];
+    assert_eq!(
+        view(json!({"control": control, "control_secret": "do-not-print"})),
+        refused("/origin/control_secret")
+    );
+    // No other setting of the origin takes a reference.
+    assert_eq!(
+        view(json!({"password_secret": "env:CONTROL_PASSWORD"})),
+        refused("/origin/password_secret")
+    );
+    assert_eq!(
+        view(json!({"control": {"control_secret": "env:CONTROL_PASSWORD"}})),
+        refused("/origin/control/control_secret")
+    );
+}
+
+#[test]
 fn client_certificate_must_name_a_secret_reference() {
     let reference = "projects/p/secrets/client/versions/1";
     let check = |pipeline: Value| {
