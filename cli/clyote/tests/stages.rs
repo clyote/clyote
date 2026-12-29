@@ -917,6 +917,29 @@ fn a_sample_runs_the_transform_stages_and_writes_no_destination_of_the_pipeline(
     assert_eq!(generate_calls(&bundle.model), 0);
 }
 
+/// A stage in the position is sampled alone, over what is committed, and keeps no rows.
+#[test]
+fn a_stage_named_in_the_position_is_sampled_alone() {
+    let bundle = Bundle::new("sample-stage", "SELECT id, name FROM items", "string", "");
+    let (code, result, stderr) = bundle.run("first", &[]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+
+    for stage in ["species-stage", "transform.species-stage"] {
+        let written = format!("pipelines/items/pipeline.yaml.{stage}");
+        let output = bundle
+            .command(&["run", "pipeline", &written, "--sample"])
+            .env("HOME", bundle.dir.join("home"))
+            .output()
+            .expect("the binary starts");
+        let printed = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(0), "{printed}{stderr}");
+        assert!(printed.contains("Output species"), "{printed}{stderr}");
+        assert!(printed.contains("bulbasaur"), "{printed}{stderr}");
+        assert!(!bundle.dir.join(".clyote/samples").exists(), "{stderr}");
+    }
+}
+
 /// With `--with-enrich` the enrich stage calls the model on the sampled rows, and no store of the
 /// Pipeline is made.
 #[test]
@@ -978,7 +1001,7 @@ fn a_sample_with_a_failed_stage_is_not_kept() {
     assert_eq!(result["code"], "CLY-RUN-STAGE-FAILED", "{result}");
     assert!(result.get("sample").is_none(), "{result}");
     assert!(
-        stderr.contains("Run the sample again: clyote sample pipeline items"),
+        stderr.contains("Run the sample again: clyote run pipeline items --sample"),
         "{stderr}"
     );
     assert!(
@@ -1000,7 +1023,7 @@ fn a_sample_is_asked_like_loaded_rows() {
     assert_eq!(code, Some(2), "{stdout} {stderr}");
     assert!(
         stderr.contains("CLY-SAMPLE-NOT-FOUND")
-            && stderr.contains("clyote sample pipeline items`."),
+            && stderr.contains("clyote run pipeline items --sample`."),
         "{stderr}"
     );
     assert!(

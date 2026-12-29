@@ -36,7 +36,10 @@ fn commands() -> Vec<(String, Vec<Value>)> {
                 .filter_map(Value::as_str)
                 .collect();
             // What `clyote enrich` shares with the pipeline's commands is listed once.
-            if word == "enrich" && !["eval", "taxonomy", "ledger", "cache"].contains(&path[0]) {
+            let own = [
+                "evaluate", "release", "propose", "approve", "detect", "cache",
+            ];
+            if word == "enrich" && !own.contains(&path[0]) {
                 continue;
             }
             let words = format!("{word} {}", path.join(" ")).trim().to_owned();

@@ -23,7 +23,7 @@ pub(crate) struct DetectPaginationArgs {
     pub(crate) subject: super::subject::SubjectArgs,
     /// Target stream to probe and annotate: its name, or `NAMESPACE/NAME` when streams of several
     /// namespaces share the name. Default: every stream.
-    #[arg(long)]
+    #[arg(long, value_name = "NAME")]
     pub(crate) stream: Option<String>,
     /// Maximum GET requests allowed (default 3, max 3).
     #[arg(long, default_value_t = 3)]
@@ -38,7 +38,7 @@ pub(crate) struct DetectPaginationArgs {
     #[arg(long, requires = "plan")]
     pub(crate) print_unchanged: bool,
     /// Write the completed manifest to this file, not over the manifest read.
-    #[arg(long, conflicts_with = "plan")]
+    #[arg(long, value_name = "FILE", conflicts_with = "plan")]
     pub(crate) out: Option<PathBuf>,
     /// Leave out the lines on standard error, for a command that says its own.
     #[arg(skip)]

@@ -287,7 +287,7 @@ fn it_refuses_a_pointer_that_predates_the_index_or_cannot_be_read() {
     let mut store = history_store();
     let before = stored_index_paths(&store);
     let at = store.clock + ChronoDuration::days(7);
-    // Written back by `history index --remove`: version 8, no index. Everything is unreferenced
+    // Written back by `index history --remove`: version 8, no index. Everything is unreferenced
     // but the command must not guess.
     let mut pointer = pointer_of(&store);
     pointer.run_index = None;

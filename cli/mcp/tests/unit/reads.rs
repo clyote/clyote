@@ -202,7 +202,7 @@ fn a_list_of_pipelines_holds_only_the_listed_ones() {
     assert_eq!(shown(&server("listed", &files, &[])), given);
 }
 
-/// `update` names Pipelines and files that do not parse: with a list, only those on it.
+/// `list_updates` names Pipelines and files that do not parse: with a list, only those on it.
 #[test]
 fn the_newer_versions_of_a_listed_server_name_only_the_listed_pipelines() {
     let document = orders("streams:\n  - name: orders\n");
@@ -214,7 +214,7 @@ fn the_newer_versions_of_a_listed_server_name_only_the_listed_pipelines() {
         ],
         "unreadable": [OTHER, ORDERS],
     });
-    let server = server("update", &files, &[ORDERS]);
+    let server = server("list_updates", &files, &[ORDERS]);
     let mut output = given.clone();
     only_listed(&server, server.workdir.root(), &mut output);
     assert_eq!(

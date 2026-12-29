@@ -36,22 +36,31 @@ pub type CommandTable = [(&'static [&'static str], CommandTelemetry)];
 
 /// The span name of the command at `path` of the binary whose spans start with `prefix`: the
 /// prefix and the path with dots, and `_` for `-` (`clyote ops` + `flat-parts` is
-/// `clyote.ops.flat_parts`).
+/// `clyote.ops.flat_parts`). A command that had other words keeps the name it had under them.
 pub fn operation_name(prefix: &str, path: &[&str]) -> String {
     use crate::grammar::{CLYOTE, ENRICH, Kind, OPS};
     // The kind of a name is no part of what a command does: the operation keeps its name.
     let words = match path.split_last() {
         Some((last, rest))
             if Kind::of(last).is_some()
-                && [CLYOTE, OPS, ENRICH]
+                && [&CLYOTE, &OPS, &ENRICH]
                     .into_iter()
-                    .flatten()
+                    .flat_map(|grammar| grammar.verbs)
                     .any(|verb| verb.words == rest) =>
         {
             rest
         }
         _ => path,
     };
+    let grammar = match prefix.strip_prefix(clyote_core::product::binary::CLI) {
+        Some("") => Some(&CLYOTE),
+        Some(".ops") => Some(&OPS),
+        Some(".enrich") => Some(&ENRICH),
+        _ => None,
+    };
+    let words = grammar
+        .and_then(|grammar| grammar.words_before(words))
+        .unwrap_or(words);
     format!("{prefix}.{}", words.join(".").replace('-', "_"))
 }
 

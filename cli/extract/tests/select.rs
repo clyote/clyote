@@ -143,7 +143,7 @@ fn a_command_of_one_pipeline_refuses_two_and_a_part_it_does_not_take() {
     assert_eq!(flag.code, Some(64), "{}", flag.all());
     assert!(
         flag.stderr
-            .contains("`sample pipeline NAME --stream NAME` reads one"),
+            .contains("`run pipeline NAME.STREAM --sample` reads one"),
         "{}",
         flag.all()
     );

@@ -1,7 +1,7 @@
 //! The result shapes of the manifest, destination and Pipeline tools, against the real
 //! command. The tools of the group that are not here need a service or a result this machine
 //! cannot make with certainty, so a recorded result stands for them in
-//! `cli/mcp/tests/fixtures/results/`: `infer_schema` and `detect_pagination` (the loopback source
+//! `cli/mcp/tests/fixtures/results/`: `detect_schema` and `detect_pagination` (the loopback source
 //! answers them with a refusal or a manifest depending on its pages:
 //! `the_manifest_tools_return_what_the_commands_print` accepts both). A published manifest is
 //! downloaded from the registry of this machine (`support/registry.rs`).
@@ -14,7 +14,7 @@ use super::Shapes;
 /// The tools whose result is taken from the real command below.
 pub(super) const CHECKED: &[&str] = &[
     "list_sources",
-    "update",
+    "list_updates",
     "show_source",
     "list_destinations",
     "show_destination",
@@ -35,7 +35,7 @@ fn the_read_tools_of_the_bundle_and_the_catalogs_match_their_result_shapes() {
     );
     write(&work, "orders-openapi.json", ORDERS_OPENAPI);
     write(&work, "manifests/probe/manifest.yaml", PROBE_MANIFEST);
-    // `update` asks the server of this machine for the newest release.
+    // `list_updates` asks the server of this machine for the newest release.
     let release = super::super::registry::release_url();
     let mut session = Session::start(
         &dir,
@@ -45,7 +45,7 @@ fn the_read_tools_of_the_bundle_and_the_catalogs_match_their_result_shapes() {
     let shapes = Shapes::of(&mut session);
     let calls = [
         ("list_sources", json!({"dir": "."})),
-        ("update", json!({"dir": "."})),
+        ("list_updates", json!({"dir": "."})),
         ("show_source", json!({"name": "pokeapi"})),
         // A manifest given by its file is printed as it is.
         (

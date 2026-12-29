@@ -2,7 +2,7 @@ use std::ffi::OsString;
 
 use clap::{Arg, ArgAction, Command};
 
-use super::{CLYOTE, rewrite, written};
+use super::{CLYOTE, full_form, rewrite, written};
 
 /// A tree of the shape of the program's: enough of it to read options by their arity.
 fn tree() -> Command {
@@ -22,6 +22,7 @@ fn tree() -> Command {
             .arg(flag("sample"))
             .arg(flag("all"))
             .arg(value("show"))
+            .arg(value("limit"))
             .arg(value("stage"))
             .arg(value("pipeline"))
             .arg(value("memory-limit-bytes"));
@@ -42,7 +43,13 @@ fn tree() -> Command {
         .subcommand(verb("query", &["pipeline", "source"]))
         .subcommand(verb("status", &["pipeline"]))
         .subcommand(verb("validate", &["pipeline", "source", "project"]).arg(value("pipeline")))
-        .subcommand(verb("detect", &[]).subcommand(verb("pagination", &["source"])))
+        .subcommand(
+            verb("detect", &[])
+                .subcommand(verb("pagination", &["source"]))
+                .subcommand(verb("schema", &["source"]).arg(value("pages"))),
+        )
+        .subcommand(verb("list", &[]).subcommand(Command::new("updates")))
+        .subcommand(Command::new("help").arg(Arg::new("command").num_args(0..)))
         .subcommand(
             verb("serve", &["pipeline", "project"]).subcommand(Command::new("token-digest")),
         )
@@ -54,7 +61,7 @@ fn words(line: &str) -> Vec<OsString> {
 
 fn of(line: &str, pipelines: &[&str]) -> Result<(String, bool), String> {
     let named = |name: &str| pipelines.contains(&name);
-    rewrite(&words(line), "clyote", &tree(), CLYOTE, &named).map(|found| {
+    rewrite(&words(line), "clyote", &tree(), &CLYOTE, &named).map(|found| {
         let line: Vec<String> = found
             .args
             .iter()
@@ -211,13 +218,13 @@ fn sql_is_one_word() {
     let line: Vec<OsString> = ["clyote", "query", "pipeline", "SELECT 1"]
         .map(OsString::from)
         .to_vec();
-    let said = rewrite(&line, "clyote", &tree(), CLYOTE, &|_| false).unwrap_err();
+    let said = rewrite(&line, "clyote", &tree(), &CLYOTE, &|_| false).unwrap_err();
     assert!(said.contains("name the pipeline"), "{said}");
     // With no SQL the tables are listed, and a path with a space is still a path.
     let line: Vec<OsString> = ["clyote", "query", "pipeline", "My Data/pipeline.yaml"]
         .map(OsString::from)
         .to_vec();
-    let found = rewrite(&line, "clyote", &tree(), CLYOTE, &|_| false).unwrap();
+    let found = rewrite(&line, "clyote", &tree(), &CLYOTE, &|_| false).unwrap();
     assert_eq!(found.args, line);
 }
 
@@ -226,4 +233,57 @@ fn a_command_that_takes_a_kind_says_which_when_none_is_written() {
     assert_eq!(written("run"), "run pipeline");
     assert_eq!(written("reset state"), "reset state pipeline");
     assert_eq!(written("show pipeline"), "show pipeline");
+}
+
+#[test]
+fn the_full_form_of_a_sample_is_a_run() {
+    let said = |line: &str| full_form("clyote", &words(line));
+    assert_eq!(
+        said("clyote sample source pokeapi"),
+        "clyote run source pokeapi --sample"
+    );
+    assert_eq!(
+        said("clyote sample pipeline orders --all"),
+        "clyote run pipeline orders --all-records --sample"
+    );
+    // The samples that are removed are the noun.
+    assert_eq!(
+        said("clyote remove sample pipeline orders"),
+        "clyote remove sample pipeline orders"
+    );
+}
+
+#[test]
+fn a_command_that_had_other_words_is_read_as_todays() {
+    old("clyote update", "clyote list updates");
+    old("clyote --json update", "clyote --json list updates");
+    old("clyote help update", "clyote help list updates");
+    old(
+        "clyote help ops history audit",
+        "clyote help ops audit history",
+    );
+    old(
+        "clyote infer schema github",
+        "clyote detect schema source github",
+    );
+    old(
+        "clyote infer --json schema github --max-pages 2",
+        "clyote detect schema source --json github --pages 2",
+    );
+    // Words that no release had are not taken.
+    new("clyote infer schema source github");
+}
+
+#[test]
+fn an_option_that_had_another_name_is_read_as_todays() {
+    old(
+        "clyote sample source pokeapi --show 3",
+        "clyote sample source pokeapi --limit 3",
+    );
+    old(
+        "clyote query pipeline orders SELECT --show=3",
+        "clyote query pipeline orders SELECT --limit=3",
+    );
+    // On a command where the name never changed, it stays.
+    new("clyote status pipeline orders --show 3");
 }

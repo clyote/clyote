@@ -1012,6 +1012,14 @@ pub(super) fn print_questions(questions: &[&str]) {
     }
 }
 
+/// What is said of `written`, which names no source; `near` asks about the ids like it.
+pub(super) fn unknown_source(written: &str, near: &str) -> String {
+    format!(
+        "No source is named `{written}`: run `{} list sources` to see the names.{near}",
+        clyote_core::product::command::CLI
+    )
+}
+
 /// The manifest `show source` describes: the project's, a source type's, or else the published
 /// one, downloaded and not written.
 fn described(id: &str, dir: &Path) -> Result<SourceManifest, String> {
@@ -1028,7 +1036,7 @@ fn described(id: &str, dir: &Path) -> Result<SourceManifest, String> {
         clyote_core::diagnostic_text_line(
             "CLY-MANIFEST-NOT-FOUND",
             "source",
-            &format!("No manifest has this id: run `clyote list sources` to see the ids.{near}"),
+            &unknown_source(id, near),
             "",
         )
     };

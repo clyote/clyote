@@ -439,7 +439,7 @@ streams:
         assert_eq!(replay_out.status.code(), Some(0));
         assert_eq!(replay_json["status"], "reused", "{replay_json}");
 
-        // 4. clyote ops history audit confirms pointer and archive integrity on floci-gcp.
+        // 4. clyote ops audit history confirms pointer and archive integrity on floci-gcp.
         let (hist_out, hist_json) = run_ops(
             workspace.path(),
             &[

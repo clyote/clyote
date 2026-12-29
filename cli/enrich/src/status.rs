@@ -5,7 +5,7 @@
 //! each level. It reads only the stage's control records and the ledger's entries of the current
 //! period. It calls no model, asks no provider for the state of a job, reads no prediction, writes
 //! nothing, releases nothing and submits nothing: to move a job along, run `clyote enrich run`; to take
-//! back a hold nobody settled, run `clyote enrich ledger release`.
+//! back a hold nobody settled, run `clyote enrich release budget`.
 //!
 //! A job's phase is the last one a run recorded. A job that finished at the provider since the last
 //! poll is still `open` here, and `next_poll_after` says when a run asks again.

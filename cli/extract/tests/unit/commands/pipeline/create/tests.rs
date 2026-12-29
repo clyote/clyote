@@ -435,7 +435,7 @@ fn without_a_terminal_a_missing_name_or_source_names_its_option() {
     let text = refusal(create(bare(&bundle, &[]), &mut script, false));
     assert!(text.contains("create pipeline PIPELINE"), "{text}");
     let text = refusal(create(bare(&bundle, &["support"]), &mut script, false));
-    assert!(text.contains("--from-openapi FILE|URL"), "{text}");
+    assert!(text.contains("--source ID, an OpenAPI document"), "{text}");
     assert!(script.asked.is_empty());
     assert!(!bundle.0.join("pipelines").exists());
 }
@@ -494,7 +494,7 @@ fn a_terminal_is_asked_for_the_name_the_source_and_the_destination() {
         text.contains("pipelines/support/pipeline.yaml  connects tickets to local"),
         "{text}"
     );
-    assert!(text.contains(" sample pipeline support\n"), "{text}");
+    assert!(text.contains(" run pipeline support --sample\n"), "{text}");
     assert!(text.contains("\nNext in "), "{text}");
     assert!(!text.contains("after a look"), "{text}");
     // What else was written is said on one line.
@@ -666,8 +666,8 @@ fn a_draft_whose_api_does_not_answer_is_written_only_when_the_person_says_so() {
         .equivalent
         .as_deref()
         .expect("the equivalent command is printed");
-    assert!(command.contains(&format!("--url {URL}")), "{command}");
-    assert!(!command.contains("--source "), "{command}");
+    assert!(command.contains(&format!("--source {URL}")), "{command}");
+    assert!(!command.contains("--source shop"), "{command}");
     assert!(!text.contains(" run shop"), "{text}");
     // With the command that writes it again with a destination, over the manifest just written.
     let load = text
@@ -1042,7 +1042,7 @@ fn a_refusal_for_a_missing_value_lists_its_choices() {
 fn a_write_mode_that_was_given_wins_and_an_incremental_read_appends() {
     for (extra, expected) in [
         (["--write-mode", "append"], "append"),
-        (["--mode", "incremental"], "append"),
+        (["--sync-mode", "incremental"], "append"),
     ] {
         let bundle = Bundle::new();
         let mut args = SUGGESTED.to_vec();
@@ -1526,13 +1526,17 @@ fn a_person_is_asked_whether_each_run_reads_only_what_is_new() {
             "{answer}"
         );
         let command = done.equivalent.expect("the equivalent command is printed");
-        assert_eq!(command.contains(" --mode incremental"), flag, "{command}");
+        assert_eq!(
+            command.contains(" --sync-mode incremental"),
+            flag,
+            "{command}"
+        );
     }
     // A mode given as a flag is not asked again.
     let bundle = Bundle::new();
     let mut script = answering(&[""]);
     create(
-        bare(&bundle, &["--mode", "full_refresh"]),
+        bare(&bundle, &["--sync-mode", "full_refresh"]),
         &mut script,
         true,
     )
@@ -1946,7 +1950,7 @@ fn the_question_for_the_header_of_a_key_takes_a_name() {
 #[cfg(feature = "localfs")]
 #[test]
 fn only_what_is_new_replaces_the_rows_of_a_stream_read_in_full() {
-    let (pipeline, said) = keyed_into("local", ZULU, &["--mode", "incremental"]);
+    let (pipeline, said) = keyed_into("local", ZULU, &["--sync-mode", "incremental"]);
     assert!(
         pipeline.contains("      sync_mode: full_refresh\n      write_mode: overwrite\n"),
         "{pipeline}"
@@ -1959,7 +1963,7 @@ fn only_what_is_new_replaces_the_rows_of_a_stream_read_in_full() {
 #[cfg(all(feature = "localfs", feature = "duckdb"))]
 #[test]
 fn only_what_is_new_takes_the_streams_that_can_where_one_write_mode_is_for_all() {
-    let (pipeline, said) = keyed_into("duckdb", ZULU, &["--mode", "incremental"]);
+    let (pipeline, said) = keyed_into("duckdb", ZULU, &["--sync-mode", "incremental"]);
     assert!(!pipeline.contains("zones"), "{pipeline}");
     assert!(
         pipeline.contains("write_mode: append_deduped\n"),
@@ -1972,13 +1976,13 @@ fn only_what_is_new_takes_the_streams_that_can_where_one_write_mode_is_for_all()
     ] {
         assert!(said.contains(part), "{part}: {said}");
     }
-    assert!(!said.contains("--mode"), "{said}");
+    assert!(!said.contains("--sync-mode"), "{said}");
     // A stream named to be read in full stays.
     let (pipeline, said) = keyed_into(
         "duckdb",
         ZULU,
         &[
-            "--mode",
+            "--sync-mode",
             "incremental",
             "--stream",
             "quakes",

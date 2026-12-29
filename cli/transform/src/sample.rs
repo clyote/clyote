@@ -1,4 +1,4 @@
-//! `sample` of a transform stage, which `clyote sample --stage` runs: what the stage's SQL gives
+//! `sample` of a transform stage, which `clyote run pipeline PIPELINE.STAGE --sample` runs: what the stage's SQL gives
 //! over the rows committed now, or over one local Parquet file. The SQL and the destination
 //! schema checks are a run's; nothing is written, no lease is taken on the real state and no
 //! cursor moves.

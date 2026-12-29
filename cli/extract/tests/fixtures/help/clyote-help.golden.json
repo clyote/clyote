@@ -48,13 +48,6 @@
       "help": "Print hashes and memory estimates in the lines for people too"
     },
     {
-      "long": "--dotenv",
-      "value_type": "boolean",
-      "required": false,
-      "repeatable": false,
-      "help": "Accepted, and changes nothing: the project's `.env` is read without it. `serve` never reads it"
-    },
-    {
       "long": "--config-location",
       "value_name": "LOCATION",
       "value_type": "string",
@@ -95,15 +88,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "Where the rows come from: an OpenAPI document or the address of one list of an API, as --from-openapi and --url take them, or a manifest id `list sources` shows, or `official:id@x.y.z` for one version of a published one, which is what the Pipeline then names. One the project lacks is downloaded to `manifests/official/` and pinned in `product.lock`"
-        },
-        {
-          "long": "--from-openapi",
-          "value_name": "FILE|URL",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "An OpenAPI 3 document, a file or an `https://` URL: its manifest is written first"
+          "help": "Where the rows come from: a manifest id `list sources` shows, or `official:id@x.y.z` for one version of a published one, which is what the Pipeline then names (one the project lacks is downloaded to `manifests/official/` and pinned in `product.lock`); an OpenAPI document, a file or an `https://` URL; or the address of one list of an API, with --stream NAME, or its base URL, with --stream NAME=PATH"
         },
         {
           "long": "--url",
@@ -111,7 +96,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The URL of one list of an API, with --stream NAME, or its base URL, with --stream NAME=PATH: the manifest is written first. With --from-openapi: the base URL of the API, where the document names no https server"
+          "help": "The base URL of an OpenAPI document given to --source that names no https server"
         },
         {
           "long": "--auth",
@@ -125,7 +110,7 @@
           ],
           "required": false,
           "repeatable": false,
-          "help": "With --url: how the API authenticates a request. Default none"
+          "help": "With the URL of a list: how the API authenticates a request. Default none"
         },
         {
           "long": "--auth-header",
@@ -149,7 +134,7 @@
           "value_type": "key_value",
           "required": false,
           "repeatable": true,
-          "help": "With --url: a header every request sends, NAME=VALUE. Repeatable"
+          "help": "With the URL of a list: a header every request sends, NAME=VALUE. Repeatable"
         },
         {
           "long": "--records-path",
@@ -157,7 +142,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "With --url: the field of the response that holds the records, when it is not found"
+          "help": "With the URL of a list: the field of the response that holds the records, when it is not found"
         },
         {
           "long": "--destination",
@@ -165,7 +150,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "A destination id `list destinations` shows as available; `local` when none is given and nothing is asked. `none` writes a Pipeline that only reads: `validate`, `check`, `sample` and `list streams`"
+          "help": "A destination id `list destinations` shows as available; `local` when none is given and nothing is asked. `none` writes a Pipeline that only reads: `validate`, `check`, `run --sample` and `list streams`"
         },
         {
           "long": "--source-value",
@@ -221,18 +206,11 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Select NAME[:MODE] or NAMESPACE/NAME[:MODE]. Repeatable. With --url, NAME=PATH also says where the list is under it"
+          "help": "Select NAME[:MODE] or NAMESPACE/NAME[:MODE]. Repeatable. With the base URL of an API as --source, NAME=PATH also says where the list is under it"
         },
         {
-          "long": "--all",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Select every static stream (also the default)"
-        },
-        {
-          "long": "--mode",
-          "value_name": "MODE",
+          "long": "--sync-mode",
+          "value_name": "SYNC_MODE",
           "value_type": "string",
           "possible_values": [
             "full_refresh",
@@ -316,14 +294,6 @@
       ],
       "conflicts": [
         [
-          "--all",
-          "--stream"
-        ],
-        [
-          "--from-openapi",
-          "--source"
-        ],
-        [
           "--interactive",
           "--yes"
         ],
@@ -354,7 +324,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The `id` of the manifest: a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64 characters. With --from-openapi it defaults to the file's name, and with --from to the published id"
+          "help": "The `id` of the manifest: a lowercase letter, then lowercase letters, digits, hyphens or underscores, at most 64 characters. With a document as --from it defaults to the file's name, and with --from to the published id"
         },
         {
           "long": "--url",
@@ -362,7 +332,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The base URL of the API, `https://` only, without user information, query or fragment. Without --stream it may be the address of one list: see --stream. With --from-openapi it replaces the servers of the document"
+          "help": "The base URL of the API, `https://` only, without user information, query or fragment. Without --stream it may be the address of one list: see --stream. With a document as --from it replaces the servers of the document"
         },
         {
           "long": "--stream",
@@ -370,7 +340,7 @@
           "value_type": "key_value",
           "required": false,
           "repeatable": true,
-          "help": "One stream, NAME=PATH: its name and its request path relative to the base URL, which may end in a query (`orders=orders?status=open`). Repeatable. Without it, the last part of the path of --url is the one stream and names it. With --from-openapi, NAME alone: only that stream of the document is written"
+          "help": "One stream, NAME=PATH: its name and its request path relative to the base URL, which may end in a query (`orders=orders?status=open`). Repeatable. Without it, the last part of the path of --url is the one stream and names it. With a document as --from, NAME alone: only that stream of the document is written"
         },
         {
           "long": "--records-path",
@@ -378,7 +348,7 @@
           "value_type": "key_value",
           "required": false,
           "repeatable": true,
-          "help": "Where the records are inside a stream's response, NAME=FIELD[.FIELD...]; with one stream, FIELD alone. Repeatable; without it the response is read as the records, or as the document says. With --from-openapi, one stream must be written"
+          "help": "Where the records are inside a stream's response, NAME=FIELD[.FIELD...]; with one stream, FIELD alone. Repeatable; without it the response is read as the records, or as the document says. With a document as --from, one stream must be written"
         },
         {
           "long": "--param",
@@ -402,7 +372,7 @@
           "value_type": "key_value",
           "required": false,
           "repeatable": true,
-          "help": "The primary key of a stream, NAME=FIELD[,FIELD...]; several fields make a composite key. Repeatable. With --from-openapi, one stream must be written"
+          "help": "The primary key of a stream, NAME=FIELD[,FIELD...]; several fields make a composite key. Repeatable. With a document as --from, one stream must be written"
         },
         {
           "long": "--auth",
@@ -416,7 +386,7 @@
           ],
           "required": false,
           "repeatable": false,
-          "help": "How the API authenticates a request: none unless given, or with --from-openapi what the document declares. Every credential becomes a `config_schema` entry marked secret; the value is given as a reference to `clyote create pipeline`"
+          "help": "How the API authenticates a request: none unless given, or with a document as --from what the document declares. Every credential becomes a `config_schema` entry marked secret; the value is given as a reference to `clyote create pipeline`"
         },
         {
           "long": "--auth-header",
@@ -445,7 +415,7 @@
         {
           "long": "--out",
           "short": "-o",
-          "value_name": "OUT",
+          "value_name": "FILE",
           "value_type": "path",
           "required": false,
           "repeatable": false,
@@ -459,20 +429,12 @@
           "help": "Replace the manifest when its file exists"
         },
         {
-          "long": "--from-openapi",
-          "value_name": "FILE|URL",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "An OpenAPI 3 document, a file or an `https://` URL: the manifest is derived from it, and the other flags say what differs"
-        },
-        {
           "long": "--from",
-          "value_name": "SOURCE",
+          "value_name": "SOURCE|FILE|URL",
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "Copy a manifest into one of your own, to edit it: SOURCE is what `--source` takes, a manifest of the project first, then a published one (ID, ID@VERSION or official:ID). MANIFEST names the copy, else it keeps the id. Never needed to use a source"
+          "help": "What to write it from. An OpenAPI 3 document, a file or an `https://` URL: the manifest is derived from it, and the other flags say what differs. Or a manifest to copy into one of your own, to edit it: one of the project first, then a published one (ID, ID@VERSION or official:ID). MANIFEST names the copy, else it keeps the id. Never needed to use a source"
         },
         {
           "long": "--dir",
@@ -533,10 +495,6 @@
         [
           "--documentation",
           "--from"
-        ],
-        [
-          "--from",
-          "--from-openapi"
         ],
         [
           "--from",
@@ -610,7 +568,6 @@
         },
         {
           "long": "--pipeline",
-          "short": "-s",
           "value_name": "PIPELINE",
           "value_type": "path",
           "required": false,
@@ -631,7 +588,7 @@
         },
         {
           "long": "--stream",
-          "value_name": "STREAM",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": true,
@@ -810,15 +767,6 @@
           "help": "The pipeline, by name or file"
         },
         {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
           "long": "--dir",
           "value_name": "DIR",
           "value_type": "path",
@@ -845,10 +793,6 @@
         [
           "--plan",
           "--yes"
-        ],
-        [
-          "--select",
-          "name"
         ]
       ]
     },
@@ -923,7 +867,6 @@
         },
         {
           "long": "--pipeline",
-          "short": "-s",
           "value_name": "PIPELINE",
           "value_type": "path",
           "required": false,
@@ -957,7 +900,7 @@
         "remove",
         "sample"
       ],
-      "about": "Remove the rows `sample` kept of a pipeline or of a source, or all of them",
+      "about": "Remove the rows a sample kept of a pipeline or of a source, or all of them",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1021,15 +964,6 @@
           "help": "The pipeline, by name or file"
         },
         {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
           "long": "--dir",
           "value_name": "DIR",
           "value_type": "path",
@@ -1056,10 +990,6 @@
         [
           "--plan",
           "--yes"
-        ],
-        [
-          "--select",
-          "name"
         ]
       ]
     },
@@ -1081,7 +1011,7 @@
           "value_type": "string",
           "required": true,
           "repeatable": false,
-          "help": "The source, as `sample source` named it"
+          "help": "The source, as `run source --sample` named it"
         },
         {
           "long": "--dir",
@@ -1227,27 +1157,12 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
           "long": "--json",
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
           "help": "Print the streams as JSON"
         }
-      ],
-      "conflicts": [
-        [
-          "--select",
-          "name"
-        ]
       ]
     },
     {
@@ -1312,7 +1227,7 @@
         "runs",
         "pipeline"
       ],
-      "about": "List the newest runs of a pipeline",
+      "about": "List the history of a pipeline's runs, newest first",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -1331,17 +1246,8 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
           "long": "--limit",
-          "value_name": "LIMIT",
+          "value_name": "N",
           "value_type": "integer",
           "default": "10",
           "required": false,
@@ -1355,12 +1261,6 @@
           "repeatable": false,
           "help": "Print the runs as JSON"
         }
-      ],
-      "conflicts": [
-        [
-          "--select",
-          "name"
-        ]
       ]
     },
     {
@@ -1388,27 +1288,37 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
           "long": "--json",
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
           "help": "Print the repairs as JSON"
         }
+      ]
+    },
+    {
+      "path": [
+        "list",
+        "updates"
       ],
-      "conflicts": [
-        [
-          "--select",
-          "name"
-        ]
+      "about": "List newer versions of this program and of published sources, changing nothing",
+      "takes_documents": [
+        "pipeline:reads",
+        "source_manifest:reads"
+      ],
+      "effect": "none",
+      "reaches": [
+        "registry"
+      ],
+      "arguments": [
+        {
+          "long": "--dir",
+          "value_name": "DIR",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "The project: the directory that holds `pipelines/` and `manifests/`. Without it, the config location, else the current folder, else the configuration folder"
+        }
       ]
     },
     {
@@ -1432,22 +1342,7 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
-        },
-        {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         }
-      ],
-      "conflicts": [
-        [
-          "--select",
-          "name"
-        ]
       ]
     },
     {
@@ -1528,15 +1423,6 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
           "long": "--redact-cursors",
           "value_type": "boolean",
           "required": false,
@@ -1550,12 +1436,6 @@
           "repeatable": false,
           "help": "Print the state as JSON"
         }
-      ],
-      "conflicts": [
-        [
-          "--select",
-          "name"
-        ]
       ]
     },
     {
@@ -1584,7 +1464,6 @@
         },
         {
           "long": "--pipeline",
-          "short": "-s",
           "value_name": "PIPELINE",
           "value_type": "path",
           "required": false,
@@ -1628,7 +1507,6 @@
         },
         {
           "long": "--pipeline",
-          "short": "-s",
           "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
@@ -1661,7 +1539,7 @@
         },
         {
           "long": "--stream",
-          "value_name": "STREAM",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -1699,7 +1577,7 @@
         },
         {
           "long": "--out",
-          "value_name": "OUT",
+          "value_name": "FILE",
           "value_type": "path",
           "required": false,
           "repeatable": false,
@@ -1723,7 +1601,7 @@
     },
     {
       "path": [
-        "infer",
+        "detect",
         "schema",
         "source"
       ],
@@ -1749,7 +1627,6 @@
         },
         {
           "long": "--pipeline",
-          "short": "-s",
           "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
@@ -1782,15 +1659,15 @@
         },
         {
           "long": "--stream",
-          "value_name": "STREAM",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
           "help": "Infer schema only for this stream: its name, or NAMESPACE/NAME. Default: every stream"
         },
         {
-          "long": "--max-pages",
-          "value_name": "MAX_PAGES",
+          "long": "--pages",
+          "value_name": "N",
           "value_type": "integer",
           "default": "3",
           "required": false,
@@ -1829,7 +1706,7 @@
         },
         {
           "long": "--out",
-          "value_name": "OUT",
+          "value_name": "FILE",
           "value_type": "path",
           "required": false,
           "repeatable": false,
@@ -1898,27 +1775,12 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
           "long": "--json",
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
           "help": "Emit the report/diagnostics as JSON"
         }
-      ],
-      "conflicts": [
-        [
-          "--select",
-          "name"
-        ]
       ]
     },
     {
@@ -2009,15 +1871,6 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
           "long": "--json",
           "value_type": "boolean",
           "required": false,
@@ -2026,7 +1879,7 @@
         },
         {
           "long": "--record",
-          "value_name": "RECORD",
+          "value_name": "DIR",
           "value_type": "path",
           "required": false,
           "repeatable": false,
@@ -2034,7 +1887,7 @@
         },
         {
           "long": "--replay",
-          "value_name": "REPLAY",
+          "value_name": "DIR",
           "value_type": "path",
           "required": false,
           "repeatable": false,
@@ -2085,10 +1938,6 @@
         [
           "--record",
           "--replay"
-        ],
-        [
-          "--select",
-          "name"
         ]
       ]
     },
@@ -2150,7 +1999,7 @@
         },
         {
           "long": "--record",
-          "value_name": "RECORD",
+          "value_name": "DIR",
           "value_type": "path",
           "required": false,
           "repeatable": false,
@@ -2158,7 +2007,7 @@
         },
         {
           "long": "--replay",
-          "value_name": "REPLAY",
+          "value_name": "DIR",
           "value_type": "path",
           "required": false,
           "repeatable": false,
@@ -2166,316 +2015,6 @@
         }
       ],
       "conflicts": [
-        [
-          "--record",
-          "--replay"
-        ]
-      ]
-    },
-    {
-      "path": [
-        "sample",
-        "pipeline"
-      ],
-      "about": "Show the rows a pipeline reads, and keep them to ask on this machine",
-      "takes_documents": [
-        "pipeline:reads",
-        "source_manifest:reads"
-      ],
-      "effect": "writes_files",
-      "effect_flags": {
-        "--record": "writes_files"
-      },
-      "reaches": [
-        "source",
-        "registry"
-      ],
-      "arguments": [
-        {
-          "positional": "name",
-          "value_name": "PIPELINE",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Its name or its file; not needed when there is only one pipeline"
-        },
-        {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
-          "long": "--json",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Print the report as JSON"
-        },
-        {
-          "long": "--record",
-          "value_name": "RECORD",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Write the requests and answers of this run to a new folder, without a credential in them. The folder holds the records the source returned: use a test account"
-        },
-        {
-          "long": "--replay",
-          "value_name": "REPLAY",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Serve this run from a folder made with `--record`, with no network; an unmatched request fails"
-        },
-        {
-          "long": "--pages",
-          "value_name": "N",
-          "value_type": "integer",
-          "default": "1",
-          "required": false,
-          "repeatable": false,
-          "help": "Pages to read from each stream",
-          "minimum": 1
-        },
-        {
-          "long": "--yes",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Never ask for a value"
-        },
-        {
-          "long": "--show",
-          "value_name": "N",
-          "value_type": "integer",
-          "required": false,
-          "repeatable": false,
-          "help": "Show this many of the first rows of each stream. Records can hold personal data"
-        },
-        {
-          "long": "--no-keep",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Keep no rows: only show them"
-        },
-        {
-          "long": "--all-records",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Read every record of every selected stream and print them with the state reached. Nothing is kept"
-        },
-        {
-          "long": "--state",
-          "value_name": "FILE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "With --all-records: the state an earlier full read printed, to read on from it"
-        },
-        {
-          "long": "--stream",
-          "value_name": "NAME",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Read this one stream alone: NAME or NAMESPACE/NAME"
-        },
-        {
-          "long": "--input",
-          "value_name": "FILE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "For a stage, run its SQL over this local file instead of the committed rows"
-        }
-      ],
-      "conflicts": [
-        [
-          "--all-records",
-          "--pages"
-        ],
-        [
-          "--all-records",
-          "--record"
-        ],
-        [
-          "--all-records",
-          "--replay"
-        ],
-        [
-          "--all-records",
-          "--show"
-        ],
-        [
-          "--all-records",
-          "--stream"
-        ],
-        [
-          "--record",
-          "--replay"
-        ],
-        [
-          "--select",
-          "name"
-        ]
-      ]
-    },
-    {
-      "path": [
-        "sample",
-        "source"
-      ],
-      "about": "Show the rows of a source with no pipeline, and keep them to ask on this machine",
-      "takes_documents": [
-        "source_manifest:reads"
-      ],
-      "effect": "writes_files",
-      "effect_flags": {
-        "--record": "writes_files"
-      },
-      "reaches": [
-        "source",
-        "registry"
-      ],
-      "arguments": [
-        {
-          "positional": "source",
-          "value_name": "SOURCE",
-          "value_type": "string",
-          "required": true,
-          "repeatable": false,
-          "help": "A source id `list sources` shows, `official:id@x.y.z`, an OpenAPI document or the URL of one list of an API"
-        },
-        {
-          "long": "--source-value",
-          "value_name": "NAME=VALUE",
-          "value_type": "key_value",
-          "required": false,
-          "repeatable": true,
-          "help": "A non-secret value of the source, NAME=VALUE. Repeatable"
-        },
-        {
-          "long": "--source-secret",
-          "value_name": "NAME=REFERENCE",
-          "value_type": "key_value",
-          "required": false,
-          "repeatable": true,
-          "help": "A secret of the source, given as a reference: NAME=env:VARIABLE. Repeatable"
-        },
-        {
-          "long": "--json",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Print the report as JSON"
-        },
-        {
-          "long": "--record",
-          "value_name": "RECORD",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Write the requests and answers of this run to a new folder, without a credential in them. The folder holds the records the source returned: use a test account"
-        },
-        {
-          "long": "--replay",
-          "value_name": "REPLAY",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "Serve this run from a folder made with `--record`, with no network; an unmatched request fails"
-        },
-        {
-          "long": "--pages",
-          "value_name": "N",
-          "value_type": "integer",
-          "default": "1",
-          "required": false,
-          "repeatable": false,
-          "help": "Pages to read from each stream",
-          "minimum": 1
-        },
-        {
-          "long": "--yes",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Never ask for a value"
-        },
-        {
-          "long": "--show",
-          "value_name": "N",
-          "value_type": "integer",
-          "required": false,
-          "repeatable": false,
-          "help": "Show this many of the first rows of each stream. Records can hold personal data"
-        },
-        {
-          "long": "--no-keep",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Keep no rows: only show them"
-        },
-        {
-          "long": "--all-records",
-          "value_type": "boolean",
-          "required": false,
-          "repeatable": false,
-          "help": "Read every record of every selected stream and print them with the state reached. Nothing is kept"
-        },
-        {
-          "long": "--state",
-          "value_name": "FILE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "With --all-records: the state an earlier full read printed, to read on from it"
-        },
-        {
-          "long": "--stream",
-          "value_name": "NAME",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "Read this one stream alone: NAME or NAMESPACE/NAME"
-        },
-        {
-          "long": "--input",
-          "value_name": "FILE",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "For a stage, run its SQL over this local file instead of the committed rows"
-        }
-      ],
-      "conflicts": [
-        [
-          "--all-records",
-          "--pages"
-        ],
-        [
-          "--all-records",
-          "--record"
-        ],
-        [
-          "--all-records",
-          "--replay"
-        ],
-        [
-          "--all-records",
-          "--show"
-        ],
-        [
-          "--all-records",
-          "--stream"
-        ],
         [
           "--record",
           "--replay"
@@ -2497,6 +2036,36 @@
         "destination",
         "registry"
       ],
+      "conflicts": [
+        [
+          "--all",
+          "name"
+        ],
+        [
+          "--all-records",
+          "--limit"
+        ],
+        [
+          "--all-records",
+          "--pages"
+        ],
+        [
+          "--all-records",
+          "--record"
+        ],
+        [
+          "--all-records",
+          "--replay"
+        ],
+        [
+          "--idempotency-key",
+          "--plan"
+        ],
+        [
+          "--record",
+          "--replay"
+        ]
+      ],
       "arguments": [
         {
           "positional": "name",
@@ -2505,15 +2074,6 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
-        },
-        {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--idempotency-key",
@@ -2581,6 +2141,60 @@
           "minimum": 1
         },
         {
+          "long": "--limit",
+          "value_name": "N",
+          "value_type": "integer",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: show this many of the first rows of each stream. Records can hold personal data"
+        },
+        {
+          "long": "--no-keep",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: keep no rows, only show them"
+        },
+        {
+          "long": "--all-records",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: read every record of every selected stream and print them with the state reached. Nothing is kept"
+        },
+        {
+          "long": "--state",
+          "value_name": "FILE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample --all-records: the state an earlier full read printed, to read on from it"
+        },
+        {
+          "long": "--input",
+          "value_name": "FILE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample, for a stage: run its SQL over this local file instead of the committed rows"
+        },
+        {
+          "long": "--record",
+          "value_name": "DIR",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: write the requests and answers to a new folder, without a credential in them. The folder holds the records the source returned: use a test account"
+        },
+        {
+          "long": "--replay",
+          "value_name": "DIR",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: serve it from a folder made with `--record`, with no network; an unmatched request fails"
+        },
+        {
           "long": "--all",
           "value_type": "boolean",
           "required": false,
@@ -2625,24 +2239,6 @@
           "repeatable": false,
           "help": "Port of the webhook listener. Required for a pipeline that declares a webhook stream; 0 lets the system choose, and the chosen port is in the `clyote_webhook_listening` event. `clyote serve` refuses 0: it restarts the listener, and each restart would pick another port"
         }
-      ],
-      "conflicts": [
-        [
-          "--all",
-          "--select"
-        ],
-        [
-          "--all",
-          "name"
-        ],
-        [
-          "--idempotency-key",
-          "--plan"
-        ],
-        [
-          "--select",
-          "name"
-        ]
       ]
     },
     {
@@ -2660,6 +2256,28 @@
         "source",
         "destination",
         "registry"
+      ],
+      "conflicts": [
+        [
+          "--all-records",
+          "--limit"
+        ],
+        [
+          "--all-records",
+          "--pages"
+        ],
+        [
+          "--all-records",
+          "--record"
+        ],
+        [
+          "--all-records",
+          "--replay"
+        ],
+        [
+          "--record",
+          "--replay"
+        ]
       ],
       "arguments": [
         {
@@ -2725,6 +2343,60 @@
           "minimum": 1
         },
         {
+          "long": "--limit",
+          "value_name": "N",
+          "value_type": "integer",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: show this many of the first rows of each stream. Records can hold personal data"
+        },
+        {
+          "long": "--no-keep",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: keep no rows, only show them"
+        },
+        {
+          "long": "--all-records",
+          "value_type": "boolean",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: read every record of every selected stream and print them with the state reached. Nothing is kept"
+        },
+        {
+          "long": "--state",
+          "value_name": "FILE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample --all-records: the state an earlier full read printed, to read on from it"
+        },
+        {
+          "long": "--input",
+          "value_name": "FILE",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample, for a stage: run its SQL over this local file instead of the committed rows"
+        },
+        {
+          "long": "--record",
+          "value_name": "DIR",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: write the requests and answers to a new folder, without a credential in them. The folder holds the records the source returned: use a test account"
+        },
+        {
+          "long": "--replay",
+          "value_name": "DIR",
+          "value_type": "path",
+          "required": false,
+          "repeatable": false,
+          "help": "With --sample: serve it from a folder made with `--record`, with no network; an unmatched request fails"
+        },
+        {
           "long": "--parallel",
           "value_name": "N",
           "value_type": "integer",
@@ -2766,15 +2438,6 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
-        },
-        {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--bind",
@@ -2845,10 +2508,6 @@
         [
           "--memory-limit-bytes",
           "--rules"
-        ],
-        [
-          "--select",
-          "name"
         ]
       ]
     },
@@ -2945,7 +2604,7 @@
         "status",
         "pipeline"
       ],
-      "about": "Show the last run of a pipeline",
+      "about": "Show the last run of a pipeline, for a monitor",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -2964,27 +2623,12 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
           "long": "--json",
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
           "help": "Print the status as JSON"
         }
-      ],
-      "conflicts": [
-        [
-          "--select",
-          "name"
-        ]
       ]
     },
     {
@@ -3014,23 +2658,6 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
-          "long": "--stream",
-          "value_name": "STREAM",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "One table of a stage, beside PIPELINE.STAGE; alone, the same as PIPELINE.STREAM"
-        },
-        {
           "long": "--out",
           "value_name": "DIR",
           "value_type": "path",
@@ -3046,7 +2673,7 @@
           "help": "Decode committed records and print them as JSON Lines on standard output. A terminal without --jsonl or --out prints a table; a pipe or a file needs one of the two"
         },
         {
-          "long": "--max-records",
+          "long": "--limit",
           "value_name": "N",
           "value_type": "string",
           "required": false,
@@ -3058,7 +2685,7 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Export the rows `sample` kept, not what runs committed: all there is of a source with no pipeline"
+          "help": "Export the rows a sample kept, not what runs committed: all there is of a source with no pipeline"
         }
       ],
       "conflicts": [
@@ -3067,12 +2694,8 @@
           "--out"
         ],
         [
-          "--max-records",
+          "--limit",
           "--out"
-        ],
-        [
-          "--select",
-          "name"
         ]
       ]
     },
@@ -3099,11 +2722,11 @@
           "value_type": "string",
           "required": true,
           "repeatable": false,
-          "help": "The source, as `sample source` named it"
+          "help": "The source, as `run source --sample` named it"
         },
         {
           "long": "--stream",
-          "value_name": "STREAM",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -3125,7 +2748,7 @@
           "help": "Decode committed records and print them as JSON Lines on standard output. A terminal without --jsonl or --out prints a table; a pipe or a file needs one of the two"
         },
         {
-          "long": "--max-records",
+          "long": "--limit",
           "value_name": "N",
           "value_type": "string",
           "required": false,
@@ -3137,7 +2760,7 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Export the rows `sample` kept, not what runs committed: all there is of a source with no pipeline"
+          "help": "Export the rows a sample kept, not what runs committed: all there is of a source with no pipeline"
         }
       ],
       "conflicts": [
@@ -3146,7 +2769,7 @@
           "--out"
         ],
         [
-          "--max-records",
+          "--limit",
           "--out"
         ]
       ]
@@ -3175,15 +2798,6 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": false,
-          "help": "The pipeline, as the position does; one value, so that the SQL after it stays the SQL"
-        },
-        {
           "positional": "sql",
           "value_name": "SQL",
           "value_type": "string",
@@ -3200,7 +2814,7 @@
           "help": "Read the SELECT from this file"
         },
         {
-          "long": "--show",
+          "long": "--limit",
           "value_name": "N",
           "value_type": "integer",
           "required": false,
@@ -3212,7 +2826,7 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "Ask the rows `sample pipeline` kept, not what its runs committed"
+          "help": "Ask the rows `run pipeline --sample` kept, not what its runs committed"
         }
       ],
       "conflicts": [
@@ -3243,7 +2857,7 @@
           "value_type": "string",
           "required": true,
           "repeatable": false,
-          "help": "The source, as `sample source` named it"
+          "help": "The source, as `run source --sample` named it"
         },
         {
           "positional": "sql",
@@ -3262,7 +2876,7 @@
           "help": "Read the SELECT from this file"
         },
         {
-          "long": "--show",
+          "long": "--limit",
           "value_name": "N",
           "value_type": "integer",
           "required": false,
@@ -3274,7 +2888,7 @@
           "value_type": "boolean",
           "required": false,
           "repeatable": false,
-          "help": "The rows `sample source` kept: all there is of a source with no pipeline"
+          "help": "The rows `run source --sample` kept: all there is of a source with no pipeline"
         }
       ],
       "conflicts": [
@@ -3308,15 +2922,6 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
-        },
-        {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--from",
@@ -3483,10 +3088,6 @@
         [
           "--plan",
           "--yes"
-        ],
-        [
-          "--select",
-          "name"
         ]
       ]
     },
@@ -3515,15 +3116,6 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
           "long": "--plan",
           "value_type": "boolean",
           "required": false,
@@ -3549,10 +3141,6 @@
         [
           "--plan",
           "--yes"
-        ],
-        [
-          "--select",
-          "name"
         ]
       ]
     },
@@ -3644,7 +3232,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Arguments of `clyote enrich`, as `clyote enrich eval PIPELINE` passes `eval PIPELINE`"
+          "help": "Arguments of `clyote enrich`, as `clyote enrich evaluate PIPELINE` passes `evaluate PIPELINE`"
         }
       ],
       "experimental": true
@@ -3668,7 +3256,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": true,
-          "help": "Arguments of `clyote ops`, as `clyote ops clean orders` passes `clean orders`"
+          "help": "Arguments of `clyote ops`, as `clyote ops clean pipeline orders` passes `clean pipeline orders`"
         }
       ]
     },
@@ -3687,30 +3275,6 @@
           "required": false,
           "repeatable": true,
           "help": "Arguments of `clyote mcp`, as `clyote mcp --workdir DIR` passes `--workdir DIR`"
-        }
-      ]
-    },
-    {
-      "path": [
-        "update"
-      ],
-      "about": "Only look for newer versions; change nothing",
-      "takes_documents": [
-        "pipeline:reads",
-        "source_manifest:reads"
-      ],
-      "effect": "none",
-      "reaches": [
-        "registry"
-      ],
-      "arguments": [
-        {
-          "long": "--dir",
-          "value_name": "DIR",
-          "value_type": "path",
-          "required": false,
-          "repeatable": false,
-          "help": "The project: the directory that holds `pipelines/` and `manifests/`. Without it, the config location, else the current folder, else the configuration folder"
         }
       ]
     },

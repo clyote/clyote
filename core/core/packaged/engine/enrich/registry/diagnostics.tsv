@@ -58,11 +58,11 @@ ENR-STREAM-SCHEMA-UNKNOWN-TABLE	stream	clyote-enrich-engine	A table schema is de
 ENR-STREAM-UNKNOWN	stream	clyote-enrich-engine	The enrich stream is not one of the pipeline's streams.	Name a stream of the pipeline.
 ENR-TABLE-UNKNOWN	table	clyote-enrich-cli	describe names a table that is not an output of the enrich stage.	Use the name of an output table.
 ENR-TAXONOMY-ALREADY-APPROVED	taxonomy	clyote-enrich-engine	A taxonomy that is already approved was given to approve: a version is approved once.	Edit a draft of the next version and approve that one.
-ENR-TAXONOMY-DRAFT	taxonomy	clyote-enrich-cli	A taxonomy file is a draft: `clyote enrich` classifies only with an approved taxonomy.	Approve the draft with clyote enrich taxonomy approve pipeline.
+ENR-TAXONOMY-DRAFT	taxonomy	clyote-enrich-cli	A taxonomy file is a draft: `clyote enrich` classifies only with an approved taxonomy.	Approve the draft with clyote enrich approve taxonomy.
 ENR-TAXONOMY-EDITED-WITHOUT-VERSION	taxonomy	clyote-enrich-engine	The labels of a taxonomy version differ from the label set it was first locked with.	Raise the taxonomy version instead of editing the labels in place, or restore the locked labels.
 ENR-TAXONOMY-FILE-UNREADABLE	taxonomy	clyote-enrich-cli	A taxonomy file cannot be read.	Fix the path, or check that the file is in the configuration repository.
 ENR-TAXONOMY-NAME-MISMATCH	taxonomy	clyote-enrich-cli	The approved taxonomy file in the configuration repository has another name than the draft.	Approve into the file of the same taxonomy, or pass the right --out.
-ENR-TAXONOMY-NOT-APPROVED-YET	taxonomy	clyote-enrich-cli	A smart classification names a taxonomy file that does not exist yet, so its column stays null until one is approved.	Run clyote enrich taxonomy propose pipeline, review the draft and approve it.
+ENR-TAXONOMY-NOT-APPROVED-YET	taxonomy	clyote-enrich-cli	A smart classification names a taxonomy file that does not exist yet, so its column stays null until one is approved.	Run clyote enrich propose taxonomy, review the draft and approve it.
 ENR-TAXONOMY-OPERATION-UNKNOWN	taxonomy	clyote-enrich-cli	The pipeline has no single smart classification the command could act on.	Pass --operation with the name of a classification whose taxonomy is a file.
 ENR-TAXONOMY-PROPOSE-FAILED	taxonomy	clyote-enrich-engine	The model could not propose a taxonomy, or its answer held no usable label.	Read the detail, check the model settings and run propose again: nothing was written.
 ENR-TAXONOMY-SAMPLE-EMPTY	taxonomy	clyote-enrich-engine	There is no text to sample for a proposal.	Run the pipeline so its results are cached, or classify an input column.

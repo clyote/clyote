@@ -1,4 +1,4 @@
-//! The texts a classification reads, as `clyote enrich taxonomy propose` finds them.
+//! The texts a classification reads, as `clyote enrich propose taxonomy` finds them.
 //!
 //! The pipeline's input is read from the start, through the same input run `clyote enrich plan` uses but
 //! over a store that remembers nothing, so the cursor of the pipeline neither limits the texts

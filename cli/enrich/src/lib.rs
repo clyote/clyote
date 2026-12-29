@@ -10,8 +10,8 @@
 //!
 //! `clyote enrich status` lists the stage's batch jobs, the ledger's holds and the use of each total, reading only.
 //!
-//! `clyote enrich taxonomy propose` drafts a taxonomy from a sample of the texts a classification reads,
-//! `clyote enrich taxonomy approve` turns an edited draft into the approved file, and `clyote enrich taxonomy drift`
+//! `clyote enrich propose taxonomy` drafts a taxonomy from a sample of the texts a classification reads,
+//! `clyote enrich approve taxonomy` turns an edited draft into the approved file, and `clyote enrich detect drift`
 //! drafts the next version when the `other` share of the stats of the runs ([`stats`]) passes its
 //! threshold ([`taxonomy`]). The library reads the documents and the files they
 //! name, hands them to `clyote-enrich-engine`, and reports what the engine found.

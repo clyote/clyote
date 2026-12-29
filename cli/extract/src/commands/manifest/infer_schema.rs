@@ -1,4 +1,4 @@
-//! `clyote infer schema`: infer Draft-07 JSON Schema from a bounded sample read.
+//! `clyote detect schema`: infer Draft-07 JSON Schema from a bounded sample read.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -17,10 +17,10 @@ pub(crate) struct InferSchemaArgs {
     #[command(flatten)]
     pub(crate) subject: super::subject::SubjectArgs,
     /// Infer schema only for this stream: its name, or NAMESPACE/NAME. Default: every stream.
-    #[arg(long)]
+    #[arg(long, value_name = "NAME")]
     pub(crate) stream: Option<String>,
     /// Maximum pages to read per stream (default 3, max 10).
-    #[arg(long, default_value_t = 3)]
+    #[arg(long = "pages", value_name = "N", default_value_t = 3)]
     pub(crate) max_pages: usize,
     /// Maximum total records to sample (default 500, max 5000).
     #[arg(long, default_value_t = 500)]
@@ -35,7 +35,7 @@ pub(crate) struct InferSchemaArgs {
     #[arg(long, requires = "plan")]
     pub(crate) print_unchanged: bool,
     /// Write the completed manifest to this file, not over the manifest read.
-    #[arg(long, conflicts_with = "plan")]
+    #[arg(long, value_name = "FILE", conflicts_with = "plan")]
     pub(crate) out: Option<PathBuf>,
     /// Leave out the lines on standard error, for a command that says its own.
     #[arg(skip)]
@@ -54,7 +54,7 @@ pub(crate) fn run_keeping(
 ) -> Result<Option<PathBuf>, String> {
     if args.max_pages == 0 || args.max_pages > MAX_PAGES_CAP {
         return Err(format!(
-            "CLY-MANIFEST-INFER-LIMIT: --max-pages must be between 1 and {MAX_PAGES_CAP}."
+            "CLY-MANIFEST-INFER-LIMIT: --pages must be between 1 and {MAX_PAGES_CAP}."
         ));
     }
     if args.max_records == 0 || args.max_records > MAX_RECORDS_CAP {
@@ -253,7 +253,7 @@ pub(crate) fn run_keeping(
     }
     if grouped.is_empty() {
         return Err(
-            "CLY-MANIFEST-INFER-NO-RECORDS: sample read returned 0 records; cannot infer schema."
+            "CLY-MANIFEST-INFER-NO-RECORDS: sample read returned 0 records; cannot detect schema."
                 .to_owned(),
         );
     }
@@ -520,7 +520,7 @@ pub(crate) fn sample_records(
         {
             if sink.records.is_empty() {
                 return Err(format!(
-                    "{error} The sample read no record within its limits: raise --max-pages."
+                    "{error} The sample read no record within its limits: raise --pages."
                 ));
             }
             true

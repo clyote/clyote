@@ -318,7 +318,7 @@ fn one_committed_state_is_read_by_every_executable_and_audited_by_ops() {
         assert_eq!(
             code,
             Some(0),
-            "clyote ops history audit {pipeline:?}: {result} {stderr}"
+            "clyote ops audit history {pipeline:?}: {result} {stderr}"
         );
     }
     let output = run_in(

@@ -20,7 +20,6 @@ pub(crate) mod export;
 mod filtered;
 pub(crate) mod first_use;
 pub(crate) mod help;
-pub(crate) mod infer;
 mod insecure_transport;
 pub(crate) mod inspect;
 pub(crate) mod kinds;

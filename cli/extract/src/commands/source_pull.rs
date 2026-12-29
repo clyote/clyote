@@ -217,7 +217,7 @@ fn offline(what: &str, fault: &FetchFault) -> Refusal {
     let mut refusal = Refusal::new(
         code,
         format!(
-            "The {what} could not be downloaded: {reason}. Nothing was written. Check the network and retry, set {SOURCES_URL} to a mirror of the manifests repository, or draft your own with `create source <id> --url` or `--from-openapi`."
+            "The {what} could not be downloaded: {reason}. Nothing was written. Check the network and retry, set {SOURCES_URL} to a mirror of the manifests repository, or draft your own with `create source <id> --url` or `--from`."
         ),
     );
     refusal.unanswered = matches!(
@@ -298,7 +298,7 @@ pub(crate) fn choose<'a>(
         let mut refusal = Refusal::new(
             "CLY-SOURCE-PULL-ID-UNKNOWN",
             format!(
-                "The index has no manifest with the id {}.{near} `{CLI} list sources` lists the ids; draft your own with `create source <id> --url` or `--from-openapi`.",
+                "The index has no manifest with the id {}.{near} `{CLI} list sources` lists the ids; draft your own with `create source <id> --url` or `--from`.",
                 request.id
             ),
         );

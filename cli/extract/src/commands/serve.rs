@@ -132,7 +132,7 @@ impl ServeArgs {
             return match name.selector.select.first() {
                 None => Ok(()),
                 Some(_) => Err(Refused::Said(
-                    "a serve project lists its pipelines: leave `-s` out.".to_owned(),
+                    "a serve project lists its pipelines: name none.".to_owned(),
                 )
                 .print(json)),
             };

@@ -1006,7 +1006,7 @@ fn a_short_page_that_ends_a_read_with_more_stated_is_warned_about() {
 }
 
 /// A column that is null in every sampled row, as an API gives for what has not happened yet:
-/// `infer schema` writes a type a destination takes and says it is a guess, and a manifest that
+/// `detect schema` writes a type a destination takes and says it is a guess, and a manifest that
 /// says `null` is refused at the column, where it is written.
 // The destination of the composed Pipeline is a local directory.
 #[cfg(feature = "localfs")]

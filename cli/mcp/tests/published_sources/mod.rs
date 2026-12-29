@@ -125,7 +125,7 @@ fn update_of_a_listed_server_names_only_the_listed_pipeline() {
             ("CLYOTE_TEST_RELEASE_URL", &release),
         ],
     );
-    let looked = session.call("update", json!({"dir": "."}));
+    let looked = session.call("list_updates", json!({"dir": "."}));
     let output = &looked["structuredContent"]["output"];
     let named: Vec<&str> = output["sources"]
         .as_array()

@@ -89,7 +89,12 @@ pub(super) fn so_far(
     };
     match origin {
         Some(guided::Origin::Url(url)) => {
-            parts.push(format!("--url {}", shown(url)));
+            let option = if guided::source_takes(url, false) {
+                "--source"
+            } else {
+                "--url"
+            };
+            parts.push(format!("{option} {}", shown(url)));
             // What is no name of a header or a parameter is not repeated.
             let header = args
                 .auth_header
@@ -117,7 +122,12 @@ pub(super) fn so_far(
             }
         }
         Some(guided::Origin::OpenApi(location)) => {
-            parts.push(format!("--from-openapi {}", shown(location)));
+            let option = if guided::source_takes(location, true) {
+                "--source"
+            } else {
+                "--from-openapi"
+            };
+            parts.push(format!("{option} {}", shown(location)));
             if let Some(url) = &args.url {
                 parts.push(format!("--url {}", shown(url)));
             }
@@ -175,7 +185,7 @@ pub(super) fn so_far(
         parts.push(format!("--stream {}", quote(with_path.unwrap_or(stream))));
     }
     if let Some(mode) = &args.mode {
-        parts.push(format!("--mode {mode}"));
+        parts.push(format!("--sync-mode {mode}"));
     }
     for cursor in &args.cursor {
         parts.push(format!("--cursor {}", quote(cursor)));

@@ -18,7 +18,7 @@ use crate::source_names::{self, Known};
 use crate::suggest;
 
 mod selector;
-pub use selector::{Chosen, Part, Refused, Selector, Takes, choose, part, split};
+pub use selector::{Chosen, Part, Refused, Selector, Takes, choose, one_export_reads, part, split};
 
 /// The folder of the Pipeline documents, in a project and in a configuration bundle.
 pub const PIPELINES: &str = "pipelines";
@@ -118,7 +118,7 @@ impl PipelineName {
 pub struct PipelineOption {
     /// The pipeline, by name or file; not needed when there is only one.
     #[arg(
-        short = 's',
+        short_alias = 's',
         long = "pipeline",
         alias = "select",
         value_name = "PIPELINE"

@@ -950,7 +950,7 @@ fn failed_run_text(manifest: &RunManifest) -> String {
 /// What to do about an overwrite of nothing, by whether the destination can allow it.
 fn empty_overwrite_action(manifest: &RunManifest) -> String {
     let sample = format!(
-        "See why no row came (`{} sample pipeline {}`)",
+        "See why no row came (`{} run pipeline {} --sample`)",
         clyote_core::product::command::CLI,
         manifest.pipeline_id
     );

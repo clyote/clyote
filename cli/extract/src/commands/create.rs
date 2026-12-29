@@ -1,4 +1,5 @@
 //! `clyote create`: a pipeline, a source or a stage.
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -7,6 +8,39 @@ use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
 
 use super::{manifest, pipeline, project_dir, source, source_index};
 use clyote_core::official::{self, SourceName};
+
+/// `create source --from DOCUMENT` is read by the option that took a document alone: `--from`
+/// names what a manifest is written from, a document or a manifest to copy.
+pub(crate) fn document_after_from(args: &mut [OsString]) {
+    let words: Vec<String> = args
+        .iter()
+        .map(|word| word.to_string_lossy().into_owned())
+        .collect();
+    let end = words
+        .iter()
+        .position(|word| word == "--")
+        .unwrap_or(words.len());
+    let written = words[..end]
+        .windows(2)
+        .position(|pair| pair[0] == "create" && matches!(pair[1].as_str(), "source" | "manifest"));
+    let Some(at) = written else {
+        return;
+    };
+    let document = |value: &str| {
+        manifest::openapi::is_address(value) || pipeline::create::names_a_document(value)
+    };
+    for index in at + 2..end {
+        if words[index] == "--from" {
+            if words.get(index + 1).is_some_and(|value| document(value)) {
+                args[index] = "--from-openapi".into();
+            }
+        } else if let Some(value) = words[index].strip_prefix("--from=")
+            && document(value)
+        {
+            args[index] = format!("--from-openapi={value}").into();
+        }
+    }
+}
 
 /// The two examples `create pipeline --help` ends with.
 fn examples() -> String {
@@ -44,11 +78,11 @@ pub(crate) enum CreateCommand {
 pub(crate) struct ManifestArgs {
     #[command(flatten)]
     pub(crate) flags: manifest::create::CreateArgs,
-    /// An OpenAPI 3 document, a file or an `https://` URL: the manifest is derived from it, and the
-    /// other flags say what differs.
+    // What `--from` takes too, under its former name.
     #[arg(
         long = "from-openapi",
         value_name = "FILE|URL",
+        hide = true,
         conflicts_with = "from_registry"
     )]
     from_openapi: Option<String>,
@@ -63,12 +97,13 @@ pub(crate) struct ManifestArgs {
         ]
     )]
     from_registry: bool,
-    /// Copy a manifest into one of your own, to edit it: SOURCE is what `--source` takes, a
-    /// manifest of the project first, then a published one (ID, ID@VERSION or official:ID).
-    /// MANIFEST names the copy, else it keeps the id. Never needed to use a source.
+    /// What to write it from. An OpenAPI 3 document, a file or an `https://` URL: the manifest is
+    /// derived from it, and the other flags say what differs. Or a manifest to copy into one of
+    /// your own, to edit it: one of the project first, then a published one (ID, ID@VERSION or
+    /// official:ID). MANIFEST names the copy, else it keeps the id. Never needed to use a source.
     #[arg(
         long,
-        value_name = "SOURCE",
+        value_name = "SOURCE|FILE|URL",
         conflicts_with_all = [
             "from_registry", "from_openapi", "base_url", "stream", "records_path", "param",
             "header", "primary_key", "auth", "auth_header", "auth_param", "documentation", "out",
@@ -236,7 +271,7 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
             let fetched = if manifest::openapi::is_address(&location) {
                 if api.offline {
                     return refuse(
-                        "--offline contacts nothing: download the document and give the file to --from-openapi.",
+                        "--offline contacts nothing: download the document and give the file to --from.",
                     );
                 }
                 if flags.id.is_none() {
@@ -391,7 +426,7 @@ fn nothing_to_write(argument: &str, offline: bool, json: bool) -> Option<String>
             "`{id}` is published: nothing to create. Load it: {cli} run source {argument}. To edit a copy: {cli} create source mine --from {argument}"
         )
     } else {
-        "Nothing was written: give --url or --from-openapi to write a source of your own."
+        "Nothing was written: give --url, or --from with an OpenAPI document, to write a source of your own."
             .to_owned()
     };
     Some(manifest::create::missing_url(&message, json))

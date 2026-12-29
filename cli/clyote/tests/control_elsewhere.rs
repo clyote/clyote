@@ -1,10 +1,10 @@
 //! A `gcs` Pipeline whose `control` block names a second bucket, walked through the commands of
 //! the binary against a fake Cloud Storage: no command writes a record beside the data.
 //!
-//! Not walked here: `repair --abandon` (the repair of this walk completes), `ops flat-parts` (its
-//! rewrite needs the gRPC surface, which the fake does not serve), `ops iceberg`,
+//! Not walked here: `repair --abandon` (the repair of this walk completes), `ops publish files` (its
+//! rewrite needs the gRPC surface, which the fake does not serve), `ops expire snapshots`,
 //! `ops attachments`, `serve` and `notify`. `ops clean` stops at its listing, for the same
-//! reason as `ops flat-parts`; the unit tests of the `gcs` store prove what it keeps.
+//! reason as `ops publish files`; the unit tests of the `gcs` store prove what it keeps.
 
 #[path = "../../extract/tests/audit_regression/fake_gcs.rs"]
 mod fake_gcs;

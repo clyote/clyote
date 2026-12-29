@@ -538,7 +538,7 @@ pub(crate) fn approve_command(
     draft: &std::path::Path,
 ) -> String {
     format!(
-        "{CLI} enrich taxonomy approve {} --operation {} --draft {} --by NAME",
+        "{CLI} enrich approve taxonomy {} --operation {} --draft {} --by NAME",
         documents_named(pipeline, stage),
         quoted(operation),
         quoted(&draft.display().to_string())
@@ -572,10 +572,10 @@ pub(crate) fn next_steps(
             let operation = quoted(operation);
             [
                 format!(
-                    "Next: {CLI} enrich taxonomy propose {named} --operation {operation}"
+                    "Next: {CLI} enrich propose taxonomy {named} --operation {operation}"
                 ),
                 format!(
-                    "Then edit the draft file it writes and approve it: {CLI} enrich taxonomy approve {named} --operation {operation} --draft DRAFT --by NAME"
+                    "Then edit the draft file it writes and approve it: {CLI} enrich approve taxonomy {named} --operation {operation} --draft DRAFT --by NAME"
                 ),
             ]
         })

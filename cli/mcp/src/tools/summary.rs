@@ -73,7 +73,7 @@ impl EnrichStages {
     /// digest the server has as the operator's approval. None for a tool whose `next` does not
     /// depend on them, or a Pipeline that cannot be read.
     fn of(name: &str, path: &Path, arguments: &Map<String, Value>, pin: Option<&str>) -> Self {
-        let pays = matches!(name, "run" | "enrich_taxonomy_propose");
+        let pays = matches!(name, "run" | "enrich_propose_taxonomy");
         let wanted = (pays || matches!(name, "validate" | "create_stage"))
             && !matches!(
                 arguments.get("step").and_then(Value::as_str),
@@ -133,7 +133,7 @@ impl EnrichStages {
             .collect();
         (!waiting.is_empty()).then(|| {
             format!(
-                "Labels are not approved yet for {}: enrich_taxonomy_propose drafts them, one `stage` and `operation` a call; with `plan` it only says what that may cost.",
+                "Labels are not approved yet for {}: enrich_propose_taxonomy drafts them, one `stage` and `operation` a call; with `plan` it only says what that may cost.",
                 waiting.join(", ")
             )
         })
@@ -245,9 +245,10 @@ fn in_tool_names(body: &mut Value) {
     let cli = clyote_core::product::binary::CLI;
     in_failure_parts(body, &|text| {
         // The words that say how to try or load a source are commands: a tool call is meant.
-        let tried = format!("Try it:\n  {cli} sample source ");
+        let tried = format!("Try it:\n  {cli} run source ");
         if let Some(at) = text.find(&tried) {
-            let name = text[at + tried.len()..].lines().next().unwrap_or_default();
+            let line = text[at + tried.len()..].lines().next().unwrap_or_default();
+            let name = line.strip_suffix(" --sample").unwrap_or(line);
             return format!(
                 "{}{}",
                 &text[..at],
@@ -471,7 +472,7 @@ fn for_the_person(file: &Path, arguments: &Map<String, Value>, reply: &mut Reply
             )
         } else {
             format!(
-                "`sample`, `check`, `run` and `list_streams` read only an `api` source, and this one is `{kind}`: give the person `{cli} sample pipeline {pipeline}`, `{cli} check pipeline {pipeline}` and `{cli} run pipeline {pipeline}`, to run in a shell from the project directory."
+                "`sample`, `check`, `run` and `list_streams` read only an `api` source, and this one is `{kind}`: give the person `{cli} run pipeline {pipeline} --sample`, `{cli} check pipeline {pipeline}` and `{cli} run pipeline {pipeline}`, to run in a shell from the project directory."
             )
         };
         next = next.replace(said, &format!("{first}{then}"));
@@ -1120,7 +1121,7 @@ fn usual_next(
             "The outcome is unknown: call list_config_versions to see whether the version was published."
         }
         ("timed_out", _) if writes => "Call status before running again: the run may have written.",
-        ("timed_out", "ops_attachments_sync") if ops_writes => {
+        ("timed_out", "ops_copy_attachments") if ops_writes => {
             "The call may have written before it was stopped: look at the target before calling this again."
         }
         ("timed_out", _) if ops_writes => {
@@ -1133,10 +1134,10 @@ fn usual_next(
         ("confirm_required", "run") if sampled => {
             "Nothing ran. The `ceiling` in `stages` is of the whole run: a sample costs less. Tell the person that, the host in `stages` and what each row `sends` there; with their yes, call again with `confirm` set to `confirm_required`."
         }
-        ("confirm_required", "enrich_taxonomy_propose") => {
+        ("confirm_required", "enrich_propose_taxonomy") => {
             "No model was called. Tell the person the `host`, `model`, about how many `calls` and about what `estimated_usd` in `output` (unknown with `cost_unknown`), and the `ceiling` of the stage there; with their yes, call again with `confirm` set to `confirm_required`."
         }
-        ("ok", "enrich_taxonomy_propose") if planned => {
+        ("ok", "enrich_propose_taxonomy") if planned => {
             "Nothing was written. Ask the person before the call without `plan`."
         }
         ("confirm_required", _) if approximate(body) => {
@@ -1162,16 +1163,16 @@ fn usual_next(
             "Not every row is here, and the streams in `not_reached` have none: call export with `stream` naming one of them."
         }
         ("ok", "export") if rows_are_missing(body) => {
-            "Not every row is here: raise `max_records` or `max_bytes`, or the person writes them all to files."
+            "Not every row is here: raise `limit` or `max_bytes`, or the person writes them all to files."
         }
         ("ok", "query") if body["tables"].is_array() => {
             "These are the tables, by the name SQL reads each: call query again with `sql`."
         }
         ("ok", "query") if body["records"].is_null() => {
-            "The result passed the server's limit of output: select fewer or shorter columns, or lower `max_records`."
+            "The result passed the server's limit of output: select fewer or shorter columns, or lower `limit`."
         }
         ("ok", "query") if rows_are_missing(body) => {
-            "Not every row of the result is here: aggregate or narrow the SELECT, or raise `max_records` or `max_bytes`. Every row was read and counted."
+            "Not every row of the result is here: aggregate or narrow the SELECT, or raise `limit` or `max_bytes`. Every row was read and counted."
         }
         ("ok", "query" | "export") if sampled => OF_A_SAMPLE,
         ("ok", "create_source") if copies() && planned && effects_allowed => {
@@ -1230,7 +1231,7 @@ fn usual_next(
         {
             "Save `manifest` over the manifest file, then call validate. `diagnostics` names the streams that could not be probed."
         }
-        ("ok", "detect_pagination" | "infer_schema") => {
+        ("ok", "detect_pagination" | "detect_schema") => {
             "Save `manifest` over the manifest file, then call validate."
         }
         ("ok", "create_stage") if planned && effects_allowed => {
@@ -1328,30 +1329,30 @@ fn written_next(
             "Call detect_pagination with `manifest` set to `written`, and a `source_secret` for each secret the manifest declares."
         }
         "detect_pagination" if !written => {
-            "Nothing was written: `messages` and `diagnostics` say why. Where the API has more pages, add the pagination from its documentation; else call infer_schema."
+            "Nothing was written: `messages` and `diagnostics` say why. Where the API has more pages, add the pagination from its documentation; else call detect_schema."
         }
         "detect_pagination"
             if mentioned(body, "was not detected")
                 || mentioned(body, "the stream was left as it is") =>
         {
-            "Call infer_schema. Some streams got no pagination (see `messages`): where their API has more pages, add it from the documentation."
+            "Call detect_schema. Some streams got no pagination (see `messages`): where their API has more pages, add it from the documentation."
         }
         "detect_pagination"
             if body["diagnostics"]
                 .as_array()
                 .is_some_and(|d| !d.is_empty()) =>
         {
-            "Call infer_schema. `diagnostics` names the streams that could not be probed."
+            "Call detect_schema. `diagnostics` names the streams that could not be probed."
         }
-        "detect_pagination" => "Call infer_schema.",
-        "infer_schema" if !written && by_pipeline => {
+        "detect_pagination" => "Call detect_schema.",
+        "detect_schema" if !written && by_pipeline => {
             "Nothing was written: `messages` says why, and `force` replaces a schema. Call validate."
         }
-        "infer_schema" if !written => {
+        "detect_schema" if !written => {
             "Nothing was written: `messages` says why, and `force` replaces a schema. Call create_pipeline."
         }
-        "infer_schema" if by_pipeline => "Call validate.",
-        "infer_schema" => "Call create_pipeline.",
+        "detect_schema" if by_pipeline => "Call validate.",
+        "detect_schema" => "Call create_pipeline.",
         _ => return None,
     })
 }
@@ -1811,7 +1812,7 @@ mod tests {
         let created = after("shop", json!({}), VALIDATE_THEN_SAMPLE);
         assert!(created.starts_with("Call validate. "), "{created}");
         assert!(
-            created.contains("`clyote sample pipeline shop`"),
+            created.contains("`clyote run pipeline shop --sample`"),
             "{created}"
         );
         assert!(created.contains("`clyote run pipeline shop`"), "{created}");
@@ -1918,7 +1919,7 @@ mod tests {
         assert_eq!(result["rows"], 1);
         assert_eq!(result["rows_total"], 98);
         assert!(
-            result["next"].as_str().unwrap().contains("max_records"),
+            result["next"].as_str().unwrap().contains("limit"),
             "{result}"
         );
         let whole = json!({"exit_code": 0, "records": [{"id": 1}], "rows_total": 1});
@@ -2037,12 +2038,12 @@ mod tests {
             assert!(ready.contains("`with_enrich`"), "{ready}");
             assert!(!ready.contains("sample"), "{ready}");
             let first = next(name, arguments, &waiting);
-            assert!(first.contains("enrich_taxonomy_propose"), "{first}");
+            assert!(first.contains("enrich_propose_taxonomy"), "{first}");
             assert!(first.contains("`topic` of stage `notes`"), "{first}");
             assert!(!first.contains("sample"), "{first}");
         }
         let planned = next("run", json!({"plan": true}), &waiting);
-        assert!(planned.contains("enrich_taxonomy_propose"), "{planned}");
+        assert!(planned.contains("enrich_propose_taxonomy"), "{planned}");
         let other = next("validate", json!({}), &labelled);
         assert_eq!(other, "Call sample.");
     }
@@ -2103,7 +2104,7 @@ mod tests {
         };
         let variable = "--pass-env CLYOTE_ENRICH_MCP_PIPELINE_SHA256";
         let other = "0".repeat(64);
-        for name in ["run", "enrich_taxonomy_propose"] {
+        for name in ["run", "enrich_propose_taxonomy"] {
             let plan = json!({"pipeline": "c.yaml", "plan": true});
             let consent = json!({"pipeline": "c.yaml"});
             for pin in [None, Some(other.as_str())] {
@@ -2174,18 +2175,18 @@ mod tests {
         };
         for (name, arguments) in [
             ("ops_repartition", json!({"pipeline": "p.yaml"})),
-            ("ops_iceberg", json!({"pipeline": "p.yaml"})),
-            ("ops_flat_parts", json!({"pipeline": "p.yaml"})),
+            ("ops_expire_snapshots", json!({"pipeline": "p.yaml"})),
+            ("ops_publish_files", json!({"pipeline": "p.yaml"})),
             ("ops_clean", json!({"pipeline": "p.yaml", "delete": true})),
-            ("ops_history_index", json!({"pipeline": "p.yaml"})),
-            ("ops_attachments_sync", json!({})),
+            ("ops_index_history", json!({"pipeline": "p.yaml"})),
+            ("ops_copy_attachments", json!({})),
         ] {
             let next = stopped(name, arguments).unwrap_or_default();
             assert!(next.contains("may have written"), "{name}: {next}");
         }
         for (name, arguments) in [
             ("ops_clean", json!({"pipeline": "p.yaml"})),
-            ("ops_history_audit", json!({"pipeline": "p.yaml"})),
+            ("ops_audit_history", json!({"pipeline": "p.yaml"})),
         ] {
             assert_eq!(stopped(name, arguments), None, "{name}");
         }

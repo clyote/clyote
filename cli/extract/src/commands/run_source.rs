@@ -250,7 +250,7 @@ pub(super) fn pipeline_of(
         on_failure: Some(format!(
             "The pipeline `{name}` stays. If it stopped at a limit, read less: `{CLI} remove \
              pipeline {quoted}`, then `{CLI} run source {source} --stream NAME`, or `{CLI} create \
-             pipeline {quoted} --source {source} --destination local --mode incremental`."
+             pipeline {quoted} --source {source} --destination local --sync-mode incremental`."
         )),
         again: Some(format!(
             "Read everything again: {CLI} run pipeline {quoted}"

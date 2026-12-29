@@ -73,7 +73,7 @@ pub(crate) fn to_discover(pipeline: Option<&Path>) -> Option<ValidationFailure> 
     )
 }
 
-/// What `infer schema` and `detect pagination` need: the secrets of the source side they read
+/// What `detect schema` and `detect pagination` need: the secrets of the source side they read
 /// with, as the loader takes it.
 pub(crate) fn to_probe(source: &Value) -> Option<ValidationFailure> {
     looked(

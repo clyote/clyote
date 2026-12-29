@@ -34,6 +34,15 @@ fn the_operation_of_a_command_is_the_prefix_and_its_path_with_underscores() {
         operation_name("clyote.ops", &["attachments", "inventory"]),
         "clyote.ops.attachments.inventory"
     );
+    // A command that had other words keeps its operation.
+    assert_eq!(
+        operation_name("clyote.ops", &["list", "attachments", "pipeline"]),
+        "clyote.ops.attachments.inventory"
+    );
+    assert_eq!(
+        operation_name("clyote", &["detect", "schema", "source"]),
+        "clyote.infer.schema"
+    );
 }
 
 #[test]

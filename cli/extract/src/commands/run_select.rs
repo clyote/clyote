@@ -135,7 +135,7 @@ fn stage_part(args: &mut RunArgs) -> Result<(), ExitCode> {
     };
     if !args.parts.is_empty() {
         return Err(said(
-            "name the part once: `-s` already names it, without the option.",
+            "name the part once: the name has it already, so leave the option out.",
             args.json,
         ));
     }
@@ -213,7 +213,7 @@ fn several(chosen: &[Chosen], args: &RunArgs) -> ExitCode {
     }
     if args.stage.is_some() || !args.backfill.is_empty() {
         return said(
-            "`--stage` and `--backfill` work on one pipeline: name the parts with `-s`.",
+            "`--stage` and `--backfill` work on one pipeline: name one.",
             json,
         );
     }

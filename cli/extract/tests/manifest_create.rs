@@ -2,7 +2,7 @@
 //! `clyote create manifest` through the binary: the manifest it writes goes the whole way a first
 //! connector goes, against a local server that answers on `127.0.0.1` (the Pipeline lists that
 //! host in `network.insecure_http_hosts`, as a test of plain HTTP must): `create pipeline` with a
-//! local destination, `detect pagination`, `infer schema`, `validate`, `check`
+//! local destination, `detect pagination`, `detect schema`, `validate`, `check`
 //! and `sample --all`. Every command runs under a hard timeout.
 //!
 //! The API, its host and its fields are invented.
@@ -382,7 +382,7 @@ fn a_created_manifest_goes_the_whole_way_to_a_read() {
     );
 
     let inferred = clyote(&workspace, &["infer", "schema", "orders-api"]);
-    succeeded(&inferred, "infer schema");
+    succeeded(&inferred, "detect schema");
     let schema = &yaml(&workspace.read(MANIFEST))["streams"][0]["schema"];
     assert_eq!(
         schema["properties"]["order_id"]["type"], "integer",
@@ -757,7 +757,7 @@ fn infer_schema_completes_a_manifest_and_replaces_only_when_told() {
     assert_eq!(workspace.read(MANIFEST), before);
 
     let inferred = clyote(&workspace, &["infer", "schema", "orders-api"]);
-    let output = succeeded(&inferred, "infer schema");
+    let output = succeeded(&inferred, "detect schema");
     assert!(
         output.contains("stream 'archive' already declares a schema"),
         "{output}"
@@ -778,14 +778,14 @@ fn infer_schema_completes_a_manifest_and_replaces_only_when_told() {
     // Now every stream declares one: nothing to do, and the file keeps its bytes.
     let requests = server.requests().len();
     let again = clyote(&workspace, &["infer", "schema", "orders-api"]);
-    let output = succeeded(&again, "infer schema again");
+    let output = succeeded(&again, "detect schema again");
     assert!(output.contains("Nothing to do"), "{output}");
     assert_eq!(server.requests().len(), requests);
     assert_eq!(workspace.read(MANIFEST), after);
 
     // A plan with nothing to add prints no manifest, unless it is asked for.
     let planned = clyote(&workspace, &["infer", "schema", "orders-api", "--plan"]);
-    succeeded(&planned, "infer schema --plan");
+    succeeded(&planned, "detect schema --plan");
     assert!(planned.stdout.is_empty(), "{}", rendered(&planned));
     let asked = clyote(
         &workspace,
@@ -797,7 +797,7 @@ fn infer_schema_completes_a_manifest_and_replaces_only_when_told() {
             "--print-unchanged",
         ],
     );
-    succeeded(&asked, "infer schema --plan --print-unchanged");
+    succeeded(&asked, "detect schema --plan --print-unchanged");
     assert!(
         String::from_utf8_lossy(&asked.stdout).contains("name: archive"),
         "{}",
@@ -806,7 +806,7 @@ fn infer_schema_completes_a_manifest_and_replaces_only_when_told() {
 
     // With `--json` the answer is one document: what was found, what was written and the text.
     let document = clyote(&workspace, &["infer", "schema", "orders-api", "--json"]);
-    succeeded(&document, "infer schema --json");
+    succeeded(&document, "detect schema --json");
     let document: Value = serde_json::from_slice(&document.stdout).unwrap();
     assert_eq!(document["status"], "ok");
     assert_eq!(document["written"], Value::Null);

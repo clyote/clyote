@@ -140,7 +140,7 @@ fn a_table_never_committed_names_the_command_that_commits_it() {
     );
     assert_eq!(
         stream("orders").command(Asked::Source("shop-api")),
-        "`clyote sample source shop-api`"
+        "`clyote run source shop-api --sample`"
     );
 }
 

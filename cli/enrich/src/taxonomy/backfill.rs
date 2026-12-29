@@ -1,4 +1,4 @@
-//! The backfill pipeline stub that `clyote enrich taxonomy approve` writes for a classification whose
+//! The backfill pipeline stub that `clyote enrich approve taxonomy` writes for a classification whose
 //! `on_version_change` is `reclassify`, when its stage reads a `view` or `files` source.
 //!
 //! The stub is a one-shot pipeline, `<stage>-reclassify-<operation>-v<N>`, that reads **the input of
@@ -240,7 +240,7 @@ pub(crate) fn stub(
         YamlNode::Map(vec![(id.clone(), YamlNode::of(&Value::Object(block)))]),
     )]);
     let mut header = format!(
-        "# One-shot backfill written by `clyote enrich taxonomy approve` for {}@{}.\n# It classifies the stream {relation} again with the approved taxonomy, from the input and with\n# the settings of stage {stage_id}, and writes the table {table}. The main table is not rewritten,\n# and a result already in the cache, such as a transcript, is not paid again.\n# Run it once: clyote run pipeline {id}.yaml --with-enrich --idempotency-key reclassify-{}-v{}\n",
+        "# One-shot backfill written by `clyote enrich approve taxonomy` for {}@{}.\n# It classifies the stream {relation} again with the approved taxonomy, from the input and with\n# the settings of stage {stage_id}, and writes the table {table}. The main table is not rewritten,\n# and a result already in the cache, such as a transcript, is not paid again.\n# Run it once: clyote run pipeline {id}.yaml --with-enrich --idempotency-key reclassify-{}-v{}\n",
         taxonomy.name, taxonomy.version, operation.name, taxonomy.version
     );
     if valid.block.mode == Mode::Batch {

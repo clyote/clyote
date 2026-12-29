@@ -66,9 +66,7 @@ fn a_word_that_names_tables_is_answered_with_the_step() {
     );
     assert_eq!(
         said("raw", true).as_deref(),
-        Some(
-            "`raw` names tables; the step is `extract`: clyote run pipeline orders.extract --sample"
-        )
+        Some("`raw` names tables; the step is `extract`: clyote run pipeline orders --sample")
     );
     assert_eq!(
         said("enriched", false).as_deref(),

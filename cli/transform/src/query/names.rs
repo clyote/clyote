@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use clyote_core::transform::Tool;
 use clyote_runtime::suggest::Asked;
+use clyote_runtime::table_names::{self, is_table_name};
 use clyote_transform::TableName;
 
 use super::{Place, Refusal, Table};
@@ -73,36 +74,15 @@ impl Table {
     }
 }
 
-/// Whether the engine can read a table under `name` with no quotes: a lower-case identifier.
-pub(super) fn is_table_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    matches!(chars.next(), Some(c) if c.is_ascii_lowercase() || c == '_')
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-}
-
-/// The two-part name SQL reads `table` by, one of `tables`: `namespace/name` where another stream
-/// of the part has the same name, the destination's name where the table's own needs quotes and
-/// that one does not, else its own.
+/// The two-part name SQL reads `table` by, one of `tables`: see [`table_names::after_part`].
 pub(super) fn written(table: &Table, tables: &[Table]) -> TableName {
-    let others = || {
-        tables
-            .iter()
-            .filter(|other| other.part() == table.part() && other.place != table.place)
-    };
-    let name = if others().any(|other| other.name == table.name) {
-        table.full()
-    } else {
-        match &table.alias {
-            Some(alias)
-                if !is_table_name(&table.name)
-                    && is_table_name(alias)
-                    && !others().any(|other| other.name == *alias) =>
-            {
-                alias.clone()
-            }
-            _ => table.name.clone(),
-        }
-    };
+    let others: Vec<&str> = tables
+        .iter()
+        .filter(|other| other.part() == table.part() && other.place != table.place)
+        .map(|other| other.name.as_str())
+        .collect();
+    let full = table.full();
+    let name = table_names::after_part(&table.name, &full, table.alias.as_deref(), &others);
     TableName::within(table.part().schema(), name)
 }
 

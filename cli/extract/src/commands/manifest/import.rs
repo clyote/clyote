@@ -1,4 +1,4 @@
-//! `clyote create source MANIFEST --from-openapi`: derive a draft Clyote manifest from an OpenAPI 3 document.
+//! `clyote create source MANIFEST --from DOCUMENT`: derive a draft Clyote manifest from an OpenAPI 3 document.
 use clyote_core::product::command::CLI;
 use std::path::{Path, PathBuf};
 
@@ -8,7 +8,7 @@ use super::openapi::Refusal;
 use crate::commands::pipeline::quote;
 use crate::commands::project_dir;
 
-/// What `create source --from-openapi` asks of the import.
+/// What `create source --from DOCUMENT` asks of the import.
 pub(crate) struct ImportArgs {
     /// Where the document was read from, when `input` is a copy of an address.
     pub(crate) address: Option<String>,

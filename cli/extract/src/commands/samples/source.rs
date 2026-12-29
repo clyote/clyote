@@ -1,4 +1,4 @@
-//! `--source`: a source read with no Pipeline. `sample` looks at it, `run --sample` keeps its rows
+//! `--source`: a source read with no Pipeline. `run --sample` keeps its rows, or only shows them,
 //! in a sample of the user's own folder, and `query` and `export` are asked over that sample.
 //!
 //! The files are those `create pipeline` would have written, held in memory
@@ -175,7 +175,7 @@ pub(crate) fn needs_sample(verb: &str, asked: &str, json: bool) -> ExitCode {
             .is_ok_and(|found| found.is_some_and(|found| !found.expired))
     });
     if !kept {
-        message.push_str(&format!("{CLI} sample source {named}\n  "));
+        message.push_str(&format!("{CLI} run source {named} --sample\n  "));
     }
     message.push_str(&format!("{CLI} {verb} source {named} --sample"));
     if let Some(pipeline) = crate::commands::run_source::reading(asked) {
@@ -239,7 +239,7 @@ pub(crate) fn folder_of(asked: &str, json: bool) -> Result<(PathBuf, PathBuf), E
         found => found.map(|found| found.record.read_at),
     };
     let named = quoted_text(asked);
-    let make = format!("Make one: `{CLI} sample source {named}`.");
+    let make = format!("Make one: `{CLI} run source {named} --sample`.");
     let message = match old {
         Some(read_at) => format!(
             "{named} has no sample to read: the last one, of {}, is too old. {make}",
@@ -341,7 +341,7 @@ pub(crate) fn held(
     })
 }
 
-/// `sample source` that keeps nothing: the look at a source. Nothing is written.
+/// The sample of a source that keeps nothing: the look at it. Nothing is written.
 pub(crate) fn look(mut args: SampleArgs, json: bool) -> ExitCode {
     if args.all || args.stage.is_some() || args.input.is_some() {
         return usage(

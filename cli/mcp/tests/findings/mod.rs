@@ -114,7 +114,7 @@ fn a_missing_key_is_named_by_detect_pagination_and_infer_schema() {
     let source = MockSource::start();
     install(&dir.join("work"), "bearer", &source);
     let mut session = Session::start(&dir, &[], &[]);
-    for tool in ["detect_pagination", "infer_schema"] {
+    for tool in ["detect_pagination", "detect_schema"] {
         let probed = session.call(
             tool,
             json!({"pipeline": "pipelines/pipeline.yaml", "force": true}),

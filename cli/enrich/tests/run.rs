@@ -752,7 +752,7 @@ fn an_evaluation_of_a_batch_stage_keeps_the_call_limit() {
         world
             .enrich(&args, &pipeline)
             .output()
-            .expect("run clyote enrich eval"),
+            .expect("run clyote enrich evaluate"),
     );
     assert_eq!(code, Some(3), "{result} {stderr}");
     assert!(stderr.contains("ENR-BUDGET-EXHAUSTED"), "{stderr}");

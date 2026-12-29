@@ -196,6 +196,10 @@ def load_commands(binary):
         if is_unknown(binary, path):
             del commands[path]
     commands.update(listed)
+    # `sample KIND` is taken and not listed: it is `run KIND --sample`.
+    for kind in ("pipeline", "source"):
+        if ("run", kind) in commands:
+            commands.setdefault(("sample", kind), commands[("run", kind)])
     return commands, root_options
 
 

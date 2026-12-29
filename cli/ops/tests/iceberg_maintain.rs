@@ -1,4 +1,4 @@
-//! `clyote ops iceberg` as a binary: its arguments, its default retention, and the refusals that
+//! `clyote ops expire snapshots` as a binary: its arguments, its default retention, and the refusals that
 //! come before any catalog request. The expiry over a REST catalog is tested in the extract crate's
 //! `iceberg_rest.rs`, over an in-memory catalog.
 
@@ -48,7 +48,7 @@ fn pipeline(workspace: &Workspace, config: &str) -> PathBuf {
     )
 }
 
-/// Runs `clyote ops iceberg` with the given arguments.
+/// Runs `clyote ops expire snapshots` with the given arguments.
 fn maintain(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_clyote-ops"))
         .arg("iceberg")

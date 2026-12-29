@@ -2,7 +2,7 @@
 //! or one table of it, and which tables an export of the Pipeline alone leaves out.
 
 use super::*;
-use clyote_runtime::pipeline_arg::{self, shell_word};
+use clyote_runtime::pipeline_arg::{self, one_export_reads, shell_word};
 use clyote_runtime::suggest::Asked;
 use serde_json::Value;
 
@@ -49,23 +49,6 @@ fn way(args: &ExportArgs) -> String {
         None if args.jsonl => " --jsonl".to_owned(),
         None => String::new(),
     }
-}
-
-/// Whether the stages `ids` of `tool` write where one export reads them all: none has a
-/// destination of its own, and all have the same placement.
-fn in_one_place(document: &Value, tool: Tool, ids: &[&str]) -> bool {
-    let placed = |id: &str| {
-        let stage = &document[tool.key()][id];
-        (
-            stage.get("destination"),
-            stage.pointer("/output/prefix"),
-            stage.pointer("/output/raw_path"),
-        )
-    };
-    ids.iter().all(|id| {
-        let (destination, prefix, raw_path) = placed(id);
-        destination.is_none() && (prefix, raw_path) == (placed(ids[0]).1, placed(ids[0]).2)
-    })
 }
 
 /// What an export of the Pipeline alone leaves out: the tables of its stages.
@@ -240,14 +223,7 @@ pub(super) fn resolve(
         );
         return refuse(&args, message);
     };
-    let mut tables: Vec<&str> = stages
-        .iter()
-        .flat_map(|(_, tables)| tables.clone())
-        .collect();
-    let count = tables.len();
-    tables.sort_unstable();
-    tables.dedup();
-    if !rest.is_empty() && (tables.len() < count || !in_one_place(document, tool, &ids)) {
+    if !rest.is_empty() && !one_export_reads(document, tool) {
         let message = format!(
             "`{part}` holds the tables of {} stages that one export cannot write: export one stage at a time: {}{way}",
             ids.len(),

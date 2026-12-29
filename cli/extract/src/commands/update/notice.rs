@@ -67,7 +67,9 @@ fn quiet_command(words: &[&str]) -> bool {
             .get(at)
             .is_some_and(|word| QUIET_COMMANDS.contains(word))
     };
-    named(0) || (commands.first().is_some_and(|word| SURFACES.contains(word)) && named(1))
+    named(0)
+        || commands.starts_with(&["list", "updates"])
+        || (commands.first().is_some_and(|word| SURFACES.contains(word)) && named(1))
 }
 
 /// The value of `option`, as `option=value` or as the word after it.
@@ -167,7 +169,7 @@ pub(super) fn line(version: &str, newest: Option<Version>, sources: usize) -> Op
         (Some(one), None) | (None, Some(one)) => one,
         (None, None) => return None,
     };
-    Some(format!("{said}: {CLI} update"))
+    Some(format!("{said}: {CLI} list updates"))
 }
 
 /// A command a person may be told something after.

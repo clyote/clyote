@@ -27,7 +27,7 @@ use clyote_runtime::result::{self, Console, Process};
 use clyote_runtime::samples::{
     self as area, Key, PipelineFile, Place, Record, Refusal, Remembered, StreamCount,
 };
-use clyote_runtime::view;
+use clyote_runtime::{suggest, table_names, view};
 use serde_json::Value;
 
 use clyote_runtime::pipeline_arg::Part;
@@ -113,7 +113,7 @@ pub(crate) fn list(dir: &Path, json: bool) -> ExitCode {
     }
     if samples.is_empty() {
         clyote_runtime::outln!(
-            "No sample is kept on this machine. Make one: `{CLI} sample source pokeapi`."
+            "No sample is kept on this machine. Make one: `{CLI} run source pokeapi --sample`."
         );
         return ExitCode::from(EXIT_SUCCESS);
     }
@@ -283,10 +283,10 @@ pub(super) fn folder_of(path: &Path, json: bool) -> Result<(PathBuf, Option<Path
     let named = super::stages::quoted_text(&clyote_runtime::pipeline_arg::shown(&path));
     let message = match old {
         Some(read_at) => format!(
-            "{named} has no sample to read: the last one, of {}, is too old. Make one: `{CLI} sample pipeline {named}`.",
+            "{named} has no sample to read: the last one, of {}, is too old. Make one: `{CLI} run pipeline {named} --sample`.",
             read_at.format("%Y-%m-%d")
         ),
-        None => format!("{named} has no sample. Make one: `{CLI} sample pipeline {named}`."),
+        None => format!("{named} has no sample. Make one: `{CLI} run pipeline {named} --sample`."),
     };
     Err(Refusal::new(area::NOT_FOUND, message).exit(json))
 }
@@ -478,6 +478,7 @@ fn take(mut args: RunArgs, telemetry: &Telemetry, making: Making) -> u8 {
     let look = args
         .look
         .take()
+        .or(args.trial.show)
         .or_else(|| (!clyote_runtime::grammar::was_old()).then_some(SHOWN_ROWS));
     // Who looks sees the rows before any stage, so that a stage that fails hides none of them.
     let stages_after = look.is_some() && !json && transforms;
@@ -541,7 +542,10 @@ fn take(mut args: RunArgs, telemetry: &Telemetry, making: Making) -> u8 {
     let line = record.line();
     let said = record.to_json();
     let left_out = record.left_out.clone();
-    let table = noted.first().map(|stream| stream_label(&stream.key));
+    let table = noted.first().and_then(|first| {
+        let keys = noted.iter().map(|stream| stream.key.as_str());
+        table_names::raw(&first.key, keys, None)
+    });
     let until = record.read_at + TimeDelta::days(i64::from(place.keep_days));
     let incremental = noted.iter().any(|stream| stream.incremental);
     if let Err(refusal) = writing.finish(record) {
@@ -577,7 +581,7 @@ fn take(mut args: RunArgs, telemetry: &Telemetry, making: Making) -> u8 {
         )),
     }
     if let Some(table) = table {
-        let next = query_command(&named, &table);
+        let next = suggest::rows_of(&named, &table);
         if view::steps_on_stdout() {
             Process.out(&view::next_block(&next));
         } else {
@@ -612,22 +616,6 @@ fn show_rows(pipeline: &Path, folder: &Path, most: usize) -> Result<(), String> 
     }
 }
 
-/// The command that asks the sample of `named` for the first rows of the stream `label`: the
-/// table has the name of the stream.
-fn query_command(named: &str, label: &str) -> String {
-    let table = label.rsplit('/').next().unwrap_or(label);
-    let plain = table.starts_with(|first: char| first.is_ascii_lowercase() || first == '_')
-        && table
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-    if plain {
-        format!("{CLI} query {named} --sample \"SELECT * FROM {table} LIMIT 10\"")
-    } else {
-        let table = table.replace('"', "\"\"").replace('\'', "'\\''");
-        format!("{CLI} query {named} --sample 'SELECT * FROM \"{table}\" LIMIT 10'")
-    }
-}
-
 /// The refusal of a Pipeline whose stages read a `view` or `files` source whole.
 fn in_place(document: &Value, path: &Path, shown: &Path) -> Option<Refusal> {
     let stage = Tool::ALL
@@ -643,7 +631,7 @@ fn in_place(document: &Value, path: &Path, shown: &Path) -> Option<Refusal> {
     Some(Refusal::new(
         area::IN_PLACE,
         format!(
-            "This Pipeline reads a {source} source, which its stages read whole: a sample cannot cut it into pages. `{CLI} sample pipeline {pipeline}.{stage}` shows what a stage gives."
+            "This Pipeline reads a {source} source, which its stages read whole: a sample cannot cut it into pages. `{CLI} run pipeline {pipeline}.{stage} --sample` shows what a stage gives."
         ),
     ))
 }

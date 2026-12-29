@@ -20,6 +20,9 @@ mod doc_anchors;
 // The direction of the dependencies between the member crates, read from `cargo metadata`.
 #[path = "architecture/dependency_direction.rs"]
 mod dependency_direction;
+// No text of the program teaches a former form of a command.
+#[path = "architecture/former_forms.rs"]
+mod former_forms;
 
 const MAX_NON_TEST_LINES: usize = 1_500;
 
@@ -4270,7 +4273,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "prose",
-        226,
+        224,
         "text that says the product's name or a command line: a message, a hint, a description",
     ),
 ];

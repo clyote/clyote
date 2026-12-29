@@ -1,6 +1,6 @@
 //! The look for something newer: two GET requests of public files, the newest release of the
 //! program and the index of the published sources, and what they said, kept in the cache folder of
-//! the person. `clyote update` and the line at the end of a command share it. Nothing of a project
+//! the person. `clyote list updates` and the line at the end of a command share it. Nothing of a project
 //! is sent, no name and no identifier: the request names only this program and its version.
 use crate::commands::source_index::{Index, Version};
 use crate::commands::source_pull::{self, FetchFault};

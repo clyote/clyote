@@ -114,7 +114,6 @@ fn help_text_matches_dash_dash_help_and_completions_stay_in_sync() {
         "--log-level",
         "--log-format",
         "--verbose",
-        "--dotenv",
         "--config-location",
     ] {
         assert!(
@@ -271,8 +270,8 @@ fn golden_help_json() {
     let create_args = create["arguments"].as_array().unwrap();
     let mode = create_args
         .iter()
-        .find(|a| a["long"] == "--mode")
-        .expect("create pipeline --mode");
+        .find(|a| a["long"] == "--sync-mode")
+        .expect("create pipeline --sync-mode");
     assert_eq!(mode["value_type"], "string");
     // No default: it follows the source, and the help says which.
     assert_eq!(mode["default"], Value::Null);
@@ -325,14 +324,6 @@ fn golden_help_json() {
 
     let state_reset = find(&["reset", "state", "pipeline"]);
     assert_eq!(state_reset["effect"], "changes_state");
-
-    let show_state = find(&["show", "state", "pipeline"]);
-    assert!(
-        show_state["conflicts"]
-            .as_array()
-            .unwrap()
-            .contains(&serde_json::json!(["--select", "name"]))
-    );
 
     // `validate` takes the kind as a word: its own position is out of the help.
     for (path, value_name) in [
@@ -431,14 +422,14 @@ fn missing_argument_unknown_argument_and_missing_verb_name_the_help_path() {
                 "streams",
                 "runs",
                 "repairs",
+                "updates",
             ][..],
         ),
         (
             "show",
             &["pipeline", "source", "destination", "state", "run"][..],
         ),
-        ("detect", &["pagination"][..]),
-        ("infer", &["schema"][..]),
+        ("detect", &["pagination", "schema"][..]),
         ("reset", &["state"][..]),
     ] {
         let out = clyote(&[group]);
@@ -634,7 +625,7 @@ fn clyote_alone_says_where_to_start_and_a_word_people_reach_for_names_its_comman
     assert_eq!(alone.status.code(), Some(64));
     let said = stderr(&alone);
     for line in [
-        "clyote sample source pokeapi",
+        "clyote run source pokeapi --sample",
         "clyote create pipeline <name>",
         "clyote run pipeline <name>",
         "All commands: clyote --help",

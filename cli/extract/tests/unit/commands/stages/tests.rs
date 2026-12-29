@@ -197,11 +197,14 @@ fn a_run_with_stages_ends_once_after_the_last_stage_line_with_what_comes_next() 
 
     let (code, lines) = ended(&succeeds, false);
     assert_eq!(code, EXIT_SUCCESS);
-    // A build with no local directory destination cannot export it, so it names `status`.
-    let next = if cfg!(feature = "localfs") {
-        "Next: clyote export pipeline orders --max-records 10"
-    } else {
+    // The tables are listed by `query` where it is installed, else the rows shown by `export`. A
+    // build with no local directory destination has neither, so it names `status`.
+    let next = if !cfg!(feature = "localfs") {
         "Next: clyote status pipeline orders"
+    } else if clyote_runtime::companion::installed(&clyote_runtime::companion::TRANSFORM).is_ok() {
+        "Next: clyote query pipeline orders"
+    } else {
+        "Next: clyote export pipeline orders --limit 10"
     };
     assert_eq!(lines[3], next, "{lines:?}");
 
@@ -297,7 +300,7 @@ fn a_stage_that_reads_a_waiting_stage_waits_with_it() {
         [
             "Stage notes (enrich): waiting for a taxonomy: kind. Nothing was read or written.".to_owned(),
             format!(
-                "Stage notes needs approved labels for kind: {CLI} enrich taxonomy propose pipeline orders.notes --operation kind (it ends with the approve command)."
+                "Stage notes needs approved labels for kind: {CLI} enrich propose taxonomy pipeline orders.notes --operation kind (it ends with the approve command)."
             ),
             "Stage summary (transform): not run: it reads stage notes, which waits for a taxonomy and has written nothing yet.".to_owned(),
             "Stage report (transform): not run: it reads stage summary, which waits for a taxonomy and has written nothing yet.".to_owned(),
@@ -357,7 +360,7 @@ fn a_stage_without_its_taxonomy_file_names_the_propose_command() {
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(
         said[0].contains("needs approved labels for topic")
-            && said[0].contains("enrich taxonomy propose ")
+            && said[0].contains("enrich propose taxonomy ")
             && said[0].contains(".tag --operation topic"),
         "{said:?}"
     );

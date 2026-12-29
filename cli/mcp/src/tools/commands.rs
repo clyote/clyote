@@ -160,7 +160,7 @@ pub(super) fn sample(
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
     if arguments.value("all") == Some(&Value::Bool(true)) {
-        let mut argv = words(&["sample", "pipeline", "--all-records"]);
+        let mut argv = words(&["run", "pipeline", "--sample", "--all-records"]);
         let state = admitted.path("state");
         if !state.as_os_str().is_empty() {
             argv.push(path_flag("--state", state));
@@ -193,8 +193,8 @@ pub(super) fn sample(
         "pipeline"
     };
     // The tool keeps nothing: `run` with `sample` is the one that does.
-    let mut argv = words(&["sample", kind, "--json", "--no-keep"]);
-    for name in ["pages", "show", "stream"] {
+    let mut argv = words(&["run", kind, "--sample", "--json", "--no-keep"]);
+    for name in ["pages", "limit", "stream"] {
         arguments.flag(name, &format!("--{name}"), &mut argv);
     }
     if let Some(source) = source {
@@ -284,7 +284,7 @@ pub(super) fn create_pipeline(
         "destination_secret",
         "stream",
         "cursor",
-        "mode",
+        "sync_mode",
         "write_mode",
         "record_as",
         "force",
@@ -340,7 +340,7 @@ const CREATE_OPTIONS: [(&str, bool); 12] = [
     ("destination", false),
     ("write_mode", false),
     ("record_as", false),
-    ("mode", false),
+    ("sync_mode", false),
     ("force", false),
 ];
 

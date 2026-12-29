@@ -27,8 +27,10 @@ fn every_visible_command_has_exactly_one_telemetry_entry() {
         .map(|annotation| annotation.path.join(" "))
         .collect();
     annotated.sort();
+    // `sample` is taken and not listed, and tells what it told before.
     let mut covered: Vec<String> = COMMAND_TELEMETRY
         .iter()
+        .filter(|(path, _)| path.first() != Some(&"sample"))
         .map(|(path, _)| path.join(" "))
         .collect();
     covered.sort();
@@ -87,9 +89,10 @@ fn only_the_commands_with_their_own_telemetry_or_none_are_left_out() {
         ]
     );
     // Every other visible leaf is observed: all but the four own and the ten skipped (those
-    // that hand the process to another surface, which does its own telemetry, among them).
+    // that hand the process to another surface, which does its own telemetry, among them). The
+    // two commands of the hidden `sample` are observed too.
     let observed = leaves(|telemetry| matches!(telemetry, CommandTelemetry::Observed { .. }));
-    assert_eq!(observed.len(), COMMAND_ANNOTATIONS.len() - 14);
+    assert_eq!(observed.len(), COMMAND_ANNOTATIONS.len() + 2 - 14);
 }
 
 #[test]

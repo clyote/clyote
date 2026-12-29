@@ -38,7 +38,7 @@ mod unreachable_host;
 #[path = "published_serve.rs"]
 mod published_serve;
 
-// `clyote update` and the daily line, through the binary.
+// `clyote list updates` and the daily line, through the binary.
 #[cfg(feature = "http")]
 #[path = "update.rs"]
 mod update;
@@ -292,9 +292,9 @@ fn help_json_lists_the_commands_of_every_surface() {
         ("run pipeline", false),
         ("serve token-digest", false),
         ("export pipeline", false),
-        ("enrich eval pipeline", true),
+        ("enrich evaluate pipeline", true),
         ("ops clean pipeline", false),
-        ("ops iceberg pipeline", false),
+        ("ops expire snapshots pipeline", false),
     ] {
         assert!(
             commands.contains(&(command.to_owned(), experimental)),
@@ -340,10 +340,10 @@ fn help_of_a_surface_command_is_its_own_help() {
     for words in [
         &["ops"][..],
         &["ops", "clean"],
-        &["ops", "history", "audit"],
+        &["ops", "audit", "history"],
         &["enrich"],
-        &["enrich", "eval"],
-        &["enrich", "ledger", "release"],
+        &["enrich", "evaluate"],
+        &["enrich", "release", "budget"],
         &["mcp"],
         &["mcp", "install"],
     ] {

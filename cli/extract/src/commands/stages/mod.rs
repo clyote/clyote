@@ -598,7 +598,7 @@ impl Outcome<'_> {
             None if self.waiting => format!("{CLI} run pipeline {named} --plan"),
             None => match query {
                 Some(table) => super::run::query_command(path, table),
-                None => super::run::next_command(path, readable),
+                None => super::run::next_command(path, readable, super::run::queries()),
             },
         }
     }
@@ -617,7 +617,7 @@ fn stage_command(pipeline: &str, step: &Step, plan: bool) -> String {
 /// The line that says the labels of `operation` of the stage `id` come first, with the command.
 fn label_step(pipeline: &Path, id: &str, operation: &str) -> String {
     format!(
-        "Stage {id} needs approved labels for {operation}: {CLI} enrich taxonomy propose pipeline {}.{id} --operation {operation} (it ends with the approve command).",
+        "Stage {id} needs approved labels for {operation}: {CLI} enrich propose taxonomy pipeline {}.{id} --operation {operation} (it ends with the approve command).",
         quoted(pipeline)
     )
 }
@@ -673,7 +673,7 @@ fn apply<'a>(
         // In a sample there is no stage to run alone: the sample is run again.
         let command = |plan| {
             if args.sample {
-                format!("{CLI} sample pipeline {shown}")
+                format!("{CLI} run pipeline {shown} --sample")
             } else {
                 stage_command(&shown, step, plan)
             }

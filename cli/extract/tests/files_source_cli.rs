@@ -382,7 +382,7 @@ output:
         assert!(committed.contains(id), "{id} is in no committed file");
         let command = fields[0]["find_rows"].as_str().expect("command");
         assert!(
-            command.contains("SELECT * FROM items WHERE _clyote_raw_id IN (")
+            command.contains("SELECT * FROM raw.items WHERE _clyote_raw_id IN (")
                 && command.contains(id),
             "{command}"
         );
@@ -426,7 +426,7 @@ output:
     assert!(
         summary.contains(
             "  amount: 1 value(s) written as null (not the declared type). Find the rows: "
-        ) && summary.contains("SELECT * FROM items WHERE _clyote_raw_id IN ("),
+        ) && summary.contains("SELECT * FROM raw.items WHERE _clyote_raw_id IN ("),
         "{}",
         rendered(&out)
     );

@@ -521,7 +521,7 @@ fn jsonl_max_records_returns_exact_count_in_stable_order() {
         assert_eq!(
             String::from_utf8_lossy(&output.stderr).trim(),
             format!(
-                "Printed {limit} of 5 rows. For all of them, add --max-records 5, or write the files with --out DIR."
+                "Printed {limit} of 5 rows. For all of them, add --limit 5, or write the files with --out DIR."
             )
         );
         let rows: Vec<Value> = String::from_utf8(output.stdout)
@@ -593,7 +593,7 @@ fn a_table_of_one_stream_shows_ten_rows() {
     assert_eq!(table.status.code(), Some(0), "{table:?}");
     assert_eq!(
         String::from_utf8_lossy(&table.stderr).trim(),
-        "Printed 10 of 12 rows. For the full records, use --jsonl; for all of them, add --max-records 12, or write the files with --out DIR."
+        "Printed 10 of 12 rows. For the full records, use --jsonl; for all of them, add --limit 12, or write the files with --out DIR."
     );
 }
 
@@ -628,7 +628,7 @@ fn a_row_limit_leaves_no_stream_out_unsaid() {
     assert_eq!(String::from_utf8_lossy(&lines.stdout).lines().count(), 2);
     assert_eq!(
         said(&lines),
-        "Printed 2 of 5 rows. For all of them, add --max-records 5, or write the files with --out DIR. Not reached: beta."
+        "Printed 2 of 5 rows. For all of them, add --limit 5, or write the files with --out DIR. Not reached: beta."
     );
 
     let table = fixture.export(&["--table", "--max-records", "1"]);
@@ -650,7 +650,7 @@ fn a_row_limit_leaves_no_stream_out_unsaid() {
     );
     assert_eq!(
         said(&table),
-        "Printed 2 of 5 rows. For the full records, use --jsonl; for all of them, add --max-records 3, or write the files with --out DIR."
+        "Printed 2 of 5 rows. For the full records, use --jsonl; for all of them, add --limit 3, or write the files with --out DIR."
     );
 }
 

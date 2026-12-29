@@ -126,7 +126,7 @@ fn an_unchanged_manifest_keeps_its_text() {
     );
 }
 
-/// `detect pagination`, then `infer schema`, on a manifest as `create manifest` writes it: what each
+/// `detect pagination`, then `detect schema`, on a manifest as `create manifest` writes it: what each
 /// adds is in the same style, and `schema` stays last.
 #[test]
 fn a_created_manifest_is_completed_in_its_own_style() {

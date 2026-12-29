@@ -85,7 +85,7 @@ enum RemoveCommand {
         #[command(flatten)]
         consent: Consent,
     },
-    /// Remove the rows `sample` kept of a pipeline or of a source, or all of them.
+    /// Remove the rows a sample kept of a pipeline or of a source, or all of them.
     #[command(args_conflicts_with_subcommands = true)]
     Sample {
         #[command(subcommand)]
@@ -123,7 +123,7 @@ enum SampleOf {
     /// Remove the rows kept of a source read with no pipeline.
     #[command(alias = "manifest")]
     Source {
-        /// The source, as `sample source` named it.
+        /// The source, as `run source --sample` named it.
         #[arg(value_name = "SOURCE")]
         source: String,
         /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else the project in a folder above, else your own folder, `~/.clyote`.

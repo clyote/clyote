@@ -254,7 +254,8 @@ fn a_name_not_found_says_which_folders_were_searched() {
 
 #[test]
 fn a_name_that_is_a_source_is_answered_with_the_commands_for_the_source() {
-    let steps = "Try it:\n  clyote sample source pokeapi\nOr load it:\n  clyote run source pokeapi";
+    let steps =
+        "Try it:\n  clyote run source pokeapi --sample\nOr load it:\n  clyote run source pokeapi";
     assert_eq!(
         unknown_message("pokeapi", &[], Some(Known::Source)),
         format!("no pipeline named `pokeapi`.\n`pokeapi` is a source.\n{steps}")

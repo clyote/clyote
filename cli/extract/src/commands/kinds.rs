@@ -48,7 +48,7 @@ pub(crate) const TABLE: &[Row] = &[
     row("pipeline", "show pipeline", "PIPELINE", "what it selects and checks"),
     row("pipeline", "validate pipeline", "PIPELINE", "check its documents, offline"),
     row("pipeline", "check pipeline", "PIPELINE", "reach its source and destination"),
-    row("pipeline", "sample pipeline", "PIPELINE", "see a few rows, commit nothing"),
+    row("pipeline", "run pipeline", "PIPELINE --sample", "see a few rows, commit nothing"),
     row("pipeline", "run pipeline", "PIPELINE", "extract, then run its stages"),
     row("pipeline", "serve pipeline", "PIPELINE", "run it on requests over HTTP"),
     row("pipeline", "status pipeline", "PIPELINE", "its last run"),
@@ -64,21 +64,21 @@ pub(crate) const TABLE: &[Row] = &[
     row("pipeline", "create stage", "STAGE --pipeline PIPELINE --kind transform", "add a stage"),
     row("pipeline", "remove stage", "STAGE --pipeline PIPELINE --plan", "remove a stage"),
     row("pipeline", "remove pipeline", "PIPELINE --plan", "remove its file, not its data"),
-    row("pipeline", "remove sample pipeline", "PIPELINE --plan", "remove what `sample pipeline` kept"),
+    row("pipeline", "remove sample pipeline", "PIPELINE --plan", "remove what its sample kept"),
     row("pipeline", "detect pagination source", "SOURCE --pipeline PIPELINE", "find how a stream pages, with its values"),
-    row("pipeline", "infer schema source", "SOURCE --pipeline PIPELINE", "read the schemas from a sample, with its values"),
+    row("pipeline", "detect schema source", "SOURCE --pipeline PIPELINE", "read the schemas from a sample, with its values"),
     row("pipeline", "ops clean pipeline", "PIPELINE --plan", "remove what nothing references"),
-    row("pipeline", "ops history audit pipeline", "PIPELINE", "verify the commit history"),
-    row("pipeline", "ops history index pipeline", "PIPELINE --plan", "index the run history"),
-    row("pipeline", "ops iceberg pipeline", "PIPELINE --plan", "expire old Iceberg snapshots"),
-    row("pipeline", "ops flat-parts pipeline", "PIPELINE", "finish a publication of flat parts"),
+    row("pipeline", "ops audit history pipeline", "PIPELINE", "verify the commit history"),
+    row("pipeline", "ops index history pipeline", "PIPELINE --plan", "index the run history"),
+    row("pipeline", "ops expire snapshots pipeline", "PIPELINE --plan", "expire old Iceberg snapshots"),
+    row("pipeline", "ops publish files pipeline", "PIPELINE", "finish a publication of flat parts"),
     row("pipeline", "ops repartition pipeline", "PIPELINE.extract.STREAM --plan", "rewrite a committed stream"),
-    row("pipeline", "ops attachments inventory pipeline", "PIPELINE.extract.STREAM --pointer-generation N --descriptor FILE --format FORMAT", "list the attachments of a stream"),
-    row("pipeline", "ops attachments sync pipeline", "PIPELINE.extract.STREAM --pointer-generation N --descriptor FILE --format FORMAT --target-bucket BUCKET --target-prefix PREFIX --allowed-origin URL", "copy the attachments of a stream"),
-    row("pipeline", "enrich eval pipeline", "PIPELINE.enrich.STAGE --operation NAME --set FILE --models A,B", "compare models on labelled rows"),
-    row("pipeline", "enrich taxonomy propose pipeline", "PIPELINE.enrich.STAGE --plan", "draft a taxonomy"),
-    row("pipeline", "enrich taxonomy approve pipeline", "PIPELINE.enrich.STAGE --draft FILE --by NAME", "approve a draft"),
-    row("pipeline", "enrich taxonomy drift pipeline", "PIPELINE.enrich.STAGE", "whether the taxonomy still covers the rows"),
+    row("pipeline", "ops list attachments pipeline", "PIPELINE.extract.STREAM --pointer-generation N --descriptor FILE --format FORMAT", "list the attachments of a stream"),
+    row("pipeline", "ops copy attachments pipeline", "PIPELINE.extract.STREAM --pointer-generation N --descriptor FILE --format FORMAT --target-bucket BUCKET --target-prefix PREFIX --allowed-origin URL", "copy the attachments of a stream"),
+    row("pipeline", "enrich evaluate pipeline", "PIPELINE.enrich.STAGE --operation NAME --set FILE --models A,B", "compare models on labelled rows"),
+    row("pipeline", "enrich propose taxonomy pipeline", "PIPELINE.enrich.STAGE --plan", "draft a taxonomy"),
+    row("pipeline", "enrich approve taxonomy pipeline", "PIPELINE.enrich.STAGE --draft FILE --by NAME", "approve a draft"),
+    row("pipeline", "enrich detect drift pipeline", "PIPELINE.enrich.STAGE", "whether the taxonomy still covers the rows"),
 
     row("source", "create source", "SOURCE --url URL", "make one"),
     row("source", "list sources", "", "which ones there are"),
@@ -87,10 +87,10 @@ pub(crate) const TABLE: &[Row] = &[
     row("source", "check source", "SOURCE", "reach it with its values"),
     row("source", "list streams source", "SOURCE", "the streams it offers"),
     row("source", "detect pagination source", "SOURCE", "find how a stream pages"),
-    row("source", "infer schema source", "SOURCE", "read the schemas from a sample"),
+    row("source", "detect schema source", "SOURCE", "read the schemas from a sample"),
     row("source", "create pipeline", "PIPELINE --source SOURCE --destination DESTINATION", "use it in a pipeline"),
     row("source", "remove source", "SOURCE --plan", "remove one that no pipeline uses"),
-    row("source", "sample source", "SOURCE", "see a few rows, with no pipeline"),
+    row("source", "run source", "SOURCE --sample", "see a few rows, with no pipeline"),
     row("source", "run source", "SOURCE", "load it into this machine"),
     row("source", "query source", "SOURCE --sample 'SQL'", "ask the sample of it"),
     row("source", "export source", "SOURCE --sample --out DIR", "write that sample to files"),
@@ -99,15 +99,15 @@ pub(crate) const TABLE: &[Row] = &[
     row("stage", "create stage", "STAGE --pipeline PIPELINE --kind transform", "make one"),
     row("stage", "show pipeline", "PIPELINE.transform.STAGE", "what one does"),
     row("stage", "validate pipeline", "PIPELINE.transform.STAGE", "check one, offline"),
-    row("stage", "sample pipeline", "PIPELINE.transform.STAGE", "what one would write"),
+    row("stage", "run pipeline", "PIPELINE.transform.STAGE --sample", "what one would write"),
     row("stage", "run pipeline", "PIPELINE.transform.STAGE", "run one alone"),
     row("stage", "serve pipeline", "PIPELINE.transform.STAGE --rules FILE", "run one after an upstream run"),
     row("stage", "status pipeline", "PIPELINE.transform.STAGE", "the last run of one"),
     row("stage", "export pipeline", "PIPELINE.transform --out DIR", "write the tables of the stages to files"),
-    row("stage", "enrich eval pipeline", "PIPELINE.enrich.STAGE --operation NAME --set FILE --models A,B", "compare models on labelled rows"),
-    row("stage", "enrich taxonomy propose pipeline", "PIPELINE.enrich.STAGE --plan", "draft a taxonomy"),
-    row("stage", "enrich taxonomy approve pipeline", "PIPELINE.enrich.STAGE --draft FILE --by NAME", "approve a draft"),
-    row("stage", "enrich taxonomy drift pipeline", "PIPELINE.enrich.STAGE", "whether the taxonomy still covers the rows"),
+    row("stage", "enrich evaluate pipeline", "PIPELINE.enrich.STAGE --operation NAME --set FILE --models A,B", "compare models on labelled rows"),
+    row("stage", "enrich propose taxonomy pipeline", "PIPELINE.enrich.STAGE --plan", "draft a taxonomy"),
+    row("stage", "enrich approve taxonomy pipeline", "PIPELINE.enrich.STAGE --draft FILE --by NAME", "approve a draft"),
+    row("stage", "enrich detect drift pipeline", "PIPELINE.enrich.STAGE", "whether the taxonomy still covers the rows"),
     row("stage", "remove stage", "STAGE --pipeline PIPELINE --plan", "remove one"),
 
     row("destination", "list destinations", "", "which ones there are"),
@@ -209,6 +209,17 @@ fn answer(kind: &str, typed: &[String]) -> String {
             "`{kind}` is no command: `{CLI} help {listed}` lists what works on a {listed}."
         );
     };
+    // `sample` is taught as `run` with `--sample`.
+    if verb == "sample" {
+        let rest: String = typed[1..]
+            .iter()
+            .filter(|word| *word != listed)
+            .map(|word| format!(" {}", shell_word(word)))
+            .collect();
+        return format!(
+            "`{kind} {verb}` is no command. Write `{CLI} run {listed}{rest} --sample`."
+        );
+    }
     let of_verb: Vec<&Row> = TABLE
         .iter()
         .filter(|entry| {

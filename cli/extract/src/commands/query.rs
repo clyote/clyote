@@ -24,9 +24,9 @@ pub(crate) struct QueryArgs {
     #[arg(long, value_name = "FILE")]
     file: Option<PathBuf>,
     /// The most rows to print [default 50]. Every row is still read and counted.
-    #[arg(long, value_name = "N")]
+    #[arg(long = "limit", value_name = "N")]
     show: Option<usize>,
-    /// Ask the rows `sample pipeline` kept, not what its runs committed.
+    /// Ask the rows `run pipeline --sample` kept, not what its runs committed.
     #[arg(long)]
     sample: bool,
     /// The source of `query source`; none for a Pipeline.
@@ -37,7 +37,7 @@ pub(crate) struct QueryArgs {
 /// What `query source` takes.
 #[derive(clap::Args)]
 pub(crate) struct QuerySourceArgs {
-    /// The source, as `sample source` named it.
+    /// The source, as `run source --sample` named it.
     #[arg(value_name = "SOURCE")]
     source: String,
     /// One SELECT over the rows kept.
@@ -47,9 +47,9 @@ pub(crate) struct QuerySourceArgs {
     #[arg(long, value_name = "FILE")]
     file: Option<PathBuf>,
     /// The most rows to print [default 50]. Every row is still read and counted.
-    #[arg(long, value_name = "N")]
+    #[arg(long = "limit", value_name = "N")]
     show: Option<usize>,
-    /// The rows `sample source` kept: all there is of a source with no pipeline.
+    /// The rows `run source --sample` kept: all there is of a source with no pipeline.
     #[arg(long)]
     sample: bool,
 }

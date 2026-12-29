@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use clap::Subcommand;
 use clyote_runtime::pipeline_arg::PipelineName;
 
+use super::update::UpdateArgs;
 use super::{destination, discover, pipeline, publish, repair, source, status};
 
 #[derive(clap::Args)]
@@ -40,10 +41,16 @@ pub(crate) enum ListCommand {
     },
     /// List the streams a source offers, with their schemas.
     Streams(StreamsVerb),
-    /// List the newest runs of a pipeline.
+    /// List a pipeline's run history, newest first.
     Runs(RunsVerb),
     /// List the open and complete repairs of a pipeline.
     Repairs(RepairsVerb),
+    /// List newer versions of this program and of published sources, changing nothing.
+    ///
+    /// It only looks: the version of this program and the newest release, and each published source
+    /// the Pipelines of the project name, with the newest version this program supports and the line
+    /// to write. Two GET requests of public files, with nothing of the project in them.
+    Updates(UpdateArgs),
 }
 
 #[derive(clap::Args)]
@@ -89,7 +96,7 @@ pub(crate) struct RunsVerb {
 
 #[derive(Subcommand)]
 enum RunsKind {
-    /// List the newest runs of a pipeline.
+    /// List the history of a pipeline's runs, newest first.
     Pipeline {
         #[command(flatten)]
         name: PipelineName,
@@ -97,7 +104,7 @@ enum RunsKind {
         #[arg(long, hide = true)]
         pipeline: Option<PathBuf>,
         /// The most runs to list, newest first (1 to 100).
-        #[arg(long, default_value_t = 10)]
+        #[arg(long, value_name = "N", default_value_t = 10)]
         limit: u64,
         /// Print the runs as JSON.
         #[arg(long)]
@@ -132,6 +139,7 @@ pub(crate) fn run(command: ListCommand, json: bool) -> ExitCode {
         },
         ListCommand::ConfigVersions => publish::list_versions(json),
         ListCommand::Destinations => destination::list_command(json),
+        ListCommand::Updates(args) => super::update::run(args, json),
         ListCommand::Samples { dir } => match super::project_dir::read(dir, json) {
             Ok(dir) => super::samples::list(&dir, json),
             Err(code) => code,

@@ -254,13 +254,14 @@ pub(super) fn no_such_destination(written: &str) -> Vec<Problem> {
     )]
 }
 
-/// The refusal of an id that names no manifest; `near` asks about the published ids like it.
-pub(super) fn no_such_manifest(near: &str) -> Vec<Problem> {
+/// The refusal of `written`, typed as a source, which names none; `near` asks about the published
+/// ids like it. It points into no file: the id was typed.
+pub(super) fn no_such_manifest(written: &str, near: &str) -> Vec<Problem> {
     vec![Problem::new(
         "CLY-MANIFEST-NOT-FOUND",
         "source",
-        "/extract/source",
-        format!("No manifest has this id: run `clyote list sources` to see the ids.{near}"),
+        "",
+        source::unknown_source(written, near),
     )]
 }
 
@@ -294,7 +295,7 @@ fn check_version(id: &str, version: &str) -> Result<(), Vec<Problem>> {
 fn not_published(id: &str, refusal: source_index::Refusal) -> Vec<Problem> {
     if refusal.code == "CLY-SOURCE-PULL-ID-UNKNOWN" {
         return source::no_such_database(id).map_or_else(
-            || no_such_manifest(&refusal.near),
+            || no_such_manifest(id, &refusal.near),
             |message| {
                 vec![Problem::new(
                     "CLY-MANIFEST-NOT-FOUND",

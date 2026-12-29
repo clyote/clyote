@@ -102,7 +102,7 @@ pub(crate) fn names_a_place(source: &str) -> bool {
 /// The `source` of a call that reads with no Pipeline: the id of a manifest of an API. The
 /// command reads the project's own manifest for a plain id, else a published one, of which the
 /// project may hold versions: each one it could read is judged as the `manifest` of
-/// `infer_schema` is. A server started with `--allow-pipeline` refuses it, since only its listed
+/// `detect_schema` is. A server started with `--allow-pipeline` refuses it, since only its listed
 /// Pipelines say what may be read.
 pub(super) fn source_alone(
     server: &Server,

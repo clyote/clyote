@@ -28,11 +28,11 @@ use clyote_runtime::cli as bootstrap;
 use clyote_runtime::grammar;
 use clyote_runtime::panic_hook;
 use clyote_runtime::telemetry::{CommandTelemetry, observed};
-use commands::attachments::AttachmentsArgs;
+use commands::attachments::{InventoryVerb, SyncVerb};
 use commands::clean::CleanArgs;
 use commands::export::ExportArgs;
 use commands::flat_parts::FlatPartsArgs;
-use commands::history::HistoryArgs;
+use commands::history::{AuditVerb, IndexVerb};
 use commands::iceberg::IcebergArgs;
 use commands::repartition::RepartitionArgs;
 
@@ -61,20 +61,48 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Inventory attachment metadata, or copy it with `sync`, from one pinned committed stream.
-    Attachments(AttachmentsArgs),
+    /// List the attachment metadata of one pinned committed stream.
+    #[command(disable_help_subcommand = true, arg_required_else_help = true)]
+    List {
+        #[command(subcommand)]
+        command: ListCommand,
+    },
+    /// Copy the attachments of one pinned committed stream.
+    #[command(disable_help_subcommand = true, arg_required_else_help = true)]
+    Copy {
+        #[command(subcommand)]
+        command: CopyCommand,
+    },
     /// Export committed parts to a directory, or decode committed rows as JSON Lines.
     // `clyote export` runs it; a person does not type it.
     #[command(hide = true)]
     Export(ExportArgs),
-    /// Finish the flat parts publication of a `layout: flat_parts` pipeline; --prune deletes stray names.
-    FlatParts(FlatPartsVerb),
+    /// Publish the files of a `layout: flat_parts` pipeline that are not out yet.
+    #[command(disable_help_subcommand = true, arg_required_else_help = true)]
+    Publish {
+        #[command(subcommand)]
+        command: PublishCommand,
+    },
     /// Remove staged objects, raw files or cache entries nothing references.
     Clean(CleanVerb),
-    /// Verify a pipeline's pointer and archive chain, or repair its run index.
-    History(HistoryArgs),
+    /// Verify a pipeline's pointer and archive chain.
+    #[command(disable_help_subcommand = true, arg_required_else_help = true)]
+    Audit {
+        #[command(subcommand)]
+        command: AuditCommand,
+    },
+    /// Index the run history of a pipeline, or repair or remove the index.
+    #[command(disable_help_subcommand = true, arg_required_else_help = true)]
+    Index {
+        #[command(subcommand)]
+        command: IndexCommand,
+    },
     /// Expire old snapshot references of the Iceberg tables a destination publishes.
-    Iceberg(IcebergVerb),
+    #[command(disable_help_subcommand = true, arg_required_else_help = true)]
+    Expire {
+        #[command(subcommand)]
+        command: ExpireCommand,
+    },
     /// Rewrite a committed object stream from a saved plan, without reading the source.
     Repartition(RepartitionVerb),
     /// Generate shell completions (`bash`, `zsh`, `fish`).
@@ -88,10 +116,49 @@ enum Command {
     /// Print help for a command, or emit the command tree as JSON.
     #[command(hide = true)]
     Help {
-        /// Command path to describe, e.g. `history audit`.
+        /// Command path to describe, e.g. `audit history`.
         #[arg(value_name = "COMMAND")]
         path: Vec<String>,
     },
+}
+
+#[derive(Subcommand)]
+enum ListCommand {
+    /// Inspect attachment metadata in one pinned committed stream; does not copy files.
+    Attachments(InventoryVerb),
+}
+
+#[derive(Subcommand)]
+enum CopyCommand {
+    /// Copy observed attachments from a pinned committed stream.
+    Attachments(SyncVerb),
+}
+
+#[derive(Subcommand)]
+enum PublishCommand {
+    /// Finish the flat parts publication of a `layout: flat_parts` pipeline; --prune deletes stray names.
+    Files(FlatPartsVerb),
+}
+
+#[derive(Subcommand)]
+enum AuditCommand {
+    /// Verify the pointer and complete archive chain, without changing stored state.
+    History(AuditVerb),
+}
+
+#[derive(Subcommand)]
+enum IndexCommand {
+    /// Build the run index of the archive chain in one walk and swap the pointer to it; with
+    /// --remove, write the pointer back without the index (both refused while a run holds the
+    /// lease); with --collect, delete the objects under the pipeline's run-index/ prefix that the
+    /// pointer's index does not reach and that are older than a safety age. --plan writes nothing.
+    History(IndexVerb),
+}
+
+#[derive(Subcommand)]
+enum ExpireCommand {
+    /// Expire old snapshot references of the Iceberg tables a destination publishes.
+    Snapshots(IcebergVerb),
 }
 
 clyote_runtime::of_a_pipeline! {
@@ -119,7 +186,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
     use clyote_runtime::help::{CommandAnnotation as Ann, Effect, Reach};
     &[
         Ann {
-            path: &["attachments", "inventory", "pipeline"],
+            path: &["list", "attachments", "pipeline"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
             effect_flags: &[],
@@ -127,7 +194,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             unavailable_feature: None,
         },
         Ann {
-            path: &["attachments", "sync", "pipeline"],
+            path: &["copy", "attachments", "pipeline"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::WritesDestination,
             effect_flags: &[],
@@ -141,7 +208,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             },
         },
         Ann {
-            path: &["flat-parts", "pipeline"],
+            path: &["publish", "files", "pipeline"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::WritesDestination,
             effect_flags: &[("--prune", Effect::Deletes)],
@@ -157,7 +224,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             unavailable_feature: None,
         },
         Ann {
-            path: &["history", "audit", "pipeline"],
+            path: &["audit", "history", "pipeline"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
             effect_flags: &[],
@@ -165,7 +232,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             unavailable_feature: None,
         },
         Ann {
-            path: &["history", "index", "pipeline"],
+            path: &["index", "history", "pipeline"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::ChangesState,
             effect_flags: &[("--collect", Effect::Deletes)],
@@ -173,7 +240,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             unavailable_feature: None,
         },
         Ann {
-            path: &["iceberg", "pipeline"],
+            path: &["expire", "snapshots", "pipeline"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::Deletes,
             effect_flags: &[],
@@ -198,27 +265,27 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
 /// The telemetry of every leaf command of `clyote ops`, hidden ones included, by its path, beside
 /// [`COMMAND_ANNOTATIONS`]. An observed command is the span `clyote ops.` and its path with dots and
 /// `_` for `-`. The commands that already had a span keep it, at the granularity they had: one span
-/// for `history audit` and `history index`, one for `repartition`.
+/// for `audit history` and `index history`, one for `repartition`.
 /// `completions` and `help` only print. The table test checks that every visible leaf has exactly
 /// one entry.
 const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
     (
-        &["attachments", "inventory", "pipeline"],
+        &["list", "attachments", "pipeline"],
         observed("clyote.ops.attachments.inventory"),
     ),
     (
-        &["attachments", "sync", "pipeline"],
+        &["copy", "attachments", "pipeline"],
         observed("clyote.ops.attachments.sync"),
     ),
     (&["export"], CommandTelemetry::Own),
     (
-        &["flat-parts", "pipeline"],
+        &["publish", "files", "pipeline"],
         observed("clyote.ops.flat_parts"),
     ),
     (&["clean", "pipeline"], CommandTelemetry::Own),
-    (&["history", "audit", "pipeline"], CommandTelemetry::Own),
-    (&["history", "index", "pipeline"], CommandTelemetry::Own),
-    (&["iceberg", "pipeline"], CommandTelemetry::Own),
+    (&["audit", "history", "pipeline"], CommandTelemetry::Own),
+    (&["index", "history", "pipeline"], CommandTelemetry::Own),
+    (&["expire", "snapshots", "pipeline"], CommandTelemetry::Own),
     (&["repartition", "pipeline"], CommandTelemetry::Own),
     (&["completions"], CommandTelemetry::Skipped),
     (&["help"], CommandTelemetry::Skipped),
@@ -236,7 +303,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
         &args,
         product::command::OPS,
         &Cli::command(),
-        grammar::OPS,
+        &grammar::OPS,
         &grammar::is_local_pipeline,
     ) {
         Ok(rewritten) => {
@@ -263,15 +330,27 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     grammar::said_in_full(bootstrap::run_observed(telemetry, || dispatch(cli)))
 }
 
+/// The one span of `audit history` and `index history`.
+fn history_span(run: impl FnOnce() -> ExitCode) -> ExitCode {
+    clyote_runtime::telemetry::command("clyote.ops.history", run)
+}
+
 /// The command, inside the span of the wrapper in [`run`] when `COMMAND_TELEMETRY` observes it.
 /// `clean`, `export`, `history` and `repartition` open their own spans here.
 fn dispatch(cli: Cli) -> ExitCode {
     match cli.command {
-        Command::Attachments(args) => commands::attachments::attachments(args, cli.json),
+        Command::List {
+            command: ListCommand::Attachments(verb),
+        } => commands::attachments::list(verb, cli.json),
+        Command::Copy {
+            command: CopyCommand::Attachments(verb),
+        } => commands::attachments::copy(verb, cli.json),
         Command::Export(args) => clyote_runtime::telemetry::command("clyote.ops.export", || {
             commands::export::export(args, cli.json)
         }),
-        Command::FlatParts(verb) => commands::flat_parts::flat_parts(verb.into_args()),
+        Command::Publish {
+            command: PublishCommand::Files(verb),
+        } => commands::flat_parts::flat_parts(verb.into_args()),
         Command::Clean(verb) => clyote_runtime::telemetry::command("clyote.ops.clean", || {
             let globals = commands::clean::Globals {
                 log_level: cli.log_level.as_deref(),
@@ -279,10 +358,15 @@ fn dispatch(cli: Cli) -> ExitCode {
             };
             commands::clean::clean(verb.into_args(), &globals)
         }),
-        Command::History(args) => clyote_runtime::telemetry::command("clyote.ops.history", || {
-            commands::history::history(args)
-        }),
-        Command::Iceberg(verb) => clyote_runtime::telemetry::command("clyote.ops.iceberg", || {
+        Command::Audit {
+            command: AuditCommand::History(verb),
+        } => history_span(|| commands::history::audit_verb(verb)),
+        Command::Index {
+            command: IndexCommand::History(verb),
+        } => history_span(|| commands::history::index_verb(verb)),
+        Command::Expire {
+            command: ExpireCommand::Snapshots(verb),
+        } => clyote_runtime::telemetry::command("clyote.ops.iceberg", || {
             commands::iceberg::iceberg(verb.into_args(), cli.json)
         }),
         Command::Repartition(verb) => {

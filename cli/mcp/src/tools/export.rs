@@ -50,8 +50,8 @@ fn command(arguments: &Arguments<'_>, pipeline: &OsStr) -> Vec<OsString> {
     arguments.flag("sample", "--sample", &mut argv);
     // `--stream` names one table of the stage that the position names.
     arguments.flag("stream", "--stream", &mut argv);
-    let rows = arguments.number("max_records").unwrap_or(DEFAULT_ROWS);
-    argv.push(OsString::from(format!("--max-records={rows}")));
+    let rows = arguments.number("limit").unwrap_or(DEFAULT_ROWS);
+    argv.push(OsString::from(format!("--limit={rows}")));
     // A source is exported with no Pipeline.
     if let Some(source) = source {
         argv.push("--".into());
@@ -221,7 +221,7 @@ mod tests {
                 "--jsonl",
                 "--json",
                 "--stream=items",
-                "--max-records=20",
+                "--limit=20",
                 "--",
                 "pipeline.yaml.transform.facts",
             ])
@@ -240,7 +240,7 @@ mod tests {
                 "--jsonl",
                 "--json",
                 "--sample",
-                "--max-records=20",
+                "--limit=20",
                 "--",
                 "orders-api",
             ])

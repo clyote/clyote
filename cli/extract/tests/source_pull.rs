@@ -493,7 +493,7 @@ fn create_manifest_with_a_name_alone_writes_nothing_and_says_the_way() {
             "{name}: {text}"
         );
         assert_eq!(
-            text.contains("--url") && text.contains("--from-openapi"),
+            text.contains("--url") && text.contains("--from with an OpenAPI document"),
             !published_name,
             "{name}: {text}"
         );

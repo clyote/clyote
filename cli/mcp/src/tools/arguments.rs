@@ -249,7 +249,7 @@ impl<'a> Arguments<'a> {
             ],
             "query" | "export" => &[("source", "sample")],
             // A Pipeline has its own values.
-            "detect_pagination" | "infer_schema" => {
+            "detect_pagination" | "detect_schema" => {
                 &[("source_value", "manifest"), ("source_secret", "manifest")]
             }
             "run" => &[
@@ -355,7 +355,7 @@ impl<'a> Arguments<'a> {
                 return Err(invalid("stream", message.into()));
             }
         }
-        if tool.name == "ops_history_index" {
+        if tool.name == "ops_index_history" {
             let enabled = |name| arguments.get(name) == Some(&Value::Bool(true));
             if enabled("remove") && enabled("collect") {
                 return Err(invalid(
@@ -381,7 +381,7 @@ impl<'a> Arguments<'a> {
                     } else {
                         "from_registry"
                     };
-                    format!("`{copy}` takes neither `url` nor `from_openapi`.")
+                    format!("`{copy}` takes neither `url` nor a document.")
                 } else {
                     one_of_rule(tool).unwrap_or_default()
                 };

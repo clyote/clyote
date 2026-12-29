@@ -1,4 +1,4 @@
-//! `clyote update`: it only looks. The version of this program and the newest release, and each
+//! `clyote list updates`: it only looks. The version of this program and the newest release, and each
 //! published source the Pipelines of the project name with the newest version this program
 //! supports, each with what to run or write. It changes no file of the project and never replaces
 //! the program. [`notice`] is the line at the end of another command that sends a person here.
@@ -204,7 +204,9 @@ impl Report {
             lines.push(format!("Not read: {path} (`{CLI} validate` says why)."));
         }
         lines.push(String::new());
-        lines.push(format!("`{CLI} update` only looks: nothing was changed."));
+        lines.push(format!(
+            "`{CLI} list updates` only looks: nothing was changed."
+        ));
         lines.join("\n")
     }
 }
@@ -219,7 +221,7 @@ fn project_folder(here: PathBuf, config: &Path) -> PathBuf {
     }
 }
 
-/// `clyote update`.
+/// `clyote list updates`.
 pub(crate) fn run(args: UpdateArgs, json: bool) -> ExitCode {
     let asked = args.dir.is_some();
     let mut dir = match super::bundle_dir(args.dir, json) {

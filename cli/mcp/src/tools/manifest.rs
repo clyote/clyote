@@ -1,5 +1,5 @@
 //! The tools that draft and complete a manifest: `create_source`, `detect_pagination` and
-//! `infer_schema`. Without `write` the command prints the manifest and writes nothing. With it the
+//! `detect_schema`. Without `write` the command prints the manifest and writes nothing. With it the
 //! command writes its own file, which the guard named, and the answer holds what the file then
 //! holds: the server writes no manifest itself.
 use std::io::Read;
@@ -284,7 +284,7 @@ fn manifest_helper(
     Ok(reply)
 }
 
-pub(super) fn infer_schema(
+pub(super) fn detect_schema(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
@@ -295,10 +295,10 @@ pub(super) fn infer_schema(
         arguments,
         id,
         admitted,
-        &["infer", "schema", "source"],
+        &["detect", "schema", "source"],
         &[
             ("stream", "--stream"),
-            ("max_pages", "--max-pages"),
+            ("pages", "--pages"),
             ("max_records", "--max-records"),
         ],
     )

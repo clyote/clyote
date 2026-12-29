@@ -46,8 +46,8 @@ fn command(arguments: &Arguments<'_>, pipeline: &OsStr, sql: Option<&str>) -> Ve
         "pipeline"
     };
     let mut argv = words(&["query", kind, "--json"]);
-    let rows = arguments.number("max_records").unwrap_or(DEFAULT_ROWS);
-    argv.push(OsString::from(format!("--show={rows}")));
+    let rows = arguments.number("limit").unwrap_or(DEFAULT_ROWS);
+    argv.push(OsString::from(format!("--limit={rows}")));
     arguments.flag("sample", "--sample", &mut argv);
     argv.push("--".into());
     if let Some(source) = source {
@@ -153,7 +153,7 @@ mod tests {
 
     #[test]
     fn sql_is_one_word_that_cannot_be_a_flag() {
-        let given = json!({"max_records": 2});
+        let given = json!({"limit": 2});
         let arguments = Arguments(given.as_object().unwrap());
         assert_eq!(
             command(
@@ -165,7 +165,7 @@ mod tests {
                 "query",
                 "pipeline",
                 "--json",
-                "--show=2",
+                "--limit=2",
                 "--",
                 "pipeline.yaml",
                 "--file=x; SELECT 1",
@@ -183,7 +183,7 @@ mod tests {
                 "query",
                 "source",
                 "--json",
-                "--show=50",
+                "--limit=50",
                 "--sample",
                 "--",
                 "orders-api",
@@ -210,7 +210,7 @@ mod tests {
                 "query",
                 "pipeline",
                 "--json",
-                "--show=50",
+                "--limit=50",
                 "--",
                 "pipeline.yaml"
             ])
