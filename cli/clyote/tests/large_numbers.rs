@@ -50,7 +50,7 @@ streams:
         (
             "duck",
             "manifest: duckdb\n  config:\n    path: warehouse/shop.duckdb",
-            "overwrite",
+            "append",
         ),
     ] {
         write(
