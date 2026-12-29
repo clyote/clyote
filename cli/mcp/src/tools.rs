@@ -868,16 +868,6 @@ fn lift_warnings(body: &mut Map<String, Value>) {
     }
 }
 
-/// The environment of a command that reads one stage when `stage` is given, and `otherwise`
-/// without it: a stage is read with what its tool needs and no credential of a source.
-fn stage_environment(arguments: &Arguments<'_>, otherwise: ChildEnvironment) -> ChildEnvironment {
-    if arguments.text("stage").is_some() {
-        ChildEnvironment::Companion
-    } else {
-        otherwise
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::commands::STAGE_OPTIONS;
@@ -1001,6 +991,75 @@ mod tests {
         ] {
             assert!(checked(refused.clone()).is_err(), "{refused}");
         }
+    }
+
+    /// A `status` and a `sample` of a stage open its destination, so they are held to the list of
+    /// places as any other read is.
+    #[test]
+    fn a_status_and_a_sample_of_a_stage_are_judged_as_reads() {
+        let root =
+            std::env::temp_dir().join(format!("clyote-mcp-stage-read-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("pipelines")).unwrap();
+        std::fs::write(
+            root.join("pipelines/orders.yaml"),
+            "id: orders\ndestination:\n  manifest: gcs\n  config:\n    bucket: rows\n    control: {type: postgres, host: cp.internal, database: ctl, target_schema: clyote}\n    control_secret: \"env:CTLPASS\"\ntransform:\n  clean:\n    reads: [items]\n",
+        )
+        .unwrap();
+        let mut server = plain_server();
+        server.workdir = Workdir::open(&root).unwrap();
+        for name in ["status", "sample"] {
+            let tool = TOOLS.iter().find(|tool| tool.name == name).unwrap();
+            let given = json!({"pipeline": "pipelines/orders.yaml", "stage": "clean"});
+            let given = given.as_object().unwrap();
+            let arguments = Arguments::checked(tool, given)
+                .unwrap_or_else(|refusal| panic!("{}", refusal.message));
+            let class = tool.class_for(given);
+            let Err(refusal) = guard::admit(&server, tool, &arguments, class) else {
+                panic!("{name} is refused")
+            };
+            assert_eq!(
+                refusal.code,
+                crate::guard::NOT_ALLOWED,
+                "{name}: {}",
+                refusal.message
+            );
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn only_the_status_of_an_enrich_stage_is_given_the_token_ledger() {
+        use crate::stores::Stores;
+        let root = std::env::temp_dir().join(format!("clyote-mcp-ledger-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let pipeline = root.join("orders.yaml");
+        std::fs::write(
+            &pipeline,
+            "id: orders\ntransform:\n  clean:\n    reads: [items]\nenrich:\n  label:\n    reads: [items]\n",
+        )
+        .unwrap();
+        let server = given_server(&["CLYOTE_TOKEN_LEDGER", "CLYOTE_TOKEN_LIMIT"], "");
+        let given = |stage: Option<&str>| {
+            let mut stores = Stores::default();
+            stores.add_ledger(&server, &pipeline, stage);
+            read_environment(&server, &stores, true)
+                .into_iter()
+                .filter(|entry| entry.starts_with("CLYOTE_TOKEN"))
+                .collect::<Vec<_>>()
+        };
+        for stage in [None, Some("clean")] {
+            assert_eq!(given(stage), Vec::<String>::new(), "{stage:?}");
+        }
+        assert_eq!(
+            given(Some("label")),
+            [
+                "CLYOTE_TOKEN_LEDGER=value-of-CLYOTE_TOKEN_LEDGER",
+                "CLYOTE_TOKEN_LIMIT=value-of-CLYOTE_TOKEN_LIMIT"
+            ]
+        );
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     /// A server given the variables `names`, each with a value of its own, and the list of

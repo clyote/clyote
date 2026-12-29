@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use clyote_core::product::env::{DOTENV_NAMES, SECRET_REFS};
+use clyote_core::product::env::{DOTENV_NAMES, SECRET_REFS, TOKEN_LEDGER, TOKEN_LEDGER_SECRET};
 use clyote_core::transform::{Tool, stages};
 use clyote_runtime::composition::{reference_listed, register_secret_syntaxes};
 use serde_json::{Value, json};
@@ -31,9 +31,38 @@ pub(crate) struct Stores {
     pub(crate) env_names: BTreeSet<String>,
     /// The references of secret stores that the stores name.
     pub(crate) references: BTreeSet<String>,
+    /// Whether the installation's token limit and ledger are read too.
+    pub(crate) ledger: bool,
 }
 
 impl Stores {
+    /// Adds what the status of `stage` reads beside its stores when it is an `enrich` stage of
+    /// the Pipeline at `pipeline`: the installation's token limit and its ledger, as the
+    /// environment of the server names them.
+    pub(crate) fn add_ledger(&mut self, server: &Server, pipeline: &Path, stage: Option<&str>) {
+        self.ledger = stage.is_some_and(|stage| {
+            clyote_core::read_document_value(pipeline, "pipeline").is_ok_and(|document| {
+                stages(&document, Tool::Enrich)
+                    .iter()
+                    .any(|entry| entry.id == stage)
+            })
+        });
+        if !self.ledger {
+            return;
+        }
+        let given = |wanted: &str| {
+            server
+                .environment
+                .iter()
+                .find(|(name, _)| name == wanted)
+                .map(|(_, value)| value.to_string_lossy().into_owned())
+        };
+        self.google |= given(TOKEN_LEDGER).is_some_and(|url| url.starts_with("gs://"));
+        if let Some(reference) = given(TOKEN_LEDGER_SECRET) {
+            self.take(&reference);
+        }
+    }
+
     /// Whether a secret reference is read to open the stores.
     pub(crate) fn hands_a_secret(&self) -> bool {
         !self.env_names.is_empty() || !self.references.is_empty()

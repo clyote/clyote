@@ -210,8 +210,13 @@ pub(super) fn sample(
         argv.push(path_flag("--input", input));
     }
     name_part(&mut argv, arguments, admitted, &["stage"]);
-    let environment = stage_environment(arguments, ChildEnvironment::Clyote);
-    let captured = clyote_with(server, id, admitted, environment, argv)?;
+    // A sample of a stage reads what was committed, with what its stores need.
+    let captured = if arguments.text("stage").is_some() {
+        let command = command_for_read(server, &server.clyote, &admitted.stores, false);
+        spawn_clyote(server, id, admitted, command, argv)?
+    } else {
+        clyote_with(server, id, admitted, ChildEnvironment::Clyote, argv)?
+    };
     let mut reply = report(captured, Shape::Json);
     if arguments.value("stage").is_some() {
         export::drop_sample_control_columns(&mut reply.body);
@@ -426,8 +431,7 @@ pub(super) fn show_pipeline(
 ) -> Result<Reply, Stop> {
     let mut argv = words(&["show", "pipeline", "--json"]);
     name_part(&mut argv, arguments, admitted, &["stage"]);
-    let environment = stage_environment(arguments, ChildEnvironment::Probe);
-    let captured = clyote_with(server, id, admitted, environment, argv)?;
+    let captured = clyote_with(server, id, admitted, ChildEnvironment::Probe, argv)?;
     Ok(report(captured, Shape::Json))
 }
 
@@ -470,12 +474,7 @@ pub(super) fn status(
 ) -> Result<Reply, Stop> {
     let mut argv = words(&["status", "pipeline", "--json"]);
     name_part(&mut argv, arguments, admitted, &["stage"]);
-    // A stage is read with what its tool needs.
-    if arguments.text("stage").is_none() {
-        return pointer_command(server, id, admitted, argv);
-    }
-    let captured = clyote_with(server, id, admitted, ChildEnvironment::Companion, argv)?;
-    Ok(report(captured, Shape::Json))
+    pointer_command(server, id, admitted, argv)
 }
 
 pub(super) fn list_runs(

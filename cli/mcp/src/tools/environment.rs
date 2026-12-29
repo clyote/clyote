@@ -82,9 +82,21 @@ fn every_child(name: &OsStr) -> bool {
         || crate::BASE_ENVIRONMENT.iter().any(|base| name == *base)
 }
 
+/// The token limit and the ledger of the installation, which only the status of an `enrich` stage
+/// reads.
+const LEDGER: [&str; 7] = [
+    clyote_core::product::env::TOKEN_LIMIT,
+    clyote_core::product::env::TOKEN_LIMIT_PERIOD,
+    clyote_core::product::env::TOKEN_LEDGER,
+    clyote_core::product::env::TOKEN_LEDGER_USERNAME,
+    clyote_core::product::env::TOKEN_LEDGER_SECRET,
+    clyote_core::product::env::TOKEN_LEDGER_SCHEMA,
+    clyote_core::product::env::TOKEN_LEDGER_SSL_MODE,
+];
+
 /// Whether the command of a call that reads what was committed is given `name`, for what
-/// `stores` it opens. `status` is a call of the status tools. The token ledger is no part of it:
-/// reading spends nothing.
+/// `stores` it opens. `status` is a call of the status tools. The token ledger is no part of it,
+/// but for the status of an `enrich` stage: reading spends nothing.
 pub(crate) fn read_allows(stores: &Stores, status: bool, name: &OsStr) -> bool {
     if every_child(name) {
         return true;
@@ -100,6 +112,7 @@ pub(crate) fn read_allows(stores: &Stores, status: bool, name: &OsStr) -> bool {
         // What `query` and `export` hold to: the pin of the document and the limits of a spill.
         || (!status
             && [PIPELINE_CONFIG_SHA256, DEDUP_SPILL_DIR, DEDUP_SPILL_MAX_BYTES].contains(&name))
+        || (stores.ledger && LEDGER.contains(&name))
         || (stores.google && (GOOGLE.contains(&name) || (status && name == CONTROL_BUCKET)))
         || (stores.aws && AWS.contains(&name))
         || (stores.azure && AZURE.contains(&name))

@@ -1286,13 +1286,18 @@ pub(crate) fn admit(
                         .pipeline(&path, &argument, *usage)
                         .map_err(|refusal| no_stage(&path, arguments, refusal))?;
                 }
-                // Before the list is asked: a call that reads says which entry to add.
+                // Before the list is asked: a call that reads says which entry to add. `status` and
+                // `sample` of a stage open its destination as `export` of it does.
+                let stage = arguments.text("stage");
                 if uses
                     .iter()
                     .any(|usage| matches!(usage, Use::Rows | Use::Status))
+                    || (stage.is_some() && matches!(tool.name, "status" | "sample"))
                 {
-                    let stage = arguments.text("stage");
                     admitted.stores = crate::stores::admit(server, &path, stage, &argument)?;
+                    if tool.name == "status" {
+                        admitted.stores.add_ledger(server, &path, stage);
+                    }
                 }
                 allowed(server, &path, &argument)?;
                 if tool.name == "create_stage" {

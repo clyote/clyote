@@ -482,7 +482,7 @@ An agent writes the documents the server then reads, so the server treats every 
 
 ### What a call that reads is given
 
-`query`, `export`, `status`, `list_runs`, `show_run` and `show_state` read what was committed, never a source. Before the command starts, the server reads the documents and gives the command only what the destinations of the call need: that of the Pipeline, that of each stage it reads, and the `control` place of each, the one from `settings.yaml` included.
+`query`, `export`, `status`, `list_runs`, `show_run` and `show_state`, and `sample` of a stage, read what was committed, never a source. Before the command starts, the server reads the documents and gives the command only what the destinations of the call need: that of the Pipeline, that of each stage it reads, and the `control` place of each, the one from `settings.yaml` included.
 
 | What the call reads | Variables of the server it is given, each only when the server has it |
 |---|---|
@@ -496,7 +496,7 @@ An agent writes the documents the server then reads, so the server treats every 
 * Give `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN` with `--secret-env`, so that they are masked; `--pass-env` does not mask.
 * `HOME` goes only to a call that reads a Google store. Where a call reads `s3`, `AWS_SHARED_CREDENTIALS_FILE` and `AWS_CONFIG_FILE` are empty unless the server was given them, so a `HOME` passed for Google Cloud does not open `~/.aws`. To read `s3` with a profile file, pass `AWS_SHARED_CREDENTIALS_FILE` with its path.
 * The role a cloud machine gives by itself (its metadata service) still answers, as it does for `gcs`. Do not run the server where that role may read what a document may not.
-* The command may read from a store only the secret references the destinations name, and of those only the ones `--secret-ref` allows. The token ledger and its password are never given: reading spends nothing.
+* The command may read from a store only the secret references the destinations name, and of those only the ones `--secret-ref` allows. The token limit, the token ledger and its password are given only to `status` of an `enrich` stage, which reads what the ledger holds. A password of the ledger that an `env:` reference names is given when that variable is on `--secret-env`.
 * **The place must be listed.** A call that reads a destination with a secret (`password_secret`, `secret` or `control_secret`), or an `s3` or `azure_blob` store at an `endpoint` of its own, runs only when `--allow-destination-location` names each destination of the Pipeline. Otherwise it is refused with `CLY-MCP-NOT-ALLOWED` before anything runs, and the message gives the entries to add. For PostgreSQL the entry is `host/database/schema` or `host:port/database/schema`.
 * A destination that names a secret the source of the Pipeline also uses is refused: give the destination a secret of its own.
 
