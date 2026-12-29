@@ -442,7 +442,6 @@ pub(crate) fn run(name: &PipelineName, mut args: RunArgs, telemetry: &Telemetry)
         named,
         untouched: "No destination was written to.",
         held_at: found.pipeline.clone(),
-        transforms: false,
     };
     let code = take(args, telemetry, making);
     if code == EXIT_SUCCESS {

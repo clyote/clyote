@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 
 use clap::{Arg, ArgAction, Command};
 
-use crate::exit::{EXIT_SUCCESS, EXIT_USAGE};
+use crate::exit::EXIT_USAGE;
 use crate::pipeline_arg::{Places, shell_word};
 use crate::view;
 
