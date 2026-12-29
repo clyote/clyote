@@ -13,7 +13,7 @@ What you can meet:
 - **`data/` of an `s3` destination may be behind.** In 0.1.4 and 0.1.5 (earlier releases with `layout: flat_parts`) a later run could leave its files out of `data/`, or with `overwrite` leave an earlier list there, and only warn (`superseded_publication`). No row was lost: `query` and `export` answered right. The next run, with new rows or with none, writes what `data/` lacks. That warning is no longer written.
 - **A call that reads over MCP is given only the variables its destinations need** ([which ones](mcp.md#what-a-call-that-reads-is-given)). Where `query` or `export` reads `s3` with a profile file, pass `AWS_SHARED_CREDENTIALS_FILE` with its path.
 - **`query` and `export` read `s3`, `azure_blob` and `postgres` destinations.** A run that wrote to one ends with the `query` line. For PostgreSQL the role that reads needs `USAGE` on the schema and `SELECT` on `clyote_control_objects` and on the tables ([what the role needs](../reference/destinations/postgres.md)).
-- **A PostgreSQL run that changes the type of a column waits** for a read of that table to end.
+- **A PostgreSQL run that changes the columns of a table waits** for a read of that table to end (a new column, another type, or one that may now be empty), and fails after `statement_timeout_seconds` (120 by default).
 - **`create source NAME --url ADDRESS` of an HTML page writes `decoder: text`** ([web pages](rag-web-pages.md)).
 - **The MCP prompt `create_manifest` is `create_source`** now, as the tool is. The former name is still answered; in Claude Code the slash command is `/mcp__clyote__create_source`.
 - **`run … --sample` shows the rows first**, then what the run did, without the lines about the files of the sample. A script reads `--json`, which is as it was.
