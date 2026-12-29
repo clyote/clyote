@@ -274,6 +274,7 @@ fn as_call(text: &str, pipeline: Option<&str>) -> Option<String> {
                 .rsplit_once(" of the ")
                 .and_then(|(_, stage)| stage.split_once(" stage "))
                 .map(|(_, stage)| stage)
+                .filter(|_| !option("--sample"))
                 .filter(|stage| named.trim_end_matches('\'').ends_with(&format!(".{stage}")));
             given.extend(stage.map(|stage| format!("`stage: \"{stage}\"`")));
         }
@@ -1491,6 +1492,16 @@ mod tests {
             "the table notes of the enrich stage notes has no committed rows. Call `run` with \
              `pipeline: \"birds\"`, `stage: \"notes\"` and `with_enrich: true` to commit it, which \
              calls a model and costs money."
+        );
+        // A sample is of the whole Pipeline, also where its file ends as the stage is called.
+        assert_eq!(
+            said(
+                Some("birds"),
+                "the table rows of the transform stage yaml has no committed rows. \
+                 `clyote run pipeline custom/pipeline.yaml --sample` commits it."
+            ),
+            "the table rows of the transform stage yaml has no committed rows. Call `run` with \
+             `pipeline: \"birds\"` and `sample: true` to commit it."
         );
         // What a quoted path holds is no option of the command.
         assert_eq!(
