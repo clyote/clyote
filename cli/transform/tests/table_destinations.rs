@@ -158,6 +158,38 @@ fn a_stage_writes_its_own_postgres_table_and_a_replay_adds_no_row() {
         &|records| json!([{"stream": STREAM_KEY, "schema": schema, "table": "clyote_reading_totals", "records": records}]),
         3,
     );
+    // The stage's table is read back, as the run of the stage committed it.
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("transform-tables-postgres/pipelines");
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-transform"))
+        .args([
+            "query",
+            "--json",
+            "--sql",
+            "SELECT reading_id, doubled FROM reading_totals ORDER BY reading_id",
+            "--pipeline",
+        ])
+        .arg(dir.join("reading-stage.yaml"))
+        .env(
+            "CLYOTE_TEST_PG_PASSWORD",
+            std::env::var("CLYOTE_TEST_POSTGRES_PASSWORD")
+                .unwrap_or_else(|_| "clyote-test".to_owned()),
+        )
+        .current_dir(&dir)
+        .stdin(Stdio::null())
+        .output()
+        .expect("run clyote transform");
+    let read = result(&output);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{read} {stderr}");
+    assert_eq!(
+        read["records"],
+        json!([
+            {"reading_id": "a", "doubled": 2},
+            {"reading_id": "b", "doubled": 10},
+            {"reading_id": "c", "doubled": 6},
+        ]),
+        "{read}"
+    );
 }
 
 /// Against a disposable loopback MySQL, the fixture the adapter's own tests use, and an empty

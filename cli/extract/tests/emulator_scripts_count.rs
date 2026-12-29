@@ -67,6 +67,7 @@ const SERVER_SCRIPTS: [&str; 5] = [
 /// one of `SERVER_SCRIPTS` by name.
 const SERVER_TEST_FILES: &[&str] = &[
     "adapters/postgres/tests/destination_db.rs",
+    "adapters/postgres/tests/unit/destination/reader_tests.rs",
     "adapters/postgres/tests/unit/tests.rs",
     "adapters/postgres/tests/unit/tests/json_contract.rs",
     "adapters/postgres/tests/unit/tests/publication.rs",
@@ -83,6 +84,7 @@ const SERVER_TEST_FILES: &[&str] = &[
     "cli/extract/tests/mssql_destination.rs",
     "cli/clyote/tests/database_sources.rs",
     "cli/clyote/tests/control_postgres.rs",
+    "cli/clyote/tests/query_postgres.rs",
     "cli/clyote/tests/config_postgres.rs",
     "adapters/kafka/tests/broker.rs",
     "cli/extract/tests/serve_every_destination.rs",

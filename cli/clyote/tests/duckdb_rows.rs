@@ -248,6 +248,32 @@ fn rows_loaded_into_duckdb_are_read_as_those_of_a_local_destination() {
     assert!(stderr.contains("export_output_exists"), "{stderr}");
 }
 
+#[test]
+fn a_self_join_and_a_limit_read_the_rows_of_a_duckdb_table() {
+    let project = Project::new("scans");
+    if !project.has_duckdb() {
+        return;
+    }
+    project.succeeds(&["run", "duck"]);
+    // Two scans of one table in one query, each from the first row.
+    let joined = project.json(&[
+        "query",
+        "duck",
+        "select a.id, b.name from items a join items b on a.id = b.id order by a.id",
+        "--json",
+    ]);
+    assert_eq!(joined["rows"], 2, "{joined}");
+    // A scan left early by LIMIT, then a whole one.
+    let limited = project.json(&[
+        "query",
+        "duck",
+        "select * from (select id from items order by id limit 1) as first_row \
+         union all select count(*) from items",
+        "--json",
+    ]);
+    assert_eq!(limited["rows"], 2, "{limited}");
+}
+
 /// The SQL of a query never reaches DuckDB: what would read or write a file, or change the engine,
 /// is refused as it is on a `local` destination.
 #[test]

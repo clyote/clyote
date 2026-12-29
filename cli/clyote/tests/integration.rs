@@ -72,6 +72,18 @@ mod control_postgres;
 #[path = "config_postgres.rs"]
 mod config_postgres;
 
+// A PostgreSQL destination loaded and read back through the binary.
+#[cfg(all(
+    unix,
+    feature = "http",
+    feature = "localfs",
+    feature = "ops",
+    feature = "transform",
+    feature = "postgres-destination"
+))]
+#[path = "query_postgres.rs"]
+mod query_postgres;
+
 // A bucket Pipeline whose control records are in another bucket, walked through the binary.
 #[cfg(all(
     unix,
