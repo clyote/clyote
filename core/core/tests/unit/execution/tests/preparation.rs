@@ -147,7 +147,28 @@ struct ReservationStore {
     fail_allocation: bool,
     fail_reservation: bool,
     lose_responses: bool,
-    reservation_pending: bool,
+    /// The failing write is the last the run makes, as when it is killed there.
+    stops_there: bool,
+    stopped: bool,
+}
+impl ReservationStore {
+    /// Whether this write of the pointer puts a run's reservation in it.
+    fn reserves(&self, path: &str, bytes: &[u8]) -> bool {
+        let holders = |bytes: &[u8]| {
+            let pointer = crate::commit::decode_pointer(bytes).unwrap();
+            pointer
+                .metadata_generations
+                .into_iter()
+                .map(|(stream, state)| (stream, state.reservation.run_id))
+                .collect::<BTreeMap<_, _>>()
+        };
+        path.ends_with("commit-pointer.json")
+            && self
+                .inner
+                .objects
+                .get(path)
+                .is_some_and(|current| holders(&current.bytes) != holders(bytes))
+    }
 }
 impl CommitControlPort for ReservationStore {
     fn read(
@@ -163,11 +184,14 @@ impl CommitControlPort for ReservationStore {
         bytes: Vec<u8>,
         timeout: Duration,
     ) -> std::result::Result<u64, CommitError> {
+        if self.stopped {
+            return Err(CommitError::StoreFailure);
+        }
         if path.contains("/record-metadata/") {
             if self.fail_allocation {
+                self.stopped = self.stops_there;
                 return Err(CommitError::StoreFailure);
             }
-            self.reservation_pending = true;
             let result = self.inner.create_immutable(path, bytes, timeout);
             if self.lose_responses {
                 return Err(CommitError::StoreFailure);
@@ -183,8 +207,12 @@ impl CommitControlPort for ReservationStore {
         bytes: Vec<u8>,
         timeout: Duration,
     ) -> std::result::Result<crate::commit::CasResult, CommitError> {
-        if std::mem::take(&mut self.reservation_pending) {
+        if self.stopped {
+            return Err(CommitError::StoreFailure);
+        }
+        if self.reserves(path, &bytes) {
             if self.fail_reservation {
+                self.stopped = self.stops_there;
                 return Err(CommitError::StoreFailure);
             }
             let result = self.inner.compare_and_swap(path, expected, bytes, timeout);
@@ -292,7 +320,18 @@ fn reservation_failure_in_both_native_coordinators_keeps_visible_data_and_cursor
             assert!(after.active_run.is_none());
             assert_eq!(after.streams, before.streams);
             assert_eq!(after.cursor_states, before.cursor_states);
-            assert_eq!(after.metadata_generations, before.metadata_generations);
+            if allocation {
+                // The pointer is written first: it holds the reservation of the run whose
+                // record failed, and nothing of that run was published.
+                for (key, state) in &after.metadata_generations {
+                    let earlier = &before.metadata_generations[key];
+                    assert_eq!(state.published_id, earlier.published_id);
+                    assert_eq!(state.published_loaded_at, earlier.published_loaded_at);
+                    assert_eq!(state.reservation.run_id, "failed");
+                }
+            } else {
+                assert_eq!(after.metadata_generations, before.metadata_generations);
+            }
             let terminal: crate::commit::TerminalOutcome = serde_json::from_slice(
                 &store.inner.objects[&after.terminal_outcomes.last().unwrap().path].bytes,
             )
@@ -306,6 +345,66 @@ fn reservation_failure_in_both_native_coordinators_keeps_visible_data_and_cursor
                 })
             );
         }
+    }
+}
+
+#[test]
+fn a_run_stopped_between_the_reservation_writes_completes_with_the_same_key() {
+    for at_record in [false, true] {
+        let plan = plan(true, false);
+        let key = plan.selected_stream_keys()[0].clone();
+        let mut store = ReservationStore::default();
+        native_run(&plan, &mut store, "initial", "2026-09-26");
+        store.fail_allocation = at_record;
+        store.fail_reservation = !at_record;
+        store.stops_there = true;
+        let attempt = |store: &mut ReservationStore, attempt: &str| {
+            let rows = Rc::new(RefCell::new(Vec::new()));
+            let result = plan.execute_and_commit_selected_streams(
+                store,
+                "test",
+                "stopped".into(),
+                attempt.into(),
+                "worker",
+                policy(),
+                &NeverCancelled,
+                &mut Http::new(vec![(200, json!({"items":[{"id":2,"date":"2026-09-27"}]}))]),
+                &mut Secrets::default(),
+                &mut Time::default(),
+                PreparedSink {
+                    run: "stopped".into(),
+                    rows: rows.clone(),
+                },
+                &Limits::default(),
+                &BTreeMap::new(),
+            );
+            let captured = rows.borrow().clone();
+            (result.map(|_| ()), captured)
+        };
+        let (result, rows) = attempt(&mut store, "attempt");
+        assert!(result.is_err());
+        assert!(rows.is_empty());
+        assert!(pointer(&store.inner).active_run.is_some());
+
+        store.fail_allocation = false;
+        store.fail_reservation = false;
+        store.stopped = false;
+        crate::commit::recover_expired_run(
+            &mut store,
+            "test",
+            Time::default().now() + chrono::Duration::seconds(120),
+            policy().renewal_timeout,
+        )
+        .unwrap();
+        let (result, rows) = attempt(&mut store, "retry");
+        result.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["id"], 2);
+        assert_eq!(rows[0]["_clyote_generation_id"], 1);
+        let state = pointer(&store.inner);
+        assert!(state.active_run.is_none());
+        assert_eq!(state.cursor_states[&key].value, json!("2026-09-27"));
+        assert_eq!(state.metadata_generations[&key].published_id, 1);
     }
 }
 

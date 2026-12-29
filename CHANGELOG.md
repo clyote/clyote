@@ -36,6 +36,7 @@ Coming from 0.1.5? Read [what you can meet](https://github.com/clyote/clyote/blo
 - Over MCP, `query` answered a table that was never committed with a command that named the file of the Pipeline. It now names the `run` call, with the Pipeline as the call named it.
 - An `s3` sign-in by the role of the machine or of a Kubernetes service account ended the program with a panic while it read the answer. It is read now.
 - A DuckDB `DOUBLE` whose shortest spelling hides digits of a whole number, such as `1e23`, was refused as a value that does not fit its column. It is read now.
+- A run killed while it recorded its first rows could leave its `--idempotency-key` refused on every retry (`CLY-COMMIT-INVALID-PREPARED-OUTPUT`), on a stream loaded before (0.1.0 to 0.1.5). No data was lost, and a run with another key, or with none, worked. The same key now runs again.
 
 ## [0.1.5] - 2026-12-29
 
