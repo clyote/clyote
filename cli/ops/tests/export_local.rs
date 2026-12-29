@@ -880,7 +880,10 @@ fn a_destination_export_does_not_read_is_refused_with_every_type_it_reads() {
         "{stderr}"
     );
     // Every type of this build, in one list.
-    let mut types = vec!["local", "gcs"];
+    let mut types = vec!["local"];
+    if cfg!(feature = "gcs") {
+        types.push("gcs");
+    }
     if cfg!(feature = "s3") {
         types.push("s3");
     }
