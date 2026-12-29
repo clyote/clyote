@@ -482,7 +482,7 @@ pub(super) struct Summary {
 }
 
 impl Summary {
-    /// Whether `export` can show what the run wrote: it reads a local directory and Cloud Storage.
+    /// Whether `export` can show what the run wrote: see [`exports`].
     pub(super) fn readable(&self) -> bool {
         !self.rows.is_empty() && exports(&self.destination.0)
     }
@@ -495,6 +495,10 @@ pub(super) fn exports(kind: &str) -> bool {
         clyote_local::LOCAL_DESTINATION_TYPE,
         #[cfg(feature = "gcs")]
         clyote_gcs::GCS_DESTINATION_TYPE,
+        #[cfg(feature = "s3")]
+        clyote_s3::S3_DESTINATION_TYPE,
+        #[cfg(feature = "azure")]
+        clyote_azure_blob::AZURE_BLOB_DESTINATION_TYPE,
     ]
     .contains(&kind)
         || clyote_core::destinations::runtime(kind).is_some_and(|runtime| runtime.reads_tables())
