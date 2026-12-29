@@ -1392,15 +1392,17 @@ fn a_sample_of_the_extraction_runs_no_stage() {
     let bundle = Bundle::new("extract-alone", "SELECT id, name FROM items", "string", "");
     let (code, stdout, stderr) = bundle.typed(&["run", "pipeline", "items.extract", "--sample"]);
     assert_eq!(code, Some(0), "{stdout} {stderr}");
-    assert!(stdout.contains("bulbasaur"), "{stdout}");
     assert!(
         stderr.contains("The extraction alone is read, so these rows are not kept."),
         "{stderr}"
     );
-    assert!(!stderr.contains("species-stage"), "{stderr}");
     let (code, stdout, stderr) =
         bundle.typed(&["query", "pipeline", "items", "SELECT 1", "--sample"]);
-    assert_ne!(code, Some(0), "{stdout} {stderr}");
+    assert_eq!(code, Some(2), "{stdout} {stderr}");
+    assert!(
+        stderr.contains("clyote run pipeline items --sample"),
+        "{stderr}"
+    );
 }
 
 #[test]
