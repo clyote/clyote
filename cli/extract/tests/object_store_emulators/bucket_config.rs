@@ -171,13 +171,15 @@ fn control_elsewhere_battery<S: ProofStore, F: FnMut(&str, &str) -> S>(
     write_manifest(&workspace, &source.authority);
     let id = format!("{label}-control");
     let prefix = format!("{label}-control");
+    // A prefix of its own for each Pipeline: two that read one source to one place would claim the
+    // same folder of `data/`, and the second is refused.
     let write = |destination: &str, id: &str| {
         write_pipeline(
             &workspace,
             id,
             &source.authority,
             destination,
-            &prefix,
+            id,
             "incremental",
             "append",
         )

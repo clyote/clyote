@@ -117,9 +117,14 @@ fn assert_only_the_stage_table(keys: &[String]) {
         .filter(|key| key.ends_with(".parquet"))
         .collect();
     assert!(!data.is_empty(), "no data object: {keys:?}");
+    let table = "data/transformed/origin-view/reading_totals/";
+    assert!(
+        data.iter().any(|key| key.contains(table)),
+        "no plain file of the stage's table: {data:?}"
+    );
     assert!(
         data.iter()
-            .all(|key| key.contains("reading-stage--reading_totals")),
+            .all(|key| key.contains(table) || key.contains("reading-stage--reading_totals")),
         "a data object outside the stage's table: {data:?}"
     );
 }
