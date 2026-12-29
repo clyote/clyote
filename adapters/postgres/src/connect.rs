@@ -22,6 +22,18 @@ pub(super) fn connect_client(
     }
 }
 
+/// Asks the server to stop the statement that the connection of `token` runs, over a second
+/// connection made as that one was. Nothing is said of a failure: what asks is giving up on the
+/// connection.
+#[cfg(feature = "destination")]
+pub(super) fn cancel_statement(token: &postgres::CancelToken, ssl_mode: SslMode) {
+    if ssl_mode == SslMode::Disable {
+        let _ = token.cancel_query(NoTls);
+    } else if let Ok(connector) = tls_connector(None) {
+        let _ = token.cancel_query(connector);
+    }
+}
+
 /// A client certificate and key from the two PEM secrets, for mutual TLS.
 pub(super) fn parse_client_auth(
     certificate_pem: &str,

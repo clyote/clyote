@@ -64,13 +64,16 @@ impl Connector {
 
     pub(super) fn connect(&self) -> Result<Client, ()> {
         let mut options = self.options.clone();
-        let mode = if self.tls {
+        crate::connect::connect_client(&mut options, self.ssl_mode(), None).map_err(|_| ())
+    }
+
+    pub(super) fn ssl_mode(&self) -> SslMode {
+        if self.tls {
             // The rustls connector validates the chain and the host name; `Require` forces TLS.
             SslMode::Require
         } else {
             SslMode::Disable
-        };
-        crate::connect::connect_client(&mut options, mode, None).map_err(|_| ())
+        }
     }
 }
 

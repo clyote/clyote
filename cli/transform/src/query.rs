@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, TryLockError};
 use std::time::Duration;
 
 use arrow::array::RecordBatch;
@@ -22,8 +22,8 @@ use clyote_core::commit::{
     MAX_OBJECT_DECODE_MEMORY_BYTES, MAX_OBJECT_RECORDS, ObjectRef,
 };
 use clyote_core::destinations::{
-    CommittedTable as TableAsked, CommittedTables, DestinationStore, RoundedIntegers, StoreAccess,
-    StoreRefusal, StoreRequest,
+    CancelReading, CommittedTable as TableAsked, CommittedTables, DestinationStore,
+    RoundedIntegers, StoreAccess, StoreRefusal, StoreRequest,
 };
 use clyote_core::execution::{DestinationFormat, ExecutionError};
 use clyote_core::mapping::{CLYOTE_COLUMN_PREFIX, OutputIdentity};
@@ -370,6 +370,8 @@ struct Opened {
     stores: Vec<Arc<Mutex<DestinationStore>>>,
     /// By the type of the destination and the place its connection reaches.
     databases: BTreeMap<(String, String), Database>,
+    /// What stops the statement of a database, by the same key.
+    cancellers: BTreeMap<(String, String), CancelReading>,
 }
 
 impl Opened {
@@ -383,6 +385,43 @@ impl Opened {
                 .release();
         }
     }
+
+    /// What [`Self::release`] does after a query that failed: a thread of it may still be reading
+    /// a page, and holds its database while it does.
+    fn give_up(&mut self) {
+        for (place, database) in &self.databases {
+            give_up(database, self.cancellers.remove(place), |database| {
+                database.release();
+            });
+        }
+    }
+}
+
+/// How long the cancellation of a statement is waited for.
+const CANCEL_WAIT: Duration = Duration::from_secs(2);
+
+/// Releases what `held` holds, without waiting for a thread that is using it when its statement
+/// can be cancelled: a query that ran out of time says so at once, and the end of the command
+/// closes the connection.
+fn give_up<T>(held: &Mutex<T>, cancel: Option<CancelReading>, release: impl FnOnce(&mut T)) {
+    let mut free = match held.try_lock() {
+        Ok(free) => free,
+        Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+        Err(TryLockError::WouldBlock) => match cancel {
+            Some(cancel) => {
+                // On a thread of its own: a server that is no longer reached holds nothing up.
+                let (done, cancelled) = std::sync::mpsc::channel();
+                std::thread::spawn(move || {
+                    cancel();
+                    let _ = done.send(());
+                });
+                let _ = cancelled.recv_timeout(CANCEL_WAIT);
+                return;
+            }
+            None => held.lock().unwrap_or_else(PoisonError::into_inner),
+        },
+    };
+    release(&mut free);
 }
 
 /// The process entry of `clyote-transform query`.
@@ -767,12 +806,14 @@ fn database_table(
         Some(database) => Arc::clone(database),
         None => {
             let secrets = crate::command::secret_backend;
-            let database = Arc::new(Mutex::new(
-                runtime
-                    .open_tables(loaded, &secrets)
-                    .map_err(cannot_open)?
-                    .ok_or_else(never)?,
-            ));
+            let tables = runtime
+                .open_tables(loaded, &secrets)
+                .map_err(cannot_open)?
+                .ok_or_else(never)?;
+            if let Some(cancel) = tables.canceller() {
+                opened.cancellers.insert(place.clone(), cancel);
+            }
+            let database = Arc::new(Mutex::new(tables));
             opened.databases.insert(place, Arc::clone(&database));
             database
         }
@@ -900,15 +941,16 @@ fn found(
         relations.insert(name, relation);
     }
     let result = run(args, path, &relations, sql);
-    let rounded: Vec<RoundedIntegers> = opened
-        .databases
-        .values()
-        .flat_map(|database| {
+    let mut rounded: Vec<RoundedIntegers> = Vec::new();
+    if result.is_ok() {
+        rounded.extend(opened.databases.values().flat_map(|database| {
             let held = database.lock().unwrap_or_else(PoisonError::into_inner);
             held.rounded()
-        })
-        .collect();
-    opened.release();
+        }));
+        opened.release();
+    } else {
+        opened.give_up();
+    }
     // A store may own an async runtime, which must not be dropped from inside the engine's, where
     // a query that was stopped can let go of it last. The command ends here, so they are kept.
     std::mem::forget(std::mem::take(&mut opened.stores));

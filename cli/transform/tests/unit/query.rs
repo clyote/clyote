@@ -1,11 +1,14 @@
 //! `clyote query`: which table a name stands for, which columns are printed, and the refusals.
 use std::collections::BTreeSet;
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use clyote_core::transform::Tool;
 use clyote_runtime::suggest::Asked;
 use clyote_transform::{LimitKind, TableName, TransformError};
 
-use super::{Place, Table, chosen, printed_columns, refusal_of};
+use super::{Place, Table, chosen, give_up, printed_columns, refusal_of};
 
 const SHOP: Asked<'static> = Asked::Pipeline {
     name: "shop",
@@ -488,4 +491,34 @@ fn a_destination_a_query_does_not_read_is_refused_with_every_type_it_reads() {
     );
     assert!(written.0.contains(&named), "{}", written.0);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A query that ran out of time does not wait for the page a thread of it still reads: the
+/// statement is cancelled. A database nothing uses is released.
+#[test]
+fn a_database_whose_page_is_being_read_is_cancelled_and_not_waited_for() {
+    let database = Arc::new(Mutex::new(()));
+    let reading = Arc::clone(&database);
+    let (holds, held) = channel();
+    let (finish, finished) = channel();
+    let page = std::thread::spawn(move || {
+        let _page = reading.lock().expect("the database");
+        holds.send(()).expect("the test waits");
+        // Cancelling is what ends the page, as the error of the server would.
+        finished.recv_timeout(Duration::from_secs(30)).is_ok()
+    });
+    held.recv().expect("the page is being read");
+    let cancel: Box<dyn FnOnce() + Send> = Box::new(move || {
+        let _ = finish.send(());
+    });
+    give_up(&database, Some(cancel), |()| {
+        panic!("a database in use is not released")
+    });
+    assert!(
+        page.join().expect("the page"),
+        "the statement was cancelled"
+    );
+    let mut released = false;
+    give_up(&database, None, |()| released = true);
+    assert!(released);
 }

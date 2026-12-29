@@ -15,13 +15,14 @@ use clyote_core::commit::{
     CasResult, CommitControlPort, CommitError, MAX_OBJECT_BYTES, VersionedObject,
 };
 use clyote_core::destinations::{
-    CommittedTable, CommittedTables, DestinationStore, RoundedIntegers,
+    CancelReading, CommittedTable, CommittedTables, DestinationStore, RoundedIntegers,
 };
 use clyote_core::mapping::value_forms::number_of_double;
 use clyote_core::output_contract::PAYLOAD_COLUMN;
 use clyote_core::product::header;
+use postgres::config::SslMode;
 use postgres::error::SqlState;
-use postgres::{Client, Row};
+use postgres::{CancelToken, Client, Row};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -227,6 +228,8 @@ struct Cursor {
 /// The committed tables of one destination.
 pub(super) struct Reader {
     client: Shared,
+    /// What stops a statement of `client`, and how to reach the server to say so.
+    cancel: (CancelToken, SslMode),
     store: DestinationStore,
     database: String,
     schema: String,
@@ -245,7 +248,8 @@ impl Reader {
     /// no run wrote there: nothing is made.
     pub(super) fn open(config: &DestinationConfig, password: &str) -> Result<Option<Self>, String> {
         let server = format!("PostgreSQL at {}:{}", config.host, config.port);
-        let mut client = Connector::reading(config, password)
+        let connector = Connector::reading(config, password);
+        let mut client = connector
             .connect()
             .map_err(|()| {
                 format!(
@@ -275,6 +279,7 @@ impl Reader {
                 config.username, config.target_schema
             ));
         }
+        let cancel = (client.cancel_token(), connector.ssl_mode());
         let client = Arc::new(Mutex::new(client));
         let store = DestinationStore::control_only(ReadOnlyControl {
             client: Arc::clone(&client),
@@ -282,6 +287,7 @@ impl Reader {
         });
         Ok(Some(Self {
             client,
+            cancel,
             store,
             database: config.database.clone(),
             schema: config.target_schema.clone(),
@@ -431,6 +437,13 @@ fn next_rows(rows: usize, bytes: usize, page_bytes: usize) -> usize {
 impl CommittedTables for Reader {
     fn control(&mut self) -> &mut DestinationStore {
         &mut self.store
+    }
+
+    fn canceller(&self) -> Option<CancelReading> {
+        let (token, ssl_mode) = self.cancel.clone();
+        Some(Box::new(move || {
+            crate::connect::cancel_statement(&token, ssl_mode);
+        }))
     }
 
     fn schema(&mut self, table: CommittedTable<'_>) -> Result<Option<Value>, String> {

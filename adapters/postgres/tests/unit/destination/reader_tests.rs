@@ -574,6 +574,29 @@ fn pages_of_large_rows_hold_fewer_of_them() {
 }
 
 #[test]
+#[ignore = "requires a disposable loopback PostgreSQL"]
+fn the_statement_a_reader_waits_for_is_cancelled_from_another_thread() {
+    let world = World::new("cancel");
+    let reader = world.open();
+    let cancel = reader.canceller().expect("a canceller");
+    let client = Arc::clone(&reader.client);
+    let waiting = std::thread::spawn(move || {
+        let mut client = held(&client).expect("the connection");
+        let stopped = client
+            .batch_execute("SELECT pg_catalog.pg_sleep(60)")
+            .expect_err("a cancelled statement");
+        stopped.code().cloned()
+    });
+    // The statement is on its way before the cancellation is.
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    cancel();
+    assert_eq!(
+        waiting.join().expect("the thread"),
+        Some(SqlState::QUERY_CANCELED)
+    );
+}
+
+#[test]
 fn a_page_asks_for_as_many_rows_as_its_bytes_take() {
     assert_eq!(next_rows(64, 64 * 16, 1 << 26), PAGE_ROWS);
     assert_eq!(next_rows(64, 64 * 2_048, 64 * 1_024), 32);

@@ -427,10 +427,19 @@ impl RoundedIntegers {
     }
 }
 
+/// Stops, from another thread, the statement that a reading of database tables waits for.
+pub type CancelReading = Box<dyn FnOnce() + Send>;
+
 /// The rows of one destination that keeps them in tables of a database, open for reading only.
 pub trait CommittedTables: Send {
     /// The control records of the database: the commit pointer of each pipeline.
     fn control(&mut self) -> &mut super::DestinationStore;
+
+    /// What stops the statement the reading waits for, for a command that stops waiting for it.
+    /// `None` where a page is soon read, and so is waited for.
+    fn canceller(&self) -> Option<CancelReading> {
+        None
+    }
 
     /// The columns of `table` as a JSON Schema object, the record's JSON column left out: it is
     /// in every row. `None` when the database has no such table.
