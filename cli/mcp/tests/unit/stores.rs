@@ -669,10 +669,8 @@ fn the_origin_a_sample_opens_is_judged_as_a_destination_is() {
     );
     assert!(ask(&mut bucket, "sample", "clean", &[&root, "gs://raw-bucket"]).is_ok());
 
-    let folder = std::env::temp_dir().join(format!(
-        "clyote-mcp-stores-origin-folder-{}",
-        std::process::id()
-    ));
+    // Beside the project's folder, not in it.
+    let folder = std::env::temp_dir().join(format!("clyote-mcp-elsewhere-{}", std::process::id()));
     let mut local = project(
         "origin-folder",
         &format!("{{pipeline_id: raw, path: '{}'}}", folder.display()),
