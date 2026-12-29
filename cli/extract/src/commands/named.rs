@@ -342,7 +342,8 @@ pub(crate) fn sample(verb: SampleVerb, global: bool) -> ExitCode {
         SampleKind::Pipeline { name, mut args } => {
             let json = args.execution.json || global;
             args.execution.json = json;
-            let keeping = RunArgs::of_look(json, args.pages(), args.shown_rows());
+            let mut keeping = RunArgs::of_look(json, args.pages(), args.shown_rows());
+            keeping.trial.show = args.show;
             sample_of_pipeline(&name, *args, keeping)
         }
     }
@@ -404,6 +405,7 @@ fn sample_source_kept(args: SampleArgs, json: bool) -> ExitCode {
     run.yes = args.yes;
     run.stream = args.stream.clone().into_iter().collect();
     run.from = args.from;
+    run.trial.show = args.show;
     super::run::run(PipelineName::default(), run)
 }
 

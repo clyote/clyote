@@ -182,7 +182,7 @@ pub(crate) struct SampleArgs {
     pub(crate) yes: bool,
     /// Show this many of the first rows of each stream. Records can hold personal data.
     #[arg(long = "limit", value_name = "N")]
-    show: Option<usize>,
+    pub(crate) show: Option<usize>,
     /// Keep no rows: only show them.
     #[arg(long)]
     pub(crate) no_keep: bool,

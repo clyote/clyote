@@ -1018,6 +1018,45 @@ fn a_sample_with_enrich_calls_the_model_on_the_sampled_rows() {
     assert!(!bundle.dir.join("data").exists(), "{stderr}");
 }
 
+/// The same, as a person types it: the rows are shown and the same stages run.
+#[test]
+fn a_sample_a_person_types_runs_the_enrich_stage_too() {
+    let bundle = Bundle::new(
+        "sample-enrich-typed",
+        "SELECT id, name FROM items",
+        "string",
+        "",
+    );
+    let (code, stdout, stderr) = bundle.typed(&[
+        "run",
+        "pipeline",
+        "pipelines/items/pipeline.yaml",
+        "--sample",
+        "--with-enrich",
+    ]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("bulbasaur"), "{stdout}{stderr}");
+    assert_eq!(generate_calls(&bundle.model), 2, "{stdout}{stderr}");
+}
+
+/// `--limit` gives a program the rows of the sample that is kept, as `sample --json` gave those it
+/// only showed: the source's own columns, of all streams together.
+#[test]
+fn a_sample_gives_a_program_the_rows_that_limit_asks_for() {
+    let bundle = Bundle::new("sample-limit", "SELECT id, name FROM items", "string", "");
+    let (code, result, stderr) = sample(&bundle, &["--limit", "1"]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert_eq!(result["sample"]["streams"][0]["rows"], 2, "{result}");
+    let shown = result["shown_records"].as_array().expect("the rows");
+    assert_eq!(shown.len(), 1, "{result}");
+    assert_eq!(shown[0]["stream"], "[null,\"items\"]", "{result}");
+    assert_eq!(shown[0]["record"]["name"], "bulbasaur", "{result}");
+    assert!(
+        !shown[0]["record"].to_string().contains("_clyote_"),
+        "{result}"
+    );
+}
+
 #[test]
 fn a_sample_of_a_pipeline_that_ran_changes_nothing_of_it() {
     let rows = json!([
@@ -1067,6 +1106,32 @@ fn a_sample_with_a_failed_stage_is_not_kept() {
             && !stderr.contains("clyote run pipeline items.species-stage"),
         "{stderr}"
     );
+}
+
+/// The same, as a person types it: what was read is shown, and no sample is kept.
+#[test]
+fn a_sample_a_person_types_with_a_failed_stage_is_not_kept() {
+    let bundle = Bundle::new(
+        "sample-failed-typed",
+        "SELECT id, CAST(name AS BIGINT) AS name FROM items",
+        "integer",
+        "",
+    );
+    let pipeline = "pipelines/items/pipeline.yaml";
+    let (code, stdout, stderr) = bundle.typed(&["run", "pipeline", pipeline, "--sample"]);
+    assert_eq!(code, Some(3), "{stdout}{stderr}");
+    assert!(stdout.contains("bulbasaur"), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("The sample was not kept. A sample made before stays as it was."),
+        "{stderr}"
+    );
+    assert!(
+        !stdout.contains("are kept on this machine"),
+        "{stdout}{stderr}"
+    );
+    let (code, _, stderr) = bundle.typed(&["query", pipeline, "SELECT 1", "--sample"]);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.contains("CLY-SAMPLE-NOT-FOUND"), "{stderr}");
 }
 
 /// `query --sample` and `export --sample` answer over the rows of the sample; without one, no

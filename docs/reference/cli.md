@@ -793,7 +793,8 @@ clyote remove sample pipeline orders
 ```
 
 `--no-keep`, `--limit`, `--pages`, `--all-records`, `--state`, `--record`, `--replay` and `--input`
-go with `--sample`: without it they are refused. `--stream` names the streams of a source; of a Pipeline, one
+go with `--sample`: without it they are refused. With `--json`, `--limit N` adds the first `N` rows, of all
+streams together, as `shown_records`. `--stream` names the streams of a source; of a Pipeline, one
 stream is written `PIPELINE.STREAM`. `run pipeline --sample` runs the Pipeline as it is written,
 with its transform stages and `protect`, except:
 
