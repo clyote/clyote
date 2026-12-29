@@ -3227,6 +3227,28 @@ mod tests {
         for tool in ["export", "status"] {
             assert_eq!(said(&server, tool, "orders.clean"), off, "{tool}");
         }
+        // The same for a Pipeline that a serve project or `keep` names.
+        std::fs::write(
+            root.join("serve.yaml"),
+            "pipelines:\n  - pipeline: pipelines/orders.yaml\n",
+        )
+        .unwrap();
+        for (tool, arguments) in [
+            ("validate", json!({"serve_project": "serve.yaml"})),
+            (
+                "ops_clean",
+                json!({"pipeline": "listed", "cache": true, "keep": ["orders"]}),
+            ),
+        ] {
+            let tool = TOOLS.iter().find(|entry| entry.name == tool).unwrap();
+            let arguments = arguments.as_object().unwrap();
+            let checked = Arguments::checked(tool, arguments).unwrap();
+            let class = tool.class_for(arguments);
+            let Err(refusal) = crate::guard::admit(&server, tool, &checked, class) else {
+                panic!("{} is refused", tool.name)
+            };
+            assert_eq!(refusal.message, off, "{}", tool.name);
+        }
         // On the list, NAME.PART reaches the rule of a read with a secret as the two arguments.
         server.policy.pipelines = listed(&server, "orders");
         let message = said(&server, "export", "orders.clean");

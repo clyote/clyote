@@ -987,6 +987,7 @@ fn serve_project(
                 "The serve project must name a regular Pipeline file.",
             ));
         }
+        on_pipeline_list(server, &resolved, at)?;
         let written = parent.join(text);
         // Clyote loads each entry using the path as written, so relative links use that parent.
         // A Pipeline with a stage is served by a companion: a transform or an enrich stage.
@@ -1043,6 +1044,7 @@ fn other_pipelines(
         };
         not_the_audit_log(server, &file, &argument)?;
         let path = server.workdir.file(&file, &argument)?;
+        on_pipeline_list(server, &path, &argument)?;
         for usage in uses(tool, arguments, Use::Destination) {
             server.workdir.pipeline(&path, &argument, usage)?;
             admitted.pipelines.push((path.clone(), usage));
