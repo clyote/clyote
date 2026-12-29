@@ -89,8 +89,26 @@ pub(crate) fn destination_allowed(
     }
 }
 
-/// The whole places of a PostgreSQL destination: `host/database/schema` and, with a port,
-/// `host:port/database/schema`.
+/// The port PostgreSQL is reached on when a block names none, and the one that an entry without
+/// a port names.
+const POSTGRES_PORT: u64 = 5432;
+
+/// How an entry writes the server a PostgreSQL block names: `host:port`, and `host` alone for
+/// the port [`POSTGRES_PORT`] only. `None` for a port that is not a number.
+fn postgres_hosts(host: &str, port: Option<&Value>) -> Option<Vec<String>> {
+    let alone = host.to_owned();
+    let with = |port: u64| format!("{host}:{port}");
+    Some(match port {
+        None => vec![with(POSTGRES_PORT), alone],
+        Some(port) => match port.as_u64()? {
+            POSTGRES_PORT => vec![alone, with(POSTGRES_PORT)],
+            other => vec![with(other)],
+        },
+    })
+}
+
+/// The whole places of a PostgreSQL destination: `host:port/database/schema` and, on the port
+/// [`POSTGRES_PORT`], `host/database/schema`.
 fn whole_places(fields: &Value) -> Option<Vec<String>> {
     let part = |value: &str| (!value.is_empty() && !value.contains('/')).then(|| value.to_owned());
     let text = |name: &str| fields.get(name).and_then(Value::as_str).and_then(part);
@@ -99,11 +117,13 @@ fn whole_places(fields: &Value) -> Option<Vec<String>> {
         None => "public".to_owned(),
         Some(schema) => part(schema.as_str()?)?,
     };
-    let mut places = vec![format!("{host}/{database}/{schema}")];
-    if let Some(port) = fields.get("port").and_then(Value::as_u64) {
-        places.push(format!("{host}:{port}/{database}/{schema}"));
-    }
-    Some(places)
+    let hosts = postgres_hosts(&host, fields.get("port"))?;
+    Some(
+        hosts
+            .into_iter()
+            .map(|host| format!("{host}/{database}/{schema}"))
+            .collect(),
+    )
 }
 
 /// Whether an entry is the whole place of the PostgreSQL destination. It is compared whole: an
@@ -268,8 +288,8 @@ fn control_places(
     location_values(workdir, directory, kind, &Value::Object(place)).map(Some)
 }
 
-/// The places of a `control` block in PostgreSQL: `host/database/schema` and, with a port,
-/// `host:port/database/schema`. So the entry `host/database` allows every schema of that database
+/// The places of a `control` block in PostgreSQL: `host:port/database/schema` and, on the port
+/// [`POSTGRES_PORT`], `host/database/schema`. So the entry `host/database` allows every schema of that database
 /// and no other database. `fields` is the destination block that holds `control`.
 fn database_places(fields: &Value) -> Option<Vec<String>> {
     let location = ControlLocation::parse(fields).ok()??;
@@ -278,11 +298,13 @@ fn database_places(fields: &Value) -> Option<Vec<String>> {
     let text = |name: &str| control.get(name).and_then(Value::as_str).and_then(part);
     let (host, database) = (text("host")?, text("database")?);
     let schema = part(location.database_schema())?;
-    let mut places = vec![format!("{host}/{database}/{schema}")];
-    if let Some(port) = control.get("port").and_then(Value::as_u64) {
-        places.push(format!("{host}:{port}/{database}/{schema}"));
-    }
-    Some(places)
+    let hosts = postgres_hosts(&host, control.get("port"))?;
+    Some(
+        hosts
+            .into_iter()
+            .map(|host| format!("{host}/{database}/{schema}"))
+            .collect(),
+    )
 }
 
 /// The places a Destination document names: a bucket, a directory, a database host and schema, a
@@ -353,10 +375,15 @@ fn location_values(
     }
     if let Some(host) = text("host") {
         let schema = text("target_schema").or_else(|| text("database"))?;
-        places.push(format!("{host}/{schema}"));
-        if let Some(port) = fields.get("port").and_then(Value::as_u64) {
-            places.push(format!("{host}:{port}/{schema}"));
-        }
+        let hosts = if kind == "postgres" {
+            postgres_hosts(host, fields.get("port"))?
+        } else {
+            let port = fields.get("port").and_then(Value::as_u64);
+            std::iter::once(host.to_owned())
+                .chain(port.map(|port| format!("{host}:{port}")))
+                .collect()
+        };
+        places.extend(hosts.into_iter().map(|host| format!("{host}/{schema}")));
     }
     (!places.is_empty()).then_some(places)
 }

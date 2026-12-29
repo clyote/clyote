@@ -108,6 +108,62 @@ fn a_postgres_password_goes_only_to_the_whole_place_that_is_listed() {
     }
 }
 
+/// A block without `port` is on 5432, and an entry without a port names that port alone, for a
+/// destination and for the place of its control records.
+#[test]
+fn an_entry_without_a_port_allows_the_default_port_alone() {
+    let project = Project::new("ports", WAREHOUSE, &[], "");
+    let allowed = |port: Option<u16>, entry: &str, control: bool| {
+        let mut server = json!({"host": "db.internal", "database": "shop"});
+        if let Some(port) = port {
+            server["port"] = json!(port);
+        }
+        let (kind, block) = if control {
+            server["type"] = json!("postgres");
+            server["target_schema"] = json!("public");
+            (
+                "gcs",
+                json!({"manifest": "gcs", "config": {"bucket": "rows", "control": server}}),
+            )
+        } else {
+            (
+                "postgres",
+                json!({"manifest": "postgres", "config": server}),
+            )
+        };
+        let entries = [entry.to_owned(), "gs://rows".to_owned()];
+        destination_allowed(
+            &project.server.workdir,
+            &entries,
+            project.server.workdir.root(),
+            kind,
+            &block,
+        )
+        .is_ok()
+    };
+    for control in [false, true] {
+        for (port, entry, expected) in [
+            (None, "db.internal/shop/public", true),
+            (None, "db.internal:5432/shop/public", true),
+            (None, "db.internal:6432/shop/public", false),
+            (Some(5432), "db.internal/shop/public", true),
+            (Some(6432), "db.internal:6432/shop/public", true),
+            (Some(6432), "db.internal/shop/public", false),
+            (Some(6432), "db.internal:5432/shop/public", false),
+        ] {
+            assert_eq!(
+                allowed(port, entry, control),
+                expected,
+                "{port:?} {entry} {control}"
+            );
+        }
+    }
+    // The shorter entries of the tools that write keep the same rule.
+    assert!(allowed(None, "db.internal:5432/shop", false));
+    assert!(!allowed(Some(6432), "db.internal/shop", false));
+    assert!(allowed(Some(6432), "db.internal:6432/shop", false));
+}
+
 #[test]
 fn a_schema_in_the_list_never_allows_a_database_of_that_name() {
     let sales = WAREHOUSE.replace("database: shop", "database: sales");

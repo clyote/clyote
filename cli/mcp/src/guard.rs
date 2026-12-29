@@ -1685,22 +1685,24 @@ mod tests {
         };
         let named = block(Some("clyote"));
         for (entry, allowed) in [
-            ("db/production", true),
-            ("db/production/clyote", true),
             ("db:6432/production", true),
+            ("db:6432/production/clyote", true),
             // A database of that name is not the schema, and no other database is.
-            ("db/clyote", false),
-            ("db/sandbox", false),
-            ("db/production/other", false),
+            ("db:6432/clyote", false),
+            ("db:6432/sandbox", false),
+            ("db:6432/production/other", false),
             ("db:5433/production", false),
+            // Without a port an entry names 5432.
+            ("db/production", false),
+            ("db/production/clyote", false),
         ] {
             assert_eq!(allows(entry, &named), allowed, "{entry}");
         }
         // A block that names no schema takes the one of control records.
         let unnamed = block(None);
-        assert!(allows("db/production", &unnamed));
-        assert!(allows("db/production/clyote", &unnamed));
-        assert!(!allows("db/production/public", &unnamed));
+        assert!(allows("db:6432/production", &unnamed));
+        assert!(allows("db:6432/production/clyote", &unnamed));
+        assert!(!allows("db:6432/production/public", &unnamed));
     }
 
     #[test]
