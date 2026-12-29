@@ -226,6 +226,14 @@ fn answer(kind: &str, typed: &[String]) -> String {
             entry.kind == listed && entry.command.split(' ').next() == Some(verb.as_str())
         })
         .collect();
+    // `detect pagination` before `detect schema`: the command the typed words begin.
+    let begun = of_verb.iter().find(|entry| {
+        entry
+            .command
+            .split(' ')
+            .nth(1)
+            .is_some_and(|word| typed.get(1).is_some_and(|typed| typed == word))
+    });
     // `show pipeline` before `show run`: the command that names the kind.
     let named = of_verb.iter().find(|entry| {
         entry
@@ -234,7 +242,9 @@ fn answer(kind: &str, typed: &[String]) -> String {
             .nth(1)
             .is_some_and(|word| word.trim_end_matches('s') == listed)
     });
-    let found = named.or_else(|| (of_verb.len() == 1).then(|| &of_verb[0]));
+    let found = begun
+        .or(named)
+        .or_else(|| (of_verb.len() == 1).then(|| &of_verb[0]));
     let Some(found) = found else {
         return format!(
             "`{kind} {verb}` is no command: `{CLI} help {listed}` lists what works on a {listed}."

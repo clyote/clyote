@@ -15,7 +15,12 @@ pub(crate) struct QueryArgs {
     #[arg(value_name = "PIPELINE")]
     name: Option<String>,
     /// The pipeline, as the position does; one value, so that the SQL after it stays the SQL.
-    #[arg(short = 's', long = "select", value_name = "PIPELINE[.PART]")]
+    #[arg(
+        short = 's',
+        long = "select",
+        value_name = "PIPELINE[.PART]",
+        hide = true
+    )]
     select: Option<String>,
     /// One SELECT over the committed tables; without it, the tables are listed.
     #[arg(value_name = "SQL", conflicts_with = "file")]

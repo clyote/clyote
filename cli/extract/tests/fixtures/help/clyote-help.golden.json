@@ -296,10 +296,6 @@
         [
           "--interactive",
           "--yes"
-        ],
-        [
-          "--source",
-          "--url"
         ]
       ]
     },
@@ -1507,6 +1503,7 @@
         },
         {
           "long": "--pipeline",
+          "short": "-s",
           "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
@@ -1627,6 +1624,7 @@
         },
         {
           "long": "--pipeline",
+          "short": "-s",
           "value_name": "PIPELINE",
           "value_type": "string",
           "required": false,
@@ -2036,36 +2034,6 @@
         "destination",
         "registry"
       ],
-      "conflicts": [
-        [
-          "--all",
-          "name"
-        ],
-        [
-          "--all-records",
-          "--limit"
-        ],
-        [
-          "--all-records",
-          "--pages"
-        ],
-        [
-          "--all-records",
-          "--record"
-        ],
-        [
-          "--all-records",
-          "--replay"
-        ],
-        [
-          "--idempotency-key",
-          "--plan"
-        ],
-        [
-          "--record",
-          "--replay"
-        ]
-      ],
       "arguments": [
         {
           "positional": "name",
@@ -2239,25 +2207,12 @@
           "repeatable": false,
           "help": "Port of the webhook listener. Required for a pipeline that declares a webhook stream; 0 lets the system choose, and the chosen port is in the `clyote_webhook_listening` event. `clyote serve` refuses 0: it restarts the listener, and each restart would pick another port"
         }
-      ]
-    },
-    {
-      "path": [
-        "run",
-        "source"
-      ],
-      "about": "Make a pipeline that loads a source into this machine, and run it",
-      "takes_documents": [
-        "pipeline:writes",
-        "source_manifest:reads"
-      ],
-      "effect": "writes_destination",
-      "reaches": [
-        "source",
-        "destination",
-        "registry"
       ],
       "conflicts": [
+        [
+          "--all",
+          "name"
+        ],
         [
           "--all-records",
           "--limit"
@@ -2275,9 +2230,30 @@
           "--replay"
         ],
         [
+          "--idempotency-key",
+          "--plan"
+        ],
+        [
           "--record",
           "--replay"
         ]
+      ]
+    },
+    {
+      "path": [
+        "run",
+        "source"
+      ],
+      "about": "Make a pipeline that loads a source into this machine, and run it",
+      "takes_documents": [
+        "pipeline:writes",
+        "source_manifest:reads"
+      ],
+      "effect": "writes_destination",
+      "reaches": [
+        "source",
+        "destination",
+        "registry"
       ],
       "arguments": [
         {
@@ -2414,6 +2390,28 @@
           "repeatable": false,
           "help": "Estimated heap one run may retain at once, in bytes [default a quarter of the instance memory, 72 to 256 MiB; 256 MiB when no instance limit is known; at most 64 GiB]. It must be at least 8 times the batch and record sizes together (72 MiB with their defaults). It is not process memory: leave room for the allocator, TLS and destination engines. When one process runs several runs at once, this budget is divided among them"
         }
+      ],
+      "conflicts": [
+        [
+          "--all-records",
+          "--limit"
+        ],
+        [
+          "--all-records",
+          "--pages"
+        ],
+        [
+          "--all-records",
+          "--record"
+        ],
+        [
+          "--all-records",
+          "--replay"
+        ],
+        [
+          "--record",
+          "--replay"
+        ]
       ]
     },
     {

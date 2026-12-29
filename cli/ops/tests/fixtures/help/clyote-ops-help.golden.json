@@ -682,7 +682,7 @@
         "snapshots",
         "pipeline"
       ],
-      "about": "Expire old snapshot references of the Iceberg tables a destination publishes",
+      "about": "Expire old snapshot references of the tables a destination publishes",
       "takes_documents": [
         "pipeline:reads"
       ],

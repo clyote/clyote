@@ -97,7 +97,7 @@ enum Command {
         #[command(subcommand)]
         command: IndexCommand,
     },
-    /// Expire old snapshot references of the Iceberg tables a destination publishes.
+    /// Expire old snapshot references of the tables a destination publishes.
     #[command(disable_help_subcommand = true, arg_required_else_help = true)]
     Expire {
         #[command(subcommand)]
@@ -157,7 +157,7 @@ enum IndexCommand {
 
 #[derive(Subcommand)]
 enum ExpireCommand {
-    /// Expire old snapshot references of the Iceberg tables a destination publishes.
+    /// Expire old snapshot references of the tables a destination publishes.
     Snapshots(IcebergVerb),
 }
 
@@ -172,7 +172,7 @@ clyote_runtime::of_a_pipeline! {
 }
 
 clyote_runtime::of_a_pipeline! {
-    /// Expire old snapshot references of the Iceberg tables a destination publishes.
+    /// Expire old snapshot references of the tables a destination publishes.
     IcebergVerb, IcebergKind, IcebergArgs
 }
 

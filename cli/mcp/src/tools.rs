@@ -1661,13 +1661,8 @@ mod tests {
                 if !seen.insert(command.clone()) {
                     continue;
                 }
-                // `sample` is what `run` does with `--sample`, and has no row of its own.
-                let written = match command.as_str() {
-                    "clyote sample" => "clyote run --sample",
-                    other => other,
-                };
                 let row = rows
-                    .remove(written)
+                    .remove(command.as_str())
                     .unwrap_or_else(|| panic!("{command} is missing from docs/operations/mcp.md"));
                 let verb = path.join("_").replace('-', "_");
                 let (prefix, companion) = match binary {
@@ -1731,6 +1726,15 @@ mod tests {
         );
     }
 
+    /// Options a tool sends that no help shows, which the command takes: one table of a stage
+    /// beside the position, and two parts of a Pipeline, which only this test asks of one call.
+    /// Each is joined to its value.
+    #[cfg(unix)]
+    const TAKEN_AND_NOT_SHOWN: &[(&str, &str)] = &[
+        ("export pipeline", "--stream"),
+        ("run pipeline", "--select"),
+    ];
+
     /// The words one call gave an executable, against the `help --json` tree of its binary: what is
     /// wrong with them, one line each.
     #[cfg(unix)]
@@ -1765,7 +1769,12 @@ mod tests {
                 };
                 let declared = arguments.iter().find(|a| a["long"] == option);
                 let Some(declared) = declared else {
-                    wrong.push(format!("`{name}` has no {option}"));
+                    let taken = TAKEN_AND_NOT_SHOWN
+                        .iter()
+                        .any(|&(command, hidden)| command == name && hidden == option);
+                    if !taken {
+                        wrong.push(format!("`{name}` has no {option}"));
+                    }
                     continue;
                 };
                 let boolean = declared["value_type"] == "boolean";
