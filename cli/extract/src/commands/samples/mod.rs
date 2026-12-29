@@ -562,7 +562,7 @@ fn take(mut args: RunArgs, telemetry: &Telemetry, making: Making) -> u8 {
         )),
     }
     if let Some(table) = table {
-        let next = suggest::rows_of(&named, &table);
+        let next = suggest::rows_of(&format!("{named} --sample"), &table);
         if view::steps_on_stdout() {
             Process.out(&view::next_block(&next));
         } else {
