@@ -99,8 +99,8 @@ impl Decoder {
     }
 
     /// The body of a [`reads_text`](Self::reads_text) decoder with its gzip undone, as
-    /// [`decode`](Self::decode) undoes it, so that its charset can be read. `None` when the text
-    /// passes `max_bytes`.
+    /// [`decode`](Self::decode) undoes it, so that its charset can be read. `None` when what the
+    /// layers of gzip hold passes `max_bytes`, all of them counted.
     pub(super) fn unzipped_text(&self, body: Vec<u8>, max_bytes: usize) -> Result<Option<Vec<u8>>> {
         let Self::Gzip(inner) = self else {
             return Ok(Some(body));
@@ -116,7 +116,8 @@ impl Decoder {
         if decoded.len() > max_bytes {
             return Ok(None);
         }
-        inner.unzipped_text(decoded, max_bytes)
+        let left = max_bytes - decoded.len();
+        inner.unzipped_text(decoded, left)
     }
 
     pub(super) fn decode(
