@@ -1241,6 +1241,18 @@ fn the_part_of_a_pipeline_is_read_before_the_call_is_recorded() {
             answers[0]["structuredContent"]["diagnostics"]
         );
     }
+    // Table words are not a part a tool takes: it says which arguments are.
+    for tables in ["raw", "transformed", "transformed.item_count", "enriched"] {
+        let refused = session.call(
+            "export",
+            json!({"pipeline": format!("pipelines/transform-pipeline.yaml.{tables}")}),
+        );
+        assert_eq!(codes(&refused), ["CLY-MCP-ARGUMENT-INVALID"], "{refused}");
+        assert!(
+            refused.to_string().contains("with `stage` or `stream`."),
+            "{refused}"
+        );
+    }
     session.finish();
 }
 

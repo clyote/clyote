@@ -80,6 +80,13 @@ pub(crate) fn arguments(
         Part::Tool(of) if run => Some(("step", of.key().to_owned())),
         Part::Tool(of) if stage => Some(("stage", only(of)?)),
         Part::Stage(id) if stage => Some(("stage", id)),
+        // SQL and `clyote export` name tables by these words; a tool takes a stage or a stream.
+        Part::Word(ref word) if stream && names_tables(word) => {
+            return Err(refuse(format!(
+                "`{text}` names tables, which `{}` does not take in `pipeline`: give `pipeline` as `{written}`, with `stage` or `stream`.",
+                tool.name
+            )));
+        }
         Part::Stream(name) | Part::Word(name) if stream => Some(("stream", name)),
         Part::Word(id) if stage && !run => Some(("stage", id)),
         _ if run => {
@@ -121,4 +128,11 @@ pub(crate) fn arguments(
         split.insert(name.to_owned(), Value::from(value));
     }
     Ok(Some(split))
+}
+
+/// Whether `word` names the tables of a step: `raw`, `transformed` or `enriched`, with or without
+/// a table after it.
+fn names_tables(word: &str) -> bool {
+    let step = word.split('.').next().unwrap_or(word);
+    ["raw", "transformed", "enriched"].contains(&step)
 }
