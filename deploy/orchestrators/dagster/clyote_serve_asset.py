@@ -1,7 +1,7 @@
-# Example Dagster asset + `ConfigurableResource` calling `clyote serve` (`POST /run`) on a
+# Example Dagster asset + `ConfigurableResource` calling `clyote serve pipeline` (`POST /run`) on a
 # private Cloud Run Service (or GKE Service) over HTTP.
 # This is an example only. The hosted job `dagster` loads it and materializes nothing. It has not run
-# against `clyote serve` or in a Dagster deployment.
+# against `clyote serve pipeline` or in a Dagster deployment.
 #
 # Auth & secret handling:
 # - Uses a Dagster `ConfigurableResource` backed by `EnvVar("CLYOTE_SERVE_AUTH_TOKEN")` (or a
@@ -14,7 +14,7 @@
 # - When `private_cloud_run=True`, sends the Google OIDC identity token in
 #   `Authorization: Bearer <id_token>` and the serve token in `X-Clyote-Token` (or the custom
 #   `CLYOTE_SERVE_AUTH_HEADER`).
-# - Pub/Sub push and Eventarc cannot send `X-Clyote-Token`, so `POST /pubsub` (and `clyote serve --rules`
+# - Pub/Sub push and Eventarc cannot send `X-Clyote-Token`, so `POST /pubsub` (and `clyote serve pipeline --rules`
 #   `POST /commit`) cannot be invoked by push subscriptions while the token is enabled.
 #
 # Answers of `POST /run` and what this asset does with them (docs/operations/orchestrators.md,
@@ -52,7 +52,7 @@ from google.oauth2 import id_token
 
 
 class ClyoteServeResource(ConfigurableResource):
-    """Dagster resource holding the target `clyote serve` URL and secret token."""
+    """Dagster resource holding the target `clyote serve pipeline` URL and secret token."""
 
     service_url: str = "https://clyote-serve-example-project.a.run.app"
     serve_token: str
@@ -94,7 +94,7 @@ BUSY_ATTEMPTS = 5
 
 
 @asset(
-    description="Example Dagster asset triggering `clyote serve` over HTTP (only loaded by a job).",
+    description="Example Dagster asset triggering `clyote serve pipeline` over HTTP (only loaded by a job).",
     retry_policy=RetryPolicy(max_retries=2, delay=60),
 )
 def clyote_serve_extract(

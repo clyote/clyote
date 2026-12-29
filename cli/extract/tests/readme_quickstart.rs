@@ -166,8 +166,8 @@ fn the_quickstart_has_the_commands_the_tests_run() {
         [
             "./target/release/clyote create pipeline github-issues-duckdb --source github --stream issues:incremental \\",
             "./target/release/clyote validate pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml",
-            "./target/release/clyote sample target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml",
-            "./target/release/clyote run target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml",
+            "./target/release/clyote run pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml --sample",
+            "./target/release/clyote run pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml",
         ]
     );
     let network = script
@@ -226,12 +226,12 @@ fn the_whole_quickstart_runs_as_written_against_github() {
     let scratch = Scratch::new();
     let stdout = succeeded(&scratch.run(&quickstart(), None));
     // The lines the guide says steps 4 and 5 print.
-    let exercised = stdout
+    let sampled = stdout
         .lines()
-        .find(|line| line.starts_with("Read "))
-        .unwrap_or_else(|| panic!("no `Read ` line:\n{stdout}"));
-    for part in ["100 records", "1 page"] {
-        assert!(exercised.contains(part), "{exercised}");
+        .find(|line| line.starts_with("Sample, not all the data: "))
+        .unwrap_or_else(|| panic!("no line of the sample:\n{stdout}"));
+    for part in ["100 rows of issues", "1 page"] {
+        assert!(sampled.contains(part), "{sampled}");
     }
     assert!(
         stdout

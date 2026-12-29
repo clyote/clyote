@@ -726,3 +726,47 @@ fn a_version_is_put_in_place_whole() {
         ["items.pb", "manifest.yaml", "registry.json"]
     );
 }
+
+/// `--from` of a manifest of the project: its files under the new name, the record of a copy
+/// beside them, and another manifest there is not written over without `--force`.
+#[test]
+fn a_manifest_of_the_project_is_copied_under_another_name() {
+    let bundle = Bundle::new();
+    bundle.put("items", std::str::from_utf8(OLD).unwrap());
+    let folder = bundle.0.join("manifests/items");
+    fs::write(folder.join("items.pb"), SIDECAR).unwrap();
+    fs::write(
+        folder.join(RECORD_FILE),
+        br#"{"schema_version":1,"sources":{"items":{"versions":[],"license":"Apache-2.0"}}}"#,
+    )
+    .unwrap();
+    let copy = |replace, plan| copy_held(&folder, "items", "mine", &bundle.0, replace, plan);
+
+    let planned = copy(false, true).unwrap();
+    assert_eq!(planned.version, "0.1.0");
+    assert!(!bundle.0.join("manifests/mine").exists());
+
+    let copied = copy(false, false).unwrap();
+    let paths: Vec<&str> = copied.files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        ["manifests/mine/manifest.yaml", "manifests/mine/items.pb"]
+    );
+    let manifest = fs::read_to_string(bundle.manifest("mine")).unwrap();
+    assert!(manifest.contains("\nid: mine\n"), "{manifest}");
+    let record: Value =
+        serde_json::from_slice(&fs::read(bundle.0.join("manifests/mine/registry.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        record["sources"]["mine"]["copied_files"],
+        json!(["manifest.yaml", "items.pb"])
+    );
+    assert!(copy(false, false).unwrap().unchanged);
+
+    bundle.put("mine", "id: mine\n");
+    assert_eq!(
+        copy(false, false).unwrap_err().code,
+        "CLY-SOURCE-PULL-REPLACE-REQUIRED"
+    );
+    assert!(copy(true, false).unwrap().replaced);
+}

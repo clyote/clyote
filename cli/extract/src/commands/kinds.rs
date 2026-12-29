@@ -43,75 +43,77 @@ const fn row(
 
 #[rustfmt::skip]
 pub(crate) const TABLE: &[Row] = &[
-    row("pipeline", "create pipeline", "PIPELINE --source MANIFEST --destination DESTINATION", "make one"),
+    row("pipeline", "create pipeline", "PIPELINE --source SOURCE --destination DESTINATION", "make one"),
     row("pipeline", "list pipelines", "", "which ones there are"),
     row("pipeline", "show pipeline", "PIPELINE", "what it selects and checks"),
     row("pipeline", "validate pipeline", "PIPELINE", "check its documents, offline"),
-    row("pipeline", "check", "PIPELINE", "reach its source and destination"),
-    row("pipeline", "sample", "PIPELINE", "read a few records, write nothing"),
-    row("pipeline", "run", "PIPELINE", "extract, then run its stages"),
-    row("pipeline", "serve", "PIPELINE", "run it on requests over HTTP"),
-    row("pipeline", "status", "PIPELINE", "its last run"),
-    row("pipeline", "list runs", "PIPELINE", "its newest runs"),
-    row("pipeline", "show run", "RUN_ID -s PIPELINE", "one run"),
-    row("pipeline", "list streams", "PIPELINE", "the streams its source offers"),
-    row("pipeline", "show state", "PIPELINE", "what is committed"),
-    row("pipeline", "query", "PIPELINE 'SQL'", "ask the committed tables"),
-    row("pipeline", "export", "PIPELINE --out DIR", "write the committed records to files"),
-    row("pipeline", "repair", "PIPELINE.STREAM --from DATE --plan", "extract a past period again"),
-    row("pipeline", "list repairs", "PIPELINE", "its repairs"),
-    row("pipeline", "reset state", "PIPELINE.STREAM --plan", "forget the state of one stream"),
-    row("pipeline", "create stage", "STAGE -s PIPELINE --kind transform", "add a stage"),
-    row("pipeline", "remove stage", "STAGE -s PIPELINE --plan", "remove a stage"),
+    row("pipeline", "check pipeline", "PIPELINE", "reach its source and destination"),
+    row("pipeline", "run pipeline", "PIPELINE --sample", "see a few rows, commit nothing"),
+    row("pipeline", "run pipeline", "PIPELINE", "extract, then run its stages"),
+    row("pipeline", "serve pipeline", "PIPELINE", "run it on requests over HTTP"),
+    row("pipeline", "status pipeline", "PIPELINE", "its last run"),
+    row("pipeline", "list runs pipeline", "PIPELINE", "its newest runs"),
+    row("pipeline", "show run", "RUN_ID --pipeline PIPELINE", "one run"),
+    row("pipeline", "list streams pipeline", "PIPELINE", "the streams its source offers"),
+    row("pipeline", "show state pipeline", "PIPELINE", "what is committed"),
+    row("pipeline", "query pipeline", "PIPELINE 'SQL'", "ask the committed tables"),
+    row("pipeline", "export pipeline", "PIPELINE --out DIR", "write the committed records to files"),
+    row("pipeline", "repair pipeline", "PIPELINE.extract.STREAM --from DATE --plan", "extract a past period again"),
+    row("pipeline", "list repairs pipeline", "PIPELINE", "its repairs"),
+    row("pipeline", "reset state pipeline", "PIPELINE.extract.STREAM --plan", "forget the state of one stream"),
+    row("pipeline", "create stage", "STAGE --pipeline PIPELINE --kind transform", "add a stage"),
+    row("pipeline", "remove stage", "STAGE --pipeline PIPELINE --plan", "remove a stage"),
     row("pipeline", "remove pipeline", "PIPELINE --plan", "remove its file, not its data"),
-    row("pipeline", "remove sample", "PIPELINE --plan", "remove what `run --sample` kept"),
-    row("pipeline", "detect pagination", "MANIFEST -s PIPELINE", "find how a stream pages, with its values"),
-    row("pipeline", "infer schema", "MANIFEST -s PIPELINE", "read the schemas from a sample, with its values"),
-    row("pipeline", "ops clean", "PIPELINE --plan", "remove what nothing references"),
-    row("pipeline", "ops history audit", "PIPELINE", "verify the commit history"),
-    row("pipeline", "ops history index", "PIPELINE --plan", "index the run history"),
-    row("pipeline", "ops iceberg", "PIPELINE --plan", "expire old Iceberg snapshots"),
-    row("pipeline", "ops flat-parts", "PIPELINE", "finish a publication of flat parts"),
-    row("pipeline", "ops repartition", "PIPELINE.STREAM --plan", "rewrite a committed stream"),
-    row("pipeline", "ops attachments inventory", "PIPELINE.STREAM --pointer-generation N --descriptor FILE --format FORMAT", "list the attachments of a stream"),
-    row("pipeline", "ops attachments sync", "PIPELINE.STREAM --pointer-generation N --descriptor FILE --format FORMAT --target-bucket BUCKET --target-prefix PREFIX --allowed-origin URL", "copy the attachments of a stream"),
-    row("pipeline", "enrich eval", "PIPELINE.STAGE --operation NAME --set FILE --models A,B", "compare models on labelled rows"),
-    row("pipeline", "enrich taxonomy propose", "PIPELINE.STAGE --plan", "draft a taxonomy"),
-    row("pipeline", "enrich taxonomy approve", "PIPELINE.STAGE --draft FILE --by NAME", "approve a draft"),
-    row("pipeline", "enrich taxonomy drift", "PIPELINE.STAGE", "whether the taxonomy still covers the rows"),
+    row("pipeline", "remove sample pipeline", "PIPELINE --plan", "remove what its sample kept"),
+    row("pipeline", "detect pagination source", "SOURCE --pipeline PIPELINE", "find how a stream pages, with its values"),
+    row("pipeline", "detect schema source", "SOURCE --pipeline PIPELINE", "read the schemas from a sample, with its values"),
+    row("pipeline", "ops clean pipeline", "PIPELINE --plan", "remove what nothing references"),
+    row("pipeline", "ops audit history pipeline", "PIPELINE", "verify the commit history"),
+    row("pipeline", "ops index history pipeline", "PIPELINE --plan", "index the run history"),
+    row("pipeline", "ops expire snapshots pipeline", "PIPELINE --plan", "expire old Iceberg snapshots"),
+    row("pipeline", "ops publish files pipeline", "PIPELINE", "finish a publication of flat parts"),
+    row("pipeline", "ops repartition pipeline", "PIPELINE.extract.STREAM --plan", "rewrite a committed stream"),
+    row("pipeline", "ops list attachments pipeline", "PIPELINE.extract.STREAM --pointer-generation N --descriptor FILE --format FORMAT", "list the attachments of a stream"),
+    row("pipeline", "ops copy attachments pipeline", "PIPELINE.extract.STREAM --pointer-generation N --descriptor FILE --format FORMAT --target-bucket BUCKET --target-prefix PREFIX --allowed-origin URL", "copy the attachments of a stream"),
+    row("pipeline", "enrich evaluate pipeline", "PIPELINE.enrich.STAGE --operation NAME --set FILE --models A,B", "compare models on labelled rows"),
+    row("pipeline", "enrich propose taxonomy pipeline", "PIPELINE.enrich.STAGE --plan", "draft a taxonomy"),
+    row("pipeline", "enrich approve taxonomy pipeline", "PIPELINE.enrich.STAGE --draft FILE --by NAME", "approve a draft"),
+    row("pipeline", "enrich detect drift pipeline", "PIPELINE.enrich.STAGE", "whether the taxonomy still covers the rows"),
 
-    row("manifest", "create manifest", "MANIFEST --url URL", "make one"),
-    row("manifest", "list manifests", "", "which ones there are"),
-    row("manifest", "show manifest", "MANIFEST", "its streams and the values it asks for"),
-    row("manifest", "validate manifest", "MANIFEST", "check it, offline"),
-    row("manifest", "detect pagination", "MANIFEST", "find how a stream pages"),
-    row("manifest", "infer schema", "MANIFEST", "read the schemas from a sample"),
-    row("manifest", "create pipeline", "PIPELINE --source MANIFEST --destination DESTINATION", "use it in a pipeline"),
-    row("manifest", "remove manifest", "MANIFEST --plan", "remove one that no pipeline uses"),
-    row("manifest", "sample", "--source MANIFEST", "read a few records, with no pipeline"),
-    row("manifest", "run", "--source MANIFEST --sample", "keep a sample, with no pipeline"),
-    row("manifest", "query", "--source MANIFEST --sample 'SQL'", "ask that sample"),
-    row("manifest", "export", "--source MANIFEST --sample --out DIR", "write that sample to files"),
-    row("manifest", "remove sample", "--source MANIFEST --plan", "remove that sample"),
+    row("source", "create source", "SOURCE --url URL", "make one"),
+    row("source", "list sources", "", "which ones there are"),
+    row("source", "show source", "SOURCE", "its streams and the values it asks for"),
+    row("source", "validate source", "SOURCE", "check it, offline"),
+    row("source", "check source", "SOURCE", "reach it with its values"),
+    row("source", "list streams source", "SOURCE", "the streams it offers"),
+    row("source", "detect pagination source", "SOURCE", "find how a stream pages"),
+    row("source", "detect schema source", "SOURCE", "read the schemas from a sample"),
+    row("source", "create pipeline", "PIPELINE --source SOURCE --destination DESTINATION", "use it in a pipeline"),
+    row("source", "remove source", "SOURCE --plan", "remove one that no pipeline uses"),
+    row("source", "run source", "SOURCE --sample", "see a few rows, with no pipeline"),
+    row("source", "run source", "SOURCE", "load it into this machine"),
+    row("source", "query source", "SOURCE --sample 'SQL'", "ask the sample of it"),
+    row("source", "export source", "SOURCE --sample --out DIR", "write that sample to files"),
+    row("source", "remove sample source", "SOURCE --plan", "remove that sample"),
 
-    row("stage", "create stage", "STAGE -s PIPELINE --kind transform", "make one"),
-    row("stage", "show pipeline", "PIPELINE.STAGE", "what one does"),
-    row("stage", "validate pipeline", "PIPELINE.STAGE", "check one, offline"),
-    row("stage", "sample", "PIPELINE.STAGE", "what one would write"),
-    row("stage", "run", "PIPELINE.STAGE", "run one alone"),
-    row("stage", "serve", "PIPELINE.STAGE --rules FILE", "run one after an upstream run"),
-    row("stage", "status", "PIPELINE.STAGE", "the last run of one"),
-    row("stage", "export", "PIPELINE.STAGE --out DIR", "write the tables of one to files"),
-    row("stage", "enrich eval", "PIPELINE.STAGE --operation NAME --set FILE --models A,B", "compare models on labelled rows"),
-    row("stage", "enrich taxonomy propose", "PIPELINE.STAGE --plan", "draft a taxonomy"),
-    row("stage", "enrich taxonomy approve", "PIPELINE.STAGE --draft FILE --by NAME", "approve a draft"),
-    row("stage", "enrich taxonomy drift", "PIPELINE.STAGE", "whether the taxonomy still covers the rows"),
-    row("stage", "remove stage", "STAGE -s PIPELINE --plan", "remove one"),
+    row("stage", "create stage", "STAGE --pipeline PIPELINE --kind transform", "make one"),
+    row("stage", "show pipeline", "PIPELINE.transform.STAGE", "what one does"),
+    row("stage", "validate pipeline", "PIPELINE.transform.STAGE", "check one, offline"),
+    row("stage", "run pipeline", "PIPELINE.transform.STAGE --sample", "what one would write"),
+    row("stage", "run pipeline", "PIPELINE.transform.STAGE", "run one alone"),
+    row("stage", "serve pipeline", "PIPELINE.transform.STAGE --rules FILE", "run one after an upstream run"),
+    row("stage", "status pipeline", "PIPELINE.transform.STAGE", "the last run of one"),
+    row("stage", "export pipeline", "PIPELINE.transformed --out DIR", "write the tables of the stages to files"),
+    row("stage", "enrich evaluate pipeline", "PIPELINE.enrich.STAGE --operation NAME --set FILE --models A,B", "compare models on labelled rows"),
+    row("stage", "enrich propose taxonomy pipeline", "PIPELINE.enrich.STAGE --plan", "draft a taxonomy"),
+    row("stage", "enrich approve taxonomy pipeline", "PIPELINE.enrich.STAGE --draft FILE --by NAME", "approve a draft"),
+    row("stage", "enrich detect drift pipeline", "PIPELINE.enrich.STAGE", "whether the taxonomy still covers the rows"),
+    row("stage", "remove stage", "STAGE --pipeline PIPELINE --plan", "remove one"),
 
     row("destination", "list destinations", "", "which ones there are"),
     row("destination", "show destination", "DESTINATION", "its write modes and the values it asks for"),
-    row("destination", "create pipeline", "PIPELINE --source MANIFEST --destination DESTINATION", "use one in a pipeline"),
-    row("destination", "check", "PIPELINE --only destination", "reach the destination of a pipeline"),
+    row("destination", "create pipeline", "PIPELINE --source SOURCE --destination DESTINATION", "use one in a pipeline"),
+    row("destination", "check pipeline", "PIPELINE --only destination", "reach the destination of a pipeline"),
 ];
 
 /// Whether this process can run the command `words`: one of another surface only where that
@@ -152,10 +154,15 @@ fn of_kind(mut tree: HelpTree, kind: &str) -> HelpTree {
     tree
 }
 
+/// The word a kind is listed under: `manifest` is the former word for a source, taken for ever.
+fn listed_as(kind: &str) -> &str {
+    if kind == "manifest" { "source" } else { kind }
+}
+
 /// The kind `clyote help <path>` asks about, when it asks about one.
 pub(crate) fn asked(path: &[String]) -> Option<&'static str> {
     match path {
-        [word] => KINDS.iter().copied().find(|kind| kind == word),
+        [word] => KINDS.iter().copied().find(|kind| *kind == listed_as(word)),
         _ => None,
     }
 }
@@ -196,29 +203,51 @@ pub(crate) fn past_options(mut words: &[String]) -> &[String] {
 /// What to say of `typed`, the words after `kind`, when a command was started with a kind.
 fn answer(kind: &str, typed: &[String]) -> String {
     let typed = past_options(typed);
+    let listed = listed_as(kind);
     let Some(verb) = typed.first() else {
         return format!(
-            "`{kind}` is no command: `{CLI} help {kind}` lists what works on a {kind}."
+            "`{kind}` is no command: `{CLI} help {listed}` lists what works on a {listed}."
         );
     };
+    // `sample` is taught as `run` with `--sample`.
+    if verb == "sample" {
+        let rest: String = typed[1..]
+            .iter()
+            .filter(|word| *word != listed)
+            .map(|word| format!(" {}", shell_word(word)))
+            .collect();
+        return format!(
+            "`{kind} {verb}` is no command. Write `{CLI} run {listed}{rest} --sample`."
+        );
+    }
     let of_verb: Vec<&Row> = TABLE
         .iter()
         .filter(|entry| {
-            entry.kind == kind && entry.command.split(' ').next() == Some(verb.as_str())
+            entry.kind == listed && entry.command.split(' ').next() == Some(verb.as_str())
         })
         .collect();
+    // `detect pagination` before `detect schema`: the command the typed words begin.
+    let begun = of_verb.iter().find(|entry| {
+        entry
+            .command
+            .split(' ')
+            .nth(1)
+            .is_some_and(|word| typed.get(1).is_some_and(|typed| typed == word))
+    });
     // `show pipeline` before `show run`: the command that names the kind.
     let named = of_verb.iter().find(|entry| {
         entry
             .command
             .split(' ')
             .nth(1)
-            .is_some_and(|word| word.trim_end_matches('s') == kind)
+            .is_some_and(|word| word.trim_end_matches('s') == listed)
     });
-    let found = named.or_else(|| (of_verb.len() == 1).then(|| &of_verb[0]));
+    let found = begun
+        .or(named)
+        .or_else(|| (of_verb.len() == 1).then(|| &of_verb[0]));
     let Some(found) = found else {
         return format!(
-            "`{kind} {verb}` is no command: `{CLI} help {kind}` lists what works on a {kind}."
+            "`{kind} {verb}` is no command: `{CLI} help {listed}` lists what works on a {listed}."
         );
     };
     // The words of the command that were typed are not said twice.
@@ -238,12 +267,12 @@ fn answer(kind: &str, typed: &[String]) -> String {
     )
 }
 
-/// What to say of `manifest NAME` when the name is a source: the commands that do something with
-/// it. `None` when the word after `manifest` is a command's, or names no source.
+/// What to say of `source NAME` when the name is a source: the commands that do something with
+/// it. `None` when the word after `source` is a command's, or names no source.
 fn source_answer(kind: &str, typed: &[String]) -> Option<String> {
     let name = past_options(typed).first()?;
     let verb = |entry: &Row| entry.command.split(' ').next() == Some(name.as_str());
-    if kind != "manifest" || TABLE.iter().any(verb) || config_location::is_set() {
+    if kind == "pipeline" || TABLE.iter().any(verb) || config_location::is_set() {
         return None;
     }
     let claim = match first_use::find(name, &crate::commands::project_dir::here()) {
@@ -258,8 +287,8 @@ fn source_answer(kind: &str, typed: &[String]) -> Option<String> {
     ))
 }
 
-/// Refuses `clyote pipeline …` and `clyote manifest …` with the usage code; `None` when `args`, the
-/// program name first, start with neither.
+/// Refuses `clyote pipeline …`, `clyote source …` and `clyote manifest …` with the usage code;
+/// `None` when `args`, the program name first, start with none of them.
 pub(crate) fn refusal(args: &[OsString]) -> Option<ExitCode> {
     let words: Vec<String> = args
         .iter()
@@ -267,7 +296,7 @@ pub(crate) fn refusal(args: &[OsString]) -> Option<ExitCode> {
         .map(|word| word.to_string_lossy().into_owned())
         .collect();
     let (kind, typed) = past_options(&words).split_first()?;
-    if !matches!(kind.as_str(), "pipeline" | "manifest") {
+    if !matches!(kind.as_str(), "pipeline" | "source" | "manifest") {
         return None;
     }
     let message = source_answer(kind, typed).unwrap_or_else(|| answer(kind, typed));
@@ -277,8 +306,8 @@ pub(crate) fn refusal(args: &[OsString]) -> Option<ExitCode> {
             serde_json::json!({
                 "error": "usage",
                 "message": message,
-                "help": [kind],
-                "help_command": format!("{CLI} help {kind}"),
+                "help": [listed_as(kind)],
+                "help_command": format!("{CLI} help {}", listed_as(kind)),
             })
         );
     } else {

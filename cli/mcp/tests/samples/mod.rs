@@ -83,7 +83,7 @@ fn run_with_sample_needs_allow_effects_and_writes_only_the_sample() {
     assert_eq!(codes(&refused), ["CLY-MCP-EFFECTS-DISABLED"], "{refused}");
     // It says what a person can type, and repeats no path.
     let said = refused.to_string();
-    assert!(said.contains("run PIPELINE --sample"), "{said}");
+    assert!(said.contains("run pipeline PIPELINE --sample"), "{said}");
     assert_eq!(project.source.request_count(), 0);
     assert!(!project.area().exists());
     read_only.finish();

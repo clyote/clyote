@@ -23,11 +23,14 @@ mod one_schema;
 mod only_new;
 mod product_lock;
 mod reading;
+mod refusals;
 mod repeats;
 mod said;
+mod source_run;
 mod told;
 mod writing;
 pub(crate) use alone::{Alone, SourceAlone, SourceRequest, source_alone};
+pub(crate) use database::with_namespace;
 use fill::{
     ToFill, ask_value, database_file, fallback, fill_secrets, named_to_fill, put_answer,
     read_expiries, suggestion, unmatched_expiries, written_secrets,
@@ -37,8 +40,10 @@ pub(crate) use flags::{source_flags, source_values_of_flags};
 pub(crate) use guided::{split_url, stream_name_of};
 use offered::{named_streams, offered_streams};
 use reading::with_schema_defaults;
+use refusals::{manifest_problem, refused, type_not_compiled};
 pub(crate) use said::quote;
 use said::{equivalent_command, leaves, so_far};
+pub(crate) use source_run::of_run_source;
 use told::{plan_summary, summary, summary_steps};
 pub(super) use writing::render_pipeline;
 use writing::write;
@@ -70,19 +75,17 @@ pub(crate) struct CreateArgs {
     /// The Pipeline's id and folder name. It names the state, so it is chosen, never derived.
     #[arg(value_name = "PIPELINE")]
     name: Option<String>,
-    /// Where the rows come from: an OpenAPI document or the address of one list of an API, as
-    /// --from-openapi and --url take them, or a manifest id `list manifests` shows, or `official:id@x.y.z` for one version of a published one, which is what the Pipeline then names. One the project lacks is downloaded to `manifests/official/` and pinned in `product.lock`.
-    #[arg(long, conflicts_with_all = ["from_openapi", "url"])]
+    /// Where the rows come from: a manifest id `list sources` shows, or `official:id@x.y.z` for one version of a published one, which is what the Pipeline then names (one the project lacks is downloaded to `manifests/official/` and pinned in `product.lock`); an OpenAPI document, a file or an `https://` URL; or the address of one list of an API, with --stream NAME, or its base URL, with --stream NAME=PATH.
+    #[arg(long, conflicts_with = "from_openapi")]
     source: Option<String>,
-    /// An OpenAPI 3 document, a file or an `https://` URL: its manifest is written first.
-    #[arg(long = "from-openapi", value_name = "FILE|URL")]
+    // What `--source` takes, under its former name.
+    #[arg(long = "from-openapi", value_name = "FILE|URL", hide = true)]
     from_openapi: Option<String>,
-    /// The URL of one list of an API, with --stream NAME, or its base URL, with --stream NAME=PATH:
-    /// the manifest is written first. With --from-openapi: the base URL of the API, where the
-    /// document names no https server.
+    /// The base URL of an OpenAPI document given to --source that names no https server.
+    // Alone it is the address of a list, which `--source` takes.
     #[arg(long, value_name = "URL")]
     url: Option<String>,
-    /// With --url: how the API authenticates a request. Default none.
+    /// With the URL of a list: how the API authenticates a request. Default none.
     #[arg(long, value_parser = ["none", "bearer", "api_key", "basic"])]
     auth: Option<String>,
     /// With `--auth api_key`: the header that carries the key.
@@ -91,15 +94,15 @@ pub(crate) struct CreateArgs {
     /// With `--auth api_key`: the query parameter that carries the key.
     #[arg(long = "auth-param", value_name = "PARAMETER")]
     auth_param: Option<String>,
-    /// With --url: a header every request sends, NAME=VALUE. Repeatable.
+    /// With the URL of a list: a header every request sends, NAME=VALUE. Repeatable.
     #[arg(long = "header", value_name = "NAME=VALUE")]
     header: Vec<String>,
-    /// With --url: the field of the response that holds the records, when it is not found.
+    /// With the URL of a list: the field of the response that holds the records, when it is not found.
     #[arg(long = "records-path", value_name = "FIELD[.FIELD]")]
     records_path: Option<String>,
     /// A destination id `list destinations` shows as available; `local` when none is given and
-    /// nothing is asked. `none` writes a Pipeline that only reads: `validate`, `check`, `sample`
-    /// and `list streams`.
+    /// nothing is asked. `none` writes a Pipeline that only reads: `validate`, `check`,
+    /// `run --sample` and `list streams`.
     #[arg(long)]
     destination: Option<String>,
     /// A non-secret value of the source, NAME=VALUE; NAME is dotted for a nested property. Repeatable.
@@ -120,8 +123,8 @@ pub(crate) struct CreateArgs {
     /// The day a secret of the destination expires, NAME=YYYY-MM-DD. Repeatable.
     #[arg(long = "destination-secret-expires", value_name = "NAME=YYYY-MM-DD")]
     destination_secret_expires: Vec<String>,
-    /// Select NAME[:MODE] or NAMESPACE/NAME[:MODE]. Repeatable. With --url, NAME=PATH also says
-    /// where the list is under it.
+    /// Select NAME[:MODE] or NAMESPACE/NAME[:MODE]. Repeatable. With the base URL of an API as
+    /// --source, NAME=PATH also says where the list is under it.
     #[arg(long = "stream", value_name = "NAME[:MODE]")]
     stream: Vec<String>,
     /// The `NAME=PATH` given with --url, of which `stream` keeps the name: the command that says
@@ -129,10 +132,14 @@ pub(crate) struct CreateArgs {
     #[arg(skip)]
     stream_path: Option<String>,
     /// Select every static stream (also the default).
-    #[arg(long, conflicts_with = "stream")]
+    #[arg(long, conflicts_with = "stream", hide = true)]
     all: bool,
     /// The sync mode of a selected stream that names none. Default full_refresh; incremental for files and with replication_method=cdc.
-    #[arg(long, value_parser = ["full_refresh", "incremental"])]
+    #[arg(
+        long = "sync-mode",
+        value_name = "SYNC_MODE",
+        value_parser = ["full_refresh", "incremental"]
+    )]
     mode: Option<String>,
     /// Read a database table by a column, only new or updated rows: NAME=COLUMN, with `:datetime` or `:incrementing` when the source cannot be read now. Repeatable.
     #[arg(long = "cursor", value_name = "NAME=COLUMN")]
@@ -357,41 +364,10 @@ pub(crate) fn run(mut args: CreateArgs, json: bool) -> ExitCode {
 
 const README: &str = "# Pipelines\n\nNext steps:\n\n1. Review the values and secret references in `pipelines/`.\n2. Run `clyote validate pipeline <id>`.\n3. Commit this repository, including `product.lock`, schemas and `manifests/`.\n\nBefore running a pipeline, set the secrets it references as environment variables or as `NAME=value` lines of `.env`, which Git ignores.\n";
 
-/// The refusal of a source type this build lacks; `message` names its Cargo feature.
-fn type_not_compiled(message: String) -> Vec<Problem> {
-    vec![Problem::new(
-        clyote_core::adapters::ADAPTER_NOT_COMPILED,
-        "source",
-        "/extract/source",
-        message,
-    )]
-}
-
-fn refused(message: impl Into<String>) -> Vec<Problem> {
-    vec![Problem::new(
-        "CLY-PIPELINE-WRITE-REFUSED",
-        "pipeline",
-        "",
-        message,
-    )]
-}
-
 struct Resolved {
     id: String,
     schema: Value,
     descriptions: Vec<ValueDescription>,
-}
-
-/// A problem of the manifest, as `validate` words it. Plain `http://` needs a list that no flag
-/// of `create pipeline` writes, so that one also says where the Pipeline gets it.
-fn manifest_problem(found: &clyote_core::Diagnostic) -> Problem {
-    let mut problem = Problem::of(found);
-    if found.code == "CLY-EGRESS-INSECURE-HTTP-HOST-NOT-LISTED" {
-        problem.message.push_str(
-            " `create pipeline` does not write that list, so write the Pipeline for this manifest by hand.",
-        );
-    }
-    problem
 }
 
 fn create(
@@ -431,6 +407,15 @@ fn prepare(
             "pipeline",
             "/id",
             "A Pipeline id starts with a lowercase letter, uses lowercase letters, digits, '-' or '_', and has at most 64 characters.",
+        )]);
+    }
+    // One made before these were words of the commands is written again where it is.
+    if crate::commands::create::is_reserved(&id) && !args.dir.join("pipelines").join(&id).exists() {
+        return Err(vec![Problem::new(
+            "CLY-PIPELINE-ID-INVALID",
+            "pipeline",
+            "/id",
+            crate::commands::create::reserved_message(&id),
         )]);
     }
     args.name = Some(id.clone());
@@ -513,8 +498,10 @@ fn prepare(
         .iter()
         .find(|manifest| manifest.id == source_id)
         .ok_or_else(|| {
-            source::not_built(&source_id)
-                .map_or_else(|| by_id::no_such_manifest(""), type_not_compiled)
+            source::not_built(&source_id).map_or_else(
+                || by_id::no_such_manifest(&source_id, ""),
+                type_not_compiled,
+            )
         })?;
     if manifest.shadows_shipped {
         return Err(vec![Problem::new(

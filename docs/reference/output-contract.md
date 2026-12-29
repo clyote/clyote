@@ -390,7 +390,7 @@ Clyote does with a destination of another version.
 A transform or enrich run checks its stage and every output pipeline `<stage>--<table>` before it
 reads the origin, runs a query or calls a model, so no output commits and no model call is paid for
 before the refusal. A run that ends with either code counts as `other` in the `error_class` label
-of `clyote.runs`. `clyote query`, `clyote export` and the commands of `clyote ops` that rewrite or
+of `clyote.runs`. `clyote query pipeline`, `clyote export pipeline` and the commands of `clyote ops` that rewrite or
 delete committed data refuse the same two cases before they read it.
 
 A file destination does not continue a view written under another version: the commit protocol compares

@@ -166,7 +166,7 @@ fn a_malformed_repartition_plan_file_keeps_its_exit_code_and_output() {
         args,
         &output,
         2,
-        "{\"code\":\"repartition_plan_invalid\",\"hint\":\"Generate a fresh plan with clyote ops repartition --plan --out FILE.\"}\n",
+        "{\"code\":\"repartition_plan_invalid\",\"hint\":\"Generate a fresh plan with clyote ops repartition pipeline --plan --out FILE.\"}\n",
         "Repartition failed: repartition_plan_invalid\n",
     );
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));

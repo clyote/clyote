@@ -1,7 +1,7 @@
 //! The result shapes of the manifest, destination and Pipeline tools, against the real
 //! command. The tools of the group that are not here need a service or a result this machine
 //! cannot make with certainty, so a recorded result stands for them in
-//! `cli/mcp/tests/fixtures/results/`: `infer_schema` and `detect_pagination` (the loopback source
+//! `cli/mcp/tests/fixtures/results/`: `detect_schema` and `detect_pagination` (the loopback source
 //! answers them with a refusal or a manifest depending on its pages:
 //! `the_manifest_tools_return_what_the_commands_print` accepts both). A published manifest is
 //! downloaded from the registry of this machine (`support/registry.rs`).
@@ -13,13 +13,13 @@ use super::Shapes;
 
 /// The tools whose result is taken from the real command below.
 pub(super) const CHECKED: &[&str] = &[
-    "list_manifests",
-    "update",
-    "show_manifest",
+    "list_sources",
+    "list_updates",
+    "show_source",
     "list_destinations",
     "show_destination",
     "list_pipelines",
-    "create_manifest",
+    "create_source",
     "create_pipeline",
     "create_stage",
 ];
@@ -35,7 +35,7 @@ fn the_read_tools_of_the_bundle_and_the_catalogs_match_their_result_shapes() {
     );
     write(&work, "orders-openapi.json", ORDERS_OPENAPI);
     write(&work, "manifests/probe/manifest.yaml", PROBE_MANIFEST);
-    // `update` asks the server of this machine for the newest release.
+    // `list_updates` asks the server of this machine for the newest release.
     let release = super::super::registry::release_url();
     let mut session = Session::start(
         &dir,
@@ -44,19 +44,19 @@ fn the_read_tools_of_the_bundle_and_the_catalogs_match_their_result_shapes() {
     );
     let shapes = Shapes::of(&mut session);
     let calls = [
-        ("list_manifests", json!({"dir": "."})),
-        ("update", json!({"dir": "."})),
-        ("show_manifest", json!({"name": "pokeapi"})),
+        ("list_sources", json!({"dir": "."})),
+        ("list_updates", json!({"dir": "."})),
+        ("show_source", json!({"name": "pokeapi"})),
         // A manifest given by its file is printed as it is.
         (
-            "show_manifest",
+            "show_source",
             json!({"name": "manifests/probe/manifest.yaml"}),
         ),
         ("list_destinations", json!({})),
         ("show_destination", json!({"name": "local"})),
         ("list_pipelines", json!({"dir": "."})),
         (
-            "create_manifest",
+            "create_source",
             json!({
                 "name": "orders-api",
                 "url": "https://api.example.test/v1/",
@@ -68,7 +68,7 @@ fn the_read_tools_of_the_bundle_and_the_catalogs_match_their_result_shapes() {
             }),
         ),
         (
-            "create_manifest",
+            "create_source",
             json!({"name": "orders-api", "from_openapi": "orders-openapi.json"}),
         ),
     ];
@@ -107,18 +107,18 @@ fn the_tools_that_create_a_pipeline_and_a_stage_match_their_result_shapes() {
     shapes.assert_success(CHECKED, "create_stage", &added);
     // What a call written for 0.1.x sends, though the tool lists no such argument.
     let downloaded = session.call(
-        "create_manifest",
+        "create_source",
         json!({"name": "github", "from_registry": true}),
     );
-    shapes.assert_success(CHECKED, "create_manifest", &downloaded);
+    shapes.assert_success(CHECKED, "create_source", &downloaded);
     assert!(work.join("manifests/github/manifest.yaml").is_file());
     assert!(work.join("manifests/github/registry.json").is_file());
     // The same copy, said with `from` and under another name.
     let copied = session.call(
-        "create_manifest",
+        "create_source",
         json!({"name": "mine", "from": "official:github"}),
     );
-    shapes.assert_success(CHECKED, "create_manifest", &copied);
+    shapes.assert_success(CHECKED, "create_source", &copied);
     assert!(work.join("manifests/mine/manifest.yaml").is_file());
     session.finish();
 }

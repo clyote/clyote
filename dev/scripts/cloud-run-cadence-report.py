@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarises a scheduled `clyote serve` Cloud Run service from its Cloud Logging entries.
+"""Summarises a scheduled `clyote serve pipeline` Cloud Run service from its Cloud Logging entries.
 
   cloud-run-cadence-report.py ENTRIES_JSON [--json]
   cloud-run-cadence-report.py --self-test
@@ -73,7 +73,7 @@ def summarise(entries):
         if message == "clyote_run_lifecycle" and payload.get("run_id"):
             run = runs.setdefault(payload["run_id"], {"run_id": payload["run_id"]})
             state = payload.get("state")
-            # `clyote serve` logs the start of an invocation (`phase: invocation`); `clyote run`
+            # `clyote serve pipeline` logs the start of an invocation (`phase: invocation`); `clyote run pipeline`
             # logs `phase: run`. The earliest start of either is the run's start.
             if state == "started" and (run.get("start") is None or when < run["start"]):
                 run["start"] = when

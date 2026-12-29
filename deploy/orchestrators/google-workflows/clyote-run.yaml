@@ -5,7 +5,7 @@
 # Auth note:
 #   - A Cloud Run Job has no HTTP endpoint and is protected by IAM on the Job only (`run.jobs.run`,
 #     `run.jobs.runWithOverrides`, `run.executions.get`, `run.operations.get`). No serve token applies.
-#   - To call `clyote serve` over HTTP instead, see `clyote-serve.yaml`.
+#   - To call `clyote serve pipeline` over HTTP instead, see `clyote-serve.yaml`.
 #
 # Prerequisites:
 #   - The Cloud Run Job is deployed (see `deploy/gcp/cloud-run-job.yaml`) with its required
@@ -38,6 +38,7 @@ main:
                 containerOverrides:
                   - args:
                       - "run"
+                      - "pipeline"
                       - ${pipeline_path}
                       - "--idempotency-key"
                       - ${idempotency_key}
@@ -63,7 +64,7 @@ main:
 
     - handle_success:
         # Connector returned the Execution on success (container exited 0). Inspect the Run record
-        # or call `clyote status` if downstream steps need committed output URIs or `windows_remaining`.
+        # or call `clyote status pipeline` if downstream steps need committed output URIs or `windows_remaining`.
         return:
           outcome: "succeeded"
           idempotency_key: ${idempotency_key}

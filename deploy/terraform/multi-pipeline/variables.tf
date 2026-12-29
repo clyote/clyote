@@ -33,7 +33,7 @@ variable "pipelines" {
   }))
 
   description = <<-EOT
-    WARNING: a push subscription cannot send the serve token. `clyote serve`
+    WARNING: a push subscription cannot send the serve token. `clyote serve pipeline`
     keeps /pubsub behind CLYOTE_SERVE_AUTH_TOKEN, and on Cloud Run the token
     is mandatory (K_SERVICE makes the default bind non-loopback), so a push to a Clyote Service answers 401 and Pub/Sub redelivers it. Until
     Google identity-token verification is added to Clyote, these subscriptions

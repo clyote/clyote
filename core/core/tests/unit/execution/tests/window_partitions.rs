@@ -516,7 +516,7 @@ fn a_step_cursor_and_landed_files_do_not_make_a_stream_read_its_partitions_in_tu
 }
 
 /// A files block for the child stream: one download in flight, in chunks of 256 KiB.
-fn child_files() -> crate::execution::StreamFiles {
+pub(super) fn child_files() -> crate::execution::StreamFiles {
     let config = crate::files::FilesConfig::parse(
         &json!({
             "allowed_origins": ["https://files.example.com"],

@@ -42,12 +42,12 @@ fn the_commands_that_had_a_span_keep_it_and_three_are_newly_observed() {
         paths_where(COMMAND_TELEMETRY, |telemetry| *telemetry
             == CommandTelemetry::Own),
         [
-            "clean",
+            "audit history pipeline",
+            "clean pipeline",
+            "expire snapshots pipeline",
             "export",
-            "history audit",
-            "history index",
-            "iceberg",
-            "repartition"
+            "index history pipeline",
+            "repartition pipeline"
         ]
     );
     assert_eq!(
@@ -60,7 +60,11 @@ fn the_commands_that_had_a_span_keep_it_and_three_are_newly_observed() {
             telemetry,
             CommandTelemetry::Observed { .. }
         )),
-        ["attachments inventory", "attachments sync", "flat-parts"]
+        [
+            "copy attachments pipeline",
+            "list attachments pipeline",
+            "publish files pipeline"
+        ]
     );
 }
 
@@ -70,8 +74,9 @@ fn the_wrapper_observes_the_command_clap_selects() {
         selected(&[
             "clyote-ops",
             "--json",
+            "list",
             "attachments",
-            "inventory",
+            "pipeline",
             "--pipeline",
             "p.yaml",
             "--stream",
@@ -86,13 +91,27 @@ fn the_wrapper_observes_the_command_clap_selects() {
         Some(&observed_as("clyote.ops.attachments.inventory"))
     );
     assert_eq!(
-        selected(&["clyote-ops", "flat-parts", "--pipeline", "p.yaml"]),
+        selected(&[
+            "clyote-ops",
+            "publish",
+            "files",
+            "pipeline",
+            "--pipeline",
+            "p.yaml"
+        ]),
         Some(&observed_as("clyote.ops.flat_parts"))
     );
     // The commands that had a span are left to it, so they are counted once.
     for words in [
-        &["clyote-ops", "clean"][..],
-        &["clyote-ops", "history", "audit", "--pipeline", "p.yaml"],
+        &["clyote-ops", "clean", "pipeline"][..],
+        &[
+            "clyote-ops",
+            "audit",
+            "history",
+            "pipeline",
+            "--pipeline",
+            "p.yaml",
+        ],
     ] {
         assert_eq!(selected(words), Some(&CommandTelemetry::Own), "{words:?}");
     }

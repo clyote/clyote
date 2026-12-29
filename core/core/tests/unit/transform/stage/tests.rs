@@ -911,3 +911,31 @@ fn a_stage_read_in_place_writes_to_the_destination_it_names() {
     let rebuilt = in_place(&pipeline, Tool::Transform, "pokemon-transform").expect("rebuilds");
     assert_eq!(rebuilt["destination"], own);
 }
+
+#[test]
+fn a_table_is_written_by_one_stage_of_each_tool() {
+    let said = |pipeline: &Value| {
+        let mut errors = Vec::new();
+        check_tables_written_once(pipeline, &mut errors);
+        errors
+            .into_iter()
+            .map(|error| (error.code, error.path, error.message))
+            .collect::<Vec<_>>()
+    };
+    let stage = |table: &str| json!({"outputs": {table: {}}});
+    // The part in front tells a transform table from an enrich one.
+    let apart = json!({
+        "transform": {"one": stage("orders"), "two": stage("refunds")},
+        "enrich": {"three": stage("orders")},
+    });
+    assert!(said(&apart).is_empty());
+    let twice = json!({"transform": {"one": stage("orders"), "two": stage("orders")}});
+    assert_eq!(
+        said(&twice),
+        [(
+            "CLY-STAGE-TABLE-TAKEN",
+            "/transform/two/outputs/orders".to_owned(),
+            "Stages `one` and `two` both write `transformed.orders`: give one of the tables another name.",
+        )]
+    );
+}

@@ -1,6 +1,10 @@
 # Clyote
 
-Clyote loads data from HTTP APIs and other sources into files, object storage and databases, and checks the data contract on the way. This crate is the `clyote` command.
+Clyote loads data from APIs, databases and files into storage you own, checking the data contract on the way, and
+follows the inserts, updates and deletes of a database (CDC, experimental). Then `transform` makes new tables with
+SQL, and `enrich` classifies, summarises or transcribes rows with a model (experimental). One YAML file describes it
+all; one command runs it and exits. An AI agent can write the source and the pipeline, and answer your questions about
+the data (experimental). This crate is the `clyote` command.
 
 ```sh
 cargo install --locked clyote

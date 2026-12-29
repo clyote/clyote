@@ -203,85 +203,113 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let result = (|| {
             loop {
                 execution::requester_transport::ensure_supported(self.http, &request.transport)?;
-                let usage = Arc::clone(&self.usage);
-                let (reservation, authorization, pooled, timeout) = loop {
-                    self.authorize(stream.auth.as_ref(), &mut request)
-                        .map_err(|error| self.of_refused_login(&stream.rules, error))?;
-                    let reservation = execution::concurrency::wait_for_shared_response_capacity(
-                        &usage,
-                        self.limits.response_bytes,
-                        self.limits.total_bytes,
-                        || {
-                            self.before_effect()?;
-                            self.remaining()?;
-                            if usage.requests() >= self.limits.requests {
-                                return Err(ExecutionError::Budget);
-                            }
-                            Ok(())
-                        },
-                    )?;
-                    // A token pool takes its credential and its call from its own run state.
-                    let (authorization, pooled) = match stream.auth.as_ref() {
-                        Some(execution::auth::RequestAuth::TokenPool(pool)) => {
-                            let index = self.acquire_pooled_call(pool, &mut request)?;
-                            (None, Some((pool, index)))
-                        }
-                        auth => (
-                            match self.acquire_call(&mut request, auth)? {
-                                execution::auth::CachedAuthorization::Ready(receipt) => receipt,
-                                execution::auth::CachedAuthorization::RefreshRequired => {
-                                    drop(reservation);
-                                    continue;
-                                }
-                            },
-                            None,
-                        ),
-                    };
-                    // A byte or API wait can consume the old timeout or lease.
-                    self.before_effect()?;
-                    let timeout = self.remaining()?.min(request.transport.attempt_ceiling());
-                    usage.reserve_request(self.limits.requests)?;
-                    break (reservation, authorization, pooled, timeout);
+                // A page asked for while the one before it was written takes the place of the send.
+                let ahead = if stream_body {
+                    self.take_prefetched(stream, &request)?
+                } else {
+                    None
                 };
-                self.report.requests += 1;
-                let max_bytes = reservation.amount();
-                request_attempts += 1;
-                let attempt_started = self
-                    .plan
-                    .request_observer
-                    .as_ref()
-                    .map(|_| self.clock.elapsed());
-                let send = || {
-                    if stream_body {
-                        self.http
-                            .send_streaming(&request, max_bytes, timeout)
-                            .map(Arrival::Open)
-                    } else {
-                        self.http
-                            .send(&request, max_bytes, timeout)
-                            .map(Arrival::Whole)
-                    }
-                };
-                // A cause left by an earlier attempt of this thread is not this attempt's.
-                let _ = execution::take_transport_cause();
-                #[cfg(feature = "otel")]
-                let sent = crate::telemetry::request(
-                    &stream.metric_stream,
-                    request.method.as_str(),
-                    send,
-                    |arrival| match arrival {
-                        Arrival::Whole(response) => response.status,
-                        Arrival::Open(response) => response.status,
-                    },
-                );
-                #[cfg(not(feature = "otel"))]
-                let sent = {
-                    let mut send = send;
-                    send()
-                };
-                if let (Some(observer), Some(started)) =
-                    (&self.plan.request_observer, attempt_started)
+                let asked_ahead = ahead.is_some();
+                let (reservation, authorization, pooled, sent, duration) = if let Some(taken) =
+                    ahead
                 {
+                    request = taken.request;
+                    request_attempts += 1;
+                    let _ = execution::take_transport_cause();
+                    if let Some(cause) = taken.cause {
+                        execution::note_transport_cause(cause);
+                    }
+                    (
+                        taken.reservation,
+                        taken.authorization,
+                        None,
+                        taken.sent.map(Arrival::Open),
+                        Some(taken.duration),
+                    )
+                } else {
+                    let usage = Arc::clone(&self.usage);
+                    let (reservation, authorization, pooled, timeout) = loop {
+                        self.authorize(stream.auth.as_ref(), &mut request)
+                            .map_err(|error| self.of_refused_login(&stream.rules, error))?;
+                        let reservation =
+                            execution::concurrency::wait_for_shared_response_capacity(
+                                &usage,
+                                self.limits.response_bytes,
+                                self.limits.total_bytes,
+                                || {
+                                    self.before_effect()?;
+                                    self.remaining()?;
+                                    if usage.requests() >= self.limits.requests {
+                                        return Err(ExecutionError::Budget);
+                                    }
+                                    Ok(())
+                                },
+                            )?;
+                        // A token pool takes its credential and its call from its own run state.
+                        let (authorization, pooled) = match stream.auth.as_ref() {
+                            Some(execution::auth::RequestAuth::TokenPool(pool)) => {
+                                let index = self.acquire_pooled_call(pool, &mut request)?;
+                                (None, Some((pool, index)))
+                            }
+                            auth => (
+                                match self.acquire_call(&mut request, auth)? {
+                                    execution::auth::CachedAuthorization::Ready(receipt) => receipt,
+                                    execution::auth::CachedAuthorization::RefreshRequired => {
+                                        drop(reservation);
+                                        continue;
+                                    }
+                                },
+                                None,
+                            ),
+                        };
+                        // A byte or API wait can consume the old timeout or lease.
+                        self.before_effect()?;
+                        let timeout = self.remaining()?.min(request.transport.attempt_ceiling());
+                        usage.reserve_request(self.limits.requests)?;
+                        break (reservation, authorization, pooled, timeout);
+                    };
+                    self.report.requests += 1;
+                    let max_bytes = reservation.amount();
+                    request_attempts += 1;
+                    let attempt_started = self
+                        .plan
+                        .request_observer
+                        .as_ref()
+                        .map(|_| self.clock.elapsed());
+                    let send = || {
+                        if stream_body {
+                            self.http
+                                .send_streaming(&request, max_bytes, timeout)
+                                .map(Arrival::Open)
+                        } else {
+                            self.http
+                                .send(&request, max_bytes, timeout)
+                                .map(Arrival::Whole)
+                        }
+                    };
+                    // A cause left by an earlier attempt of this thread is not this attempt's.
+                    let _ = execution::take_transport_cause();
+                    #[cfg(feature = "otel")]
+                    let sent = crate::telemetry::request(
+                        &stream.metric_stream,
+                        request.method.as_str(),
+                        send,
+                        |arrival| match arrival {
+                            Arrival::Whole(response) => response.status,
+                            Arrival::Open(response) => response.status,
+                        },
+                    );
+                    #[cfg(not(feature = "otel"))]
+                    let sent = {
+                        let mut send = send;
+                        send()
+                    };
+                    let duration =
+                        attempt_started.map(|started| self.clock.elapsed().saturating_sub(started));
+                    (reservation, authorization, pooled, sent, duration)
+                };
+                let max_bytes = reservation.amount();
+                if let (Some(observer), Some(duration)) = (&self.plan.request_observer, duration) {
                     let status = match &sent {
                         Ok(Arrival::Whole(response)) => {
                             execution::StatusClass::from_status(response.status)
@@ -294,7 +322,6 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                         }
                         Err(_) => execution::StatusClass::TransportError,
                     };
-                    let duration = self.clock.elapsed().saturating_sub(started);
                     if matches!(sent, Err(ExecutionError::Http)) {
                         let cause = execution::take_transport_cause()
                             .unwrap_or(execution::TransportCause::Other);
@@ -354,6 +381,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     Some((pool, index)) => {
                         self.update_pooled_budget(pool, index, &request, &response);
                     }
+                    // Its headers reached the budget when they arrived (see `prefetch`).
+                    None if asked_ahead => {}
                     None => self.update_budget(&request, &response),
                 }
                 // Only numeric response metadata is safe before the response and work bounds.

@@ -1,4 +1,4 @@
-# Example Google Cloud Workflows definition that calls `clyote serve` on a private Cloud Run
+# Example Google Cloud Workflows definition that calls `clyote serve pipeline` on a private Cloud Run
 # Service (`POST /run`), reading the serve token from Secret Manager.
 # This is an example only and has not been run in CI or against GCP.
 #
@@ -13,7 +13,7 @@
 #     or `printf '%s' "$TOKEN" | gcloud secrets versions add ... --data-file=-`, never `echo`).
 #   - Never store the token literal in the workflow definition; read it from Secret Manager and do
 #     not enable Workflows `log-all-calls`, which would log the retrieved header value.
-#   - Pub/Sub push and Eventarc cannot supply the serve token, so `POST /pubsub` (and `clyote serve --rules`
+#   - Pub/Sub push and Eventarc cannot supply the serve token, so `POST /pubsub` (and `clyote serve pipeline --rules`
 #     `POST /commit`) cannot be invoked by push subscriptions while the token is enabled.
 #
 # Prerequisites:

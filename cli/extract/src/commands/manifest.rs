@@ -1,5 +1,5 @@
-//! What writes and completes a source manifest: `create manifest`, `detect pagination` and
-//! `infer schema`.
+//! What writes and completes a source manifest: `create source`, `detect pagination` and
+//! `detect schema`.
 pub(crate) mod create;
 pub(crate) mod detect_pagination;
 pub(crate) mod edit;
@@ -73,7 +73,7 @@ pub(super) fn refuse_published(target: &Path) -> Result<(), String> {
         return Ok(());
     };
     Err(format!(
-        "{}: {} is a published manifest and is not changed: run `{} create manifest my-{} --from {}`, then use that one.",
+        "{}: {} is a published manifest and is not changed: run `{} create source my-{} --from {}`, then use that one.",
         clyote_core::official::EDITED,
         target.display(),
         clyote_core::product::command::CLI,
@@ -229,7 +229,7 @@ pub(super) fn already_declared(stream: &str, what: &str) -> String {
 pub(super) fn say_written(written: Option<std::path::PathBuf>) {
     match written {
         Some(path) => {
-            let shown = path.display().to_string();
+            let shown = clyote_core::home::shown(&path);
             clyote_runtime::view::step("Wrote", &shown, "", &format!("Wrote {shown}"));
         }
         None => eprintln!("Nothing was written."),
@@ -410,7 +410,7 @@ pub(super) fn every_declared_stream(manifest: &Value) -> Vec<DeclaredStream> {
         .collect()
 }
 
-/// The declared streams `target` names: `NAME`, or `NAMESPACE/NAME` as `clyote sample --all --stream`
+/// The declared streams `target` names: `NAME`, or `NAMESPACE/NAME` as `clyote run --sample --stream`
 /// writes it. Each is its namespace, its name and its position in `streams`. A name that streams
 /// of several namespaces share names all of them.
 pub(super) fn locate_streams(

@@ -353,9 +353,9 @@ pub fn edited(official: &Official, file: &str) -> Diagnostic {
         "/source/manifest",
         dynamic_message(
             format!(
-                "{file} is not the published file of {key}: its SHA-256 differs. To keep your change, run `{CLI} create manifest my-{id} --from {key}` and write `manifest: my-{id}` in the Pipeline; to undo it, delete {folder}/."
+                "{file} is not the published file of {key}: its SHA-256 differs. To keep your change, run `{CLI} create source my-{id} --from {key}` and write `manifest: my-{id}` in the Pipeline; to undo it, delete {folder}/."
             ),
-            "A file of a published manifest was changed. Make a manifest of your own with `create manifest NAME --from`, or delete its folder.",
+            "A file of a published manifest was changed. Make a manifest of your own with `create source NAME --from`, or delete its folder.",
         ),
     )
 }

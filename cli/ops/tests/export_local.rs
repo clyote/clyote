@@ -521,7 +521,7 @@ fn jsonl_max_records_returns_exact_count_in_stable_order() {
         assert_eq!(
             String::from_utf8_lossy(&output.stderr).trim(),
             format!(
-                "Printed {limit} of 5 rows. For all of them, add --max-records 5, or write the files with --out DIR."
+                "Printed {limit} of 5 rows. For all of them, add --limit 5, or write the files with --out DIR."
             )
         );
         let rows: Vec<Value> = String::from_utf8(output.stdout)
@@ -593,7 +593,7 @@ fn a_table_of_one_stream_shows_ten_rows() {
     assert_eq!(table.status.code(), Some(0), "{table:?}");
     assert_eq!(
         String::from_utf8_lossy(&table.stderr).trim(),
-        "Printed 10 of 12 rows. For the full records, use --jsonl; for all of them, add --max-records 12, or write the files with --out DIR."
+        "Printed 10 of 12 rows. For the full records, use --jsonl; for all of them, add --limit 12, or write the files with --out DIR."
     );
 }
 
@@ -628,7 +628,7 @@ fn a_row_limit_leaves_no_stream_out_unsaid() {
     assert_eq!(String::from_utf8_lossy(&lines.stdout).lines().count(), 2);
     assert_eq!(
         said(&lines),
-        "Printed 2 of 5 rows. For all of them, add --max-records 5, or write the files with --out DIR. Not reached: beta."
+        "Printed 2 of 5 rows. For all of them, add --limit 5, or write the files with --out DIR. Not reached: beta."
     );
 
     let table = fixture.export(&["--table", "--max-records", "1"]);
@@ -650,7 +650,7 @@ fn a_row_limit_leaves_no_stream_out_unsaid() {
     );
     assert_eq!(
         said(&table),
-        "Printed 2 of 5 rows. For the full records, use --jsonl; for all of them, add --max-records 3, or write the files with --out DIR."
+        "Printed 2 of 5 rows. For the full records, use --jsonl; for all of them, add --limit 3, or write the files with --out DIR."
     );
 }
 
@@ -691,6 +691,72 @@ fn a_stage_exports_the_tables_it_wrote() {
     let stderr = String::from_utf8_lossy(&other.stderr);
     assert_eq!(other.status.code(), Some(64), "{stderr}");
     assert!(stderr.contains("Stage tidy writes: alpha."), "{stderr}");
+
+    // The part names the same tables, whole or one of them, said either way.
+    for words in [
+        ["--tables", "transformed"],
+        ["--tables", "transformed.alpha"],
+        ["--stream", "transformed"],
+    ] {
+        let part = fixture.export(&[words[0], words[1], "--jsonl"]);
+        let stderr = String::from_utf8_lossy(&part.stderr);
+        assert_eq!(part.status.code(), Some(0), "{words:?}: {stderr}");
+        assert_eq!(part.stdout, output.stdout, "{words:?}");
+    }
+    for (words, said) in [
+        (
+            "transform",
+            "`transform` is a step; its tables are in `transformed`: clyote export pipeline ",
+        ),
+        ("enriched", "This Pipeline has no `enriched` table."),
+        (
+            "enriched.alpha",
+            "it is `transformed.alpha`: clyote export pipeline ",
+        ),
+    ] {
+        let part = fixture.export(&["--tables", words, "--jsonl"]);
+        let stderr = String::from_utf8_lossy(&part.stderr);
+        assert_eq!(part.status.code(), Some(64), "{words}: {stderr}");
+        assert!(stderr.contains(said), "{words}: {stderr}");
+    }
+}
+
+#[test]
+fn an_export_of_the_pipeline_alone_says_which_tables_it_left_out() {
+    let fixture = Fixture::new("left-out", DestinationFormat::Parquet, &["alpha"]);
+    fixture.commit(
+        "run-1",
+        vec![json!({"items": [{"id": 1, "label": "a", "active": true}]})],
+        100,
+    );
+    let pipeline = fs::read_to_string(fixture.pipeline_path()).unwrap();
+    fixture.write(
+        "pipelines/pipeline.yaml",
+        &format!(
+            "{pipeline}transform:\n  tidy:\n    inputs: [{{stream: alpha}}]\n    outputs:\n      tidy_alpha:\n        sql: sql/alpha.sql\n        primary_key: [id]\n        schema: {{type: object, required: [id], properties: {{id: {{type: integer}}}}}}\n"
+        ),
+    );
+
+    let rows = fixture.export(&["--jsonl"]);
+    let stderr = String::from_utf8_lossy(&rows.stderr);
+    assert_eq!(rows.status.code(), Some(0), "{stderr}");
+    assert_eq!(String::from_utf8_lossy(&rows.stdout).lines().count(), 1);
+    assert!(
+        stderr
+            .contains("Not exported: transformed.tidy_alpha. Add it with clyote export pipeline ")
+            && stderr.contains(".transformed --jsonl"),
+        "{stderr}"
+    );
+
+    let out = fixture.out_dir("left-out-files");
+    let files = fixture.export(&["--out", out.to_str().unwrap()]);
+    let stdout = String::from_utf8_lossy(&files.stdout);
+    assert_eq!(files.status.code(), Some(0), "{stdout}");
+    let last = stdout.lines().last().unwrap_or_default();
+    assert!(
+        last.starts_with("Not exported: transformed.tidy_alpha."),
+        "{stdout}"
+    );
 }
 
 #[test]
@@ -710,7 +776,7 @@ fn a_stage_that_has_not_run_is_told_to_run() {
         assert_eq!(output.status.code(), Some(1), "{stderr}");
         assert!(stderr.contains("Stage tidy has not run"), "{stderr}");
         assert!(
-            stderr.contains(&format!("run {PIPELINE_ID}.tidy`")),
+            stderr.contains(&format!("run pipeline {PIPELINE_ID}.tidy`")),
             "{stderr}"
         );
         assert!(!stderr.contains("Check the pipeline ID"), "{stderr}");

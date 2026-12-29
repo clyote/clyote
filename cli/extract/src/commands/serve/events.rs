@@ -13,13 +13,13 @@ use super::ServeArgs;
 use crate::commands::{config_dir, config_snapshot, log, stages};
 
 /// The options of `clyote serve` that select the listener for commit events.
-#[derive(clap::Args)]
+#[derive(clap::Args, Default)]
 pub(crate) struct CommitEvents {
     /// Run the pipeline's transform stage when a commit of an upstream pipeline matches a rule of
     /// this JSON file, in place of running the pipeline on request. The listener checks the same
     /// token and header variables, `CLYOTE_SERVE_AUTH_*`.
     #[arg(long, value_name = "FILE",
-          conflicts_with_all = ["serve_project", "max_active_runs", "memory_limit_bytes"])]
+          conflicts_with_all = ["max_active_runs", "memory_limit_bytes"])]
     rules: Option<PathBuf>,
     /// With --rules: the stage that listens. Needed only when the pipeline has several.
     #[arg(long, value_name = "NAME", requires = "rules", hide = true)]

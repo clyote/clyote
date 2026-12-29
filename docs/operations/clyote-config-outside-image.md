@@ -9,7 +9,7 @@ line changes. A service never downloads: what it reads is published. Publish the
 manifest yourself and deploy a service with this command (all names are placeholders):
 
 ```sh
-clyote serve gs://<bucket>/_clyote/config/pipelines/<name>.yaml --port 8080
+clyote serve pipeline gs://<bucket>/_clyote/config/pipelines/<name>.yaml --port 8080
 ```
 
 The runtime service account needs permission to read the configuration objects. Each service
@@ -31,7 +31,7 @@ manifest id cannot select another bucket or escape the expected prefix. Each fet
 
 ```sh
 clyote publish config --to=gs://<bucket>/<folder>
-clyote run orders --config-location=gs://<bucket>/<folder>
+clyote run pipeline orders --config-location=gs://<bucket>/<folder>
 ```
 
 Set `CLYOTE_CONFIG_LOCATION` once instead of writing `--config-location` on each command. `run`, `serve`, `validate`, `list`, `show`, `status`, the other commands that take a pipeline by name and the [MCP server](mcp.md#config-at-a-location) use it.
@@ -45,7 +45,7 @@ Set `CLYOTE_CONFIG_LOCATION` once instead of writing `--config-location` on each
 - `--config-location` wins over `CLYOTE_CONFIG_LOCATION`, which wins over the project folder you are in.
 - With a location, a name is looked up there only: the folder you are in and `~/.clyote` are not read. A pipeline given as a file is still that file.
 - A command says once, on standard error, where the config came from, with the version and its digest.
-- `create`, `remove`, `detect` and `infer` write the files of a project: they refuse `--config-location` and take no notice of the variable. So do `clyote enrich taxonomy propose` and `approve`. `remove sample` writes no file of a project, so it looks a name up as `run` does.
+- `create`, `remove` and `detect` write the files of a project: they refuse `--config-location` and take no notice of the variable. So do `clyote enrich propose taxonomy pipeline` and `approve`. `remove sample` writes no file of a project, so it looks a name up as `run` does.
 
 ### A PostgreSQL address
 
@@ -56,7 +56,7 @@ The address takes `username`, `password_secret`, `target_schema`, `ssl_mode`, `c
 ```sh
 export CLYOTE_CONFIG_LOCATION='postgres://db.example.com:5432/warehouse?username=clyote&password_secret=env:CLYOTE_PG_PASSWORD'
 clyote publish config
-clyote run orders
+clyote run pipeline orders
 ```
 
 ### What is published
@@ -112,16 +112,16 @@ The first publication creates the schema and the two tables, so its role also ne
 
 ### Published versions and the objects you upload yourself
 
-In a bucket, a run can also be given the full address of one Pipeline object that you uploaded, as the rest of this page describes. `publish config` never writes or changes those objects: its versions are under `_clyote/config/published/`. To move to versions, publish the project once and replace the full address by the name and the location: `clyote run <name> --config-location=gs://<bucket>`. A version adds what the objects lack: validation before anything is written, one change for all files, a number and a digest in each report, and a way back. When the bucket root still holds an uploaded object for a pipeline you publish, the command names it.
+In a bucket, a run can also be given the full address of one Pipeline object that you uploaded, as the rest of this page describes. `publish config` never writes or changes those objects: its versions are under `_clyote/config/published/`. To move to versions, publish the project once and replace the full address by the name and the location: `clyote run pipeline <name> --config-location=gs://<bucket>`. A version adds what the objects lack: validation before anything is written, one change for all files, a number and a digest in each report, and a way back. When the bucket root still holds an uploaded object for a pipeline you publish, the command names it.
 
 ## A bundle in Cloud Storage, Amazon S3 or Azure Blob Storage
 
 The same object names work in three kinds of bucket, with `run` and with `serve`:
 
 ```sh
-clyote run gs://<bucket>/_clyote/config/pipelines/<name>.yaml
-clyote run s3://<bucket>/_clyote/config/pipelines/<name>.yaml
-clyote serve az://<container>/_clyote/config/pipelines/<name>.yaml --port 8080
+clyote run pipeline gs://<bucket>/_clyote/config/pipelines/<name>.yaml
+clyote run pipeline s3://<bucket>/_clyote/config/pipelines/<name>.yaml
+clyote serve pipeline az://<container>/_clyote/config/pipelines/<name>.yaml --port 8080
 ```
 
 `s3://` and `az://` bundles are experimental: they were tried only against emulators.
@@ -172,7 +172,7 @@ A Pipeline document holds its source and destination blocks, the stream selectio
 limits, and output settings:
 
 ```sh
-clyote run <pipeline-document>
+clyote run pipeline <pipeline-document>
 ```
 
 A selector with a path (an absolute or relative path, or a `gs://`, `s3://` or `az://` address) is
@@ -180,7 +180,7 @@ used as written.
 
 Set `CLYOTE_PIPELINE_CONFIG_SHA256` to the hexadecimal SHA-256 of the exact Pipeline bytes.
 Set `CLYOTE_MANIFEST_SHA256` to the hexadecimal SHA-256 of the exact bytes of the source manifest.
-Either pin may be omitted; an invalid or mismatching pin stops startup. A multi-pipeline `--serve-project` refuses this single global manifest pin; it does not support per-entry manifest pins yet. The
+Either pin may be omitted; an invalid or mismatching pin stops startup. A multi-pipeline `serve project` refuses this single global manifest pin; it does not support per-entry manifest pins yet. The
 pipeline pin covers the Pipeline bytes, including its `source` and `destination` blocks, and not the manifest file;
 pin that with `CLYOTE_MANIFEST_SHA256`. Pin a Secret Manager version
 in the `secrets` of the `source` block rather than putting secret values in a Pipeline.
@@ -204,7 +204,7 @@ datetime window, or `run` to publish once after a successful run. Full refresh,
 overwrite, `overwrite_deduped`, and pipelines with multiple streams default to run-level
 commits. `files.reuse_existing` is also a Pipeline setting. Log level remains a process setting via `--log-level` or
 `CLYOTE_LOG_LEVEL`, and `--log-format json` writes structured logs as JSON lines. To read a past period again, use
-[`clyote repair`](../reference/repair.md) with `--from` and `--to`.
+[`clyote repair pipeline`](../reference/repair.md) with `--from` and `--to`.
 
 To use a manifest of your own, upload the reviewed file under `_clyote/config/manifests/<id>/manifest.yaml` and name `<id>` in the `source` block of the Pipeline.
 
@@ -225,12 +225,12 @@ The same files can live outside a bucket. `CLYOTE_CONFIG_DIR` names the local ro
 | `data/` | The tables of those destinations, `data/raw/<source>/<table>/`, as files any tool reads. |
 
 ```sh
-clyote run orders         # ~/.clyote/config/pipelines/orders.yaml
+clyote run pipeline orders         # ~/.clyote/config/pipelines/orders.yaml
 ```
 
 A name is looked up in `pipelines/` of the current directory first, then in the root.
 
-- Clyote creates a folder of the root only when a run writes there. `validate`, `sample` and `--plan` create nothing.
+- Clyote creates a folder of the root only when a run writes there. `validate`, `run --sample` and `--plan` create nothing.
 - A folder it creates there is for its owner alone (mode 0700).
 - A symbolic link that takes a store out of the home folder, or out of `CLYOTE_CONFIG_DIR`, is refused.
 - For a Pipeline of `config/pipelines/` here, a `local` destination without `path` writes `_clyote/control/<pipeline id>/` (`control/<pipeline id>/` where an earlier release made it) and `data/raw/<source>/` of the root. A Pipeline in a `pipelines/` folder of a project uses the project as its root instead, unless `CLYOTE_CONFIG_DIR` is set; see [Where the files are](../reference/destinations/local.md#where-the-files-are). In a container the folders are lost when the container ends, so name a `path` on a volume, or use a bucket or a database.

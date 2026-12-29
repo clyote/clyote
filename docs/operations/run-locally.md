@@ -13,7 +13,7 @@ with `--no-default-features` adds it with `--features localfs` (the `local` prof
 
 ## The destination block
 
-A Pipeline holds its destination as a block: `manifest` names the destination type and `config` holds its settings. There is no separate destination document. `clyote create pipeline` writes the block from flags, so the commands below produce the document shown after them. Run them in any directory, with `clyote` on the `PATH` ([Install](install.md)). The project is the folder that holds `manifests/` and `pipelines/`; `--dir .` makes one here ([where `create` writes](../reference/cli.md#where-create-writes)). The Export and Derived sections below use `clyote export` and a `transform` stage, which the same `clyote` holds. The examples load the issues and pull requests of the public repository [rust-lang/log](https://github.com/rust-lang/log), which needs no account and no token.
+A Pipeline holds its destination as a block: `manifest` names the destination type and `config` holds its settings. There is no separate destination document. `clyote create pipeline` writes the block from flags, so the commands below produce the document shown after them. Run them in any directory, with `clyote` on the `PATH` ([Install](install.md)). The project is the folder that holds `manifests/` and `pipelines/`; `--dir .` makes one here ([where `create` writes](../reference/cli.md#where-create-writes)). The Export and Derived sections below use `clyote export pipeline` and a `transform` stage, which the same `clyote` holds. The examples load the issues and pull requests of the public repository [rust-lang/log](https://github.com/rust-lang/log), which needs no account and no token.
 
 ```sh
 # 1. A project for this guide, and one Pipeline that reads the published GitHub manifest,
@@ -77,8 +77,8 @@ A local destination has no `bucket` and no `table: iceberg`, and its Pipeline ha
 opening the destination. For a Pipeline `orders`:
 
 ```sh
-clyote run orders --sample
-clyote query orders --sample "SELECT * FROM orders LIMIT 10"
+clyote run pipeline orders --sample
+clyote query pipeline orders --sample "SELECT * FROM raw.orders LIMIT 10"
 ```
 
 A sample is not all the data, and the folder holds raw rows. [Samples](../reference/cli.md#samples) says what
@@ -90,35 +90,35 @@ The Pipeline above is the whole configuration of the raw run. Any manifest works
 
 ```sh
 # 3. Read the issues of rust-lang/log and commit them: the files are in data/raw/github/issues/.
-clyote run github-issues --idempotency-key github-issues-1
+clyote run pipeline github-issues --idempotency-key github-issues-1
 ```
 
 A rerun with the same `--idempotency-key` returns the stored outcome (`"reused": true` with `--json`) and reads nothing. A run with a new key asks GitHub only for what changed since the cursor the previous run committed, and `append_deduped` keeps one row for each issue.
 
 ## Export committed data
 
-The files under `data/` are the committed rows: read them with any tool. `clyote export` prints rows, or writes a copy of one committed state to a folder of its own, and does not change the store. Do not read `control/` with other tools: it keeps objects under hashed names with a 20-byte header. Run it from the same project:
+The files under `data/` are the committed rows: read them with any tool. `clyote export pipeline` prints rows, or writes a copy of one committed state to a folder of its own, and does not change the store. Do not read `control/` with other tools: it keeps objects under hashed names with a 20-byte header. Run it from the same project:
 
 ```sh
 # Decode and print up to 5 committed rows as JSON Lines (default limit: 100)
-clyote export github-issues --jsonl --max-records 5
+clyote export pipeline github-issues --jsonl --limit 5
 
 # Copy each committed part as a plain Parquet, Avro, CSV, ORC or JSON Lines file, one folder per stream
-clyote export github-issues --out ./exported
+clyote export pipeline github-issues --out ./exported
 ```
 
-A stream in the name, as in `clyote export github-issues.issues`, limits either mode to that committed stream (an unknown one exits 64 and lists the streams that exist). `--out` verifies each part's generation, size, and SHA-256 digest, strips the store header, refuses to overwrite an existing file, and prints a summary of streams, parts, bytes, and committed records. Use an output directory outside the store. `--jsonl` writes only JSON Lines to standard output in a stable order. A pipeline with no commit yet exits 1 (`pipeline_not_found`), which is what both commands print before step 3 has run.
+A stream in the name, as in `clyote export pipeline github-issues.issues`, limits either mode to that committed stream (an unknown one exits 64 and lists the streams that exist). `--out` verifies each part's generation, size, and SHA-256 digest, strips the store header, refuses to overwrite an existing file, and prints a summary of streams, parts, bytes, and committed records. Use an output directory outside the store. `--jsonl` writes only JSON Lines to standard output in a stable order. A pipeline with no commit yet exits 1 (`pipeline_not_found`), which is what both commands print before step 3 has run.
 
 ## Derived: a transform stage reads that directory and writes more tables
 
-A `transform` stage is held by the same Pipeline, under its `transform` key. `clyote run` extracts and then runs it, and `clyote run PIPELINE.STAGE` runs it alone. It reads what was committed and writes its output tables through the same commit protocol to the same destination. `clyote create stage` writes the stage and one starter SQL file for each table.
+A `transform` stage is held by the same Pipeline, under its `transform` key. `clyote run pipeline` extracts and then runs it, and `clyote run pipeline PIPELINE.STAGE` runs it alone. It reads what was committed and writes its output tables through the same commit protocol to the same destination. `clyote create stage` writes the stage and one starter SQL file for each table.
 
 ```sh
 # 4. Add a transform stage to the Pipeline. The default is one output table for the one selected stream.
-clyote create stage -s github-issues --kind transform
+clyote create stage --pipeline github-issues --kind transform
 ```
 
-These are the first lines it adds to `pipeline.yaml`. The table has the columns the SQL gives, so editing the query is enough:
+These are the first lines it adds to `pipeline.yaml`. The table has the name of the stage, with `_` for `-`, and the columns the SQL gives, so editing the query is enough:
 
 ```yaml
 transform:
@@ -128,13 +128,13 @@ transform:
       - stream: issues
     # The tables the stage writes. Edit the SQL file of each.
     outputs:
-      issues_clean:
-        sql: sql/issues_clean.sql
+      github_issues_transform:
+        sql: sql/github_issues_transform.sql
         primary_key:
           - id
 ```
 
-and `pipelines/github-issues/sql/issues_clean.sql` holds a query to edit: rename, cast and filter the columns of the relation `issues`, which is the raw rows.
+and `pipelines/github-issues/sql/github_issues_transform.sql` holds a query to edit: rename, cast and filter the columns of the relation `issues`, which is the raw rows.
 
 ```sql
 -- Starter SQL of a transform stage for stream `issues`. Edit freely: rename, cast and filter columns.
@@ -167,10 +167,10 @@ FROM issues
 
 ```sh
 # 5. After step 3 has committed, transform what it committed.
-clyote run -s github-issues.transform --idempotency-key github-issues-transform-1
+clyote run pipeline github-issues.transform --idempotency-key github-issues-transform-1
 ```
 
-The default build of `clyote` holds the transform stage ([transform stages](transform.md#stages-in-the-pipeline) describes them, `run PIPELINE.STAGE` and the stage's output pipeline). Each run of the stage reads only the committed objects its cursor has not consumed, deduplicates by the output's `primary_key` and commits. A rerun with nothing new in raw is idle: it releases the lease and leaves the output's commit pointer as it was, except for its fencing epoch. A raw rewrite is read again in full, and the deduplication absorbs it, as for GCS.
+The default build of `clyote` holds the transform stage ([transform stages](transform.md#stages-in-the-pipeline) describes them, `run pipeline PIPELINE.STAGE` and the stage's output pipeline). Each run of the stage reads only the committed objects its cursor has not consumed, deduplicates by the output's `primary_key` and commits. A rerun with nothing new in raw is idle: it releases the lease and leaves the output's commit pointer as it was, except for its fencing epoch. A raw rewrite is read again in full, and the deduplication absorbs it, as for GCS.
 
 ## Quickstart into a DuckDB file
 
@@ -193,20 +193,20 @@ cargo build --release --locked -p clyote --no-default-features --features local
 # 3. Validate the Pipeline and the manifest offline.
 ./target/release/clyote validate pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml
 
-# 4. Read a few sample pages and check them against the schema. Writes nothing.
-./target/release/clyote sample target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml
+# 4. Read a few sample pages and check them against the schema. The destination is not written to.
+./target/release/clyote run pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml --sample
 
 # 5. Load the issues of rust-lang/log into github-issues-duckdb.duckdb, beside the Pipeline.
-./target/release/clyote run target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml
+./target/release/clyote run pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml
 ```
 
-Step 5 prints `Run <id>: succeeded` and `Committed DuckDB table: clyote_issues`. GitHub answers 60 requests an hour without a token, and this load takes 8. A second run reads only what changed and keeps one row for each issue. The table `clyote_issues` has the typed columns of the stream, such as `number`, `state` and `title`, the whole record as JSON in `_clyote_record_json`, and the control columns of the [output contract](../reference/output-contract.md). A released `clyote` counts the rows with [`clyote query`](../reference/cli.md#clyote-query), and the build of step 1 does too once `transform` is added to its `--features`:
+Step 5 prints `Run <id>: succeeded` and `Committed DuckDB table: clyote_issues`. GitHub answers 60 requests an hour without a token, and this load takes 8. A second run reads only what changed and keeps one row for each issue. The table `clyote_issues` has the typed columns of the stream, such as `number`, `state` and `title`, the whole record as JSON in `_clyote_record_json`, and the control columns of the [output contract](../reference/output-contract.md). A released `clyote` counts the rows with [`clyote query pipeline`](../reference/cli.md#clyote-query-pipeline), and the build of step 1 does too once `transform` is added to its `--features`:
 
 ```sh
-clyote query target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml "SELECT count(*) AS n FROM issues"
+clyote query pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml "SELECT count(*) AS n FROM raw.issues"
 ```
 
-`source.manifest: official:github@0.1.0` is one version of the published manifest, at `manifests/official/github/0.1.0/manifest.yaml` inside the project (the folder above `pipelines/`); a plain id, as `my-api`, is `manifests/my-api/manifest.yaml`. A relative DuckDB `path` is read from the folder of the Pipeline file, whatever directory you run `clyote` from. `clyote show manifest github` prints the manifest's settings, limits and streams; [the file](https://github.com/clyote/clyote-sources/tree/main/github) is published in `clyote/clyote-sources` and written from GitHub's public documentation.
+`source.manifest: official:github@0.1.0` is one version of the published manifest, at `manifests/official/github/0.1.0/manifest.yaml` inside the project (the folder above `pipelines/`); a plain id, as `my-api`, is `manifests/my-api/manifest.yaml`. A relative DuckDB `path` is read from the folder of the Pipeline file, whatever directory you run `clyote` from. `clyote show source github` prints the manifest's settings, limits and streams; [the file](https://github.com/clyote/clyote-sources/tree/main/github) is published in `clyote/clyote-sources` and written from GitHub's public documentation.
 
 ## Schedule it with cron
 
@@ -214,7 +214,7 @@ A pipeline name is looked up in the folder the command starts in, and cron start
 
 ```
 # Every day at 06:00
-0 6 * * * cd "$HOME/loads" && /usr/local/bin/clyote run sales >> clyote.log 2>&1
+0 6 * * * cd "$HOME/loads" && /usr/local/bin/clyote run pipeline sales >> clyote.log 2>&1
 ```
 
 Cron passes almost no environment, so a secret set only in your shell is not there. Put it in the project's `.env`: the command reads it and says so in its log.
@@ -253,9 +253,9 @@ The argument is written out in the [crate documentation](../../adapters/local/sr
   missing or behind its objects, and a damaged object file, instead of guessing.
 - **A store, not a tree.** Objects of the store are kept under hashed file names so that any object name is a safe
   file name on every file system. The `file://` URIs name objects; they are not paths to open in other tools. Read
-  the data in `data/`, with `clyote export` or with a `transform` stage.
+  the data in `data/`, with `clyote export pipeline` or with a `transform` stage.
 - **Throughput.** Each write syncs the file and the directory, so a local run is bound by the speed of `fsync`, not
   of the network.
-- **Not supported for a local destination:** Iceberg tables, domain events and `clyote ops repartition`. `clyote status`,
-  `clyote reset state` and `clyote ops clean` work on it; the [destination page](../reference/destinations/local.md) lists
-  the operations. Staged objects of an interrupted run stay in the store until `clyote ops clean` removes them.
+- **Not supported for a local destination:** Iceberg tables, domain events and `clyote ops repartition pipeline`. `clyote status pipeline`,
+  `clyote reset state pipeline` and `clyote ops clean pipeline` work on it; the [destination page](../reference/destinations/local.md) lists
+  the operations. Staged objects of an interrupted run stay in the store until `clyote ops clean pipeline` removes them.

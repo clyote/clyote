@@ -12,9 +12,9 @@ use super::{Success, counter, document, object};
 /// The tools this file describes: the unit tests of `output.rs` hold it to the catalog.
 #[cfg(test)]
 pub(super) const NAMES: &[&str] = &[
-    "enrich_taxonomy_propose",
-    "enrich_taxonomy_approve",
-    "enrich_taxonomy_drift",
+    "enrich_propose_taxonomy",
+    "enrich_approve_taxonomy",
+    "enrich_detect_drift",
 ];
 
 fn string() -> Value {
@@ -219,7 +219,7 @@ pub(super) fn cache_prune() -> Value {
     )
 }
 
-/// What `clyote enrich taxonomy propose --json` prints: `taxonomy/propose.rs`. A draft that
+/// What `clyote enrich propose taxonomy --json` prints: `taxonomy/propose.rs`. A draft that
 /// exists already (`status` `exists`) is answered with the first five keys and `calls` 0. A plan
 /// (`status` `plan`) has no `labels` and no `cost_usd`, and the keys of an estimate.
 fn propose() -> Value {
@@ -271,7 +271,7 @@ fn propose() -> Value {
     )
 }
 
-/// What `clyote enrich taxonomy approve --json` prints: `taxonomy/approve.rs`.
+/// What `clyote enrich approve taxonomy --json` prints: `taxonomy/approve.rs`.
 fn approve() -> Value {
     object(
         json!({
@@ -310,7 +310,7 @@ fn approve() -> Value {
     )
 }
 
-/// What `clyote enrich taxonomy drift --json` prints: `result_value` in `taxonomy/drift.rs`.
+/// What `clyote enrich detect drift --json` prints: `result_value` in `taxonomy/drift.rs`.
 fn drift() -> Value {
     object(
         json!({
@@ -354,9 +354,9 @@ fn drift() -> Value {
 
 pub(super) fn success(name: &str) -> Option<Success> {
     Some(document(match name {
-        "enrich_taxonomy_propose" => propose(),
-        "enrich_taxonomy_approve" => approve(),
-        "enrich_taxonomy_drift" => drift(),
+        "enrich_propose_taxonomy" => propose(),
+        "enrich_approve_taxonomy" => approve(),
+        "enrich_detect_drift" => drift(),
         _ => return None,
     }))
 }

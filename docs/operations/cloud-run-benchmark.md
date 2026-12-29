@@ -11,8 +11,8 @@ baseline, so a result without a separately agreed measured baseline is marked
 Use an approved disposable GCP project, region, bucket, retention policy, and spend
 limit. None is selected by this repository. Install Terraform 1.6 or later, the
 Google Terraform provider, `gcloud`, and Rust for the benchmark utility. Build and
-publish a container pinned by digest. The Job image runs `clyote run`; the Service
-image runs `clyote serve`, which accepts authenticated `POST /run` requests at the
+publish a container pinned by digest. The Job image runs `clyote run pipeline`; the Service
+image runs `clyote serve pipeline`, which accepts authenticated `POST /run` requests at the
 Cloud Run platform boundary and calls the same CLI/core transaction.
 
 The repository [Dockerfile](../../deploy/Dockerfile) builds the locked runtime binary as a
@@ -170,7 +170,7 @@ target. The output is an internal benchmark artifact; it is not a public cost cl
 
 ## 512 MiB profile trial (operator-run)
 
-The memory gate judges the shipped `clyote run` inside a 512 MiB cgroup. This trial asks the
+The memory gate judges the shipped `clyote run pipeline` inside a 512 MiB cgroup. This trial asks the
 same question of a Cloud Run candidate at 512 MiB. Only a maintainer with access can run it: it needs an
 approved project, billing and the deployment identities in
 [Prerequisites and identity boundaries](#prerequisites-and-identity-boundaries). No command in

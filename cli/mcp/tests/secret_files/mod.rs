@@ -18,7 +18,7 @@ const MARKERS: &[&str] = &[
 /// The four tools that show a document, and the argument that names its file.
 const SHOW: &[(&str, &str)] = &[
     ("show_pipeline", "pipeline"),
-    ("show_manifest", "name"),
+    ("show_source", "name"),
     ("show_destination", "name"),
     ("show_run", "run"),
 ];
@@ -107,9 +107,9 @@ fn no_tool_takes_an_env_file_by_an_argument_a_link_or_a_document() {
         ("validate", json!({"manifest": "grpc.yaml"})),
         ("validate", json!({"serve_project": ".env"})),
         ("sample", json!({"pipeline": ".env"})),
-        ("show_manifest", json!({"name": "notes.yaml"})),
+        ("show_source", json!({"name": "notes.yaml"})),
         (
-            "create_manifest",
+            "create_source",
             json!({"name": "orders", "from_openapi": ".env"}),
         ),
     ] {

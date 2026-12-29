@@ -45,12 +45,12 @@ enrich:
     model:
       provider: vertex
       project: example-project
-      location: us-central1
-      name: gemini-2.5-flash     # placeholder until the Vertex adapter pins the newest GA Flash model
+      location: global
+      name: gemini-3.5-flash-lite
       thinking_budget: 0
       pricing:                   # USD per million tokens, maintained by the operator
         input_text: 0.30
-        input_audio: 1.00
+        input_audio: 0.30
         output: 2.50
     rate:
       max_concurrency: 8

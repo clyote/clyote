@@ -59,7 +59,9 @@ fn surface_help(path: &[String]) -> Option<ExitCode> {
 }
 
 /// The words under `enrich` that no other command of `clyote` does.
-const ENRICH_ONLY: [&str; 4] = ["eval", "taxonomy", "ledger", "cache"];
+const ENRICH_ONLY: [&str; 6] = [
+    "evaluate", "release", "propose", "approve", "detect", "cache",
+];
 
 /// Whether the command `path` of the surface `word` is one of `clyote`'s. `help` and `completions`
 /// are listed once, and what `enrich` shares with the pipeline's commands (`run`, `validate`,

@@ -26,8 +26,8 @@ const NOTHING: &str = "There is no pipeline and no manifest to validate here.";
 pub(crate) struct ValidateArgs {
     #[command(subcommand)]
     kind: Option<ValidateKind>,
-    /// A pipeline, by its name or its file: `validate NAME` is `validate pipeline NAME`.
-    #[arg(value_name = "PIPELINE")]
+    /// What `validate NAME` was before it was `validate pipeline NAME`.
+    #[arg(value_name = "PIPELINE", hide = true)]
     name: Option<String>,
     /// The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream.
     #[arg(
@@ -35,7 +35,8 @@ pub(crate) struct ValidateArgs {
         long = "select",
         value_name = "PIPELINE[.PART]",
         num_args = 1..,
-        action = clap::ArgAction::Append
+        action = clap::ArgAction::Append,
+        hide = true
     )]
     select: Vec<String>,
     /// Pipeline document; it names its source and destination.
@@ -65,10 +66,11 @@ enum ValidateKind {
         #[arg(long, value_name = "NAME", hide = true)]
         stage: Option<String>,
     },
-    /// Check a manifest alone.
-    Manifest {
-        /// Its id under manifests/ or its file; not needed when there is only one manifest.
-        #[arg(id = "name", value_name = "MANIFEST")]
+    /// Check a source's manifest alone.
+    #[command(alias = "manifest")]
+    Source {
+        /// Its id under manifests/ or its file; not needed when there is only one.
+        #[arg(id = "name", value_name = "SOURCE")]
         name: Option<String>,
         /// Emit the report/diagnostics as JSON.
         #[arg(long)]
@@ -93,7 +95,7 @@ impl ValidateArgs {
                 self.kind,
                 Some(
                     ValidateKind::Pipeline { json: true, .. }
-                        | ValidateKind::Manifest { json: true, .. }
+                        | ValidateKind::Source { json: true, .. }
                         | ValidateKind::Project { json: true, .. }
                 )
             )
@@ -125,7 +127,7 @@ pub(crate) fn run(args: ValidateArgs, global_json: bool) -> ExitCode {
             ),
             json,
         )),
-        Some(ValidateKind::Manifest { name, .. }) => manifest_word(name, json),
+        Some(ValidateKind::Source { name, .. }) => manifest_word(name, json),
         Some(ValidateKind::Project { file, .. }) => project_word(&file, json),
         None => match args.pipeline {
             // As `check` and `run` answer it: neither is left out in silence.
@@ -195,7 +197,7 @@ fn pipeline_word(name: PipelineName, json: bool, mut stage: Option<String>) -> R
             return Err(no_pipeline(&places, &name, &names, json));
         }
     }
-    // With several and none named, the answer is the one of `validate manifest`: a usage error.
+    // With several and none named, the answer is the one of `validate source`: a usage error.
     if name.values().is_empty() && matches!(select(&places, None), Selection::Several(_)) {
         return Err(usage(required_message(&places), json));
     }
@@ -216,7 +218,7 @@ fn say_the_kind(path: &Path) {
     match declared_kind(path).as_deref() {
         Some(kind) if is_manifest_kind(kind) => eprintln!(
             "{shown} is a manifest (`kind: {kind}`): check it with \
-             `{CLI} validate manifest {shown}`."
+             `{CLI} validate source {shown}`."
         ),
         Some("serve") => eprintln!(
             "{shown} is a serve project (`kind: serve`): check it with \
@@ -258,13 +260,13 @@ fn no_pipeline(places: &Places, name: &str, names: &[String], json: bool) -> u8 
     message.push_str(&found("Manifests", &listed));
     if manifests.contains_key(name) {
         message.push_str(&format!(
-            " There is a manifest of that name: `{CLI} validate manifest {name}`."
+            " There is a manifest of that name: `{CLI} validate source {name}`."
         ));
     }
     usage(&message, json)
 }
 
-/// `clyote validate manifest`.
+/// `clyote validate source`.
 fn manifest_word(name: Option<String>, json: bool) -> Result<u8, u8> {
     let places = places(&name.iter().cloned().collect::<Vec<_>>(), json)?;
     let mut manifests = places.manifests();
@@ -291,7 +293,10 @@ fn manifest_word(name: Option<String>, json: bool) -> Result<u8, u8> {
         None if manifests.len() == 1 => {
             let (id, path) = manifests.pop_first().expect("one manifest");
             if !json {
-                eprintln!("Using manifest `{id}` ({}).", path.display());
+                eprintln!(
+                    "Using manifest `{id}` ({}).",
+                    clyote_core::home::shown(&path)
+                );
             }
             path
         }
@@ -304,7 +309,7 @@ fn manifest_word(name: Option<String>, json: bool) -> Result<u8, u8> {
             };
             return Err(usage(
                 &format!(
-                    "`{CLI} validate manifest` needs a manifest: name one, or give its file.\
+                    "`{CLI} validate source` needs a source: name one, or give its file.\
                      {several}"
                 ),
                 json,
@@ -354,7 +359,7 @@ fn no_manifest(places: &Places, id: &str, json: bool) -> u8 {
         let key = named.key();
         let message = format!(
             "the project holds no {key}: `{CLI} create pipeline <name> --source {key}` downloads \
-             it, and `{CLI} show manifest {key}` describes it without writing."
+             it, and `{CLI} show source {key}` describes it without writing."
         );
         return usage(&message, json);
     }
@@ -362,7 +367,7 @@ fn no_manifest(places: &Places, id: &str, json: bool) -> u8 {
     let mut message = if crate::commands::source::ships(id) {
         format!(
             "the manifest {id} ships with this binary: there is no file to check. \
-             `{CLI} show manifest {id}` describes it."
+             `{CLI} show source {id}` describes it."
         )
     } else {
         let manifests = places.manifests();
@@ -370,7 +375,7 @@ fn no_manifest(places: &Places, id: &str, json: bool) -> u8 {
         if listed.is_empty() {
             format!(
                 "no manifest named `{id}`: there is none under manifests/. Create one with \
-                 `{CLI} create manifest`, or pass the path of its file."
+                 `{CLI} create source`, or pass the path of its file."
             )
         } else {
             format!("no manifest named `{id}`.{}", found("Manifests", &listed))
@@ -400,7 +405,7 @@ fn project_word(file: &Path, json: bool) -> Result<u8, u8> {
         let word = if places.pipelines().contains_key(name) {
             Some("pipeline")
         } else if places.manifests().contains_key(name) {
-            Some("manifest")
+            Some("source")
         } else {
             None
         };
@@ -441,7 +446,10 @@ fn bundle(json: bool) -> u8 {
         && let Some((id, path)) = manifests.pop_first()
     {
         if !json {
-            eprintln!("Using manifest `{id}` ({}).", path.display());
+            eprintln!(
+                "Using manifest `{id}` ({}).",
+                clyote_core::home::shown(&path)
+            );
         }
         return validate_manifest(&path, json);
     }
@@ -452,7 +460,10 @@ fn bundle(json: bool) -> u8 {
         && let Some((name, path)) = pipelines.pop_first()
     {
         if !json {
-            eprintln!("Using pipeline `{name}` ({}).", path.display());
+            eprintln!(
+                "Using pipeline `{name}` ({}).",
+                clyote_core::home::shown(&path)
+            );
         }
         return validate(Some(&path), json, None);
     }

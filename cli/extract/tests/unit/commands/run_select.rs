@@ -1,7 +1,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
-use super::{Chosen, one_pipeline, other_arguments};
+use super::{Chosen, one_pipeline, other_arguments, tables_for_step};
 
 fn left(typed: &[&str]) -> Vec<String> {
     other_arguments(typed.iter().map(OsString::from))
@@ -52,4 +52,25 @@ fn a_child_of_a_run_of_several_is_told_to_say_no_update_line() {
     );
     let words: Vec<&OsStr> = command.get_args().collect();
     assert_eq!(words, ["run", "-s", "a"]);
+}
+
+#[test]
+fn a_word_that_names_tables_is_answered_with_the_step() {
+    let document = serde_json::json!({"transform": {"orders-clean": {}}});
+    let said = |word, sample| tables_for_step("orders", &document, word, sample);
+    assert_eq!(
+        said("transformed.orders_clean", false).as_deref(),
+        Some(
+            "`transformed` names tables; the step is `transform`: clyote run pipeline orders.transform"
+        )
+    );
+    assert_eq!(
+        said("raw", true).as_deref(),
+        Some("`raw` names tables; the step is `extract`: clyote run pipeline orders --sample")
+    );
+    assert_eq!(
+        said("enriched", false).as_deref(),
+        Some("`enriched` names tables, and pipeline orders has no enrich stage.")
+    );
+    assert_eq!(said("species", false), None);
 }

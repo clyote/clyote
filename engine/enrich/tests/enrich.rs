@@ -34,7 +34,7 @@ fn the_example_validates() {
     assert_eq!(block.stream, "survey_memos");
     assert_eq!(block.audio.path, "_clyote_file_path");
     assert_eq!(block.audio.status_in, ["stored", "reused"]);
-    assert_eq!(block.model.name, "gemini-2.5-flash");
+    assert_eq!(block.model.name, "gemini-3.5-flash-lite");
     assert_eq!(block.rate.max_concurrency, 8);
     assert_eq!(block.outputs.len(), 1);
     let output = &block.outputs[0];

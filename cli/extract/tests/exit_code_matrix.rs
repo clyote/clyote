@@ -21,13 +21,13 @@ fn rows() -> Vec<Row> {
             args: &["validate"],
             code: 2,
             stdout: "",
-            stderr: "CLY-VALIDATE-BUNDLE-EMPTY [pipeline] There is no pipeline and no manifest to validate here.\n  Action: Create one with clyote create pipeline or clyote create manifest, or name a file after clyote validate pipeline or clyote validate manifest.\nRun `clyote explain CLY-VALIDATE-BUNDLE-EMPTY` for what this code means.\n",
+            stderr: "CLY-VALIDATE-BUNDLE-EMPTY [pipeline] There is no pipeline and no manifest to validate here.\n  Action: Create one with clyote create pipeline or clyote create source, or name a file after clyote validate pipeline or clyote validate source.\nRun `clyote explain CLY-VALIDATE-BUNDLE-EMPTY` for what this code means.\n",
         },
         Row {
             args: &["validate", "--json"],
             code: 2,
             stdout: "",
-            stderr: "[{\"code\":\"CLY-VALIDATE-BUNDLE-EMPTY\",\"document\":\"pipeline\",\"path\":\"\",\"message\":\"There is no pipeline and no manifest to validate here.\",\"hint\":\"Create one with clyote create pipeline or clyote create manifest, or name a file after clyote validate pipeline or clyote validate manifest.\"}]\n",
+            stderr: "[{\"code\":\"CLY-VALIDATE-BUNDLE-EMPTY\",\"document\":\"pipeline\",\"path\":\"\",\"message\":\"There is no pipeline and no manifest to validate here.\",\"hint\":\"Create one with clyote create pipeline or clyote create source, or name a file after clyote validate pipeline or clyote validate source.\"}]\n",
         },
         Row {
             args: &["validate", "--pipeline", "missing.yaml"],
@@ -82,19 +82,19 @@ fn rows() -> Vec<Row> {
             args: &["reset", "state", "--pipeline", "c.yaml", "--stream", "s"],
             code: 64,
             stdout: "",
-            stderr: "error: `clyote reset state` asks first, and there is no terminal to ask at: pass --yes, or --plan to see what it would do. (CLY-STATE-RESET-CONFIRMATION-REQUIRED)\n",
+            stderr: "error: `clyote reset state pipeline` asks first, and there is no terminal to ask at: pass --yes, or --plan to see what it would do. (CLY-STATE-RESET-CONFIRMATION-REQUIRED)\n",
         },
         Row {
             args: &["show", "run", "r", "--pipeline", "c.yaml"],
             code: 2,
             stdout: "",
             stderr: "Status unavailable: CLY-STATUS-RUN-ID-INVALID: `r` is not a run ID. \
-                     `clyote list runs c.yaml` lists them.\n",
+                     `clyote list runs pipeline c.yaml` lists them.\n",
         },
         Row {
             args: &["show", "run", "r", "--pipeline", "c.yaml", "--json"],
             code: 2,
-            stdout: "{\"code\":\"CLY-STATUS-RUN-ID-INVALID\",\"hint\":\"Pass the id as run prints it: `clyote show run RUN_ID`, with `-s NAME` when there are several pipelines. `clyote list runs` lists the ids.\"}\n",
+            stdout: "{\"code\":\"CLY-STATUS-RUN-ID-INVALID\",\"hint\":\"Pass the id as run prints it: `clyote show run RUN_ID`, with `--pipeline NAME` when there are several pipelines. `clyote list runs pipeline` lists the ids.\"}\n",
             stderr: "Status unavailable: CLY-STATUS-RUN-ID-INVALID\n",
         },
         Row {
@@ -132,7 +132,7 @@ fn rows() -> Vec<Row> {
             ],
             code: 64,
             stdout: "",
-            stderr: "error: invalid value '0' for '--timeout-seconds <TIMEOUT_SECONDS>': 0 is not in 1..18446744073709551615\n\nRun 'clyote help check' for its arguments.\n",
+            stderr: "error: invalid value '0' for '--timeout-seconds <TIMEOUT_SECONDS>': 0 is not in 1..18446744073709551615\n\nRun 'clyote help check pipeline' for its arguments.\n",
         },
         Row {
             args: &[
@@ -383,6 +383,34 @@ struct FileRow {
     stderr: &'static str,
 }
 
+/// The three documents of these rows reach the binary as one Pipeline (`document_args`), so the
+/// words it parses are a sample of a pipeline, and the help of a refused value is that of
+/// `run pipeline`.
+#[test]
+fn the_three_documents_of_a_row_are_one_pipeline_to_the_binary() {
+    let dir = std::env::temp_dir().join(format!("clyote-exit-matrix-{}-trio", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (file, contents) in TRIO {
+        std::fs::write(dir.join(file), contents).unwrap();
+    }
+    let words = [
+        "sample",
+        "--source",
+        "source.yaml",
+        "--pipeline",
+        "pipeline.yaml",
+        "--destination",
+        "destination.yaml",
+        "--pages",
+        "1",
+    ]
+    .map(str::to_owned);
+    let parsed = document_args::expand_in(&words, &dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(parsed[..4], ["sample", "--pages", "1", "--pipeline"]);
+    assert_eq!(parsed.len(), 5, "{parsed:?}");
+}
+
 fn file_rows() -> Vec<FileRow> {
     vec![
         FileRow {
@@ -400,7 +428,7 @@ fn file_rows() -> Vec<FileRow> {
             files: &TRIO,
             code: 64,
             stdout: "",
-            stderr: "error: invalid value '0' for '--pages <N>': 0 is not in 1..18446744073709551615\n\nRun 'clyote help sample' for its arguments.\n",
+            stderr: "error: invalid value '0' for '--pages <N>': 0 is not in 1..18446744073709551615\n\nRun 'clyote help run pipeline' for its arguments.\n",
         },
         FileRow {
             args: &[
@@ -418,7 +446,7 @@ fn file_rows() -> Vec<FileRow> {
             files: &TRIO,
             code: 64,
             stdout: "",
-            stderr: "{\"error\":\"usage\",\"help\":[\"sample\"],\"help_command\":\"clyote help sample\",\"message\":\"error: invalid value '0' for '--pages <N>': 0 is not in 1..18446744073709551615\\n\\nRun 'clyote help sample' for its arguments.\"}\n",
+            stderr: "{\"error\":\"usage\",\"help\":[\"run\",\"pipeline\"],\"help_command\":\"clyote help run pipeline\",\"message\":\"error: invalid value '0' for '--pages <N>': 0 is not in 1..18446744073709551615\\n\\nRun 'clyote help run pipeline' for its arguments.\"}\n",
         },
     ]
 }

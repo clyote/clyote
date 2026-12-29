@@ -1,5 +1,5 @@
 //! The source manifests of a project, the source types this binary ships and the manifests the
-//! registry publishes: `list manifests`, `show manifest` and `create manifest <id>`. The first two
+//! registry publishes: `list sources`, `show source` and `create source <id>`. The first two
 //! write nothing; the last writes one manifest.
 use super::source_index::{Index, Published, Refusal, Version, is_id};
 #[cfg(feature = "http")]
@@ -122,7 +122,7 @@ impl SourceManifest {
     }
 }
 
-/// The kind `list manifests` shows for a document that declares none: Clyote runs Clyote manifests
+/// The kind `list sources` shows for a document that declares none: Clyote runs Clyote manifests
 /// only, so a document without a kind is not one.
 fn foreign_kind(_document: &Value) -> String {
     "unsupported".to_owned()
@@ -255,6 +255,29 @@ pub(crate) fn not_built(id: &str) -> Option<String> {
                 "The {id} source type is not compiled into this build; rebuild with the Cargo feature `{id}`."
             )
         })
+}
+
+/// What to say of a database that no source type reads, or that is read under another name;
+/// `None` for any other id. Asked once the registry has no source of the id either.
+pub(crate) fn no_such_database(id: &str) -> Option<String> {
+    let written = match id {
+        "postgresql" => "postgres",
+        "sqlserver" => "mssql",
+        "sqlite" | "sqlite3" | "oracle" | "mariadb" | "db2" | "cassandra" | "mongodb"
+        | "snowflake" | "redshift" | "clickhouse" => {
+            let read: Vec<&str> = built_types()
+                .map(|(known, _)| known)
+                .filter(|known| !matches!(*known, "files" | "sheets"))
+                .collect();
+            return Some(format!(
+                "{} does not read {id}. Databases it reads: {}.",
+                clyote_core::product::DISPLAY_NAME,
+                read.join(", ")
+            ));
+        }
+        _ => return None,
+    };
+    Some(format!("No source is named {id}: write {written}."))
 }
 
 /// Whether this binary ships a manifest under `id`: a source type it reads.
@@ -519,17 +542,17 @@ fn no_download() -> Refusal {
     )
 }
 
-/// `clyote list manifests`.
+/// `clyote list sources`.
 pub(crate) fn list_command(dir: &Path, json: bool) -> ExitCode {
     finish(list(dir, json))
 }
 
-/// `clyote show manifest ID`.
+/// `clyote show source ID`.
 pub(crate) fn describe_command(id: &str, dir: &Path, json: bool) -> ExitCode {
     finish(describe(id, dir, json))
 }
 
-/// `clyote create manifest [NAME] --from official:ID[@VERSION]`, and `--from-registry` of 0.1.x:
+/// `clyote create source [NAME] --from official:ID[@VERSION]`, and `--from-registry` of 0.1.x:
 /// the published manifest copied into `manifests/` of the project, to be edited. `argument` is
 /// `ID` or `ID@VERSION`; `name` names the copy, when it is not the id.
 #[cfg(feature = "http")]
@@ -555,7 +578,68 @@ pub(crate) fn pull_command(
 ) -> ExitCode {
     clyote_runtime::exit::command_not_compiled(
         clyote_core::product::binary::CLI,
-        "create manifest <id>",
+        "create source <id>",
+        "http",
+        json,
+    )
+}
+
+/// `create source NAME --from ID` where the project holds ID: its files in `folder` copied
+/// under `NAME`, in the report of a copy of a published manifest.
+#[cfg(feature = "http")]
+pub(crate) fn copy_command(
+    folder: &Path,
+    from: &str,
+    name: &str,
+    dir: &Path,
+    replace: bool,
+    plan: bool,
+    json: bool,
+) -> ExitCode {
+    finish(
+        source_pull::copy_held(folder, from, name, dir, replace, plan)
+            .map(|copied| {
+                let origin = format!("manifests/{from}");
+                let next = format!("This copy is yours. A Pipeline reads it with `manifest: {name}`.");
+                if json {
+                    let mut report = copied.to_json();
+                    report["from"] = json!(origin);
+                    report["next"] = json!(next);
+                    if plan {
+                        report["plan"] = json!(true);
+                    }
+                    outln!(
+                        "{}",
+                        serde_json::to_string_pretty(&report).expect("a copy report serializes")
+                    );
+                    return;
+                }
+                let done = match (copied.unchanged, plan, copied.replaced) {
+                    (true, ..) => format!("manifests/{name} already is this copy of {origin}; nothing was written"),
+                    (false, true, true) => format!("Would replace manifests/{name} with a copy of {origin}; nothing was written"),
+                    (false, true, false) => format!("Would copy {origin} into manifests/{name}; nothing was written"),
+                    (false, false, true) => format!("replaced manifests/{name} with a copy of {origin}"),
+                    (false, false, false) => format!("copied {origin} into manifests/{name}"),
+                };
+                outln!("{done}\n{next}");
+            })
+            .map_err(|refusal| refusal.line()),
+    )
+}
+
+#[cfg(not(feature = "http"))]
+pub(crate) fn copy_command(
+    _folder: &Path,
+    _from: &str,
+    _name: &str,
+    _dir: &Path,
+    _replace: bool,
+    _plan: bool,
+    json: bool,
+) -> ExitCode {
+    clyote_runtime::exit::command_not_compiled(
+        clyote_core::product::binary::CLI,
+        "create source --from",
         "http",
         json,
     )
@@ -717,7 +801,7 @@ pub(crate) fn schema_of(document: &Value) -> Result<Value, String> {
         .to_owned())
 }
 
-/// The streams a manifest declares, as `show manifest` lists them.
+/// The streams a manifest declares, as `show source` lists them.
 pub(crate) fn streams_of(document: &Value) -> Vec<Value> {
     let key_text = |key: &Value| -> Option<String> {
         match key {
@@ -918,7 +1002,7 @@ fn held_copy(dir: &Path, official: &Official) -> Result<Published, Refusal> {
     })
 }
 
-/// The example questions of a manifest, as `show manifest` prints them.
+/// The example questions of a manifest, as `show source` prints them.
 pub(super) fn print_questions(questions: &[&str]) {
     if !questions.is_empty() {
         outln!("\nquestions (examples from the manifest's author):");
@@ -928,7 +1012,15 @@ pub(super) fn print_questions(questions: &[&str]) {
     }
 }
 
-/// The manifest `show manifest` describes: the project's, a source type's, or else the published
+/// What is said of `written`, which names no source; `near` asks about the ids like it.
+pub(super) fn unknown_source(written: &str, near: &str) -> String {
+    format!(
+        "No source is named `{written}`: run `{} list sources` to see the names.{near}",
+        clyote_core::product::command::CLI
+    )
+}
+
+/// The manifest `show source` describes: the project's, a source type's, or else the published
 /// one, downloaded and not written.
 fn described(id: &str, dir: &Path) -> Result<SourceManifest, String> {
     if id.starts_with(official::PREFIX) {
@@ -944,7 +1036,7 @@ fn described(id: &str, dir: &Path) -> Result<SourceManifest, String> {
         clyote_core::diagnostic_text_line(
             "CLY-MANIFEST-NOT-FOUND",
             "source",
-            &format!("No manifest has this id: run `clyote list manifests` to see the ids.{near}"),
+            &unknown_source(id, near),
             "",
         )
     };
@@ -961,9 +1053,18 @@ fn described(id: &str, dir: &Path) -> Result<SourceManifest, String> {
     }
     match published(id) {
         Ok(published) => Ok(SourceManifest::downloaded(&published)),
-        Err(refusal) if refusal.code == "CLY-SOURCE-PULL-ID-UNKNOWN" => {
-            Err(not_found(&refusal.near))
-        }
+        Err(refusal) if refusal.code == "CLY-SOURCE-PULL-ID-UNKNOWN" => Err(no_such_database(id)
+            .map_or_else(
+                || not_found(&refusal.near),
+                |message| {
+                    clyote_core::diagnostic_text_line(
+                        "CLY-MANIFEST-NOT-FOUND",
+                        "source",
+                        &message,
+                        "",
+                    )
+                },
+            )),
         Err(refusal) => Err(refusal.line()),
     }
 }
@@ -1063,3 +1164,7 @@ fn describe(id: &str, dir: &Path, json: bool) -> Result<(), String> {
     print_questions(&questions);
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/commands/source/tests.rs"]
+mod tests;

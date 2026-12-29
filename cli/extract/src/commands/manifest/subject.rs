@@ -1,4 +1,4 @@
-//! The manifest `detect pagination` and `infer schema` work on, and what they read the API with.
+//! The manifest `detect pagination` and `detect schema` work on, and what they read the API with.
 //!
 //! A manifest is enough: it is named by its id or its file, and its values come from the flags.
 //! When the flags give none and one Pipeline of the bundle reads that very file, that Pipeline's
@@ -16,14 +16,19 @@ use std::process::ExitCode;
 /// The manifest a command was given: by name or file, or through a Pipeline.
 #[derive(clap::Args, Debug, Clone)]
 pub(crate) struct SubjectArgs {
-    /// The manifest: its id under `manifests/`, or its file. Not needed with `-s`.
-    #[arg(value_name = "MANIFEST", required_unless_present_any = ["pipeline", "select"])]
+    /// The source: the id of its manifest under `manifests/`, or its file. Not needed with `--pipeline`.
+    #[arg(value_name = "SOURCE", required_unless_present = "select")]
     pub(crate) name: Option<String>,
     /// A Pipeline that reads the manifest: its values, secrets and network settings are used.
-    #[arg(short = 's', long = "select", value_name = "PIPELINE")]
+    #[arg(
+        short = 's',
+        long = "pipeline",
+        alias = "select",
+        value_name = "PIPELINE"
+    )]
     pub(crate) select: Option<String>,
-    /// How one command passes its Pipeline to another.
-    #[arg(long, hide = true, conflicts_with = "select")]
+    /// The file of that Pipeline, once its name is read.
+    #[arg(skip)]
     pub(crate) pipeline: Option<PathBuf>,
     /// The project: the directory that holds `manifests/` and `pipelines/`. Without it, the current folder when it is a project, else the project in a folder above, else your own folder, `~/.clyote`.
     #[arg(id = "dir", long = "dir", value_name = "DIR", value_parser = crate::commands::project_dir::dir_parser())]
@@ -32,14 +37,14 @@ pub(crate) struct SubjectArgs {
     #[arg(
         long = "source-value",
         value_name = "NAME=VALUE",
-        conflicts_with_all = ["pipeline", "select"]
+        conflicts_with = "select"
     )]
     pub(crate) source_value: Vec<String>,
     /// A secret of the source, as a reference: NAME=env:VARIABLE. Repeatable.
     #[arg(
         long = "source-secret",
         value_name = "NAME=REFERENCE",
-        conflicts_with_all = ["pipeline", "select"]
+        conflicts_with = "select"
     )]
     pub(crate) source_secret: Vec<String>,
 }
@@ -114,6 +119,34 @@ fn manifest_file(name: &str, dir: &Path) -> Result<PathBuf, String> {
     }
 }
 
+/// `detect` completes a manifest of the project. A published source is none, and declares `what`
+/// itself: that is said in place of a file that is not there.
+pub(crate) fn refuse_published(args: &SubjectArgs, what: &str) -> Result<(), String> {
+    use clyote_core::product::command::CLI;
+    use clyote_runtime::source_names::Known;
+    let Some(name) = args.name.as_deref() else {
+        return Ok(());
+    };
+    let dir = args.dir();
+    let holds = |folder: &Path| {
+        folder
+            .join("manifests")
+            .join(name)
+            .join("manifest.yaml")
+            .is_file()
+    };
+    if manifest_file(name, &dir).is_ok()
+        || project_dir::own().is_some_and(|own| holds(&own))
+        || crate::commands::source::ships(name)
+        || crate::commands::first_use::find(name, &dir) != Known::Source
+    {
+        return Ok(());
+    }
+    Err(not_found(format!(
+        "`{name}` is a published source, which declares its {what} already: there is nothing to detect. To change it, edit a copy: `{CLI} create source NAME --from {name}`."
+    )))
+}
+
 /// The refusal of a manifest argument that names nothing.
 fn not_found(message: String) -> String {
     Problem::new("CLY-MANIFEST-NOT-FOUND", "source", "/source", message).text()
@@ -142,7 +175,7 @@ fn readers(dir: &Path, id: &str) -> Vec<PathBuf> {
 pub(crate) fn detect_words(pipeline: Option<&Path>) -> String {
     let here = std::env::current_dir().unwrap_or_default();
     pipeline.map_or_else(
-        || "MANIFEST".to_owned(),
+        || "SOURCE".to_owned(),
         |pipeline| words_for(&here, pipeline),
     )
 }
@@ -151,7 +184,7 @@ pub(crate) fn detect_words(pipeline: Option<&Path>) -> String {
 /// `-s` is left for a Pipeline the position cannot stand for.
 fn words_for(here: &Path, pipeline: &Path) -> String {
     position_words(here, pipeline)
-        .unwrap_or_else(|| format!("-s {}", quoted(&pipeline.display().to_string())))
+        .unwrap_or_else(|| format!("--pipeline {}", quoted(&pipeline.display().to_string())))
 }
 
 /// `None` when `detect pagination <manifest>` would not read what the Pipeline reads: it takes the

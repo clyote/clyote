@@ -102,6 +102,24 @@ fn wait_for_reservation(
     }
 }
 
+/// The whole of `amount` now, or nothing: no wait and no partial grant.
+pub(super) fn try_shared_response_capacity(
+    usage: &Arc<RunUsage>,
+    amount: usize,
+    limit: usize,
+) -> Option<ResponseReservation<'static>> {
+    let granted = usage
+        .reserve_response_capacity_or_wait(amount, limit)
+        .ok()??;
+    // Dropped when it is partial, which gives it back.
+    let reservation = ResponseReservation {
+        usage: UsageRef::Shared(Arc::clone(usage)),
+        amount: granted,
+        unused: granted,
+    };
+    (granted == amount).then_some(reservation)
+}
+
 /// Serializes stream tasks which share a `StreamGroup` resource.
 pub(super) struct StreamGroupLock(Mutex<()>);
 

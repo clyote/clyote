@@ -65,7 +65,7 @@ def test_a_success_materializes_the_asset(fake, fixture: str) -> None:
     result = _run_asset(clyote_asset.clyote_pipeline_extract, "clyote_pipeline_extract", binary)
     assert result.success
     argv = json.loads(log.read_text().splitlines()[0])
-    assert argv[0] == "run" and not argv[1].startswith("-")
+    assert argv[:2] == ["run", "pipeline"] and not argv[2].startswith("-")
     key = argv[argv.index("--idempotency-key") + 1]
     assert re.fullmatch(r"dagster-[0-9a-f-]+", key), key
 
@@ -79,7 +79,7 @@ def test_a_refusal_or_unknown_outcome_fails_without_a_retry(fake, fixture: str) 
 
 
 def test_a_busy_pipeline_is_tried_again_with_the_same_key(fake, monkeypatch: pytest.MonkeyPatch) -> None:
-    """One try of the step: the example waits and calls `clyote run` again with the key it started with.
+    """One try of the step: the example waits and calls `clyote run pipeline` again with the key it started with.
 
     `run_step` is the step without the Dagster context. Materialized, a busy pipeline ends the step
     with a retryable `Failure`, and the example's `RetryPolicy(max_retries=2, delay=60)` runs the step
@@ -144,7 +144,7 @@ def test_the_repair_job_runs_repair_run(fake) -> None:
     )
     assert result.success
     argv = json.loads(log.read_text().splitlines()[0])
-    assert argv[0] == "repair" and not argv[1].startswith("-")
+    assert argv[:2] == ["repair", "pipeline"] and not argv[2].startswith("-")
     assert "--yes" in argv
     assert "--idempotency-key" not in argv
 
@@ -177,7 +177,7 @@ def test_the_steps_assets_materialize_in_order_with_one_key(fake, monkeypatch: p
     result = _materialize_steps(binary)
     assert result.success
     calls = [json.loads(line) for line in log.read_text().splitlines()]
-    assert [argv[1].rsplit(".", 1)[-1] for argv in calls] == STEPS
+    assert [argv[2].rsplit(".", 1)[-1] for argv in calls] == STEPS
     assert len({argv[argv.index("--idempotency-key") + 1] for argv in calls}) == 1
     assert ["--with-enrich" in argv for argv in calls] == [False, False, True]
     events = result.get_asset_materialization_events()
@@ -193,7 +193,7 @@ def test_a_refused_step_stops_the_assets_after_it(fake, monkeypatch: pytest.Monk
     result = _materialize_steps(binary)
     assert not result.success
     calls = [json.loads(line) for line in log.read_text().splitlines()]
-    assert [argv[1].rsplit(".", 1)[-1] for argv in calls] == ["extract", "transform"]
+    assert [argv[2].rsplit(".", 1)[-1] for argv in calls] == ["extract", "transform"]
 
 
 def test_only_the_step_that_calls_a_model_has_no_retry_policy() -> None:

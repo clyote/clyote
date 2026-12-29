@@ -24,8 +24,7 @@ use clyote_runtime::suggest;
 use serde_json::Value;
 
 use crate::confine::{
-    ARGUMENT_INVALID, PATH_OUTSIDE, Refusal, SOURCE_TYPE_REFUSED, Use, Workdir, not_from_home,
-    stage_destinations,
+    ARGUMENT_INVALID, Refusal, SOURCE_TYPE_REFUSED, Use, Workdir, not_from_home, stage_destinations,
 };
 #[cfg(test)]
 use crate::places::within;
@@ -35,8 +34,10 @@ use crate::places::{
 use crate::tools::{Arguments, Kind, Server, Tool, WRITE, pointer};
 
 mod alone;
-pub(crate) use alone::{ID_ONLY, names_a_place};
+mod outputs;
+pub(crate) use alone::ID_ONLY;
 use alone::{manifest_alone, sample_asked, sample_place, source_alone};
+use outputs::{pin_output, stage_outputs};
 
 pub(crate) const NOT_ALLOWED: &str = "CLY-MCP-NOT-ALLOWED";
 pub(crate) const CONFIRM_REQUIRED: &str = "CLY-MCP-CONFIRM-REQUIRED";
@@ -355,21 +356,35 @@ pub(crate) fn allowed(server: &Server, path: &Path, argument: &str) -> Result<()
     crate::reads::check(server, path, argument)
 }
 
+fn off_list(what: &str, argument: &str) -> Refusal {
+    Refusal::new(
+        NOT_ALLOWED,
+        argument,
+        format!("{what} is not on a list this server was started with."),
+    )
+}
+
+/// Refuses a Pipeline that is not on the `--allow-pipeline` list. Nothing of it is read.
+pub(crate) fn on_pipeline_list(
+    server: &Server,
+    path: &Path,
+    argument: &str,
+) -> Result<(), Refusal> {
+    let listed = &server.policy.pipelines;
+    if listed.is_empty() || listed.contains(&as_listed(server, path)) {
+        Ok(())
+    } else {
+        Err(off_list("This Pipeline", argument))
+    }
+}
+
 /// Check the Pipeline itself against the lists. Nothing is learned that the call would not read
 /// anyway: the document is read here once, and a document that cannot be read is not allowed when
 /// a list is set.
 pub(crate) fn listed(server: &Server, path: &Path, argument: &str) -> Result<(), Refusal> {
+    on_pipeline_list(server, path, argument)?;
     let policy = &server.policy;
-    let refuse = |what: &str| {
-        Refusal::new(
-            NOT_ALLOWED,
-            argument,
-            format!("{what} is not on a list this server was started with."),
-        )
-    };
-    if !policy.pipelines.is_empty() && !policy.pipelines.contains(&as_listed(server, path)) {
-        return Err(refuse("This Pipeline"));
-    }
+    let refuse = |what: &str| off_list(what, argument);
     if !policy.locations.is_empty() {
         let document = clyote_core::read_document_value(path, "pipeline")
             .map_err(|_| refuse("The destination of this Pipeline"))?;
@@ -553,42 +568,6 @@ fn pin_default_taxonomy(server: &Server, admitted: &mut Admitted) -> Result<(), 
     Ok(())
 }
 
-fn pin_output(
-    workdir: &Workdir,
-    base: &Path,
-    relative: &Path,
-    argument: &str,
-    admitted: &mut Admitted,
-) -> Result<(), Refusal> {
-    let path = base.join(relative);
-    let text = path.to_str().ok_or_else(|| {
-        Refusal::new(
-            ARGUMENT_INVALID,
-            argument,
-            "A UTF-8 output path is required.",
-        )
-    })?;
-    if workdir.inside(workdir.root(), text, argument)? != path {
-        return Err(Refusal::new(
-            PATH_OUTSIDE,
-            argument,
-            "A generated file cannot follow a symbolic link.",
-        ));
-    }
-    if path
-        .symlink_metadata()
-        .is_ok_and(|metadata| !metadata.is_file() && !metadata.is_dir())
-    {
-        return Err(Refusal::new(
-            ARGUMENT_INVALID,
-            argument,
-            "The generated path is occupied by a special file.",
-        ));
-    }
-    admitted.pins.push(Pinned::take(path));
-    Ok(())
-}
-
 fn bundle(
     server: &Server,
     tool: &Tool,
@@ -608,10 +587,10 @@ fn bundle(
             "The project directory must exist.",
         ));
     }
-    // `update` reads the Pipelines and the manifests of the project.
+    // `list_updates` reads the Pipelines and the manifests of the project.
     let catalogs: &[bool] = match tool.name {
         "list_pipelines" => &[true],
-        "update" => &[true, false],
+        "list_updates" => &[true, false],
         _ => &[false],
     };
     for &listing_pipelines in catalogs {
@@ -620,7 +599,7 @@ fn bundle(
     if tool.name == "create_pipeline" {
         create_paths(server, arguments, admitted, &dir)?;
     }
-    if tool.name == "create_manifest" {
+    if tool.name == "create_source" {
         if arguments.value("from_registry") == Some(&Value::Bool(true))
             || arguments.text("from").is_some()
         {
@@ -693,7 +672,7 @@ fn catalog_files(
     Ok(())
 }
 
-/// The one file `create_manifest` writes, `manifests/<id>/manifest.yaml` of the bundle: its folder
+/// The one file `create_source` writes, `manifests/<id>/manifest.yaml` of the bundle: its folder
 /// and the file are pinned like the files of `create_pipeline`, and a link in the way is refused.
 /// A server started with `--allow-pipeline` does not let an agent write the manifest a listed
 /// Pipeline reads: it says where that Pipeline's secrets are sent.
@@ -723,7 +702,7 @@ fn manifest_output(
     Ok(target)
 }
 
-/// The file `create_manifest` writes with `write`.
+/// The file `create_source` writes with `write`.
 fn write_paths(
     server: &Server,
     arguments: &Arguments<'_>,
@@ -746,7 +725,7 @@ fn source_manifest(pipeline: &Path) -> Option<PathBuf> {
     clyote_core::resolve_pipeline_blocks(pipeline, &document)?.source_manifest_path
 }
 
-/// The file `detect_pagination` and `infer_schema` write with `write`: the manifest they read, of
+/// The file `detect_pagination` and `detect_schema` write with `write`: the manifest they read, of
 /// the call or of its Pipeline. It must be inside the working directory, links followed.
 fn completed_manifest(server: &Server, admitted: &mut Admitted) -> Result<(), Refusal> {
     let named = admitted.path("manifest");
@@ -775,7 +754,7 @@ fn completed_manifest(server: &Server, admitted: &mut Admitted) -> Result<(), Re
     Ok(())
 }
 
-/// The files `create_manifest` writes for a copy of a published manifest: the folder of `name`,
+/// The files `create_source` writes for a copy of a published manifest: the folder of `name`,
 /// else of the id `from` names.
 fn pull_paths(
     server: &Server,
@@ -1159,7 +1138,7 @@ fn asks_a_model(tool: &Tool, arguments: &Arguments<'_>) -> bool {
         }
         "sample" | "status" => stage,
         // With and without `confirm`: the plan refuses the endpoint the call would.
-        "enrich_taxonomy_propose" => true,
+        "enrich_propose_taxonomy" => true,
         _ => false,
     }
 }
@@ -1243,10 +1222,10 @@ pub(crate) fn admit(
             return Err(Refusal::new(
                 ARGUMENT_INVALID,
                 &argument,
-                "`from_openapi` takes a file inside the working directory, not an address.",
+                "`from` takes a source, or a file inside the working directory: not an address.",
             )
             .with_hint(
-                "Download the document into the working directory, then give its path in `from_openapi`.",
+                "Download the document into the working directory, then give its path in `from`.",
             ));
         }
         if matches!(
@@ -1291,7 +1270,7 @@ pub(crate) fn admit(
                         "The output path is occupied.",
                     ));
                 }
-                if tool.name == "enrich_taxonomy_approve" {
+                if tool.name == "enrich_approve_taxonomy" {
                     pin_taxonomy_temporary(server, &path, &argument, &mut admitted)?;
                 }
                 admitted.pins.push(Pinned::take(path.clone()));
@@ -1327,6 +1306,7 @@ pub(crate) fn admit(
                 if tool.name == "create_stage" {
                     let inputs = arguments.value("transform_input");
                     crate::reads::check_added(server, inputs, &path, &argument)?;
+                    stage_outputs(server, arguments, &path, &argument, &mut admitted)?;
                 }
                 if asks_a_model(tool, arguments) {
                     let document =
@@ -1362,10 +1342,10 @@ pub(crate) fn admit(
             | Kind::Confirm => {}
         }
     }
-    if tool.name != "create_manifest" && arguments.value(WRITE) == Some(&Value::Bool(true)) {
+    if tool.name != "create_source" && arguments.value(WRITE) == Some(&Value::Bool(true)) {
         completed_manifest(server, &mut admitted)?;
     }
-    if tool.name == "enrich_taxonomy_approve" && arguments.text("out").is_none() {
+    if tool.name == "enrich_approve_taxonomy" && arguments.text("out").is_none() {
         pin_default_taxonomy(server, &mut admitted)?;
     }
     if arguments.value("sample") == Some(&Value::Bool(true)) {
@@ -1382,7 +1362,7 @@ pub(crate) fn admit(
         confirmed(admitted.pipeline(), arguments, effect, scope)?;
         server.policy.spend_destructive_call()?;
     }
-    if tool.name == "ops_attachments_sync" && !server.policy.locations.is_empty() {
+    if tool.name == "ops_copy_attachments" && !server.policy.locations.is_empty() {
         let bucket = arguments.text("target_bucket").unwrap_or_default();
         let prefix = arguments
             .text("target_prefix")

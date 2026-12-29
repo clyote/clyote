@@ -18,7 +18,7 @@
 //! | --- | --- | --- |
 //! | `clyote_enrich_stopped` | `ERROR`; `WARNING` for `token_limit` and `cancelled` | the command stopped or refused |
 //! | `clyote_enrich_warning` | `WARNING` | the work went on, with something that needs a look |
-//! | `clyote_enrich_ledger_entry` | `INFO` | the token ledger entry of a run, which `ledger release` takes |
+//! | `clyote_enrich_ledger_entry` | `INFO` | the token ledger entry of a run, which `release budget` takes |
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -362,7 +362,7 @@ pub(crate) fn warning(warning: Warning, step: Option<&'static str>) {
     print(&event);
 }
 
-/// Reports the ledger entry of this run: the name `clyote enrich ledger release --entry` takes if the
+/// Reports the ledger entry of this run: the name `clyote enrich release budget --entry` takes if the
 /// run dies with reservations held. The entry is a random identifier of the run, not a secret.
 pub(crate) fn ledger_entry(entry: &str) {
     let event = ledger_entry_event(entry, &scope());

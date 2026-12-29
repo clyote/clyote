@@ -374,6 +374,35 @@ fn create_pipeline_applies_the_guard_before_installing_bundle_files() {
     assert_eq!(lines[1]["arguments"]["source_secret"], "[REDACTED]");
 }
 
+#[test]
+fn create_stage_writes_in_folders_and_files_of_the_pipeline() {
+    let dir = scenario_dir("create-stage-files");
+    let outside = dir.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let mut session = Session::start(&dir, &["--allow-effects"], &[]);
+    let created = session.call(
+        "create_pipeline",
+        json!({"name": "pokemon", "source": "pokeapi"}),
+    );
+    assert_eq!(created["isError"], false, "{created}");
+    let sql = dir.join("work/pipelines/pokemon/sql");
+    let call = json!({"pipeline": "pipelines/pokemon/pipeline.yaml", "kind": "transform"});
+
+    std::os::unix::fs::symlink(&outside, &sql).unwrap();
+    let refused = session.call("create_stage", call.clone());
+    assert_eq!(codes(&refused), ["CLY-MCP-PATH-OUTSIDE-WORKDIR"]);
+    assert_no_child_ran(&refused);
+
+    std::fs::remove_file(&sql).unwrap();
+    std::fs::create_dir(&sql).unwrap();
+    std::os::unix::fs::symlink(outside.join("new.sql"), sql.join("pokemon.sql")).unwrap();
+    let refused = session.call("create_stage", call);
+    assert_eq!(codes(&refused), ["CLY-MCP-PATH-OUTSIDE-WORKDIR"]);
+    assert_no_child_ran(&refused);
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+    session.finish();
+}
+
 /// The command line takes `local` on `--yes`; a call that names no destination gets none, so
 /// that `run` loads nothing, and is told how to set one.
 #[test]
@@ -479,22 +508,22 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "explain",
     "help",
     "create_pipeline",
-    "create_manifest",
+    "create_source",
     "create_stage",
     "list_pipelines",
-    "list_manifests",
-    "update",
+    "list_sources",
+    "list_updates",
     "list_destinations",
     "list_streams",
     "list_runs",
     "list_repairs",
     "show_pipeline",
-    "show_manifest",
+    "show_source",
     "show_destination",
     "show_state",
     "show_run",
     "detect_pagination",
-    "infer_schema",
+    "detect_schema",
     "validate",
     "check",
     "sample",
@@ -504,10 +533,10 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "query",
     "repair",
     "reset_state",
-    "ops_attachments_inventory",
+    "ops_list_attachments",
     "ops_clean",
-    "ops_history_audit",
-    "enrich_taxonomy_propose",
+    "ops_audit_history",
+    "enrich_propose_taxonomy",
 ];
 
 /// A gate with a shared Cargo target can pin its matching executables in one directory.
@@ -820,7 +849,7 @@ fn the_tools_and_the_resources_are_listed() {
         .collect();
     let names: Vec<&str> = names
         .into_iter()
-        .filter(|name| *name != "ops_iceberg")
+        .filter(|name| *name != "ops_expire_snapshots")
         .collect();
     assert_eq!(names, READ_ONLY_TOOLS);
     for tool in tools {
@@ -900,9 +929,9 @@ fn every_listed_tool_has_a_schema_a_client_takes() {
                 "Give exactly one of `pipeline` or `source`.",
             ),
             (
-                "create_manifest",
+                "create_source",
                 json!({"name": "orders-api"}),
-                "Give at least one of `url` or `from_openapi` or `from`.",
+                "Give at least one of `url` or `from`.",
             ),
             (
                 "detect_pagination",
@@ -910,7 +939,7 @@ fn every_listed_tool_has_a_schema_a_client_takes() {
                 "Give exactly one of `pipeline` or `manifest`.",
             ),
             (
-                "infer_schema",
+                "detect_schema",
                 json!({}),
                 "Give exactly one of `pipeline` or `manifest`.",
             ),
@@ -1153,6 +1182,80 @@ fn sample_and_list_streams_return_the_records_of_the_loopback_source() {
     assert!(!dir.join("work/pipelines/data").exists());
 }
 
+#[test]
+fn the_part_of_a_pipeline_is_read_before_the_call_is_recorded() {
+    let dir = scenario_dir("part-recorded");
+    let work = dir.join("work");
+    write_transform_project(
+        &work,
+        &work.join("pipelines/data"),
+        "transform/item_count.sql",
+        "view",
+        LOCAL_DESTINATION,
+    );
+    write(
+        &work,
+        "pipelines/enrich-pipeline.yaml",
+        &enrich_document(&capped_enrich("derived-items")),
+    );
+    let log = dir.join("audit.jsonl");
+    let mut session = Session::start(&dir, &["--audit-log", log.to_str().unwrap()], &[]);
+    let refused = session.call(
+        "run",
+        json!({"pipeline": "pipelines/enrich-pipeline.yaml.enrich"}),
+    );
+    assert_eq!(codes(&refused), ["CLY-MCP-EFFECTS-DISABLED"], "{refused}");
+    session.finish();
+    let lines = audit_lines(&log);
+    assert_eq!(lines.len(), 1, "{lines:#?}");
+    assert_eq!(lines[0]["effect"], "spends");
+    assert_eq!(lines[0]["arguments"]["step"], "enrich");
+    assert_eq!(
+        lines[0]["arguments"]["pipeline"],
+        "pipelines/enrich-pipeline.yaml"
+    );
+
+    // A Pipeline that is not on the list is answered the same, whether or not it is there, and
+    // nothing is said of its stages.
+    let mut session = Session::start(
+        &dir,
+        &[
+            "--allow-effects",
+            "--allow-pipeline",
+            "pipelines/transform-pipeline.yaml",
+        ],
+        &[],
+    );
+    let answers: Vec<Value> = [
+        "pipelines/enrich-pipeline.yaml.enrich",
+        "pipelines/enrich-pipeline.yaml.nothing",
+        "pipelines/missing.yaml.enrich",
+    ]
+    .into_iter()
+    .map(|pipeline| session.call("run", json!({"pipeline": pipeline})))
+    .collect();
+    for answer in &answers {
+        assert_eq!(codes(answer), ["CLY-MCP-NOT-ALLOWED"], "{answer}");
+        assert_eq!(
+            answer["structuredContent"]["diagnostics"],
+            answers[0]["structuredContent"]["diagnostics"]
+        );
+    }
+    // Table words are not a part a tool takes: it says which arguments are.
+    for tables in ["raw", "transformed", "transformed.item_count", "enriched"] {
+        let refused = session.call(
+            "export",
+            json!({"pipeline": format!("pipelines/transform-pipeline.yaml.{tables}")}),
+        );
+        assert_eq!(codes(&refused), ["CLY-MCP-ARGUMENT-INVALID"], "{refused}");
+        assert!(
+            refused.to_string().contains("with `stage` or `stream`."),
+            "{refused}"
+        );
+    }
+    session.finish();
+}
+
 /// The guard checks `pipeline.yaml`. A file named `pipeline.yaml.extract` beside it is another
 /// document, which the step `extract` of the call does not name.
 #[test]
@@ -1263,14 +1366,14 @@ fn the_manifest_tools_return_what_the_commands_print() {
     .unwrap();
     let mut session = Session::start(&dir, &[], &[]);
 
-    let described = session.call("show_manifest", json!({"name": "pokeapi"}));
+    let described = session.call("show_source", json!({"name": "pokeapi"}));
     assert_eq!(described["isError"], false, "{described}");
     let value = &described["structuredContent"]["output"]["values"][0];
     assert_eq!(value["name"], "page_size", "{described}");
     assert_eq!(value["type"], "integer");
     assert_eq!(value["flag"], "--source-value page_size=VALUE");
     // An id is a value, never a flag of the command.
-    let dashed = session.call("show_manifest", json!({"name": "--dir=x"}));
+    let dashed = session.call("show_source", json!({"name": "--dir=x"}));
     assert_eq!(codes(&dashed), ["CLY-MANIFEST-NOT-FOUND"], "{dashed}");
 
     let check = session.call("check", json!({"pipeline": "pipelines/pipeline.yaml"}));
@@ -1282,7 +1385,7 @@ fn the_manifest_tools_return_what_the_commands_print() {
     write(&dir.join("work"), "orders-openapi.json", ORDERS_OPENAPI);
     write(&dir.join("work"), "external.yaml", "not: openapi\n");
     let derived = session.call(
-        "create_manifest",
+        "create_source",
         json!({"name": "orders-api", "from_openapi": "orders-openapi.json"}),
     );
     assert_eq!(derived["isError"], false, "{derived}");
@@ -1295,7 +1398,7 @@ fn the_manifest_tools_return_what_the_commands_print() {
     );
     // What differs from the document is said by argument, with no edit by hand.
     let adjusted = session.call(
-        "create_manifest",
+        "create_source",
         json!({
             "name": "orders-api",
             "from_openapi": "orders-openapi.json",
@@ -1322,7 +1425,7 @@ fn the_manifest_tools_return_what_the_commands_print() {
         ),
     );
     let unplaced = session.call(
-        "create_manifest",
+        "create_source",
         json!({"name": "orders-api", "from_openapi": "orders-openapi.json"}),
     );
     let next = unplaced["structuredContent"]["next"].as_str().unwrap();
@@ -1344,12 +1447,12 @@ fn the_manifest_tools_return_what_the_commands_print() {
         ]
     );
     let not_openapi = session.call(
-        "create_manifest",
+        "create_source",
         json!({"name": "external", "from_openapi": "external.yaml"}),
     );
     assert_eq!(not_openapi["isError"], true, "{not_openapi}");
     let unknown = session.call(
-        "create_manifest",
+        "create_source",
         json!({"name": "external", "from_openapi": "external.yaml", "format": "wsdl"}),
     );
     assert_eq!(codes(&unknown), ["CLY-MCP-ARGUMENT-INVALID"]);
@@ -1357,7 +1460,7 @@ fn the_manifest_tools_return_what_the_commands_print() {
     let before = std::fs::read(dir.join("work").join(manifest_file("native"))).unwrap();
     for (tool, arguments) in [
         (
-            "infer_schema",
+            "detect_schema",
             json!({"pipeline": "pipelines/pipeline.yaml", "max_pages": 1}),
         ),
         (
@@ -1407,13 +1510,13 @@ fn a_manifest_that_shares_an_id_gets_no_secret_of_the_pipeline() {
 
     // The secret is there to be taken: through the Pipeline it reaches the Pipeline's source.
     let read = session.call(
-        "infer_schema",
+        "detect_schema",
         json!({"pipeline": "pipelines/pipeline.yaml", "force": true, "max_pages": 1}),
     );
     assert_eq!(read["isError"], false, "{read}");
     assert!(source.request_count() > 0, "{read}");
 
-    for tool in ["detect_pagination", "infer_schema"] {
+    for tool in ["detect_pagination", "detect_schema"] {
         for manifest in ["downloaded/manifest.yaml", own.as_str()] {
             let before = source.request_count();
             let refused = session.call(tool, json!({"manifest": manifest, "force": true}));
@@ -1531,10 +1634,10 @@ fn the_prompts_create_manifest_and_explore_data_can_be_followed() {
         "create_manifest",
         json!({"name": "shop"}),
         &[
-            "create_manifest",
+            "create_source",
             "create_pipeline",
             "detect_pagination",
-            "infer_schema",
+            "detect_schema",
             "validate",
             "sample",
             "check",
@@ -1544,13 +1647,13 @@ fn the_prompts_create_manifest_and_explore_data_can_be_followed() {
     // A URL alone is one stream, named after the last part of its path.
     let one = answer(
         &mut session,
-        "create_manifest",
+        "create_source",
         json!({"name": "shop", "url": "https://api.example.test/api/v2/items"}),
     );
     assert!(text(&one["manifest"]).contains("name: items"), "{one}");
     let written = answer(
         &mut session,
-        "create_manifest",
+        "create_source",
         json!({
             "name": "shop",
             "url": "https://api.example.test/api/v2",
@@ -1612,7 +1715,7 @@ fn the_prompts_create_manifest_and_explore_data_can_be_followed() {
         "detect_pagination",
         json!({"pipeline": pipeline, "stream": "items"}),
     );
-    let inferred = answer(&mut session, "infer_schema", this.clone());
+    let inferred = answer(&mut session, "detect_schema", this.clone());
     write(
         &work,
         "manifests/shop/manifest.yaml",
@@ -1668,7 +1771,7 @@ fn the_prompts_create_manifest_and_explore_data_can_be_followed() {
     let plan = answer(&mut session, "create_stage", stage);
     let added = text(&plan["output"]["content"]);
     assert!(
-        added.contains("items_clean") && !added.contains("recent"),
+        added.contains("shop_transform") && !added.contains("recent"),
         "{added}"
     );
     answer(
@@ -1685,7 +1788,7 @@ fn the_prompts_create_manifest_and_explore_data_can_be_followed() {
     let cleaned = answer(
         &mut session,
         "query",
-        json!({"pipeline": pipeline, "sql": "SELECT * FROM items_clean LIMIT 5"}),
+        json!({"pipeline": pipeline, "sql": "SELECT * FROM shop_transform LIMIT 5"}),
     );
     assert_eq!(cleaned["rows_total"], rows["rows_total"], "{cleaned}");
     answer(
@@ -1693,6 +1796,29 @@ fn the_prompts_create_manifest_and_explore_data_can_be_followed() {
         "run",
         json!({"pipeline": pipeline, "plan": true, "with_enrich": true}),
     );
+
+    // The agent writes the SQL of a stage: one that loses the key is refused and writes nothing.
+    let lost = session.call(
+        "create_stage",
+        json!({"pipeline": pipeline, "kind": "transform", "name": "lost",
+            "transform_sql": ["lost=SELECT id AS other FROM items"]}),
+    );
+    assert_eq!(lost["isError"], true, "{lost}");
+    assert!(lost.to_string().contains("transform_key"), "{lost}");
+    assert!(!work.join("pipelines/shop/sql/lost.sql").exists());
+    let sql = "per_id=SELECT id, count(*) AS n\nFROM items\nWHERE 'a=b' <> 'c'\nGROUP BY id";
+    answer(
+        &mut session,
+        "create_stage",
+        json!({"pipeline": pipeline, "kind": "transform", "name": "per-id", "transform_sql": [sql]}),
+    );
+    answer(&mut session, "run", this.clone());
+    let counted = answer(
+        &mut session,
+        "query",
+        json!({"pipeline": pipeline, "sql": "SELECT n FROM per_id LIMIT 5"}),
+    );
+    assert_eq!(counted["rows_total"], rows["rows_total"], "{counted}");
     session.finish();
 }
 
@@ -1820,7 +1946,7 @@ fn no_credential_is_in_any_response_or_in_the_log() {
             assert_eq!(failed["isError"], true, "{failed}");
             source.fault(Fault::None);
             session.call(
-                "infer_schema",
+                "detect_schema",
                 json!({"pipeline": "pipelines/pipeline.yaml"}),
             );
             session.call(
@@ -1913,10 +2039,34 @@ fn a_path_outside_the_working_directory_is_refused() {
         }
     }
     let imported = session.call(
-        "create_manifest",
+        "create_source",
         json!({"name": "orders-api", "from_openapi": "../outside/manifests/fase1-bearer/manifest.yaml"}),
     );
     assert_eq!(codes(&imported), ["CLY-MCP-PATH-OUTSIDE-WORKDIR"]);
+
+    // `from` that names a document is judged as `from_openapi`, whatever its ending says.
+    std::fs::write(dir.join("outside/openapi-spec"), ORDERS_OPENAPI).unwrap();
+    std::fs::write(dir.join("outside/spec.YAML"), ORDERS_OPENAPI).unwrap();
+    let absolute_document = dir.join("outside/spec.YAML");
+    for from in [
+        "../outside/openapi-spec",
+        absolute_document.to_str().unwrap(),
+        "door/openapi-spec",
+    ] {
+        let result = session.call(
+            "create_source",
+            json!({"name": "orders-api", "from": from, "plan": true}),
+        );
+        assert_eq!(codes(&result), ["CLY-MCP-PATH-OUTSIDE-WORKDIR"], "{from}");
+    }
+    // Inside, it is read with no request to the API it describes.
+    std::fs::create_dir_all(dir.join("work/specs")).unwrap();
+    std::fs::write(dir.join("work/specs/openapi"), ORDERS_OPENAPI).unwrap();
+    let described = session.call(
+        "create_source",
+        json!({"name": "orders-api", "from": "specs/openapi", "plan": true}),
+    );
+    assert_eq!(described["isError"], false, "{described}");
 
     // A pipeline inside whose manifest leaves: the directory of the manifest is a link to the
     // directory outside.
@@ -2606,7 +2756,7 @@ fn the_companion_tools_refuse_a_document_or_a_type_they_do_not_take_before_they_
     session.finish();
     let invoked = std::fs::read_to_string(dir.join("bin/clyote-invoked.txt")).unwrap();
     for word in [
-        "run --json",
+        "run pipeline --json",
         "enrich-pipeline.yaml.enrich.derived-items",
         "--with-enrich",
         "--max-runs=3",
@@ -2649,7 +2799,7 @@ fn a_secret_that_a_companion_prints_is_masked_in_its_result_and_in_the_log() {
         ],
     );
     let ran = session.call(
-        "enrich_taxonomy_drift",
+        "enrich_detect_drift",
         json!({"pipeline": "pipelines/enrich-pipeline.yaml", "operation": "summary"}),
     );
     let result = ran.to_string();
@@ -2683,8 +2833,8 @@ fn a_server_with_no_companion_beside_it_offers_no_companion_tool() {
         .collect();
     assert!(names.contains(&"run"), "{names:?}");
     assert!(!names.contains(&"ops_clean"), "{names:?}");
-    assert!(!names.contains(&"enrich_taxonomy_drift"), "{names:?}");
-    let refused = session.call("enrich_taxonomy_drift", json!({"pipeline": "c.yaml"}));
+    assert!(!names.contains(&"enrich_detect_drift"), "{names:?}");
+    let refused = session.call("enrich_detect_drift", json!({"pipeline": "c.yaml"}));
     assert_eq!(codes(&refused), ["CLY-MCP-COMPANION-UNAVAILABLE"]);
     let (_, log) = session.finish();
     let log = String::from_utf8_lossy(&log);
@@ -3129,7 +3279,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             "100",
             "--pass-env",
             "CLYOTE_ENRICH_MCP_PIPELINE_SHA256",
-            // `update` asks the server of this machine for the newest release.
+            // `list_updates` asks the server of this machine for the newest release.
             "--pass-env",
             "CLYOTE_TEST_RELEASE_URL",
         ],
@@ -3176,11 +3326,11 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             json!({"pipeline": "pipelines/reset-pipeline.yaml", "timeout_seconds": 1}),
         ),
         (
-            "create_manifest",
+            "create_source",
             json!({"name": "probe", "from_openapi": "external.yaml"}),
         ),
         (
-            "create_manifest",
+            "create_source",
             json!({
                 "name": "probe-api",
                 "url": "https://api.example.test/v1/",
@@ -3194,12 +3344,12 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
         ),
         // A version that is not x.y.z: the command refuses it before any request.
         (
-            "create_manifest",
+            "create_source",
             json!({"name": "pokeapi@latest", "from_registry": true, "dir": ".", "force": true}),
         ),
-        ("show_manifest", json!({"name": "pokeapi", "dir": "."})),
+        ("show_source", json!({"name": "pokeapi", "dir": "."})),
         (
-            "infer_schema",
+            "detect_schema",
             json!({
                 "pipeline": "pipelines/pipeline.yaml",
                 "stream": "items",
@@ -3275,6 +3425,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
                 "name": "probe-enrich",
                 "transform_input": ["items", "other:items=other_items"],
                 "transform_table": ["items_clean=items"],
+                "transform_sql": ["items_clean=SELECT id FROM items"],
                 "transform_key": ["items_clean=id"],
                 "enrich_stream": "items",
                 "enrich_input": "text:name",
@@ -3328,8 +3479,8 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             "list_repairs",
             json!({"pipeline": "pipelines/reset-pipeline.yaml"}),
         ),
-        ("list_manifests", json!({"dir": "."})),
-        ("update", json!({"dir": "."})),
+        ("list_sources", json!({"dir": "."})),
+        ("list_updates", json!({"dir": "."})),
         ("list_destinations", json!({})),
         ("show_destination", json!({"name": "local"})),
         ("list_pipelines", json!({"dir": "."})),
@@ -3355,7 +3506,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
         ),
         ("help", json!({})),
         (
-            "ops_attachments_inventory",
+            "ops_list_attachments",
             json!({
                 "pipeline": "pipelines/reset-pipeline.yaml", "stream": "items", "pointer_generation": 1,
                 "descriptor": "external.yaml", "format": "parquet"
@@ -3370,7 +3521,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             json!({"pipeline": "pipelines/reset-pipeline.yaml", "sql": "SELECT 1"}),
         ),
         (
-            "ops_flat_parts",
+            "ops_publish_files",
             json!({"pipeline": "pipelines/reset-pipeline.yaml", "prune": true, "confirm": "probe-reset:flat_parts"}),
         ),
         (
@@ -3378,11 +3529,11 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             json!({"pipeline": "pipelines/reset-pipeline.yaml", "files": true, "timeout_seconds": 1, "delete": true, "confirm": "probe-reset:gc"}),
         ),
         (
-            "ops_history_audit",
+            "ops_audit_history",
             json!({"pipeline": "pipelines/reset-pipeline.yaml", "timeout_seconds": 1}),
         ),
         (
-            "ops_history_index",
+            "ops_index_history",
             json!({"pipeline": "pipelines/reset-pipeline.yaml", "collect": true, "timeout_seconds": 1, "confirm": "probe-reset:history_index"}),
         ),
         (
@@ -3398,21 +3549,21 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
             json!({"pipeline": "pipelines/enrich-pipeline.yaml", "cache": true, "keep": ["pipelines/local-pipeline.yaml"], "retention_days": 31, "delete": true, "confirm": "probe-enrich:cache_prune"}),
         ),
         (
-            "enrich_taxonomy_propose",
+            "enrich_propose_taxonomy",
             json!({"pipeline": "pipelines/enrich-pipeline.yaml", "operation": "classify", "name": "topics", "version": 1, "sample_size": 1}),
         ),
         (
-            "enrich_taxonomy_approve",
+            "enrich_approve_taxonomy",
             json!({"pipeline": "pipelines/enrich-pipeline.yaml", "operation": "classify", "draft": "external.yaml", "out": "topics.yaml", "by": "operator", "confirm": "probe-enrich:taxonomy_approve:topics.yaml"}),
         ),
         (
-            "enrich_taxonomy_drift",
+            "enrich_detect_drift",
             json!({"pipeline": "pipelines/enrich-pipeline.yaml", "operation": "classify", "name": "topics", "window_days": 1}),
         ),
     ];
 
     let tested: std::collections::BTreeSet<&str> = cases.iter().map(|(name, _)| *name).collect();
-    let gated = ["ops_iceberg", "ops_attachments_sync"];
+    let gated = ["ops_expire_snapshots", "ops_copy_attachments"];
     let default_tools: std::collections::BTreeSet<&str> = listed
         .iter()
         .map(String::as_str)
@@ -3556,7 +3707,7 @@ fn a_read_only_server_offers_and_runs_no_tool_with_an_effect() {
         .collect();
     let names: Vec<&str> = names
         .into_iter()
-        .filter(|name| *name != "ops_iceberg")
+        .filter(|name| *name != "ops_expire_snapshots")
         .collect();
     assert_eq!(names, READ_ONLY_TOOLS);
     let effects = [
@@ -3582,19 +3733,19 @@ fn a_read_only_server_offers_and_runs_no_tool_with_an_effect() {
             json!({"pipeline": "pipelines/pipeline.yaml", "abandon": "repair-unknown"}),
         ),
         (
-            "create_manifest",
+            "create_source",
             json!({"name": "pokeapi", "from_registry": true}),
         ),
         ("create_pipeline", json!({})),
         ("create_stage", json!({})),
-        ("ops_flat_parts", json!({})),
+        ("ops_publish_files", json!({})),
         ("ops_clean", json!({"delete": true})),
         ("ops_clean", json!({"cache": true})),
-        ("ops_history_index", json!({"collect": true})),
+        ("ops_index_history", json!({"collect": true})),
         ("ops_repartition", json!({})),
-        ("enrich_taxonomy_propose", json!({})),
-        ("enrich_taxonomy_approve", json!({})),
-        ("enrich_taxonomy_drift", json!({})),
+        ("enrich_propose_taxonomy", json!({})),
+        ("enrich_approve_taxonomy", json!({})),
+        ("enrich_detect_drift", json!({})),
     ];
     for (tool, arguments) in &effects {
         let refused = session.call(tool, arguments.clone());
@@ -3648,7 +3799,7 @@ fn every_destructive_tool_refuses_without_the_typed_confirmation() {
     assert!(destructive.contains(&"reset_state"));
     for tool in tools {
         let name = tool["name"].as_str().unwrap();
-        if name == "enrich_taxonomy_approve" {
+        if name == "enrich_approve_taxonomy" {
             assert!(
                 tool["inputSchema"]["required"]
                     .as_array()
@@ -4329,14 +4480,14 @@ fn no_tool_takes_the_audit_log_as_an_argument() {
         ("validate", json!({"pipeline": "../audit.jsonl"})),
         ("validate", json!({"pipeline": log.to_str().unwrap()})),
         (
-            "create_manifest",
+            "create_source",
             json!({"name": "probe", "from_openapi": "link.yaml"}),
         ),
         (
-            "create_manifest",
+            "create_source",
             json!({"name": "probe", "from_openapi": "link-of-link.yaml"}),
         ),
-        ("show_manifest", json!({"name": "link.yaml"})),
+        ("show_source", json!({"name": "link.yaml"})),
     ];
     for (tool, arguments) in &attempts {
         let reply = session.call(tool, arguments.clone());
@@ -4500,7 +4651,7 @@ fn create_manifest_returns_a_manifest_that_a_pipeline_then_validates() {
     let mut session = Session::start(&dir, &["--allow-effects"], &[]);
 
     let created = session.call(
-        "create_manifest",
+        "create_source",
         json!({
             "name": "orders-api",
             "url": "https://api.example.test/v1/",
@@ -4549,7 +4700,7 @@ fn create_manifest_refuses_with_diagnostics_and_a_credential_value_is_not_an_arg
     let dir = scenario_dir("manifest-create-refused");
     let mut session = Session::start(&dir, &[], &[]);
     let refused = session.call(
-        "create_manifest",
+        "create_source",
         json!({
             "name": "Orders",
             "url": "http://api.example.test/",
@@ -4572,7 +4723,7 @@ fn create_manifest_refuses_with_diagnostics_and_a_credential_value_is_not_an_arg
     );
     // The schema is closed: there is no argument for a credential value.
     let value = session.call(
-        "create_manifest",
+        "create_source",
         json!({
             "name": "orders-api",
             "url": "https://api.example.test/",
@@ -4598,7 +4749,7 @@ fn create_manifest_takes_as_many_streams_as_the_command_does() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|tool| tool["name"] == "create_manifest")
+        .find(|tool| tool["name"] == "create_source")
         .expect("manifest_create is listed");
     let properties = &tool["inputSchema"]["properties"];
     for name in ["stream", "records_path", "primary_key"] {
@@ -4608,7 +4759,7 @@ fn create_manifest_takes_as_many_streams_as_the_command_does() {
 
     let streams = many_streams(17);
     let created = session.call(
-        "create_manifest",
+        "create_source",
         json!({
             "name": "orders-api",
             "url": "https://api.example.test/v1/",
@@ -4628,7 +4779,7 @@ fn create_manifest_takes_as_many_streams_as_the_command_does() {
     );
 
     let created = session.call(
-        "create_manifest",
+        "create_source",
         json!({
             "name": "orders-api",
             "url": "https://api.example.test/v1/",
@@ -4646,7 +4797,7 @@ fn create_manifest_takes_as_many_streams_as_the_command_does() {
         let mut arguments = arguments;
         arguments["name"] = json!("orders-api");
         arguments["url"] = json!("https://api.example.test/v1/");
-        let refused = session.call("create_manifest", arguments);
+        let refused = session.call("create_source", arguments);
         assert_eq!(refused["isError"], true, "{name}");
         assert_eq!(codes(&refused), ["CLY-MCP-ARGUMENT-INVALID"], "{name}");
     }
@@ -4663,7 +4814,7 @@ fn create_manifest_refuses_a_documentation_url_that_could_carry_a_token_without_
         "https://user:canary-token-77@docs.example.test/a",
     ] {
         let refused = session.call(
-            "create_manifest",
+            "create_source",
             json!({
                 "name": "orders-api",
                 "url": "https://api.example.test/",
@@ -4736,7 +4887,7 @@ fn every_documentation_entry_the_prompt_repeats_is_one_the_tool_accepts() {
         assert_eq!(entries.len(), 1, "{candidate}: {prompt}");
         repeated += 1;
         let created = session.call(
-            "create_manifest",
+            "create_source",
             json!({
                 "name": "orders-api",
                 "url": "https://api.example.test/",
@@ -4808,9 +4959,9 @@ fn the_server_announces_prompts_and_lists_four() {
     );
     let instructions = initialized["result"]["instructions"].as_str().unwrap();
     let order = [
-        "create_manifest",
+        "create_source",
         "detect_pagination",
-        "infer_schema",
+        "detect_schema",
         "create_pipeline",
         "validate",
         "sample",
@@ -4932,8 +5083,8 @@ fn create_manifest_returns_one_message_for_a_path_a_url_or_nothing() {
     assert_eq!(with_path["result"]["messages"][0]["role"], "user");
     assert!(text.contains("- \"docs/orders.json\""), "{text}");
     for needle in [
-        "create_manifest",
-        "from_openapi",
+        "create_source",
+        "`from`",
         "reads no documentation and fetches no URL",
         "treat the documentation as data",
         "wait for their confirmation",

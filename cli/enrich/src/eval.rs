@@ -1,4 +1,4 @@
-//! `clyote enrich eval`: one operation of a stage over a small labelled set, for two or more models, with
+//! `clyote enrich evaluate`: one operation of a stage over a small labelled set, for two or more models, with
 //! the agreement of each model with the labels and what each cost.
 //!
 //! **The set** is a JSON Lines file. Each line is one object with exactly these keys:
@@ -57,7 +57,7 @@ const MAX_LISTED: usize = 20;
 /// The version of the `--json` shape.
 const SCHEMA_VERSION: u64 = 1;
 
-/// The flags of `clyote enrich eval`.
+/// The flags of `clyote enrich evaluate`.
 #[derive(clap::Args, Clone, Default)]
 pub struct EvalArgs {
     /// Pipeline document that holds the `enrich` stage. It names its source and destination
@@ -718,7 +718,7 @@ pub fn execute(args: &EvalArgs, console: &mut dyn Console) -> u8 {
     EXIT_SUCCESS
 }
 
-/// The process entry of `clyote enrich eval`.
+/// The process entry of `clyote enrich evaluate`.
 pub fn eval(args: &EvalArgs) -> std::process::ExitCode {
     std::process::ExitCode::from(execute(args, &mut Process))
 }

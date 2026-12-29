@@ -1,5 +1,5 @@
-//! The tools that draft and complete a manifest: `create_manifest`, `detect_pagination` and
-//! `infer_schema`. Without `write` the command prints the manifest and writes nothing. With it the
+//! The tools that draft and complete a manifest: `create_source`, `detect_pagination` and
+//! `detect_schema`. Without `write` the command prints the manifest and writes nothing. With it the
 //! command writes its own file, which the guard named, and the answer holds what the file then
 //! holds: the server writes no manifest itself.
 use std::io::Read;
@@ -108,7 +108,7 @@ fn show_file(target: &Path, body: &mut Map<String, Value>) {
     body.insert("manifest".to_owned(), Value::from(text));
 }
 
-/// `clyote create manifest`. From a URL or an OpenAPI document it takes `--plan`, so the manifest
+/// `clyote create source`. From a URL or an OpenAPI document it takes `--plan`, so the manifest
 /// comes back on standard output and nothing is written, unless the call has `write`; from the
 /// published ones it writes into the bundle.
 pub(super) fn create_manifest(
@@ -117,7 +117,7 @@ pub(super) fn create_manifest(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["create", "manifest"]);
+    let mut argv = words(&["create", "source"]);
     let from = arguments.text("from");
     let registry = from.is_some() || arguments.value("from_registry") == Some(&Value::Bool(true));
     // The file of a call with `write`, as the guard admitted it.
@@ -226,7 +226,7 @@ fn manifest_helper(
     }
     let manifest = admitted.path("manifest");
     if manifest.as_os_str().is_empty() {
-        argv.push(path_flag("--select", admitted.pipeline()));
+        argv.push(path_flag("--pipeline", admitted.pipeline()));
     } else {
         // A manifest named alone gets the values of this call and no other. The directory of the
         // project is the file itself, which holds no Pipeline whose secrets could be taken.
@@ -284,7 +284,7 @@ fn manifest_helper(
     Ok(reply)
 }
 
-pub(super) fn infer_schema(
+pub(super) fn detect_schema(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
@@ -295,10 +295,10 @@ pub(super) fn infer_schema(
         arguments,
         id,
         admitted,
-        &["infer", "schema"],
+        &["detect", "schema", "source"],
         &[
             ("stream", "--stream"),
-            ("max_pages", "--max-pages"),
+            ("pages", "--pages"),
             ("max_records", "--max-records"),
         ],
     )
@@ -315,7 +315,7 @@ pub(super) fn detect_pagination(
         arguments,
         id,
         admitted,
-        &["detect", "pagination"],
+        &["detect", "pagination", "source"],
         &[("stream", "--stream"), ("max_requests", "--max-requests")],
     )
 }

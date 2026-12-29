@@ -226,7 +226,7 @@ fn a_pipeline_without_a_transform_block_is_refused_and_names_clyote_run() {
     assert_eq!(text(&output.stdout), "");
     assert!(stderr.starts_with("configuration_invalid\n"), "{stderr}");
     assert!(stderr.contains("CLY-TRANSFORM-STAGE-REQUIRED"), "{stderr}");
-    assert!(stderr.contains("`clyote run`"), "{stderr}");
+    assert!(stderr.contains("`clyote run pipeline`"), "{stderr}");
 }
 
 #[test]

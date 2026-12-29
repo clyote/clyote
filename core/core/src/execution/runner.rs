@@ -36,6 +36,7 @@ mod parallel_windows;
 pub(super) mod parent_rows;
 mod partition_retry;
 mod partitions;
+mod prefetch;
 mod read_window;
 mod refusal;
 mod repair;
@@ -320,6 +321,7 @@ impl ExecutionPlan {
                         repair_dedup: None,
                         repair_source_count: None,
                         commits: Default::default(),
+                        prefetch: Default::default(),
                     };
                     worker.restore_boundary(index);
                     let mut stream_run = || worker.run_selected(index);
@@ -981,6 +983,7 @@ impl ExecutionPlan {
                         }
                     }),
                     commits: Default::default(),
+                    prefetch: Default::default(),
                 };
                 let mut boundary = BTreeMap::new();
                 for &index in indices {

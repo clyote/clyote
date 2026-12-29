@@ -35,11 +35,11 @@
       },
       "mode": "online",
       "model": {
-        "host": "us-central1-aiplatform.googleapis.com",
-        "location": "us-central1",
-        "name": "gemini-2.5-flash",
+        "host": "aiplatform.googleapis.com",
+        "location": "global",
+        "name": "gemini-3.5-flash-lite",
         "pricing": {
-          "input_audio": 1.0,
+          "input_audio": 0.3,
           "input_text": 0.3,
           "output": 2.5
         },
@@ -54,10 +54,10 @@
               "cost": {
                 "batch": null,
                 "mode": "online",
-                "model": "gemini-2.5-flash",
+                "model": "gemini-3.5-flash-lite",
                 "model_overridden": false,
                 "online": {
-                  "input_audio_per_million": 1.0,
+                  "input_audio_per_million": 0.3,
                   "input_text_per_million": 0.3,
                   "output_per_million": 2.5
                 },
@@ -65,7 +65,7 @@
               },
               "instructions": null,
               "kind": "transcription",
-              "model": "gemini-2.5-flash",
+              "model": "gemini-3.5-flash-lite",
               "name": "transcript",
               "prompt": null,
               "reads": "audio"
@@ -74,10 +74,10 @@
               "cost": {
                 "batch": null,
                 "mode": "online",
-                "model": "gemini-2.5-flash",
+                "model": "gemini-3.5-flash-lite",
                 "model_overridden": false,
                 "online": {
-                  "input_audio_per_million": 1.0,
+                  "input_audio_per_million": 0.3,
                   "input_text_per_million": 0.3,
                   "output_per_million": 2.5
                 },
@@ -85,7 +85,7 @@
               },
               "instructions": null,
               "kind": "sentiment",
-              "model": "gemini-2.5-flash",
+              "model": "gemini-3.5-flash-lite",
               "name": "sentiment",
               "prompt": null,
               "reads": "operation.transcript"
@@ -94,10 +94,10 @@
               "cost": {
                 "batch": null,
                 "mode": "online",
-                "model": "gemini-2.5-flash",
+                "model": "gemini-3.5-flash-lite",
                 "model_overridden": false,
                 "online": {
-                  "input_audio_per_million": 1.0,
+                  "input_audio_per_million": 0.3,
                   "input_text_per_million": 0.3,
                   "output_per_million": 2.5
                 },
@@ -105,7 +105,7 @@
               },
               "instructions": null,
               "kind": "summary",
-              "model": "gemini-2.5-flash",
+              "model": "gemini-3.5-flash-lite",
               "name": "summary",
               "prompt": "../prompts/memo_summary.j2",
               "reads": "operation.transcript"
@@ -114,10 +114,10 @@
               "cost": {
                 "batch": null,
                 "mode": "online",
-                "model": "gemini-2.5-flash",
+                "model": "gemini-3.5-flash-lite",
                 "model_overridden": false,
                 "online": {
-                  "input_audio_per_million": 1.0,
+                  "input_audio_per_million": 0.3,
                   "input_text_per_million": 0.3,
                   "output_per_million": 2.5
                 },
@@ -125,7 +125,7 @@
               },
               "instructions": null,
               "kind": "classification",
-              "model": "gemini-2.5-flash",
+              "model": "gemini-3.5-flash-lite",
               "name": "growth_topic",
               "prompt": null,
               "reads": "operation.summary"
@@ -134,10 +134,10 @@
               "cost": {
                 "batch": null,
                 "mode": "online",
-                "model": "gemini-2.5-flash",
+                "model": "gemini-3.5-flash-lite",
                 "model_overridden": false,
                 "online": {
-                  "input_audio_per_million": 1.0,
+                  "input_audio_per_million": 0.3,
                   "input_text_per_million": 0.3,
                   "output_per_million": 2.5
                 },
@@ -145,7 +145,7 @@
               },
               "instructions": null,
               "kind": "classification",
-              "model": "gemini-2.5-flash",
+              "model": "gemini-3.5-flash-lite",
               "name": "visit_reason",
               "prompt": null,
               "reads": "operation.transcript"

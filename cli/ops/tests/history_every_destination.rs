@@ -1,4 +1,4 @@
-//! End-to-end tests of `clyote ops history audit` and `clyote ops history index` across every
+//! End-to-end tests of `clyote ops audit history` and `clyote ops index history` across every
 //! destination type through the destination contract (`open_control`).
 #![cfg(feature = "local")]
 

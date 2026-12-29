@@ -1,4 +1,4 @@
-//! The manifest `detect pagination` and `infer schema` are given: by id or file, with values from
+//! The manifest `detect pagination` and `detect schema` are given: by id or file, with values from
 //! the flags or from the one Pipeline that reads it.
 use super::*;
 
@@ -90,7 +90,7 @@ fn a_manifest_alone_is_read_with_the_values_of_the_flags() {
     assert_eq!(open(&args, false).unwrap().manifest, file);
 }
 
-/// `detect pagination` and `infer schema` load the manifest they complete with this selection: a
+/// `detect pagination` and `detect schema` load the manifest they complete with this selection: a
 /// stream the manifest gives no schema is not a reason to refuse it.
 #[cfg(feature = "http")]
 #[test]
@@ -122,6 +122,25 @@ fn a_missing_secret_names_its_flag_and_a_missing_manifest_its_file() {
     let message = open(&bundle.args("absent"), false).err().unwrap();
     assert!(message.contains("CLY-MANIFEST-NOT-FOUND"), "{message}");
     assert!(message.contains("manifest.yaml"), "{message}");
+}
+
+#[test]
+fn a_published_source_is_not_said_to_be_a_missing_file() {
+    let bundle = Bundle::new();
+    let message = refuse_published(&bundle.args("pokeapi"), "schema")
+        .err()
+        .unwrap();
+    assert!(message.contains("CLY-MANIFEST-NOT-FOUND"), "{message}");
+    assert!(
+        message.contains("`pokeapi` is a published source, which declares its schema already"),
+        "{message}"
+    );
+    assert!(
+        message.contains("`clyote create source NAME --from pokeapi`"),
+        "{message}"
+    );
+    // A manifest of the project is read, whatever its name.
+    assert_eq!(refuse_published(&bundle.args("orders"), "schema"), Ok(()));
 }
 
 // A Pipeline with an API source is read only in a build that has it.
@@ -214,15 +233,15 @@ fn the_more_pages_hint_names_the_manifest_by_position_and_finds_the_same_file() 
     }
     .message("orders");
     assert!(
-        warning.ends_with("Run `clyote detect pagination orders --stream refunds`."),
+        warning.ends_with("Run `clyote detect pagination source orders --stream refunds`."),
         "{warning}"
     );
     // With a second reader the manifest alone would not take this Pipeline's secret.
     bundle.pipeline("other");
     let words = words_for(&bundle.0, &pipeline);
-    assert_eq!(words, format!("-s {}", pipeline.display()));
+    assert_eq!(words, format!("--pipeline {}", pipeline.display()));
     let mut args = detected(&words);
     args.name_pipeline("detect pagination", false).unwrap();
     assert_eq!(open(&args, false).unwrap().pipeline_file, Some(pipeline));
-    assert_eq!(detect_words(None), "MANIFEST");
+    assert_eq!(detect_words(None), "SOURCE");
 }

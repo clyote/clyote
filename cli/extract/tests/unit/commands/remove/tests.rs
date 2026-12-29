@@ -265,7 +265,7 @@ fn a_published_version_in_use_stays_and_an_unused_one_goes_whole_with_its_pins()
     // The command `remove pipeline` names is the one that works once the pipeline is gone.
     let note = note_of(&dir).expect("nothing else uses it");
     let command = format!(
-        "`clyote remove manifest official:shop@1.0.0 --dir {}`",
+        "`clyote remove source official:shop@1.0.0 --dir {}`",
         dir.0.display()
     );
     assert!(note.contains(&command), "{note}");
@@ -274,7 +274,7 @@ fn a_published_version_in_use_stays_and_an_unused_one_goes_whole_with_its_pins()
     assert!(message.contains("used by: orders"), "{message}");
     let Refusal(message) = plan_manifest(&dir.0, "shop").unwrap_err();
     assert!(
-        message.contains("`clyote remove manifest official:shop@1.0.0` removes it."),
+        message.contains("`clyote remove source official:shop@1.0.0` removes it."),
         "{message}"
     );
     let Refusal(message) = plan_manifest(&dir.0, "official:shop").unwrap_err();

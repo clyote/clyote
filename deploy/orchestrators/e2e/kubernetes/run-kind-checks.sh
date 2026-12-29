@@ -6,7 +6,7 @@
 # It builds a test image around the binary (the small-profile build of the workflow), loads it into a
 # new cluster, and applies deploy/gcp/gke-cronjob.yaml and deploy/short-interval/kubernetes-deployment.yaml
 # with only the image, the Pipeline documents and one host-path volume changed. It asserts:
-#   1. a Job made from the CronJob runs `clyote run` and succeeds;
+#   1. a Job made from the CronJob runs `clyote run pipeline` and succeeds;
 #   2. a second Job started while the first still holds the Pipeline's lease is refused with exit 75
 #      (`pipeline_active`) and starts nothing;
 #   3. the Deployment becomes available and its serve process commits at least one run on its own timer.

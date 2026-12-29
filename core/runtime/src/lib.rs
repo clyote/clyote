@@ -43,6 +43,7 @@ pub mod events;
 pub mod exit;
 #[cfg(any(feature = "gcs", feature = "localfs", feature = "object"))]
 pub mod flat_parts;
+pub mod grammar;
 pub mod help;
 #[cfg(feature = "iceberg-rest")]
 pub mod iceberg_publication;
@@ -63,6 +64,7 @@ pub mod samples;
 pub mod source_names;
 pub mod suggest;
 pub mod table;
+pub mod table_names;
 pub mod telemetry;
 pub mod view;
 

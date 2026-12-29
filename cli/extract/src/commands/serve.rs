@@ -57,10 +57,8 @@ use super::{
 
 #[derive(clap::Args)]
 pub(crate) struct ServeArgs {
-    /// A serve project (`kind: serve`) that lists several Pipeline documents to host in this
-    /// process, which starts their runs itself, each on its own cadence. Its `limits` replace
-    /// `--max-active-runs`.
-    #[arg(long, conflicts_with = "pipeline")]
+    /// The file of `serve project`: it lists the Pipeline documents to host in this process.
+    #[arg(skip)]
     serve_project: Option<PathBuf>,
     /// Pipeline document; it names its source and destination.
     #[arg(long, hide = true)]
@@ -94,6 +92,11 @@ pub(crate) struct Given {
 }
 
 impl ServeArgs {
+    /// Takes the serve project `file` to host.
+    pub(crate) fn host(&mut self, file: PathBuf) {
+        self.serve_project = Some(file);
+    }
+
     /// Where to listen: `--bind` and `--port`, else `serve` of `settings`, else what is built in.
     fn address(&self, settings: Option<&Settings>) -> (Option<String>, u16) {
         let bind = self
@@ -129,7 +132,7 @@ impl ServeArgs {
             return match name.selector.select.first() {
                 None => Ok(()),
                 Some(_) => Err(Refused::Said(
-                    "`--serve-project` lists its pipelines: leave `-s` out.".to_owned(),
+                    "a serve project lists its pipelines: name none.".to_owned(),
                 )
                 .print(json)),
             };
@@ -482,7 +485,7 @@ fn unkept_cadence(pipeline: &serde_json::Value, interval: bool) -> Option<String
     };
     let cli = clyote_core::product::command::CLI;
     Some(format!(
-        "{why} `{cli} serve --serve-project FILE` starts the runs itself."
+        "{why} `{cli} serve project FILE` starts the runs itself."
     ))
 }
 
@@ -908,7 +911,7 @@ fn execute_service_status_list(limit: Option<u64>, args: &ServeArgs) -> (u16, Ve
 fn status_words(run_id: Option<&str>, limit: Option<u64>) -> Vec<String> {
     let words: &[&str] = match run_id {
         Some(run_id) => &["show", "run", run_id],
-        None => &["list", "runs"],
+        None => &["list", "runs", "pipeline"],
     };
     let mut words: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
     if let Some(limit) = limit {
@@ -1005,7 +1008,7 @@ pub(super) fn idempotency_key_argument(key: &str) -> OsString {
 fn run_command(exe: PathBuf, idempotency_key: &str, args: &ServeArgs) -> Option<ProcessCommand> {
     // This executable again, as `clyote` whatever its file is called.
     let mut command = clyote_runtime::companion::own_command(&exe);
-    command.arg("run");
+    command.args(["run", "pipeline"]);
     // Startup has already loaded this Pipeline document, so the child receives exactly the
     // input the service accepted.
     let pipeline = args.pipeline.as_ref()?;

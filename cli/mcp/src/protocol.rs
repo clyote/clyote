@@ -33,7 +33,7 @@ const INVALID_PARAMS: i64 = -32602;
 /// The code the protocol gives a resource that does not exist.
 const RESOURCE_NOT_FOUND: i64 = -32002;
 
-const INSTRUCTIONS: &str = "A manifest describes one API, which is the source. A destination says where data goes. A pipeline connects the two and names the streams; `create_pipeline` writes it. Each tool carries the words of one `clyote` command, and a verb has one tool: `run`, `validate`, `sample` and `status` cover the `transform` and `enrich` stages too, with `stage`. For an API, first look in `list_manifests` for a published source: give its id to `create_pipeline` as `source`, which downloads it, and write no manifest. Only for an API with none, work in this order: create_manifest (with `from_openapi` when the API publishes an OpenAPI 3 document); detect_pagination and infer_schema on it (`manifest`); create_pipeline; validate; sample; check; then run, when effects are allowed. Where effects are allowed, `write: true` on the first three writes the manifest file; without it, save each returned `manifest` in the working directory yourself. A result starts with `status`, then `rows`, `cause` (file, key, fix) and `next`; `details: true` adds digests and estimates. Ask the person before anything that writes to a shared place, spends or deletes; the tools with effects need a server started with --allow-effects and an audit log, those that delete, reset or pay a model need a typed confirmation, and `plan: true` says what would happen and writes nothing. Credentials are references whose values the operator sets: never ask for or write a value. All paths are inside the working directory. `help` gives the commands, `explain` a diagnostic code, and the prompt create_manifest starts from documentation of the API, which you read yourself: the server does not fetch documentation.";
+const INSTRUCTIONS: &str = "A manifest describes one API, which is the source. A destination says where data goes. A pipeline connects the two and names the streams; `create_pipeline` writes it. Each tool carries the words of one `clyote` command, and a verb has one tool: `run`, `validate`, `sample` and `status` cover the `transform` and `enrich` stages too, with `stage`. For an API, first look in `list_sources` for a published source: give its id to `create_pipeline` as `source`, which downloads it, and write no manifest. Only for an API with none, work in this order: create_source (`from` takes an OpenAPI 3 document when the API publishes one); detect_pagination and detect_schema on it (`manifest`); create_pipeline; validate; sample; check; then run, when effects are allowed. Where effects are allowed, `write: true` on the first three writes the manifest file; without it, save each returned `manifest` in the working directory yourself. A result starts with `status`, then `rows`, `cause` (file, key, fix) and `next`; `details: true` adds digests and estimates. Ask the person before anything that writes to a shared place, spends or deletes; the tools with effects need a server started with --allow-effects and an audit log, those that delete, reset or pay a model need a typed confirmation, and `plan: true` says what would happen and writes nothing. Credentials are references whose values the operator sets: never ask for or write a value. All paths are inside the working directory. `help` gives the commands, `explain` a diagnostic code, and the prompt create_manifest starts from documentation of the API, which you read yourself: the server does not fetch documentation.";
 
 enum Incoming {
     Message(Value),
@@ -487,7 +487,7 @@ mod tests {
             assert!(tool["annotations"]["destructiveHint"] != true, "{tool}");
         }
         assert!(named(&default, "validate").is_some());
-        assert!(named(&default, "enrich_taxonomy_approve").is_none());
+        assert!(named(&default, "enrich_approve_taxonomy").is_none());
         // A tool that writes and has a form that does not is offered in that form only.
         for name in [
             "create_pipeline",
@@ -495,7 +495,7 @@ mod tests {
             "run",
             "repair",
             "reset_state",
-            "enrich_taxonomy_propose",
+            "enrich_propose_taxonomy",
         ] {
             let tool = named(&default, name).expect("the read form of a tool");
             assert_eq!(tool["inputSchema"]["properties"]["plan"]["const"], true);
@@ -511,9 +511,9 @@ mod tests {
             .filter_map(|tool| tool["name"].as_str())
             .collect();
         for name in [
-            "create_manifest",
+            "create_source",
             "detect_pagination",
-            "infer_schema",
+            "detect_schema",
             "create_pipeline",
             "run",
             "repair",
@@ -536,7 +536,7 @@ mod tests {
         let clean = named(&ops, "ops_clean").expect("a tool of the ops companion");
         assert_eq!(clean["annotations"]["readOnlyHint"], false, "{clean}");
         // `write` is offered where the server allows effects, and nowhere else.
-        for name in ["create_manifest", "detect_pagination", "infer_schema"] {
+        for name in ["create_source", "detect_pagination", "detect_schema"] {
             let offered = |tools: &[Value]| {
                 named(tools, name).unwrap()["inputSchema"]["properties"]
                     .get("write")
@@ -560,7 +560,7 @@ mod tests {
         lines.push(request(
             3,
             "tools/call",
-            json!({"name": "enrich_taxonomy_propose", "arguments": {"pipeline": "pipeline.yaml"}}),
+            json!({"name": "enrich_propose_taxonomy", "arguments": {"pipeline": "pipeline.yaml"}}),
         ));
         let responses = exchange(&server(true, &[]), &lines);
         let offered: Vec<&str> = responses[1]["result"]["tools"]
@@ -569,7 +569,7 @@ mod tests {
             .iter()
             .map(|tool| tool["name"].as_str().unwrap())
             .collect();
-        assert!(!offered.contains(&"enrich_taxonomy_propose"));
+        assert!(!offered.contains(&"enrich_propose_taxonomy"));
         assert!(!offered.contains(&"ops_clean"));
         let result = &responses[2]["result"];
         assert_eq!(result["isError"], true);

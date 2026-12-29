@@ -9,16 +9,16 @@
 | Sync modes | `full_refresh`, `incremental` (the cursor is the family's own token over the objects it has read). |
 | Change capture | No. |
 | What a stream is | The objects under one prefix of a bucket, a container or a local directory: `parquet`, `csv`, `json`, `jsonl`, `avro`, `orc` or `xlsx`. |
-| Required settings | `format` and a list of `streams`, each with a `name` and a `path` (a `gs://`, `s3://` or `az://` prefix, or a `file:///` directory). An `az://` path also needs `account` in the pipeline's source `config`. Read by `clyote run` in a build with the `files` feature, and by the transform stage in any build that holds it. |
+| Required settings | `format` and a list of `streams`, each with a `name` and a `path` (a `gs://`, `s3://` or `az://` prefix, or a `file:///` directory). An `az://` path also needs `account` in the pipeline's source `config`. Read by `clyote run pipeline` in a build with the `files` feature, and by the transform stage in any build that holds it. |
 | Against a real server | Tested in the tests of this repository; no live cloud store is involved. The `s3://` and `az://` stores are written against the floci and floci-az emulators (`dev/scripts/test-s3-emulator.sh`, `dev/scripts/test-azure-emulator.sh`) and have never run against Amazon S3 or Azure Blob Storage. The sections below describe Parquet objects; the rules for the other formats are in `adapters/files/src/format.rs`. |
 
 
 The `files` source family reads Parquet objects that any writer put under an object-storage prefix: a
 Spark or DuckDB export, a vendor drop, another tool's output. No Clyote commit has to exist, and the
-rows need no Clyote control column. `clyote run`, `sample`, `check`, `list streams` and
+rows need no Clyote control column. `clyote run pipeline`, `run --sample`, `check`, `list streams` and
 `validate` read it in a build with the `files` feature (`gs://` also needs `gcs`, `s3://` needs `s3` and
 `az://` needs `azure`; see [Object stores](#object-stores)), and write the rows to the Pipeline's destination
-as they do for any source. `clyote run` reads it for a pipeline with a `transform` stage; see
+as they do for any source. `clyote run pipeline` reads it for a pipeline with a `transform` stage; see
 [transform](../../operations/transform.md). The crate is `adapters/files`.
 
 ## The files document
@@ -185,7 +185,7 @@ The destination decides which of the other numbers are numbers:
 
 | Where the column goes | Its value |
 | --- | --- |
-| nowhere (`read`, `sample` with no destination, discovery) | A number. |
+| nowhere (`read`, `run --sample` with no destination, discovery) | A number. |
 | a bucket or a directory, declared `integer` or `number`, `null` allowed, with annotations only, such as `title`, `description` or `default` | A number, where the column can hold it. |
 | a bucket or a directory, declared any other way, or not declared | The text. |
 | any other destination, such as a database or a warehouse | The text. |
@@ -260,7 +260,7 @@ columns are found before a run; see [the transform page](../../operations/transf
 
 **Adding or changing `columns` on a stream that has a cursor.** The cursor is bound to the files document, as
 it is for every source: any change to the document, `columns` included, makes the next run refuse to start
-from that cursor, before it reads an object. Reset the stream with `clyote reset state`; the next run reads
+from that cursor, before it reads an object. Reset the stream with `clyote reset state pipeline`; the next run reads
 every object under the prefix again under the new declaration, and the deduplicated outputs converge. Putting
 the document back as it was lets the cursor work again. Declare `columns` before the first run to avoid it.
 
@@ -408,4 +408,4 @@ event's ID is stable across reruns and changes when the row changes.
 - `CLY-FILES-SCHEME-UNSUPPORTED`, `CLY-FILES-PATH-INVALID`, `CLY-FILES-PATH-CREDENTIALS`,
   `CLY-FILES-STORE-CONFIG-INVALID`: found when the document is loaded; no store is opened.
 - `CLY-EXECUTION-SOURCE-CURSOR-INVALID`: the committed token or a record it names is missing or altered.
-  Reset the stream with `clyote reset state`; the next run reads every object under the prefix again.
+  Reset the stream with `clyote reset state pipeline`; the next run reads every object under the prefix again.

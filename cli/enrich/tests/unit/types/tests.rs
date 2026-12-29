@@ -10,8 +10,8 @@ fn block() -> EnrichBlock {
         "model": {
             "provider": "vertex",
             "project": "example-project",
-            "location": "us-central1",
-            "name": "gemini-2.5-flash",
+            "location": "global",
+            "name": "gemini-3.5-flash-lite",
             "thinking_budget": 0,
         },
         "outputs": {"notes": {

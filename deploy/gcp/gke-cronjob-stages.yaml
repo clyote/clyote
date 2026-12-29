@@ -1,6 +1,6 @@
-# Example GKE CronJobs for periodic `clyote run` and `clyote run --with-enrich`. Example only, not run:
+# Example GKE CronJobs for periodic `clyote run pipeline` and `clyote run pipeline --with-enrich`. Example only, not run:
 # not applied to a cluster, and the two binaries were not started from these manifests.
-# Modelled on gke-cronjob.yaml, which runs `clyote run`; read its comments for the shared choices
+# Modelled on gke-cronjob.yaml, which runs `clyote run pipeline`; read its comments for the shared choices
 # (backoffLimit 0, the idempotency key from the Job name, UID 65532, a read-only root with a writable /tmp).
 #
 # The release image holds every command in one executable. Its entrypoint is `tini -- clyote`, and a Kubernetes
@@ -46,6 +46,7 @@ spec:
               command: ["/usr/bin/tini", "--", "/usr/local/bin/clyote"]
               args:
                 - "run"
+                - "pipeline"
                 - "/etc/clyote/config/pipelines/example-derived/pipeline.yaml"
                 # To run one stage alone, without extracting, end the line above with .<stage-id>.
                 - "--idempotency-key"
@@ -129,6 +130,7 @@ spec:
               command: ["/usr/bin/tini", "--", "/usr/local/bin/clyote"]
               args:
                 - "run"
+                - "pipeline"
                 - "--with-enrich"
                 - "/etc/clyote/config/pipelines/example-enriched/pipeline.yaml"
                 # To run one stage alone, without extracting, end the line above with .<stage-id>.

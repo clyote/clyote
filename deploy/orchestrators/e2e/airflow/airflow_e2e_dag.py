@@ -1,4 +1,4 @@
-# The Airflow DAG of the end-to-end check: four tasks, each one running the real `clyote run --json`
+# The Airflow DAG of the end-to-end check: four tasks, each one running the real `clyote run pipeline --json`
 # through `deploy/orchestrators/e2e/e2e_steps.py` against a loopback source and a `local`
 # destination. It is a test file, not a model DAG: the example DAGs are in `deploy/orchestrators/airflow/`.
 # Run it with `airflow dags test clyote_e2e_airflow 2026-01-01` (`.github/workflows/orchestrators.yml`).

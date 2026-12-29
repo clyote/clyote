@@ -1,4 +1,5 @@
-//! `clyote create`: a pipeline, a manifest or a stage.
+//! `clyote create`: a pipeline, a source or a stage.
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -7,6 +8,40 @@ use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
 
 use super::{manifest, pipeline, project_dir, source, source_index};
 use clyote_core::official::{self, SourceName};
+use clyote_runtime::source_names::names_a_document;
+
+/// `create source --from DOCUMENT` is read by the option that took a document alone: `--from`
+/// names what a manifest is written from, a document or a manifest to copy.
+pub(crate) fn document_after_from(args: &mut [OsString]) {
+    let words: Vec<String> = args
+        .iter()
+        .map(|word| word.to_string_lossy().into_owned())
+        .collect();
+    let end = words
+        .iter()
+        .position(|word| word == "--")
+        .unwrap_or(words.len());
+    let written = words[..end]
+        .windows(2)
+        .position(|pair| pair[0] == "create" && matches!(pair[1].as_str(), "source" | "manifest"));
+    let Some(at) = written else {
+        return;
+    };
+    for index in at + 2..end {
+        if words[index] == "--from" {
+            if words
+                .get(index + 1)
+                .is_some_and(|value| names_a_document(value))
+            {
+                args[index] = "--from-openapi".into();
+            }
+        } else if let Some(value) = words[index].strip_prefix("--from=")
+            && names_a_document(value)
+        {
+            args[index] = format!("--from-openapi={value}").into();
+        }
+    }
+}
 
 /// The two examples `create pipeline --help` ends with.
 fn examples() -> String {
@@ -34,7 +69,8 @@ pub(crate) enum CreateCommand {
     ///
     /// From a URL or a document, the API is then read for where the records are, how it pages and
     /// what a record holds. --offline contacts no API.
-    Manifest(Box<ManifestArgs>),
+    #[command(name = "source", alias = "manifest")]
+    Source(Box<ManifestArgs>),
     /// Add one transform or enrich stage to a pipeline, without reformatting the rest of its file.
     Stage(Box<pipeline::add::AddArgs>),
 }
@@ -43,16 +79,16 @@ pub(crate) enum CreateCommand {
 pub(crate) struct ManifestArgs {
     #[command(flatten)]
     pub(crate) flags: manifest::create::CreateArgs,
-    /// An OpenAPI 3 document, a file or an `https://` URL: the manifest is derived from it, and the
-    /// other flags say what differs.
+    // What `--from` takes too, under its former name.
     #[arg(
         long = "from-openapi",
         value_name = "FILE|URL",
+        hide = true,
         conflicts_with = "from_registry"
     )]
     from_openapi: Option<String>,
     /// Download the published manifest MANIFEST, or MANIFEST@VERSION, into the project: what
-    /// `create manifest` of 0.1.x did with it. Not shown: `create pipeline --source` brings it.
+    /// `create source` of 0.1.x did with it. Not shown: `create pipeline --source` brings it.
     #[arg(
         long = "from-registry",
         hide = true,
@@ -62,11 +98,13 @@ pub(crate) struct ManifestArgs {
         ]
     )]
     from_registry: bool,
-    /// Copy a published manifest, `official:ID` or `official:ID@VERSION`, into one of your own,
-    /// to edit it. MANIFEST names the copy, else it keeps the id. Never needed to use a source.
+    /// What to write it from. An OpenAPI 3 document, a file or an `https://` URL: the manifest is
+    /// derived from it, and the other flags say what differs. Or a manifest to copy into one of
+    /// your own, to edit it: one of the project first, then a published one (ID, ID@VERSION or
+    /// official:ID). MANIFEST names the copy, else it keeps the id. Never needed to use a source.
     #[arg(
         long,
-        value_name = "official:ID[@VERSION]",
+        value_name = "SOURCE|FILE|URL",
         conflicts_with_all = [
             "from_registry", "from_openapi", "base_url", "stream", "records_path", "param",
             "header", "primary_key", "auth", "auth_header", "auth_param", "documentation", "out",
@@ -100,7 +138,7 @@ pub(crate) struct ManifestArgs {
 }
 
 impl ManifestArgs {
-    /// Whether this command copies a published manifest, with telemetry of its own.
+    /// Whether this command copies a manifest, with telemetry of its own.
     pub(crate) fn copies_published(&self) -> bool {
         self.from.is_some() || self.published().is_some()
     }
@@ -126,11 +164,11 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
     match args.command {
         CreateCommand::Pipeline(inner) => pipeline::create::run(*inner, json),
         CreateCommand::Stage(inner) => pipeline::add::run(*inner, json),
-        CreateCommand::Manifest(inner) => create_manifest(*inner, json),
+        CreateCommand::Source(inner) => create_manifest(*inner, json),
     }
 }
 
-/// The project `create manifest` writes: `--dir`, else as [`project_dir::unsaid`] says, then
+/// The project `create source` writes: `--dir`, else as [`project_dir::unsaid`] says, then
 /// said before anything, with the folder made. `--out` names its own file, so nothing changes for
 /// it.
 fn manifest_dir(args: &ManifestArgs, json: bool) -> Result<PathBuf, String> {
@@ -170,7 +208,7 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
         return source::pull_command(argument, None, &dir, args.flags.force, args.plan, json);
     }
     if let Some(reference) = args.from.as_deref() {
-        return copy_published(reference, &args, &dir, json);
+        return copy_of(reference, &args, &dir, json);
     }
     let nothing = args
         .name_alone()
@@ -188,15 +226,15 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
     } = args;
     let needs_name = |of: &str| {
         let cli = clyote_core::product::command::CLI;
-        let help = format!("{cli} help create manifest");
+        let help = format!("{cli} help create source");
         let message = format!(
-            "error: `{cli} create manifest` needs a MANIFEST{of}.\n\nRun '{help}' for its arguments."
+            "error: `{cli} create source` needs a SOURCE{of}.\n\nRun '{help}' for its arguments."
         );
         if json {
             let refusal = serde_json::json!({
                 "error": "usage",
                 "message": message,
-                "help": ["create", "manifest"],
+                "help": ["create", "source"],
                 "help_command": help,
             });
             eprintln!("{refusal}");
@@ -234,7 +272,7 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
             let fetched = if manifest::openapi::is_address(&location) {
                 if api.offline {
                     return refuse(
-                        "--offline contacts nothing: download the document and give the file to --from-openapi.",
+                        "--offline contacts nothing: download the document and give the file to --from.",
                     );
                 }
                 if flags.id.is_none() {
@@ -266,9 +304,48 @@ fn create_manifest(args: ManifestArgs, json: bool) -> ExitCode {
     }
 }
 
-/// `create manifest [MANIFEST] --from official:ID[@VERSION]`: what `--from-registry ID` does, and
-/// under another name when one is given.
-fn copy_published(reference: &str, args: &ManifestArgs, dir: &Path, json: bool) -> ExitCode {
+/// What the text of `--from` names, as `--source` reads it.
+#[derive(Debug, PartialEq, Eq)]
+enum CopyOf {
+    /// A manifest of the project, by the path of its file.
+    Project(String),
+    /// A published manifest, `ID` or `ID@VERSION`.
+    Published(String),
+    SourceType,
+    Invalid,
+}
+
+/// Reads the text of `--from`; `held` is the file of the manifest of the project with an id.
+fn named_by_from(reference: &str, held: impl Fn(&str) -> Option<String>) -> CopyOf {
+    match official::source_name(reference) {
+        SourceName::Official(one) => CopyOf::Published(format!("{}@{}", one.id, one.version)),
+        SourceName::Unversioned(id) => CopyOf::Published(id),
+        // `official:` with nothing readable after it.
+        _ if reference.starts_with(official::PREFIX) => CopyOf::Invalid,
+        // A plain id means the project's file, also when one is published.
+        _ => {
+            if let Some(path) = held(reference) {
+                return CopyOf::Project(path);
+            }
+            let (id, version) = reference
+                .split_once('@')
+                .map_or((reference, None), |(id, version)| (id, Some(version)));
+            if source::source_type(id).is_some() {
+                CopyOf::SourceType
+            } else if source_index::is_id(id)
+                && version.is_none_or(|text| source_index::Version::parse(text).is_some())
+            {
+                CopyOf::Published(reference.to_owned())
+            } else {
+                CopyOf::Invalid
+            }
+        }
+    }
+}
+
+/// `create source [MANIFEST] --from SOURCE`: a copy of a manifest of the project, or of a
+/// published one, under another name when one is given.
+fn copy_of(reference: &str, args: &ManifestArgs, dir: &Path, json: bool) -> ExitCode {
     let refuse = |message: &str| {
         if json {
             refused(&manifest::refusal_as_json(message))
@@ -278,16 +355,17 @@ fn copy_published(reference: &str, args: &ManifestArgs, dir: &Path, json: bool) 
     };
     let line =
         |code: &str, message: &str| clyote_core::diagnostic_text_line(code, "source", message, "");
-    let asked = match official::source_name(reference) {
-        SourceName::Official(one) => format!("{}@{}", one.id, one.version),
-        SourceName::Unversioned(id) => id,
-        SourceName::Project(_) | SourceName::Invalid => {
-            return refuse(&line(
-                "CLY-SOURCE-PULL-ARGUMENT-INVALID",
-                "Write --from official:<id> or official:<id>@<version>, the version as x.y.z.",
-            ));
-        }
+    let manifests = match source::collect(dir) {
+        Ok(manifests) => manifests,
+        Err(message) => return refuse(&message),
     };
+    let held = |id: &str| {
+        manifests
+            .iter()
+            .find(|manifest| manifest.id == id)
+            .and_then(|manifest| manifest.path.clone())
+    };
+    let named = named_by_from(reference, held);
     let id = official::id_of(reference);
     let name = args.flags.id.as_deref().filter(|name| *name != id);
     if let Some(name) = name {
@@ -302,30 +380,84 @@ fn copy_published(reference: &str, args: &ManifestArgs, dir: &Path, json: bool) 
             return refuse(&lines.join("\n"));
         }
     }
-    source::pull_command(&asked, name, dir, args.flags.force, args.plan, json)
+    match named {
+        CopyOf::Published(asked) => {
+            source::pull_command(&asked, name, dir, args.flags.force, args.plan, json)
+        }
+        CopyOf::Project(path) => {
+            let Some(name) = name else {
+                let cli = clyote_core::product::command::CLI;
+                return refuse(&line(
+                    "CLY-MANIFEST-CREATE-FILE-EXISTS",
+                    &format!(
+                        "manifests/{id} is already in this project: give the copy a name, `{cli} create source NAME --from {id}`, or copy the published one with `--from {}{id}`.",
+                        official::PREFIX
+                    ),
+                ));
+            };
+            let file = dir.join(path);
+            let folder = file.parent().unwrap_or(dir);
+            source::copy_command(folder, id, name, dir, args.flags.force, args.plan, json)
+        }
+        CopyOf::SourceType => refuse(&line(
+            "CLY-SOURCE-PULL-ARGUMENT-INVALID",
+            &format!("{id} is a source type of this program: it has no manifest to copy."),
+        )),
+        CopyOf::Invalid => refuse(&line(
+            "CLY-SOURCE-PULL-ARGUMENT-INVALID",
+            "Write --from <id>, <id>@<version> or official:<id>, the version as x.y.z.",
+        )),
+    }
 }
 
 /// The refusal of a name with nothing to write a manifest from, with the way to a published
-/// manifest of that name. `None` when the name is one `create manifest` refuses for its own reason:
+/// manifest of that name. `None` when the name is one `create source` refuses for its own reason:
 /// no id, or the id of a source type.
 fn nothing_to_write(argument: &str, offline: bool, json: bool) -> Option<String> {
     let id = argument.split_once('@').map_or(argument, |(id, _)| id);
-    if !source_index::is_id(id) || source::source_type(id).is_some() {
+    // A word of the commands is refused as a name, not for what is missing beside it.
+    if !source_index::is_id(id) || is_reserved(id) {
         return None;
     }
-    let mut message =
-        "Nothing was written: give --url or --from-openapi to write a manifest of your own."
-            .to_owned();
-    if source::is_published(id, offline) {
-        let cli = clyote_core::product::command::CLI;
-        message.push_str(&format!(
-            " {id} is a published manifest: `{cli} create pipeline PIPELINE --source {argument}` brings it into the project."
-        ));
-    }
+    let cli = clyote_core::product::command::CLI;
+    let message = if source::source_type(id).is_some() {
+        format!("`{id}` needs no source of its own: {cli} create pipeline NAME --source {id}")
+    } else if source::is_published(id, offline) {
+        format!(
+            "`{id}` is published: nothing to create. Load it: {cli} run source {argument}. To edit a copy: {cli} create source mine --from {argument}"
+        )
+    } else {
+        "Nothing was written: give --url, or --from with an OpenAPI document, to write a source of your own."
+            .to_owned()
+    };
     Some(manifest::create::missing_url(&message, json))
+}
+
+/// The words the commands use for what a name names: none of them is the name of a new pipeline
+/// or source.
+const RESERVED: [&str; 6] = [
+    "source",
+    "pipeline",
+    "stage",
+    "project",
+    "destination",
+    "manifest",
+];
+
+pub(crate) fn is_reserved(name: &str) -> bool {
+    RESERVED.contains(&name)
+}
+
+/// What is said of a reserved name.
+pub(crate) fn reserved_message(name: &str) -> String {
+    format!("`{name}` is a word of the commands: choose another name.")
 }
 
 fn refused(message: &str) -> ExitCode {
     eprintln!("{}", clyote_runtime::view::refusal(message));
     ExitCode::from(EXIT_NOT_STARTED)
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/commands/create/tests.rs"]
+mod tests;

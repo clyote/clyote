@@ -467,7 +467,7 @@ impl MorePages {
             );
         }
         format!(
-            "The response of stream `{stream}` shows more pages ({evidence}) and the manifest does not paginate it, so only the first page was read. Run `{cli} detect pagination {subject} --stream {stream}`.",
+            "The response of stream `{stream}` shows more pages ({evidence}) and the manifest does not paginate it, so only the first page was read. Run `{cli} detect pagination source {subject} --stream {stream}`.",
             stream = self.stream,
             evidence = self.evidence,
             cli = crate::product::binary::CLI,

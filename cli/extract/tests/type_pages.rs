@@ -163,12 +163,15 @@ fn cargo_features() -> BTreeSet<String> {
         .collect()
 }
 
+/// Where the README points, in full, so that it reads the same wherever it is shown.
+const BLOB: &str = "https://github.com/clyote/clyote/blob/main/";
+
 #[test]
 fn every_destination_page_is_reachable_through_its_index() {
     let index_path = "docs/reference/destinations/README.md";
     let index = read(index_path);
     assert!(
-        read("README.md").contains(&format!("]({index_path})")),
+        read("README.md").contains(&format!("]({BLOB}{index_path})")),
         "the README does not link {index_path}"
     );
     for id in destination_types()
@@ -193,7 +196,7 @@ fn every_source_page_is_reachable_through_its_index() {
     let index_path = "docs/reference/sources/README.md";
     let index = read(index_path);
     assert!(
-        read("README.md").contains(&format!("]({index_path})")),
+        read("README.md").contains(&format!("]({BLOB}{index_path})")),
         "the README does not link {index_path}"
     );
     let types = source_types();
@@ -661,7 +664,7 @@ fn the_repair_row_of_each_destination_page_states_what_the_manifest_declares() {
             !page.contains("--dedup none"),
             "{id}: `--dedup none` was renamed `replace`"
         );
-        let row = fact_row(&page, "`clyote repair`");
+        let row = fact_row(&page, "`clyote repair pipeline`");
         let status = declared_repair_status(&id);
         if status == REPAIR_REFUSED {
             assert!(row.starts_with("No"), "{id}: {row}");

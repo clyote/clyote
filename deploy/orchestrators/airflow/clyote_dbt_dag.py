@@ -22,7 +22,7 @@ KEY = "airflow-{{ dag.dag_id[:24] }}-{{ run_id | replace('+', 'p') }}-try-{{ ti.
 
 with DAG(
     dag_id="clyote_dbt",
-    description="Example DAG: clyote run, then dbt build.",
+    description="Example DAG: clyote run pipeline, then dbt build.",
     start_date=datetime(2026, 1, 1),
     schedule="@hourly",
     catchup=False,
@@ -38,7 +38,7 @@ with DAG(
     extract = BashOperator(
         task_id="extract",
         bash_command=(
-            "clyote run pipelines/orders/pipeline.yaml.extract "
+            "clyote run pipeline pipelines/orders/pipeline.yaml.extract "
             '--idempotency-key "$CLYOTE_KEY" --json'
         ),
         cwd=PROJECT_DIR,

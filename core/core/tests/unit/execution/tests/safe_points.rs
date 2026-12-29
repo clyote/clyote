@@ -416,7 +416,9 @@ fn a_cursor_that_cannot_go_back_says_how_to_read_the_rows() {
     assert_eq!(error.primary_error(), &ExecutionError::Sink);
     let message = error.to_string();
     assert!(
-        message.ends_with("`clyote repair <pipeline>.items --from 2026-09-01T00:00:00Z --plan`"),
+        message.ends_with(
+            "`clyote repair pipeline <pipeline>.items --from 2026-09-01T00:00:00Z --plan`"
+        ),
         "{message}"
     );
     assert!(message.len() <= 160, "{message}");

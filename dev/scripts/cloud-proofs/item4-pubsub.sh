@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Item 4 of the cloud proof: POST /pubsub against a local `clyote serve`, with Pub/Sub push
+# Item 4 of the cloud proof: POST /pubsub against a local `clyote serve pipeline`, with Pub/Sub push
 # bodies built by hand. Two services run in turn, each on loopback with the pipeline document of
 # one pipeline, because a service runs one configured pipeline.
 #
@@ -29,7 +29,7 @@ HTTP_CODE=""
 HTTP_BODY=""
 SERVE_PID=""
 
-# Starts `clyote serve` on a free loopback port for one pipeline document and waits until it
+# Starts `clyote serve pipeline` on a free loopback port for one pipeline document and waits until it
 # answers. Sets SERVE_PID and SERVE_PORT.
 start_service() {
     local config="$1" label="$2" port

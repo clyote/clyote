@@ -4,9 +4,9 @@
 
 Often nothing does. Start with a Job, and use the Service only when something must call Clyote over HTTP.
 
-- **A Cloud Run Job** runs `clyote run` and ends. Cloud Scheduler, Workflows or `gcloud run jobs execute` starts it, Google's IAM decides who may, and there is no address to call and no token.
-- **To see what happened,** you do not call the container either. State, run history and rows are in the destination: from your machine, with read access to the bucket, `clyote status`, `clyote query` and `clyote export` on the same Pipeline file answer.
-- **A Cloud Run Service** (`clyote serve`) is for a load that an HTTP request starts, or for runs less than a minute apart. It has an address, so it asks for a token. The caller sends the token; the service can hold only its SHA-256 digest (`clyote serve token-digest`), which cannot be used to call it.
+- **A Cloud Run Job** runs `clyote run pipeline` and ends. Cloud Scheduler, Workflows or `gcloud run jobs execute` starts it, Google's IAM decides who may, and there is no address to call and no token.
+- **To see what happened,** you do not call the container either. State, run history and rows are in the destination: from your machine, with read access to the bucket, `clyote status pipeline`, `clyote query pipeline` and `clyote export pipeline` on the same Pipeline file answer.
+- **A Cloud Run Service** (`clyote serve pipeline`) is for a load that an HTTP request starts, or for runs less than a minute apart. It has an address, so it asks for a token. The caller sends the token; the service can hold only its SHA-256 digest (`clyote serve token-digest`), which cannot be used to call it.
 
 ## Publish the project, then run it by name
 
@@ -26,12 +26,12 @@ The Job and the Service take the Pipeline from a bucket that you publish to from
      --region=<region> \
      --service-account=<runtime-service-account> \
      --set-env-vars=CLYOTE_CONFIG_LOCATION=gs://<config-bucket> \
-     --args=run,orders
+     --args=run,pipeline,orders
 
    gcloud run jobs execute clyote-orders --region=<region>
    ```
 
-   In [`cloud-run-job.yaml`](../../deploy/gcp/cloud-run-job.yaml) that is `args: ["run", "orders"]` and one more entry of `env`. A Service takes the arguments `serve orders --port 8080` and the same variable, with the serve token below. Add the secrets the Pipeline names as `env:` references with `--set-secrets`, and `CLYOTE_CONTROL_BUCKET` for a `bigquery` destination.
+   In [`cloud-run-job.yaml`](../../deploy/gcp/cloud-run-job.yaml) that is `args: ["run", "pipeline", "orders"]` and one more entry of `env`. A Service takes the arguments `serve pipeline orders --port 8080` and the same variable, with the serve token below. Add the secrets the Pipeline names as `env:` references with `--set-secrets`, and `CLYOTE_CONTROL_BUCKET` for a `bigquery` destination.
 
 3. Give the rights:
 
@@ -44,7 +44,7 @@ The next execution of a Job reads what you published last: deploy nothing again.
 
 ### Upload the documents yourself
 
-The second way: upload the Pipeline and its manifest under `_clyote/config/`, give the Job the full address, `run gs://<config-bucket>/_clyote/config/pipelines/orders.yaml`, and pin the bytes with `CLYOTE_PIPELINE_CONFIG_SHA256`. See [A bundle in a bucket](clyote-config-outside-image.md#a-bundle-in-cloud-storage-amazon-s3-or-azure-blob-storage).
+The second way: upload the Pipeline and its manifest under `_clyote/config/`, give the Job the full address, `run pipeline gs://<config-bucket>/_clyote/config/pipelines/orders.yaml`, and pin the bytes with `CLYOTE_PIPELINE_CONFIG_SHA256`. See [A bundle in a bucket](clyote-config-outside-image.md#a-bundle-in-cloud-storage-amazon-s3-or-azure-blob-storage).
 
 The rest of this page is about the Service.
 
@@ -60,7 +60,7 @@ Two checks stand in front of the application, and a call must pass both:
    Run reads the identity token from `Authorization` (or from `X-Serverless-Authorization`) and,
    before it hands the request to the container, replaces the token's signature with
    `SIGNATURE_REMOVED_BY_GOOGLE`.
-2. **The serve token.** `clyote serve` refuses every route except `GET /healthz` and `GET /readyz`
+2. **The serve token.** `clyote serve pipeline` refuses every route except `GET /healthz` and `GET /readyz`
    unless the request carries the token held in `CLYOTE_SERVE_AUTH_TOKEN` (or
    `CLYOTE_SERVE_AUTH_PREVIOUS_TOKEN`). On Cloud Run the token is mandatory: `K_SERVICE` makes the
    default bind `0.0.0.0`, and `serve` refuses a non-loopback bind without a token.
@@ -76,8 +76,8 @@ mention Terraform describe the Cloud Run Service module of a deployment outside 
 creates a Scheduler job or a role for an orchestrator.
 
 Batch jobs without an HTTP endpoint: [`deploy/gcp/cloud-run-job.yaml`](../../deploy/gcp/cloud-run-job.yaml) runs
-`clyote run` as a Cloud Run Job, and [`deploy/gcp/cloud-run-job-stages.yaml`](../../deploy/gcp/cloud-run-job-stages.yaml)
-runs one Pipeline as three jobs, `run PIPELINE.extract`, `.transform` and `.enrich` (example only, not run; see
+`clyote run pipeline` as a Cloud Run Job, and [`deploy/gcp/cloud-run-job-stages.yaml`](../../deploy/gcp/cloud-run-job-stages.yaml)
+runs one Pipeline as three jobs, `run pipeline PIPELINE.extract`, `.transform` and `.enrich` (example only, not run; see
 [One job or three](transform.md#one-job-or-three)). Cloud Run reads
 Artifact Registry, not ghcr.io: [`deploy/resolve-image.sh --mirror`](deployment-contract.md#resolve-a-release-image)
 verifies the release image and copies it to a registry you name.
@@ -127,8 +127,8 @@ token at start-up with `CLY-SERVE-AUTH-TOKEN-TOO-SHORT` (exit code 2). The lengt
 ### Pub/Sub push is not usable behind the token
 
 A Pub/Sub push subscription and an Eventarc trigger send a Google identity token and cannot add a
-custom header, so they cannot carry the serve token. `POST /pubsub` on `clyote serve` and `POST /commit`
-on `clyote serve --rules` stay behind the token and answer `401` to such a call. They are not usable behind the
+custom header, so they cannot carry the serve token. `POST /pubsub` on `clyote serve pipeline` and `POST /commit`
+on `clyote serve pipeline --rules` stay behind the token and answer `401` to such a call. They are not usable behind the
 token until Google identity-token verification is added to the application; that verification does not
 exist yet. Cloud Run IAM does not replace the token check: IAM decides who may reach the Service, and the
 application still requires the token. Until then, use `POST /run` from a caller that can send a header,
@@ -196,7 +196,7 @@ operation retains its own timeout. A fixed 300-second margin is not sufficient
 for every run with many objects. A multi-day backfill runs as
 repeated Job executions with `commit_granularity: window`, each continuing
 from the last checkpoint and succeeding; while the backfill is not done, each
-run's run record (and `clyote run --json`) says `windows_remaining: true`.
+run's run record (and `clyote run pipeline --json`) says `windows_remaining: true`.
 `job_max_runs` (default 1) passes `--max-runs` to the Job, so one execution chains
 runs until the backfill is done or the chain ends; keep `job_timeout_seconds`
 above `job_max_runs` times the run deadline. `/run` stays synchronous: once a Service responds,
@@ -207,8 +207,8 @@ processes.
 Editing `limits` changes the pipeline digest Terraform pins, so apply
 Terraform after the edit.
 
-`clyote serve` admits one extraction at a time per process. Each accepted
-`POST /run` holds one slot while its `clyote run` child works, and a request that
+`clyote serve pipeline` admits one extraction at a time per process. Each accepted
+`POST /run` holds one slot while its `clyote run pipeline` child works, and a request that
 finds every slot held is answered `503` with `{"code":"service_busy"}` and
 `Retry-After: 5`, without starting a child. Retry it with the same invocation
 key; Cloud Scheduler already redelivers a failed occurrence under its own retry
@@ -325,10 +325,10 @@ with `--json`) to note that starts overlapping an active run will be skipped. Ed
 reapply Terraform after changing it.
 
 Billing stays request-based on Cloud Run (`min-instances` can stay zero or scale to zero when not
-handling a request): Cloud Scheduler opens one `/run` request every minute, and `clyote serve`
+handling a request): Cloud Scheduler opens one `/run` request every minute, and `clyote serve pipeline`
 runs `period / interval_seconds` iterations inside that request before answering.
 
-Inside a scheduled `POST /run` request (`X-CloudScheduler: true`), `clyote serve` derives a
+Inside a scheduled `POST /run` request (`X-CloudScheduler: true`), `clyote serve pipeline` derives a
 deterministic per-pipeline jitter delay `hash(pipeline_id) mod min(5 s, interval / 4)` from
 the SHA-256 of `pipeline_id` and schedules start `k` at
 `request_start + jitter + k * interval_seconds` until `period / interval_seconds` starts are
@@ -337,19 +337,19 @@ first run uses `scheduler:<ScheduleTime>` and start `k + 1` (`k >= 1`) uses
 `scheduler:<ScheduleTime>:<k + 1>`. If a previous run of the loop still holds the run slot at a
 start time (or a run returns `pipeline_active`), that start is skipped rather than queued; a
 slot-overlap skip logs `clyote_serve_interval_skipped` at `INFO`. Once the request finishes (and
-every started run releases its slot), `clyote serve` answers `200` when every started run succeeded
+every started run releases its slot), `clyote serve pipeline` answers `200` when every started run succeeded
 (idle counts as success) or `502` when any started run failed, listing all started runs (`runs`)
 and `skipped`. On `502`, Cloud Scheduler marks the delivery failed and retries the same
 `ScheduleTime`: already-finished runs return `reused: true`, while idle runs run again because they
 stored no durable outcome.
 
 When Cloud Run stops an instance (scale-down, a new revision, a Job reaching
-its timeout) it sends SIGTERM and, ten seconds later, SIGKILL. `clyote serve`
+its timeout) it sends SIGTERM and, ten seconds later, SIGKILL. `clyote serve pipeline`
 then stops taking requests, logs `clyote_serve_shutdown` with the number of runs
-in flight, sends SIGTERM to each `clyote run` child (and at once to any child
+in flight, sends SIGTERM to each `clyote run pipeline` child (and at once to any child
 started after shutdown began), and uses a nine-second shutdown budget. When
 telemetry is active, the last second is reserved for the final export. A
-`clyote run` installs its handler before it does anything else, so a SIGTERM
+`clyote run pipeline` installs its handler before it does anything else, so a SIGTERM
 marks the run cancelled and it records its outcome; one that arrives before the
 process reaches that point ends a run that has made no effect yet. A run still
 going when the drain ends is killed with the instance and logged as
@@ -360,7 +360,7 @@ waiting on its provider job. SIGHUP is handled like SIGTERM.
 
 ## Several pipelines in one service
 
-`clyote serve --serve-project serve.yaml` hosts several pipelines in one process, for a VM or a
+`clyote serve project serve.yaml` hosts several pipelines in one process, for a VM or a
 Cloud Run service with always-on CPU and `min-instances: 1`. The serve project (`kind: serve`,
 `schemas/clyote-serve.schema.json`) lists Pipeline documents (each with its own source and destination blocks) and sets
 the limits of the whole process. `limits` may be left out: the process then holds one run at a time:
@@ -406,7 +406,7 @@ pipelines:
   budget to export the final metrics and traces.
 - A change to the serve project or to a listed document takes effect on restart. Pin a document with
   the `sha256` of its entry; `CLYOTE_PIPELINE_CONFIG_SHA256` is refused with a serve project.
-- A listed entry with `stage: <stage id>` runs that stage of the document's `transform` key as a `clyote run PIPELINE.STAGE` child, holding a slot and one run's
+- A listed entry with `stage: <stage id>` runs that stage of the document's `transform` key as a `clyote run pipeline PIPELINE.STAGE` child, holding a slot and one run's
   share of the memory like any run; `after: <pipeline_id>` runs an entry once after each run of that
   pipeline that committed new rows, instead of on a timer, one at a time with one follow-up held. See
   [transform stages in a serve project](transform.md#transform-stages-in-a-serve-project).
@@ -415,7 +415,7 @@ Check a serve project offline with `clyote validate project serve.yaml`. With `-
 has `schedule`, `schedule_time_zone`, `next_runs` (the next three, in UTC) and `catch_up_seconds`;
 `cadence_seconds` and `phase_seconds` are numbers for a timer at a constant interval in UTC and
 `null` otherwise. An entry timed by `interval_seconds` has `schedule` and `schedule_time_zone`
-`null`. Without `--serve-project`, `clyote serve` keeps no timer. The design and a local
+`null`. Outside a serve project, `clyote serve pipeline` keeps no timer. The design and a local
 load test are in [multi-pipeline serve](../architecture/multi-pipeline-serve-2026-11-21.md).
 
 ### Schedules and time zones
@@ -491,7 +491,7 @@ The key makes a second start safe, because the control store knows the run:
 
 ## Server timeouts and limits
 
-`clyote serve` runs on hyper over a current-thread Tokio runtime that only `serve` starts. It bounds
+`clyote serve pipeline` runs on hyper over a current-thread Tokio runtime that only `serve` starts. It bounds
 everything a client does before a run starts and nothing the run does, so a client that opens a
 connection and sends nothing, or one byte a minute, does not hold the service. Once the head of a
 `POST /run` is read, the run takes as long as it takes: the socket is not watched while a run is in
@@ -515,7 +515,7 @@ each request in flight, and waits up to nine seconds for the runs.
 
 ## Health probes
 
-`clyote serve` answers two `GET` paths that need no application credential. Each has its own pool of
+`clyote serve pipeline` answers two `GET` paths that need no application credential. Each has its own pool of
 four handlers, separate from the 64 request handlers and the run slot, and a reserve of four
 connections beyond the 64, so both answer while pushes stall, a run holds the slot and the connections
 are saturated. A saturated service still answers them, which is what the probes need.
@@ -560,7 +560,7 @@ and liveness probes from the platform. Whether those probes pass the service's I
 behavior this repository cannot test without cloud access, so confirm it on a deployed revision before
 relying on the liveness probe.
 
-Probe settings for the Cloud Run service. `port` is the `serve --port` value, 8080 by default. The
+Probe settings for the Cloud Run service. `port` is the `serve pipeline --port` value, 8080 by default. The
 startup probe is `/readyz`, so a revision receives traffic only when it can run; the liveness probe is
 `/healthz`, so a backend outage restarts nothing. A readiness check can take up to two seconds per
 backend (4 s with a Secret Manager reference and a control store that both time out), so the startup

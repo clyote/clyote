@@ -287,7 +287,7 @@ fn started_over_json(pipeline_id: &str, moved: &Moved) -> Value {
 fn unasked(json: bool) -> ExitCode {
     const CODE: &str = "CLY-STATE-RESET-CONFIRMATION-REQUIRED";
     let message = format!(
-        "`{} reset state` asks first, and there is no terminal to ask at: pass --yes, or --plan \
+        "`{} reset state pipeline` asks first, and there is no terminal to ask at: pass --yes, or --plan \
          to see what it would do.",
         clyote_core::product::command::CLI
     );

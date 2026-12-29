@@ -1,14 +1,14 @@
-//! `clyote enrich taxonomy`: how a smart classification gets its labels.
+//! The taxonomy commands of `clyote enrich`: how a smart classification gets its labels.
 //!
-//! - `clyote enrich taxonomy propose` samples the texts the classification reads and drafts a taxonomy
+//! - `clyote enrich propose taxonomy` samples the texts the classification reads and drafts a taxonomy
 //!   ([`propose`]). The draft is written to the destination's store, create-only, and never
 //!   activates anything.
-//! - `clyote enrich taxonomy approve` checks a draft a person edited, stamps it approved and writes the
+//! - `clyote enrich approve taxonomy` checks a draft a person edited, stamps it approved and writes the
 //!   approved file into the configuration repository ([`approve`]). When the classification
 //!   reclassifies on a version change and the stage reads a `view` or `files` source, it also writes
 //!   the backfill pipeline stub ([`backfill`]); for any other stage it names the `--backfill` run.
 //!
-//! - `clyote enrich taxonomy drift` sums the stats of the runs over a window and, when the share of `other`
+//! - `clyote enrich detect drift` sums the stats of the runs over a window and, when the share of `other`
 //!   passes the threshold, drafts the next version ([`drift`]).
 //!
 //! All the commands load the pipeline offline like `clyote enrich validate` and exit with `0` on success,
@@ -18,7 +18,6 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::Subcommand;
 use clyote_enrich::{
     Classification, Diagnostic, EnrichBlock, Operation, OperationKind, TaxonomyRef,
 };
@@ -39,19 +38,31 @@ pub use propose::ProposeArgs;
 
 pub(crate) use clyote_runtime::exit::EXIT_RUN_FAILED as EXIT_FAILED;
 
-#[derive(Subcommand)]
+/// The commands on the labels of a classification.
 pub enum TaxonomyCommand {
+    Propose(ProposeVerb),
+    Approve(ApproveVerb),
+    Drift(DriftVerb),
+}
+
+clyote_runtime::of_a_pipeline! {
     /// Draft a taxonomy from a deterministic sample of the texts a smart classification reads.
     /// The draft `v<N>.draft.yaml` is written to the destination's store, create-only: a second
     /// propose for the same version changes nothing and pays nothing. Exit codes: 0 done, 2 refused
     /// before any call (invalid documents, no text to sample), 3 the model or the store failed.
-    Propose(Box<ProposeArgs>),
+    pub ProposeVerb, ProposeKind, Box<ProposeArgs>
+}
+
+clyote_runtime::of_a_pipeline! {
     /// Check an edited draft, stamp it approved and write the approved taxonomy file. With
     /// `on_version_change: reclassify` also write the backfill pipeline stub of a stage that reads
     /// a view or files source, else name the `--backfill` run. Exit codes: 0 done, 2 refused (the
     /// draft is invalid, or the file in the repository is as new or newer), 3 a file could not be
     /// written.
-    Approve(Box<ApproveArgs>),
+    pub ApproveVerb, ApproveKind, Box<ApproveArgs>
+}
+
+clyote_runtime::of_a_pipeline! {
     /// Check whether the active taxonomy still covers the items: sum the stats of the committed runs
     /// over the window and, with at least `min_items` items and an `other` share above the
     /// threshold, write the draft `v<N+1>.draft.yaml` (create-only, never active), seeded with the
@@ -59,7 +70,7 @@ pub enum TaxonomyCommand {
     /// when the destination has `events`. A repeat changes nothing. Exit codes: 0 checked, 2 refused
     /// (invalid documents, no approved taxonomy yet), 3 the store failed or the event could not be
     /// sent after the draft was written.
-    Drift(Box<DriftArgs>),
+    pub DriftVerb, DriftKind, Box<DriftArgs>
 }
 
 /// The documents of a pipeline, as every `clyote enrich` command names them.
@@ -91,29 +102,38 @@ impl TaxonomyCommand {
     /// The documents the command reads, and whether it prints JSON.
     pub fn documents(&mut self) -> (&mut Documents, bool) {
         match self {
-            Self::Propose(args) => (&mut args.documents, args.json),
-            Self::Approve(args) => (&mut args.documents, args.json),
-            Self::Drift(args) => (&mut args.documents, args.json),
+            Self::Propose(verb) => {
+                let args = verb.args_mut();
+                (&mut args.documents, args.json)
+            }
+            Self::Approve(verb) => {
+                let args = verb.args_mut();
+                (&mut args.documents, args.json)
+            }
+            Self::Drift(verb) => {
+                let args = verb.args_mut();
+                (&mut args.documents, args.json)
+            }
         }
     }
 
     /// The words of the command.
     pub fn words(&self) -> &'static str {
         match self {
-            Self::Propose(_) => "enrich taxonomy propose",
-            Self::Approve(_) => "enrich taxonomy approve",
-            Self::Drift(_) => "enrich taxonomy drift",
+            Self::Propose(_) => "enrich propose taxonomy",
+            Self::Approve(_) => "enrich approve taxonomy",
+            Self::Drift(_) => "enrich detect drift",
         }
     }
 }
 
-/// The process entry of `clyote enrich taxonomy`.
+/// The process entry of the taxonomy commands of `clyote enrich`.
 pub fn taxonomy(command: &TaxonomyCommand) -> ExitCode {
     let console = &mut Process;
     ExitCode::from(match command {
-        TaxonomyCommand::Propose(args) => propose::execute(args, console),
-        TaxonomyCommand::Approve(args) => approve::execute(args, console),
-        TaxonomyCommand::Drift(args) => drift::execute(args, console),
+        TaxonomyCommand::Propose(verb) => propose::execute(verb.args(), console),
+        TaxonomyCommand::Approve(verb) => approve::execute(verb.args(), console),
+        TaxonomyCommand::Drift(verb) => drift::execute(verb.args(), console),
     })
 }
 

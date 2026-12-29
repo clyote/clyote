@@ -1177,6 +1177,7 @@ fn serve_of_the_settings_counts_only_where_the_words_say_nothing() {
     args.given = crate::given_to_serve(&words(&[
         "clyote",
         "serve",
+        "pipeline",
         "orders",
         "--port=8080",
         "--max-active-runs",
@@ -1187,7 +1188,7 @@ fn serve_of_the_settings_counts_only_where_the_words_say_nothing() {
         (args.bind.as_deref(), args.port, args.max_active_runs),
         (Some("127.0.0.1"), 8080, 1)
     );
-    let given = crate::given_to_serve(&words(&["clyote", "serve", "orders"]));
+    let given = crate::given_to_serve(&words(&["clyote", "serve", "pipeline", "orders"]));
     assert!(!given.port && !given.max_active_runs);
 }
 
@@ -1235,6 +1236,7 @@ fn a_run_child_gets_its_share_of_the_service_resources() {
         arguments,
         [
             "run",
+            "pipeline",
             "--pipeline",
             "c.yaml",
             "--idempotency-key=key-1",
@@ -1265,7 +1267,10 @@ fn service_hands_a_pipeline_document_alone_to_its_run_child() {
         .get_args()
         .map(|argument| argument.to_string_lossy().into_owned())
         .collect();
-    assert_eq!(&arguments[..3], ["run", "--pipeline", "pipeline.yaml"]);
+    assert_eq!(
+        &arguments[..4],
+        ["run", "pipeline", "--pipeline", "pipeline.yaml"]
+    );
     assert!(!arguments.iter().any(|argument| argument == "--source"));
     assert!(!arguments.iter().any(|argument| argument == "--destination"));
 }
@@ -2816,7 +2821,7 @@ fn a_cadence_serve_does_not_keep_is_said_with_who_would_keep_it() {
     let scheduled = serde_json::json!({"schedule": "* * * * *"});
     let note = unkept_cadence(&scheduled, false).unwrap();
     assert!(
-        note.contains("`schedule` is not kept here") && note.contains("serve --serve-project"),
+        note.contains("`schedule` is not kept here") && note.contains("serve project FILE"),
         "{note}"
     );
     let zoned = serde_json::json!({
@@ -2831,7 +2836,7 @@ fn a_cadence_serve_does_not_keep_is_said_with_who_would_keep_it() {
     let note = unkept_cadence(&scheduled, true).unwrap();
     assert!(
         note.contains("`interval_seconds` repeats runs only within")
-            && note.contains("serve --serve-project"),
+            && note.contains("serve project FILE"),
         "{note}"
     );
     assert_eq!(unkept_cadence(&serde_json::json!({}), false), None);
@@ -2843,10 +2848,10 @@ fn the_children_that_answer_get_status_are_commands_the_parser_takes() {
     let run = "00000000-0000-5000-8000-000000000000";
     for (words, expected) in [
         (status_words(Some(run), None), vec!["show", "run", run]),
-        (status_words(None, None), vec!["list", "runs"]),
+        (status_words(None, None), vec!["list", "runs", "pipeline"]),
         (
             status_words(None, Some(25)),
-            vec!["list", "runs", "--limit", "25"],
+            vec!["list", "runs", "pipeline", "--limit", "25"],
         ),
     ] {
         let command = status_command("clyote".as_ref(), &words, "c.yaml".as_ref());

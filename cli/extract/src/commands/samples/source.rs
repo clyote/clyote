@@ -1,4 +1,4 @@
-//! `--source`: a source read with no Pipeline. `sample` looks at it, `run --sample` keeps its rows
+//! `--source`: a source read with no Pipeline. `run --sample` keeps its rows, or only shows them,
 //! in a sample of the user's own folder, and `query` and `export` are asked over that sample.
 //!
 //! The files are those `create pipeline` would have written, held in memory
@@ -29,22 +29,40 @@ use crate::commands::source;
 use crate::commands::stages::quoted_text;
 use crate::commands::telemetry::Telemetry;
 
-/// The options of `sample` and `run` that read a source with no Pipeline.
+/// The values of a source read with no Pipeline.
 #[derive(clap::Args, Clone, Debug, Default)]
-pub(crate) struct SourceArgs {
-    /// Read a source with no Pipeline: a manifest id, `official:id@x.y.z`, an OpenAPI document or the URL of one list of an API.
-    #[arg(long, value_name = "SOURCE")]
-    pub(crate) source: Option<String>,
-    /// With --source: a non-secret value of it, NAME=VALUE. Repeatable.
-    #[arg(long = "source-value", value_name = "NAME=VALUE", requires = "source")]
+pub(crate) struct SourceValues {
+    /// A non-secret value of the source, NAME=VALUE. Repeatable.
+    #[arg(long = "source-value", value_name = "NAME=VALUE")]
     source_value: Vec<String>,
-    /// With --source: a secret of it, given as a reference: NAME=env:VARIABLE. Repeatable.
-    #[arg(
-        long = "source-secret",
-        value_name = "NAME=REFERENCE",
-        requires = "source"
-    )]
+    /// A secret of the source, given as a reference: NAME=env:VARIABLE. Repeatable.
+    #[arg(long = "source-secret", value_name = "NAME=REFERENCE")]
     source_secret: Vec<String>,
+}
+
+impl SourceValues {
+    /// The values and the secrets given.
+    pub(crate) fn given(&self) -> (&[String], &[String]) {
+        (&self.source_value, &self.source_secret)
+    }
+}
+
+/// A source named where a Pipeline could be, with its values. A command of a Pipeline has none.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SourceArgs {
+    pub(crate) source: Option<String>,
+    source_value: Vec<String>,
+    source_secret: Vec<String>,
+}
+
+impl SourceArgs {
+    pub(crate) fn of(source: String, values: SourceValues) -> Self {
+        Self {
+            source: Some(source),
+            source_value: values.source_value,
+            source_secret: values.source_secret,
+        }
+    }
 }
 
 /// The name of the Pipeline a source is read by: its id, or one made of an address or a file.
@@ -105,7 +123,7 @@ fn key_of(asked: &str, project: &Path) -> Key {
 }
 
 /// The version that `asked` names, as in `id@1.2.3`. A `@` of a path or of an address names none.
-fn version_of(asked: &str) -> Option<String> {
+pub(crate) fn version_of(asked: &str) -> Option<String> {
     let text = asked.strip_prefix(PREFIX).unwrap_or(asked);
     match source_name(&format!("{PREFIX}{text}")) {
         SourceName::Official(named) => Some(named.version),
@@ -130,6 +148,43 @@ pub(crate) fn needs_pipeline(asked: &str, json: bool) -> ExitCode {
             suggest::source_steps(&name_of(asked), asked)
         ),
     );
+    if json {
+        return refusal.exit(json);
+    }
+    // The commands are the action: the one of the registry would say them a second time.
+    eprintln!(
+        "{}",
+        view::refusal(&format!("{} {}", refusal.code, refusal.message))
+    );
+    ExitCode::from(EXIT_NOT_STARTED)
+}
+
+/// `query source` and `export source` without `--sample`: a source alone has a sample to read and
+/// no rows of its own. Only commands that work are printed.
+pub(crate) fn needs_sample(verb: &str, asked: &str, json: bool) -> ExitCode {
+    if let Err(code) = check_address(asked, json) {
+        return code;
+    }
+    let named = quoted_text(asked);
+    let mut message =
+        format!("`{CLI} {verb} source` reads the sample of a source, which `--sample` says.\n  ");
+    let kept = current_folder(json).ok().is_some_and(|here| {
+        let project = project_dir::of_source(asked, here);
+        of_source(asked, &project)
+            .and_then(|(place, key)| area::current(&place, &key))
+            .is_ok_and(|found| found.is_some_and(|found| !found.expired))
+    });
+    if !kept {
+        message.push_str(&format!("{CLI} run source {named} --sample\n  "));
+    }
+    message.push_str(&format!("{CLI} {verb} source {named} --sample"));
+    if let Some(pipeline) = crate::commands::run_source::reading(asked) {
+        message.push_str(&format!(
+            "\nWhat the pipeline `{pipeline}` loaded:\n  {CLI} {verb} pipeline {}",
+            quoted_text(&pipeline)
+        ));
+    }
+    let refusal = Refusal::new(area::SOURCE_NEEDS_PIPELINE, message);
     if json {
         return refusal.exit(json);
     }
@@ -184,7 +239,7 @@ pub(crate) fn folder_of(asked: &str, json: bool) -> Result<(PathBuf, PathBuf), E
         found => found.map(|found| found.record.read_at),
     };
     let named = quoted_text(asked);
-    let make = format!("Make one: `{CLI} run --source {named} --sample`.");
+    let make = format!("Make one: `{CLI} run source {named} --sample`.");
     let message = match old {
         Some(read_at) => format!(
             "{named} has no sample to read: the last one, of {}, is too old. {make}",
@@ -251,39 +306,56 @@ fn read(
     Ok(found)
 }
 
-/// `sample --source`: the look of `sample` at a source. Nothing is written.
-pub(crate) fn look(name: &PipelineName, mut args: SampleArgs, json: bool) -> ExitCode {
-    let asked = args.from.source.clone().unwrap_or_default();
-    if names_a_pipeline(name, args.execution.pipeline.as_deref()) {
-        return usage(&mut Process, json, NO_NAME);
-    }
-    if args.all || args.stage.is_some() || args.input.is_some() {
-        return usage(
-            &mut Process,
-            json,
-            "`--source` reads one source with no Pipeline: it takes no `--all`, `--stage` or `--input`.",
-        );
-    }
-    if let Err(code) = check_address(&asked, json) {
-        return code;
-    }
-    let project = match current_folder(json) {
-        Ok(project) => project_dir::of_source(&asked, project),
-        Err(code) => return code,
-    };
+/// The files of a source held in memory, at the paths `create pipeline` would have written them,
+/// with no Pipeline written: what `sample`, `check` and `list streams` of a source work on.
+pub(crate) struct Looked {
+    /// Where the Pipeline is held. It is read while `_held` lives.
+    pub(crate) pipeline: PathBuf,
+    /// Whether the source reads a secret.
+    pub(crate) keyed: bool,
+    _held: candidate::Held,
+}
+
+/// The source `from` names, held. `Err` is the exit code of the refusal, already said.
+pub(crate) fn held(
+    from: &SourceArgs,
+    streams: &[String],
+    yes: bool,
+    json: bool,
+) -> Result<Looked, ExitCode> {
+    let asked = from.source.clone().unwrap_or_default();
+    check_address(&asked, json)?;
+    let project = project_dir::of_source(&asked, current_folder(json)?);
     // A folder that is never made: the files are held in memory at its paths.
     let root = clyote_core::home::own_folder()
         .unwrap_or_else(std::env::temp_dir)
         .join(format!("look-{}", std::process::id()));
+    let found = read(&asked, from, streams, yes, root, project, json)?;
+    let guard = candidate::hold(
+        std::iter::once((found.pipeline.clone(), found.bytes.clone())).chain(found.beside),
+    );
+    Ok(Looked {
+        pipeline: found.pipeline,
+        keyed: !found.secrets.is_empty(),
+        _held: guard,
+    })
+}
+
+/// The sample of a source that keeps nothing: the look at it. Nothing is written.
+pub(crate) fn look(mut args: SampleArgs, json: bool) -> ExitCode {
+    if args.all || args.stage.is_some() || args.input.is_some() {
+        return usage(
+            &mut Process,
+            json,
+            "a source read with no Pipeline takes no `--all-records`, `--stage` or `--input`.",
+        );
+    }
     let streams: Vec<String> = args.stream.iter().cloned().collect();
-    let found = match read(&asked, &args.from, &streams, args.yes, root, project, json) {
+    let found = match held(&args.from, &streams, args.yes, json) {
         Ok(found) => found,
         Err(code) => return code,
     };
-    let _held = candidate::hold(
-        std::iter::once((found.pipeline.clone(), found.bytes.clone())).chain(found.beside),
-    );
-    args.execution.pipeline = Some(found.pipeline);
+    args.execution.pipeline = Some(found.pipeline.clone());
     crate::commands::execute::sample(args, json)
 }
 
@@ -352,7 +424,7 @@ pub(crate) fn run(name: &PipelineName, mut args: RunArgs, telemetry: &Telemetry)
         return refusal.exit(json);
     }
     args.pipeline = Some(found.pipeline.clone());
-    let named = format!("--source {}", quoted_text(&asked));
+    let named = format!("source {}", quoted_text(&asked));
     let making = Making {
         writing,
         place,
@@ -369,6 +441,7 @@ pub(crate) fn run(name: &PipelineName, mut args: RunArgs, telemetry: &Telemetry)
         pin: None,
         named,
         untouched: "No destination was written to.",
+        held_at: found.pipeline.clone(),
     };
     let code = take(args, telemetry, making);
     if code == EXIT_SUCCESS {
@@ -378,7 +451,7 @@ pub(crate) fn run(name: &PipelineName, mut args: RunArgs, telemetry: &Telemetry)
     }
 }
 
-const NO_NAME: &str = "`--source` reads no Pipeline: leave the name out.";
+const NO_NAME: &str = "a source is read with no Pipeline: leave the pipeline out.";
 
 /// Whether the command also names a Pipeline, which `--source` does not go with.
 pub(crate) fn names_a_pipeline(name: &PipelineName, pipeline: Option<&Path>) -> bool {

@@ -33,6 +33,13 @@ fn words(line: &str) -> Vec<String> {
     words
 }
 
+const fn orders() -> suggest::Asked<'static> {
+    suggest::Asked::Pipeline {
+        name: "orders",
+        sample: false,
+    }
+}
+
 #[test]
 fn every_suggested_command_parses() {
     let texts = [
@@ -43,14 +50,23 @@ fn every_suggested_command_parses() {
         suggest::list_sources(),
         suggest::run_pipeline("orders", false),
         suggest::run_pipeline("orders", true),
-        suggest::query("orders", "\"SELECT * FROM orders LIMIT 10\""),
+        suggest::query("pipeline orders", "\"SELECT * FROM orders LIMIT 10\""),
+        suggest::name_the_kind("pokeapi", "here"),
         suggest::help(),
+        orders().list(),
+        orders().rows_of("transformed.orders_clean"),
+        orders().rows_of("raw.\"sales/items\""),
+        orders().run(None, false),
+        orders().run(Some("orders-clean"), false),
+        orders().run(Some("orders-notes"), true),
+        orders().export("transformed"),
+        suggest::Asked::Source("pokeapi").list(),
+        suggest::Asked::Source("pokeapi").run(None, false),
     ];
     let commands: Vec<&str> = texts
         .iter()
         .flat_map(|text| text.lines())
-        .map(str::trim)
-        .filter(|line| line.starts_with("clyote "))
+        .filter_map(|line| line.find("clyote ").map(|at| line[at..].trim()))
         .collect();
     assert!(commands.len() >= texts.len(), "{commands:?}");
     for command in commands {
@@ -65,10 +81,10 @@ fn every_suggested_command_parses() {
 fn every_command_of_a_hint_parses() {
     for command in [
         "clyote create pipeline orders --source shop --destination local --force",
-        "clyote list runs orders --limit 6",
-        "clyote list runs",
-        "clyote show run 0198c0de-0000-7000-8000-000000000000 -s orders",
-        "clyote query orders",
+        "clyote list runs pipeline orders --limit 6",
+        "clyote list runs pipeline",
+        "clyote show run 0198c0de-0000-7000-8000-000000000000 --pipeline orders",
+        "clyote query pipeline orders",
         "clyote list destinations",
         "clyote show destination local",
     ] {

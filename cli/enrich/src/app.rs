@@ -11,15 +11,16 @@ use std::process::ExitCode;
 use crate::cache_prune::{CacheCommand, cache};
 use crate::describe::{DescribeArgs, describe};
 use crate::eval::{EvalArgs, eval};
-use crate::ledger::{LedgerCommand, ledger};
+use crate::ledger::{ReleaseArgs, release};
 use crate::plan::{PlanArgs, plan};
 use crate::run::RunArgs;
 use crate::status::{StatusArgs, status};
-use crate::taxonomy::{TaxonomyCommand, taxonomy};
+use crate::taxonomy::{ApproveVerb, DriftVerb, ProposeVerb, TaxonomyCommand, taxonomy};
 use crate::validate::{ValidateArgs, validate};
 use clap::{CommandFactory, Parser, Subcommand};
 use clyote_core::product;
 use clyote_runtime::cli as bootstrap;
+use clyote_runtime::grammar;
 use clyote_runtime::panic_hook;
 use clyote_runtime::pipeline_arg::{PipelineName, Takes};
 use clyote_runtime::telemetry::{CommandTelemetry, observed};
@@ -45,6 +46,60 @@ struct Cli {
     quiet: bool,
     #[command(subcommand)]
     command: Command,
+}
+
+/// What `evaluate` takes after the word `pipeline`.
+#[derive(clap::Args)]
+struct EvalOf {
+    #[command(flatten)]
+    name: PipelineName,
+    #[command(flatten)]
+    args: Box<EvalArgs>,
+}
+
+clyote_runtime::of_a_pipeline! {
+    /// Run one operation of a stage over a small labelled set for two or more models, and print each
+    /// model's agreement with the labels and what it cost. This calls the models and counts against the
+    /// token limits; it writes no output table.
+    EvalVerb, EvalKind, EvalOf
+}
+
+#[derive(Subcommand)]
+enum ReleaseCommand {
+    /// Take back the reservations of a run that died, so they stop counting against the installation
+    /// total. Tokens it really used stay counted.
+    Budget(ReleaseArgs),
+}
+
+#[derive(Subcommand)]
+enum ProposeCommand {
+    /// Draft a taxonomy from a deterministic sample of the texts a smart classification reads.
+    /// The draft `v<N>.draft.yaml` is written to the destination's store, create-only: a second
+    /// propose for the same version changes nothing and pays nothing. Exit codes: 0 done, 2 refused
+    /// before any call (invalid documents, no text to sample), 3 the model or the store failed.
+    Taxonomy(ProposeVerb),
+}
+
+#[derive(Subcommand)]
+enum ApproveCommand {
+    /// Check an edited draft, stamp it approved and write the approved taxonomy file. With
+    /// `on_version_change: reclassify` also write the backfill pipeline stub of a stage that reads
+    /// a view or files source, else name the `--backfill` run. Exit codes: 0 done, 2 refused (the
+    /// draft is invalid, or the file in the repository is as new or newer), 3 a file could not be
+    /// written.
+    Taxonomy(ApproveVerb),
+}
+
+#[derive(Subcommand)]
+enum DetectCommand {
+    /// Check whether the active taxonomy still covers the items: sum the stats of the committed runs
+    /// over the window and, with at least `min_items` items and an `other` share above the
+    /// threshold, write the draft `v<N+1>.draft.yaml` (create-only, never active), seeded with the
+    /// current labels and the model's suggestions, and announce it with a `taxonomy.proposed` event
+    /// when the destination has `events`. A repeat changes nothing. Exit codes: 0 checked, 2 refused
+    /// (invalid documents, no approved taxonomy yet), 3 the store failed or the event could not be
+    /// sent after the draft was written.
+    Drift(DriftVerb),
 }
 
 #[derive(Subcommand)]
@@ -98,12 +153,7 @@ enum Command {
     /// Run one operation of a stage over a small labelled set for two or more models, and print each
     /// model's agreement with the labels and what it cost. This calls the models and counts against the
     /// token limits; it writes no output table.
-    Eval {
-        #[command(flatten)]
-        name: PipelineName,
-        #[command(flatten)]
-        args: Box<EvalArgs>,
-    },
+    Evaluate(EvalVerb),
     // The child that `clyote ops clean --cache` starts; it is not typed by a person.
     #[command(
         hide = true,
@@ -114,19 +164,29 @@ enum Command {
         #[command(subcommand)]
         command: CacheCommand,
     },
-    /// Manage the installation's token ledger (`CLYOTE_TOKEN_LIMIT`): `release` takes back the
-    /// reservations of a run that died.
-    Ledger {
-        #[command(subcommand)]
-        command: LedgerCommand,
-    },
-    /// Give a smart classification its labels: `propose` drafts a taxonomy from a sample, `approve`
-    /// turns an edited draft into the approved file, `drift` drafts the next version when the labels stop
-    /// covering the items.
+    /// Release the token budget a run that died still holds (`CLYOTE_TOKEN_LIMIT`).
     #[command(disable_help_subcommand = true, arg_required_else_help = true)]
-    Taxonomy {
+    Release {
         #[command(subcommand)]
-        command: TaxonomyCommand,
+        command: ReleaseCommand,
+    },
+    /// Draft the labels of a smart classification from a sample.
+    #[command(disable_help_subcommand = true, arg_required_else_help = true)]
+    Propose {
+        #[command(subcommand)]
+        command: ProposeCommand,
+    },
+    /// Turn an edited draft of labels into the approved file.
+    #[command(disable_help_subcommand = true, arg_required_else_help = true)]
+    Approve {
+        #[command(subcommand)]
+        command: ApproveCommand,
+    },
+    /// Draft the next labels when the approved ones stop covering the items.
+    #[command(disable_help_subcommand = true, arg_required_else_help = true)]
+    Detect {
+        #[command(subcommand)]
+        command: DetectCommand,
     },
     /// Generate shell completions (`bash`, `zsh`, `fish`).
     // `clyote` lists `completions` and `help` once: these run and are not listed.
@@ -139,7 +199,7 @@ enum Command {
     /// Print help for a command, or emit the command tree as JSON.
     #[command(hide = true)]
     Help {
-        /// Command path to describe, e.g. `taxonomy propose`.
+        /// Command path to describe, e.g. `propose taxonomy`.
         #[arg(value_name = "COMMAND")]
         path: Vec<String>,
     },
@@ -150,7 +210,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
     use clyote_runtime::help::{CommandAnnotation as Ann, Effect, Reach};
     &[
         Ann {
-            path: &["eval"],
+            path: &["evaluate", "pipeline"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::Spends,
             effect_flags: &[],
@@ -158,7 +218,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             unavailable_feature: None,
         },
         Ann {
-            path: &["ledger", "release"],
+            path: &["release", "budget"],
             takes_documents: &[],
             effect: Effect::ChangesState,
             effect_flags: &[],
@@ -166,7 +226,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             unavailable_feature: None,
         },
         Ann {
-            path: &["taxonomy", "propose"],
+            path: &["propose", "taxonomy", "pipeline"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::Spends,
             effect_flags: &[],
@@ -174,7 +234,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             unavailable_feature: None,
         },
         Ann {
-            path: &["taxonomy", "approve"],
+            path: &["approve", "taxonomy", "pipeline"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::WritesFiles,
             effect_flags: &[],
@@ -182,7 +242,7 @@ const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation] = {
             unavailable_feature: None,
         },
         Ann {
-            path: &["taxonomy", "drift"],
+            path: &["detect", "drift", "pipeline"],
             takes_documents: &["pipeline:reads"],
             effect: Effect::Spends,
             effect_flags: &[],
@@ -222,21 +282,21 @@ const COMMAND_TELEMETRY: &clyote_runtime::telemetry::CommandTable = &[
         },
     ),
     (&["describe"], observed("clyote.enrich.describe")),
-    (&["eval"], CommandTelemetry::Own),
+    (&["evaluate", "pipeline"], CommandTelemetry::Own),
     (
-        &["ledger", "release"],
+        &["release", "budget"],
         observed("clyote.enrich.ledger.release"),
     ),
     (
-        &["taxonomy", "propose"],
+        &["propose", "taxonomy", "pipeline"],
         observed("clyote.enrich.taxonomy.propose"),
     ),
     (
-        &["taxonomy", "approve"],
+        &["approve", "taxonomy", "pipeline"],
         observed("clyote.enrich.taxonomy.approve"),
     ),
     (
-        &["taxonomy", "drift"],
+        &["detect", "drift", "pipeline"],
         observed("clyote.enrich.taxonomy.drift"),
     ),
     (&["completions"], CommandTelemetry::Skipped),
@@ -254,6 +314,20 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     {
         return code;
     }
+    // A command written without the kind of its name is read as it was.
+    let args = match grammar::rewrite(
+        &args,
+        product::command::ENRICH,
+        &Cli::command(),
+        &grammar::ENRICH,
+        &grammar::is_local_pipeline,
+    ) {
+        Ok(rewritten) => {
+            grammar::keep(&rewritten, product::command::ENRICH);
+            rewritten.args
+        }
+        Err(message) => return grammar::refuse(&message, &args),
+    };
     let cli = match bootstrap::parse_cli::<Cli>(&args) {
         Ok(cli) => cli,
         Err(code) => return code,
@@ -269,7 +343,27 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     let telemetry = bootstrap::command_telemetry(Cli::command(), COMMAND_TELEMETRY, &args);
     // Said before the exporters of the guard above end.
     let _dotenv = clyote_runtime::dotenv_note::SaidAtEnd;
-    bootstrap::run_observed(telemetry, || dispatch(cli))
+    grammar::said_in_full(bootstrap::run_observed(telemetry, || dispatch(cli)))
+}
+
+/// The command that works on the labels of a classification.
+fn labels(mut command: TaxonomyCommand, quiet: bool) -> ExitCode {
+    // `propose` and `approve` write beside the pipeline's files: the project's, not the copy of a
+    // config location.
+    if !matches!(command, TaxonomyCommand::Drift(_)) {
+        clyote_runtime::config_location::ignore();
+    }
+    let words = command.words();
+    let (documents, json) = command.documents();
+    let taken = Takes::Stage(&mut documents.stage);
+    let quiet = json || quiet;
+    match documents
+        .name
+        .apply_to(&mut documents.pipeline, taken, words, quiet)
+    {
+        Ok(()) => taxonomy(&command),
+        Err(code) => code,
+    }
 }
 
 /// The command, inside the span of the wrapper in [`run`] when `COMMAND_TELEMETRY` observes it.
@@ -303,10 +397,11 @@ fn dispatch(cli: Cli) -> ExitCode {
                 Err(code) => code,
             }
         }
-        Command::Eval { name, mut args } => {
+        Command::Evaluate(verb) => {
+            let EvalOf { name, mut args } = verb.into_args();
             let quiet = args.json || cli.quiet;
             let taken = Takes::Stage(&mut args.stage);
-            match name.apply_to(&mut args.pipeline, taken, "enrich eval", quiet) {
+            match name.apply_to(&mut args.pipeline, taken, "enrich evaluate", quiet) {
                 Ok(()) => clyote_runtime::telemetry::command("clyote.enrich.eval", || eval(&args)),
                 Err(code) => code,
             }
@@ -333,29 +428,22 @@ fn dispatch(cli: Cli) -> ExitCode {
             }
         }
         Command::Describe(args) => describe(&args),
-        Command::Taxonomy { mut command } => {
-            // `propose` and `approve` write beside the pipeline's files: the project's, not the
-            // copy of a config location.
-            if !matches!(command, TaxonomyCommand::Drift(_)) {
-                clyote_runtime::config_location::ignore();
-            }
-            let words = command.words();
-            let (documents, json) = command.documents();
-            let taken = Takes::Stage(&mut documents.stage);
-            let quiet = json || cli.quiet;
-            match documents
-                .name
-                .apply_to(&mut documents.pipeline, taken, words, quiet)
-            {
-                Ok(()) => taxonomy(&command),
-                Err(code) => code,
-            }
-        }
+        Command::Propose {
+            command: ProposeCommand::Taxonomy(verb),
+        } => labels(TaxonomyCommand::Propose(verb), cli.quiet),
+        Command::Approve {
+            command: ApproveCommand::Taxonomy(verb),
+        } => labels(TaxonomyCommand::Approve(verb), cli.quiet),
+        Command::Detect {
+            command: DetectCommand::Drift(verb),
+        } => labels(TaxonomyCommand::Drift(verb), cli.quiet),
         // Hidden, so the wrapper does not observe it: it keeps its span here.
         Command::Cache { command } => {
             clyote_runtime::telemetry::command("clyote.enrich.cache.prune", || cache(&command))
         }
-        Command::Ledger { command } => ledger(&command),
+        Command::Release {
+            command: ReleaseCommand::Budget(args),
+        } => release(&args),
         Command::Completions { shell } => {
             let subcommands = clyote_runtime::help::top_level_subcommands(&Cli::command());
             let names: Vec<&str> = subcommands.iter().map(String::as_str).collect();

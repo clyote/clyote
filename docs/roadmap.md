@@ -1,6 +1,6 @@
-# Roadmap: adapters that are planned and not built
+# Roadmap: what is planned and not built
 
-This page lists sources, destinations and provider integrations that Clyote does not have yet. Nothing listed as planned here is compiled into the binary, and no file in `sources/` or `destinations/` stands for it. What Clyote has is in the [changelog](../CHANGELOG.md), not here. The destinations a build can write to are the ones `clyote list destinations` shows as available; the source families are in the table of the [README](../README.md#what-is-supported).
+This page lists sources, destinations, provider integrations and a few features that Clyote does not have yet. Nothing listed as planned here is compiled into the binary, and no file in `sources/` or `destinations/` stands for it. What Clyote has is in the [changelog](../CHANGELOG.md), not here. The destinations a build can write to are the ones `clyote list destinations` shows as available; the source families are in the table of the [README](../README.md#what-is-supported).
 
 The names below are connectors that people ask for. An entry moves off this page when its adapter, its tests and its documentation land together.
 
@@ -56,6 +56,14 @@ Wave 2 is also what brings AWS support to Clyote as a whole (object storage, con
 
 **Provenance:** each runtime is written from the vendor's own public documentation.
 
+## Reading pages and preparing text
+
+Planned, with no date. None of this is in the program today.
+
+- Read a web page as a source.
+- Convert HTML to Markdown.
+- Split long text into chunks, for search and retrieval (RAG).
+
 ## Cloud providers
 
 Google Cloud, Azure Blob Storage and Amazon S3 have clients in the workspace. The bullets name what is built and what is still planned:
@@ -67,7 +75,7 @@ The Azure Blob and S3 destinations are written against the object-store port in 
 
 ## Other planned work
 
-- **`clyote repair` follow-ups**: `clyote repair` (`plan` with `--count metadata|data|source`, `run` with `--dedup replace|skip_existing|when_changed`, `list`, `abandon`, and matching MCP tools) is stable on the object-store destinations (`gcs`, `local`, `s3`, `azure_blob`; proven on the Cloud Storage, S3 and Azure Blob emulators) and the table destinations `duckdb`, `postgres`, `mysql` and `mssql` (proven against a DuckDB file and PostgreSQL, MySQL and SQL Server containers). It is experimental on `snowflake` and `redshift`, which only in-repository fakes have exercised, and refused on the other destinations with `CLY-REPAIR-DESTINATION-UNSUPPORTED` (see [the repair reference](reference/repair.md) and [the state contract](reference/repair-state.md)). Still planned: proofs of `snowflake` and `redshift` against live services, `repair` metadata on `run.committed` events, a command that adds Parquet files made elsewhere to a stream, overwrite-mode repairs, parallel repair windows, and `clyote serve`-scheduled repairs.
+- **`clyote repair pipeline` follow-ups**: `clyote repair pipeline` (`plan` with `--count metadata|data|source`, `run` with `--dedup replace|skip_existing|when_changed`, `list`, `abandon`, and matching MCP tools) is stable on the object-store destinations (`gcs`, `local`, `s3`, `azure_blob`; proven on the Cloud Storage, S3 and Azure Blob emulators) and the table destinations `duckdb`, `postgres`, `mysql` and `mssql` (proven against a DuckDB file and PostgreSQL, MySQL and SQL Server containers). It is experimental on `snowflake` and `redshift`, which only in-repository fakes have exercised, and refused on the other destinations with `CLY-REPAIR-DESTINATION-UNSUPPORTED` (see [the repair reference](reference/repair.md) and [the state contract](reference/repair-state.md)). Still planned: proofs of `snowflake` and `redshift` against live services, `repair` metadata on `run.committed` events, a command that adds Parquet files made elsewhere to a stream, overwrite-mode repairs, parallel repair windows, and `clyote serve pipeline`-scheduled repairs.
 - **Table formats other than Iceberg** (Delta Lake, Paimon) for transform outputs.
 - **Proofs against live services.** Amazon S3, Azure Blob Storage, ClickHouse Cloud, Snowflake, Redshift, Databricks, Google Sheets and Pub/Sub, plus every experimental feature, have not run against the live service. The ignored emulator tests accept loopback endpoints only; a variant that takes a real endpoint and credentials does not exist yet.
 - **Memo audio as a step after the metadata commit**, so that a memos stream commits its metadata first and fetches audio from the committed rows.

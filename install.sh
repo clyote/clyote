@@ -241,9 +241,9 @@ Nothing was installed."
   esac
   say ''
   say 'Next:'
-  say '  clyote create pipeline <name>   say where the data comes from and where it goes'
-  say '  clyote sample <name>            read one page, writing no data'
-  say '  clyote run <name>               load the data'
+  say '  clyote run source pokeapi --sample   look at a source'\''s rows, no pipeline needed'
+  say '  clyote create pipeline <name>        say where the data comes from and where it goes'
+  say '  clyote run pipeline <name>           load the data'
 }
 
 main() {

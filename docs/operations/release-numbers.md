@@ -15,7 +15,7 @@ gate runs, this page holds no figure.
   as a percentage of the limit. A scaled workload contributes its 1x and 4x runs.
 - **Binary size:** the size in bytes of the shipped `clyote` binary, per architecture.
 
-`gate_cli_run_gcs` runs the shipped `clyote run` against a fake Cloud Storage inside the same
+`gate_cli_run_gcs` runs the shipped `clyote run pipeline` against a fake Cloud Storage inside the same
 cgroup. The fake keeps every staged object in memory, so the cgroup peak of that row includes
 those bytes (`fake_gcs_retained_bytes` in the gate's result line). The cgroup peak therefore
 overstates `clyote` by that amount. The child RSS is the process's own peak.
@@ -23,7 +23,7 @@ overstates `clyote` by that amount. The child RSS is the process's own peak.
 Only the hosted gate can decide an instance size. A local host run, a local container, or the
 `memory_estimate` counters in command output are not release figures. A host RSS is not a
 cgroup measurement, and the repository does not present one as a guarantee. The target is that a
-representative `clyote run` peaks below 80% of a 512 MiB limit (409 MiB). The gate
+representative `clyote run pipeline` peaks below 80% of a 512 MiB limit (409 MiB). The gate
 margin at 512 MiB is 350 MiB (68%). That margin is provisional, see
 [memory sizing](memory-sizing.md).
 

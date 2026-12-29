@@ -1,7 +1,9 @@
 //! The `transform` stage `create stage --kind transform` writes: what it reads, one output table for
-//! each stream of the source (`<stream>_clean`), or for the first table of a stage when it reads no
-//! stream, with a starter SQL file and the primary key; and the table's schema where the columns
-//! cannot be planned from the SQL.
+//! each stream of the source, or one for the first table of a stage when it reads no stream, with a
+//! starter SQL file and the primary key; and the table's schema where the columns cannot be planned
+//! from the SQL. A table has the name of its stage, and the stream after it when there are several.
+//! `--transform-sql` gives a table's SQL: it is written as given, the check of the stage plans it,
+//! and the table's columns are those it gives.
 use super::{Built, Problem, StageTable, StreamInfo, key_example};
 use clyote_runtime::table::clean;
 use serde_json::{Map, Value, json};
@@ -16,6 +18,8 @@ pub(super) struct Flags {
     pub(super) stage: Option<String>,
     pub(super) inputs: Vec<String>,
     pub(super) tables: Vec<String>,
+    /// The SQL given for output tables, each `TABLE=SELECT`: written in place of the starter.
+    pub(super) sql: Vec<String>,
     pub(super) keys: Vec<String>,
     /// The tables the stages of this file write.
     pub(super) stage_tables: Vec<StageTable>,
@@ -201,19 +205,20 @@ fn as_stream(written: &StageTable) -> StreamInfo {
     }
 }
 
-/// The default table of a stream, named apart from it so that `query` finds each. A name that
-/// cannot take the suffix stays as it is.
-fn default_table(relation: &str) -> String {
-    let named = format!("{relation}_clean");
-    if valid_table(&named) {
-        named
+/// The default table of the stage `id`: its name with `_` where it has `-`, and after it the
+/// relation when the stage writes `several`. `None` when that cannot name a table.
+pub(super) fn default_table(id: &str, relation: &str, several: bool) -> Option<String> {
+    let stage = id.replace('-', "_");
+    let named = if several {
+        format!("{stage}_{relation}")
     } else {
-        relation.to_owned()
-    }
+        stage
+    };
+    valid_table(&named).then_some(named)
 }
 
 /// `name`, or `name_2`, `name_3` and so on when a stage of the file writes a table of that name.
-fn unused_table(name: &str, tables: &[StageTable]) -> String {
+pub(super) fn unused_table(name: &str, tables: &[StageTable]) -> String {
     let written = |wanted: &str| tables.iter().any(|table| table.table == wanted);
     if !written(name) {
         return name.to_owned();
@@ -222,6 +227,30 @@ fn unused_table(name: &str, tables: &[StageTable]) -> String {
         .map(|number| format!("{name}_{number}"))
         .find(|numbered| !written(numbered))
         .expect("a file holds finitely many tables")
+}
+
+/// The tables `--transform-sql` names, each with its SQL. The first `=` splits, so the SQL keeps
+/// its own.
+fn given_sql(entries: &[String]) -> Result<Vec<(&str, &str)>, Problem> {
+    let mut given: Vec<(&str, &str)> = Vec::new();
+    for entry in entries {
+        let Some((table, sql)) = entry
+            .split_once('=')
+            .filter(|(_, sql)| !sql.trim().is_empty())
+        else {
+            return Err(Problem::refused(format!(
+                "--transform-sql takes TABLE=SELECT, the table and then its SQL, not {:?}",
+                clean(entry)
+            )));
+        };
+        if given.iter().any(|(named, _)| *named == table) {
+            return Err(Problem::refused(format!(
+                "--transform-sql gives the SQL of the table {table:?} twice: give it once"
+            )));
+        }
+        given.push((table, sql));
+    }
+    Ok(given)
 }
 
 /// `NAME=VALUE` as the pair, or a refusal naming the flag.
@@ -299,27 +328,46 @@ pub(super) fn build(
             .collect();
     }
     // One table for each input of the Pipeline's own, named after its relation, unless
-    // --transform-table names them. A starter is written from declared columns: those of a stream
-    // of the Pipeline's own source, or of a table of a stage of this file.
-    let mut tables: Vec<(String, String)> = Vec::new();
+    // --transform-table or --transform-sql names them. A starter is written from declared columns:
+    // those of a stream of the Pipeline's own source, or of a table of a stage of this file. Each
+    // table has the relation it is made from, or none when only its SQL says what it reads.
+    let written = given_sql(&flags.sql)?;
+    let mut tables: Vec<(String, Option<String>)> = Vec::new();
     for entry in &flags.tables {
         let (table, relation) = pair("--transform-table", entry)?;
         if !inputs.iter().any(|input| input.relation == relation) {
+            let why = if inputs.iter().any(|input| input.relation == table) {
+                format!(
+                    "the table comes first, then the input it is made from: write --transform-table {relation}={table}"
+                )
+            } else {
+                format!("{relation:?} is not an input of the stage")
+            };
             return Err(Problem::coded(
                 "CLY-STAGE-INPUT-INVALID",
-                format!("--transform-table {entry:?}: {relation:?} is not an input of the stage"),
+                format!("--transform-table {entry:?}: {why}"),
             ));
         }
-        tables.push((table.to_owned(), relation.to_owned()));
+        tables.push((table.to_owned(), Some(relation.to_owned())));
+    }
+    for (table, _) in &written {
+        if !tables.iter().any(|(named, _)| named == table) {
+            let only = match inputs.as_slice() {
+                [only] => Some(only.relation.clone()),
+                _ => None,
+            };
+            tables.push(((*table).to_owned(), only));
+        }
     }
     if tables.is_empty() {
-        tables = inputs
+        let own: Vec<&Input> = inputs.iter().filter(|input| input.own()).collect();
+        tables = own
             .iter()
-            .filter(|input| input.own())
             .map(|input| {
-                let table = default_table(&input.relation);
+                let table = default_table(&id, &input.relation, own.len() > 1)
+                    .unwrap_or_else(|| input.relation.clone());
                 let table = unused_table(&table, &flags.stage_tables);
-                (table, input.relation.clone())
+                (table, Some(input.relation.clone()))
             })
             .collect();
     }
@@ -328,9 +376,11 @@ pub(super) fn build(
     if tables.is_empty()
         && let Some(input) = inputs.iter().find(|input| input.stage.is_some())
     {
+        let table =
+            default_table(&id, &input.relation, false).unwrap_or_else(|| input.relation.clone());
         tables.push((
-            unused_table(&input.relation, &flags.stage_tables),
-            input.relation.clone(),
+            unused_table(&table, &flags.stage_tables),
+            Some(input.relation.clone()),
         ));
     }
     if tables.is_empty() {
@@ -367,49 +417,79 @@ pub(super) fn build(
                 "{table:?} cannot name a table of a transform stage: use lower-case letters, digits and '_' (at most {MAX_TABLE_NAME} characters, not starting with a digit)"
             )));
         }
-        let input = inputs
+        let given = written
             .iter()
-            .find(|input| &input.relation == relation)
-            .expect("a table names an input");
-        if input.pipeline.is_some() {
+            .find(|(named, _)| named == table)
+            .map(|(_, sql)| *sql);
+        let input = relation.as_ref().map(|relation| {
+            inputs
+                .iter()
+                .find(|input| &input.relation == relation)
+                .expect("a table names an input")
+        });
+        if given.is_none()
+            && let Some(input) = input.filter(|input| input.pipeline.is_some())
+        {
+            let relation = &input.relation;
             return Err(Problem::refused(format!(
                 "--transform-table {table}={relation}: {relation:?} is a stream of another Pipeline, whose columns this command does not read; name a stream of this Pipeline, and join the other in the SQL"
             )));
         }
         let of_stage;
-        let stream = match &input.stage {
-            Some(stage) => {
-                of_stage = flags
-                    .stage_tables
-                    .iter()
-                    .find(|written| &written.stage == stage && written.table == input.stream)
-                    .map(as_stream)
-                    .expect("an input of a stage names one of its tables");
-                &of_stage
-            }
-            None => streams
-                .iter()
-                .find(|stream| stream.name == input.stream)
-                .ok_or_else(|| {
-                    Problem::refused(format!("the source offers no stream {:?}", input.stream))
-                })?,
+        let stream = match input {
+            Some(input) if input.pipeline.is_none() => match &input.stage {
+                Some(stage) => {
+                    of_stage = flags
+                        .stage_tables
+                        .iter()
+                        .find(|written| &written.stage == stage && written.table == input.stream)
+                        .map(as_stream)
+                        .expect("an input of a stage names one of its tables");
+                    Some(&of_stage)
+                }
+                None => Some(
+                    streams
+                        .iter()
+                        .find(|stream| stream.name == input.stream)
+                        .ok_or_else(|| {
+                            Problem::refused(format!(
+                                "the source offers no stream {:?}",
+                                input.stream
+                            ))
+                        })?,
+                ),
+            },
+            _ => None,
         };
-        let schema = stream.schema.clone().unwrap_or(Value::Null);
+        let schema = stream
+            .and_then(|stream| stream.schema.clone())
+            .unwrap_or(Value::Null);
         let columns = property_names(&schema);
-        if columns.is_empty() {
+        if given.is_none()
+            && columns.is_empty()
+            && let Some(input) = input
+        {
             return Err(Problem::refused(format!(
-                "stream {relation:?} declares no columns, so there is nothing to select for its table in the transform stage"
+                "stream {:?} declares no columns, so there is nothing to select for its table in the transform stage",
+                input.relation
             )));
         }
         let key = match keys.get(table) {
             Some(key) => key.clone(),
             None => {
-                let (key, required) = key_columns(stream, &columns).ok_or_else(|| {
-                    Problem::refused(format!(
-                        "stream {relation:?} has no primary key and no required columns to deduplicate on: name the key with --transform-key {table}={}",
-                        key_example(columns.iter())
-                    ))
-                })?;
+                let found = stream.and_then(|stream| key_columns(stream, &columns));
+                let Some((key, required)) = found else {
+                    return Err(Problem::refused(match input {
+                        Some(input) if given.is_none() => format!(
+                            "stream {:?} has no primary key and no required columns to deduplicate on: name the key with --transform-key {table}={}",
+                            input.relation,
+                            key_example(columns.iter())
+                        ),
+                        _ => format!(
+                            "the table {table:?} has no key to deduplicate on: name a column of its result with --transform-key {table}=COLUMN[,COLUMN]"
+                        ),
+                    }));
+                };
                 if required {
                     notes.push((
                         format!("outputs/{table}/primary_key"),
@@ -420,16 +500,21 @@ pub(super) fn build(
             }
         };
         let sql = format!("sql/{table}.sql");
-        let (schema, texts) = table_schema(&schema);
         let mut output = json!({"sql": sql, "primary_key": key});
-        if declare {
-            output["schema"] = schema;
-        }
+        let content = match (given, input) {
+            // The columns of SQL that was given are those it gives, so no schema is written.
+            (Some(given), _) => format!("{}\n", given.trim_end()),
+            (None, Some(input)) => {
+                let (schema, texts) = table_schema(&schema);
+                if declare {
+                    output["schema"] = schema;
+                }
+                starter_sql(input, &columns, &texts, declare)
+            }
+            (None, None) => unreachable!("a table without SQL names an input"),
+        };
         outputs.insert(table.clone(), output);
-        files.push((
-            PathBuf::from(sql),
-            starter_sql(input, &columns, &texts, declare),
-        ));
+        files.push((PathBuf::from(sql), content));
     }
     Ok(Built {
         id,

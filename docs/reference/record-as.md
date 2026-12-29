@@ -56,7 +56,7 @@ The columns come from the schema of the stream, not from the records.
 - **An inner field the schema does not declare** is in `_clyote_record_json` only, as for a top-level field.
 - **An object that is `null`, missing or a text in one record** gives `null` in its columns of that row. The value is in `_clyote_record_json`.
 - **An opened column is never required**, whatever the object says.
-- **Types.** A column has the type its schema gives the field. A date inside an object is text unless its schema says `format: date-time` or `format: date`: `clyote infer schema` writes no date format inside an object.
+- **Types.** A column has the type its schema gives the field. A date inside an object is text unless its schema says `format: date-time` or `format: date`: `clyote detect schema source` writes no date format inside an object.
 - **Nothing to open.** With no declared object, `flat` gives the table of `fields`, and `clyote validate` says so.
 
 [`protect`](../operations/personal-data.md#protect-a-field-before-it-is-written) applies before the columns are chosen: `customer.email: hash` gives `customer_email` with the hash, and `drop` gives no column. [Data-quality checks](quality-checks.md) read a field by its path in the record or by its column name. For [`schema_drift.undeclared`](schema-drift.md#undeclared-fields), an opened object counts as declared.
@@ -103,9 +103,9 @@ The cursor and `_clyote_record_json` do not change. The columns do, and the next
 | `fields` to `flat` | `customer` removed, `customer_*` added | Both rows above. |
 | Any change with `overwrite` on an object store | not compared | The run writes the new table. |
 
-Old rows are not rewritten. You can fill their new columns from `_clyote_record_json` with SQL. For one table with only the new columns, write to a new one: give `output` another `table_prefix` (databases and warehouses) or another `prefix` (object stores), and read the stream again with `clyote reset state <pipeline>.<stream> --yes`.
+Old rows are not rewritten. You can fill their new columns from `_clyote_record_json` with SQL. For one table with only the new columns, write to a new one: give `output` another `table_prefix` (databases and warehouses) or another `prefix` (object stores), and read the stream again with `clyote reset state pipeline <pipeline>.<stream> --yes`.
 
-With `json` or `flat` on an object store, `clyote repair --dedup when_changed` compares `_clyote_record_json` instead of the columns, so a change in a field that has no column, or an opened one, is seen. A database or warehouse destination compares it whatever `record_as` says. So after a change to `json` or `flat`, and after any change on a database, `when_changed` writes nothing for a record that did not change and fills no column: use `--dedup replace`. The record is compared as text: the same instant written another way counts as a change.
+With `json` or `flat` on an object store, `clyote repair pipeline --dedup when_changed` compares `_clyote_record_json` instead of the columns, so a change in a field that has no column, or an opened one, is seen. A database or warehouse destination compares it whatever `record_as` says. So after a change to `json` or `flat`, and after any change on a database, `when_changed` writes nothing for a record that did not change and fills no column: use `--dedup replace`. The record is compared as text: the same instant written another way counts as a change.
 
 ## `record_as`, `flatten` and `flatten_object`
 

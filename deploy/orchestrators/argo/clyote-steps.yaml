@@ -4,7 +4,7 @@
 # security context of clyote-cronworkflow.yaml.
 # Status: example only. No job runs it, and every statement about Argo is unverified.
 #
-# Keys: `<workflow name>-r<retry>`. In the first try the three are the same, as in one whole `clyote run`.
+# Keys: `<workflow name>-r<retry>`. In the first try the three are the same, as in one whole `clyote run pipeline`.
 # A retry takes a new key. `enrich` calls a model, which costs money: it has no retry.
 apiVersion: argoproj.io/v1alpha1
 kind: CronWorkflow
@@ -47,6 +47,7 @@ spec:
           image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
           args:
             - "run"
+            - "pipeline"
             - "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml.{{inputs.parameters.step}}"
             - "--idempotency-key"
             - "{{workflow.name}}-r{{retries}}"
@@ -61,6 +62,7 @@ spec:
           image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
           args:
             - "run"
+            - "pipeline"
             - "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml.enrich"
             - "--with-enrich"
             - "--idempotency-key"

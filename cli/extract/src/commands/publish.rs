@@ -210,10 +210,10 @@ impl Report {
 fn next_command(location: &str, variable: Option<&str>) -> String {
     let cli = clyote_core::product::command::CLI;
     if variable == Some(location) {
-        format!("{cli} run <name>")
+        format!("{cli} run pipeline <name>")
     } else {
         format!(
-            "{cli} run <name> --config-location={}",
+            "{cli} run pipeline <name> --config-location={}",
             shell_word(location)
         )
     }

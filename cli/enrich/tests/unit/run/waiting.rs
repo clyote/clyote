@@ -240,7 +240,7 @@ fn a_stage_with_nothing_to_run_does_not_read_and_names_the_limit_beforehand() {
         said.contains("max_items_per_run (1): set it to at least 2"),
         "{said}"
     );
-    assert!(said.contains("enrich taxonomy approve"), "{said}");
+    assert!(said.contains("enrich approve taxonomy"), "{said}");
     assert_eq!(generated.load(Ordering::SeqCst), 0);
 
     approve(&world);
@@ -437,11 +437,11 @@ enrich:
     model:
       provider: vertex
       project: example-project
-      location: us-central1
-      name: gemini-2.5-flash
+      location: global
+      name: gemini-3.5-flash-lite
       thinking_budget: 0
       endpoint: {}
-      pricing: {{input_text: 0.30, input_audio: 1.00, output: 2.50}}
+      pricing: {{input_text: 0.30, input_audio: 0.30, output: 2.50}}
     rate:
       max_concurrency: 1
     budget:
@@ -524,7 +524,7 @@ fn the_approve_command_names_the_draft_file() {
 
     assert!(
         said.ends_with(
-            " enrich taxonomy approve p.yaml.tag --operation topic --draft taxonomies/topic.v1.draft.yaml --by NAME"
+            " enrich approve taxonomy pipeline p.yaml.tag --operation topic --draft taxonomies/topic.v1.draft.yaml --by NAME"
         ),
         "{said}"
     );

@@ -31,7 +31,7 @@ fn the_command_trees_match_their_output_schema() {
             .expect("a command");
         assert!(command.starts_with(first), "{listed}");
     }
-    let run = session.call("help", json!({"command": "run"}));
+    let run = session.call("help", json!({"command": "run pipeline"}));
     shapes.assert_success(CHECKED, "help", &run);
     assert!(
         run["structuredContent"]["output"]["arguments"].is_array(),

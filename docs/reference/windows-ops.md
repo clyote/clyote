@@ -40,19 +40,19 @@ enrichment, configure the credentials and access required by the pipeline.
 
 ```powershell
 & $clyote validate pipeline $raw
-& $clyote run $raw --idempotency-key 'orders-2026-11-28' --json
+& $clyote run pipeline $raw --idempotency-key 'orders-2026-11-28' --json
 $runExit = $LASTEXITCODE
 
 & $clyote validate pipeline $project
-& $clyote run $project --idempotency-key 'orders-view-2026-11-28' --json
+& $clyote run pipeline $project --idempotency-key 'orders-view-2026-11-28' --json
 
 & $clyote validate pipeline $enrich
-& $clyote run $enrich --plan --json
-& $clyote run $enrich --with-enrich --idempotency-key 'tickets-2026-11-28' --json
+& $clyote run pipeline $enrich --plan --json
+& $clyote run pipeline $enrich --with-enrich --idempotency-key 'tickets-2026-11-28' --json
 ```
 
-Run validation successfully before starting the corresponding run. `clyote run --plan`
-estimates calls and cost. `clyote run --with-enrich` can incur provider charges. Use a new
+Run validation successfully before starting the corresponding run. `clyote run pipeline --plan`
+estimates calls and cost. `clyote run pipeline --with-enrich` can incur provider charges. Use a new
 idempotency key for a new logical run and reuse the original key when retrying it.
 Capture `$LASTEXITCODE` immediately after each native command when scripting.
 During a foreground run, press Ctrl+C in its console to request cooperative
@@ -61,7 +61,7 @@ cancellation. A run that completes cancellation reports exit code `4`.
 run to record its cancellation.
 
 No Windows build is published, and nothing on Windows is exercised by the test
-suite. `clyote serve` and the MCP server run the same file for the transform and
+suite. `clyote serve pipeline` and the MCP server run the same file for the transform and
 enrich commands.
 
 ## Inspect runs and preview cleanup
@@ -73,9 +73,9 @@ bucket and the prefix of the destination from the Pipeline.
 $pipeline = 'PIPELINE_FILE'
 $runId = '00000000-0000-0000-0000-000000000001'
 
-& $clyote show run $runId -s $pipeline --json
-& $clyote ops history audit $pipeline --json
-& $clyote ops clean $raw --plan --json
+& $clyote show run $runId --pipeline $pipeline --json
+& $clyote ops audit history pipeline $pipeline --json
+& $clyote ops clean pipeline $raw --plan --json
 ```
 
 With `--plan`, `ops clean` lists the candidates and deletes nothing; without it, it asks first, and
@@ -84,11 +84,11 @@ needs `--yes` without a terminal.
 If you use a DuckDB destination, use executables built with the `duckdb`
 feature. For dynamically linked executables, copy the matching Windows x86_64
 `duckdb.dll` into the executable directory before running them. Pass the DuckDB
-Pipeline document to the command (`show run` takes it with `-s`):
+Pipeline document to the command (`show run` takes it with `--pipeline`):
 
 ```powershell
-& $clyote show run $runId -s $pipeline --json
-& $clyote ops history audit $pipeline --json
+& $clyote show run $runId --pipeline $pipeline --json
+& $clyote ops audit history pipeline $pipeline --json
 ```
 
 See the [CLI reference](cli.md#exit-codes) for process exit codes.

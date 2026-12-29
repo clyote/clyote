@@ -1,4 +1,4 @@
-# Example GKE Deployment for `clyote serve`. Not tested in a cluster.
+# Example GKE Deployment for `clyote serve pipeline`. Not tested in a cluster.
 # Replace `<version>@sha256:<image-digest>` in the image reference with the version tag and digest from
 # the release asset `image-digest.txt` (the release workflow never pushes `:latest`).
 apiVersion: apps/v1
@@ -20,7 +20,7 @@ spec:
         app: clyote-serve
     spec:
       serviceAccountName: clyote-workload-identity
-      # Exceeds `clyote serve`'s 9s shutdown drain grace (which reserves up to 1s for telemetry).
+      # Exceeds `clyote serve pipeline`'s 9s shutdown drain grace (which reserves up to 1s for telemetry).
       terminationGracePeriodSeconds: 15
       securityContext:
         runAsNonRoot: true
@@ -35,6 +35,7 @@ spec:
           image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
           args:
             - "serve"
+            - "pipeline"
             - "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml"
             - "--bind"
             - "0.0.0.0"
@@ -44,7 +45,7 @@ spec:
             - name: http
               containerPort: 8080
           env:
-            # Required whenever `clyote serve` binds a non-loopback address (`0.0.0.0`).
+            # Required whenever `clyote serve pipeline` binds a non-loopback address (`0.0.0.0`).
             # At least 32 bytes of printable ASCII with no space or newline: generate it with
             # `openssl rand -base64 32 | tr -d '\n'` and store it without a trailing newline.
             # A shorter or malformed token exits 2 (`CLY-SERVE-AUTH-TOKEN-TOO-SHORT`,

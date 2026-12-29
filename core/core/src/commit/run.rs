@@ -475,12 +475,14 @@ pub fn run_object_with_destination_pins<S: crate::execution::CompletingRecordSin
             let mut manifest = if let Some(manifest) = committed.commit.idle {
                 *manifest
             } else {
-                materialize_object_run_manifest(
+                // The commit verified every output before the pointer swap.
+                super::run_manifest::materialize_committed_run_manifest(
                     control,
                     &loaded.pipeline_id,
                     run_id,
-                    lease_policy,
-                    cancellation,
+                    &committed.commit.prepared_path,
+                    Duration::from_secs(10),
+                    &mut object_run_history(lease_policy, cancellation),
                 )?
             };
             if manifest.status != crate::commit::TerminalStatus::Succeeded {

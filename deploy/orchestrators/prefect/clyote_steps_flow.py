@@ -6,7 +6,7 @@
 # against a Prefect deployment or a work pool, and not against the real binary.
 #
 # Keys (docs/operations/orchestrators.md, "One task for each step"): in the first try the three tasks use
-# `prefect-<flow run id>`, so extract has the key K and a stage `K:<stage id>`, as in one `clyote run` of the
+# `prefect-<flow run id>`, so extract has the key K and a stage `K:<stage id>`, as in one `clyote run pipeline` of the
 # whole Pipeline. A task retry takes `-r<n>`. K is at most 47 characters, which leaves room for any stage id.
 #
 # Run one flow run of this at a time (a concurrency limit of the deployment, not set here).

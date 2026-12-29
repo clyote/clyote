@@ -13,7 +13,7 @@
 | Formats | none |
 | How a commit becomes visible | Transaction. One request carries one `BEGIN` … `COMMIT` transaction that moves the commit pointer, writes the run receipt and inserts the rows of each stream. |
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`. See [schema drift](../schema-drift.md). |
-| `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Experimental: only a statement-recording fake inside this repository has run it, never a Snowflake account. See [repair](../repair.md#repair-on-table-destinations). |
+| `clyote repair pipeline` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Experimental: only a statement-recording fake inside this repository has run it, never a Snowflake account. See [repair](../repair.md#repair-on-table-destinations). |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status`: yes. `reset state`: yes, through the control table. `ops clean`: no. `repartition`: no. |
 | Required settings | `account`, `database` |
@@ -189,7 +189,7 @@ the request is sent.
 
 ## Repair (experimental)
 
-`clyote repair` works on the stream's table of this destination when its `write_mode` is `append`. A window is one
+`clyote repair pipeline` works on the stream's table of this destination when its `write_mode` is `append`. A window is one
 Snowflake transaction in one SQL API request: the pointer row of the pipeline moves by the window's progress, the
 rows of the window replace or join the table's as `--dedup` says, and the stream's staging table is emptied. The
 cursor column must be declared as a date, a `date-time` or a `date-time-local` for `--dedup replace`; a primary key
@@ -200,7 +200,7 @@ cover the statements and how a window is composed, and the run-level tests of `a
 drive a repair through the runtime against an in-memory stand-in for the SQL API (the order of a window's statements,
 the pointer fence, a lost answer, the re-run, the counts of the plan). They do not show how Snowflake answers the
 statements. It stays experimental until a repair runs end to end against a Snowflake account. No test through the
-binary covers a resume after a kill, `repair --abandon` or the repair's telemetry on this destination. `--dedup replace`
+binary covers a resume after a kill, `repair pipeline --abandon` or the repair's telemetry on this destination. `--dedup replace`
 refuses a window bound the cursor column cannot hold (`CLY-REPAIR-BOUND-UNREPRESENTABLE`, as on the other table
 destinations; a `DATE` column holds midnights only); the refusal runs against the stand-in, not through the binary.
 
@@ -213,7 +213,7 @@ destinations; a `DATE` column holds midnights only); the refusal runs against th
 
 A cursor the source proposed is written by the publication transaction and by nothing else. It
 therefore advances exactly when the rows it covers were committed, and a run that failed leaves
-the cursor where it was: the next run reads that range again. `clyote show state` and `clyote status`
+the cursor where it was: the next run reads that range again. `clyote show state pipeline` and `clyote status pipeline`
 read the same control table.
 
 ### When the answer to the publication is lost
@@ -236,7 +236,7 @@ run has expired (the run's deadline plus 60 seconds), the next run refuses with
 `pipeline_active`. After that, the next run reconciles from the control table: if the
 transaction committed in the meantime, the receipt answers and the run is reported as already
 done; if it did not, the run recovers the pipeline and runs from the committed cursor. Check
-with `clyote status` before retrying by hand. If `commit_outcome_unknown` persists across runs,
+with `clyote status pipeline` before retrying by hand. If `commit_outcome_unknown` persists across runs,
 the transaction is not finishing: look in Snowflake's query history for a long-running or queued
 statement on the control table, cancel it there, and run again. Drop any
 `clyote_stage_<32 hex digits>` table of the run once it is settled.

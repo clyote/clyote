@@ -10,11 +10,11 @@ Then, in this folder:
 
 ```sh
 # 1. Load on this machine, as Parquet.
-clyote run pipelines/orders/pipeline.yaml
+clyote run pipeline pipelines/orders/pipeline.yaml
 
 # 2. Write the committed rows as plain files, one folder for each stream: export/orders/.
 #    `export` does not write over a file, so remove the folder of the last export first.
-rm -rf export && clyote export pipelines/orders/pipeline.yaml --out export
+rm -rf export && clyote export pipeline pipelines/orders/pipeline.yaml --out export
 
 # 3. Build and test the models over those files.
 dbt build

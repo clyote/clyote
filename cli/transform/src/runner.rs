@@ -6,6 +6,7 @@
 //! driver are the shared derived-output runner's (`clyote_runtime::derived::publication`). The
 //! entry is generic over the ports so tests can run with in-memory stores and fake publishers.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -83,6 +84,7 @@ where
     let lease_policy = clyote_core::commit::object_run_lease_policy(deadline_seconds)?;
     let deadline = Duration::from_secs(deadline_seconds);
     let warnings = Arc::new(Mutex::new(Vec::<String>::new()));
+    let folders = Arc::new(Mutex::new(BTreeMap::new()));
     let mut shared_control = SharedControl::new(control);
     let stage = Stage {
         plan,
@@ -92,6 +94,7 @@ where
             Arc::clone(&catalogs),
             driver.clone(),
             Arc::clone(&warnings),
+            Arc::clone(&folders),
         ),
         retry_pending: Some(output_retry_shared(
             Arc::clone(&catalogs),
@@ -117,6 +120,9 @@ where
     )?;
     if let Ok(mut key_done_warnings) = warnings.lock() {
         manifest.publication_warnings.append(&mut key_done_warnings);
+    }
+    if let Ok(mut written) = folders.lock() {
+        manifest.table_folders.append(&mut written);
     }
     if manifest.status == TerminalStatus::Succeeded
         && (reused || manifest.idle.is_some())

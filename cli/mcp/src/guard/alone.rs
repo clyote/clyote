@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use clyote_runtime::samples::{self, Key, Place};
+use clyote_runtime::source_names::names_a_document;
 use serde_json::Value;
 
 use super::{Admitted, NOT_ALLOWED, Pinned, is_file_spelling, not_the_audit_log};
@@ -13,7 +14,7 @@ use crate::confine::{
 use crate::tools::{Server, pointer};
 
 /// What a `source` that is no id is answered with.
-pub(crate) const ID_ONLY: &str = "`source` takes a manifest id. To write a manifest from a URL or a document, call create_manifest, then give its name as `source`.";
+pub(crate) const ID_ONLY: &str = "`source` takes a manifest id. To write a manifest from a URL or a document, call create_source, then give its name as `source`.";
 
 /// The source types of databases and files, which a source read alone is named by. This server
 /// reads only an API. A test holds the list to the packaged source types.
@@ -91,18 +92,10 @@ fn api_manifest(
     Ok(path)
 }
 
-/// Whether `source` is an address or a file: the agent would choose where the secrets go.
-pub(crate) fn names_a_place(source: &str) -> bool {
-    source.contains(['/', '\\'])
-        || [".json", ".yaml", ".yml"]
-            .iter()
-            .any(|end| source.to_ascii_lowercase().ends_with(end))
-}
-
 /// The `source` of a call that reads with no Pipeline: the id of a manifest of an API. The
 /// command reads the project's own manifest for a plain id, else a published one, of which the
 /// project may hold versions: each one it could read is judged as the `manifest` of
-/// `infer_schema` is. A server started with `--allow-pipeline` refuses it, since only its listed
+/// `detect_schema` is. A server started with `--allow-pipeline` refuses it, since only its listed
 /// Pipelines say what may be read.
 pub(super) fn source_alone(
     server: &Server,
@@ -117,7 +110,8 @@ pub(super) fn source_alone(
             "This server allows the Pipelines it was started with: give `pipeline`, not `source`.",
         ));
     }
-    if names_a_place(text) {
+    // An address or a file: the agent would choose where the secrets go.
+    if names_a_document(text) {
         return Err(Refusal::new(ARGUMENT_INVALID, argument, ID_ONLY));
     }
     let id = clyote_core::official::id_of(text);

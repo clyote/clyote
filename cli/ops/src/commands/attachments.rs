@@ -9,24 +9,19 @@ use std::{path::PathBuf, process::ExitCode};
 
 use clyote_core::diagnostic_registry::with_hint;
 
-#[derive(clap::Args)]
-#[command(disable_help_subcommand = true, arg_required_else_help = true)]
-pub(crate) struct AttachmentsArgs {
-    #[command(subcommand)]
-    command: AttachmentsCommand,
+clyote_runtime::of_a_pipeline! {
+    /// Inspect attachment metadata in one pinned committed stream; does not copy files.
+    pub(crate) InventoryVerb, InventoryKind, InventoryArgs
 }
 
-#[derive(clap::Subcommand)]
-enum AttachmentsCommand {
-    /// Inspect attachment metadata in one pinned committed stream; does not copy files.
-    Inventory(InventoryArgs),
+clyote_runtime::of_a_pipeline! {
     /// Copy observed attachments from a pinned committed stream.
-    Sync(SyncArgs),
+    pub(crate) SyncVerb, SyncKind, SyncArgs
 }
 
 #[derive(clap::Args)]
 #[cfg_attr(not(all(feature = "gcs", feature = "http", unix)), allow(dead_code))]
-struct SyncArgs {
+pub(crate) struct SyncArgs {
     #[command(flatten)]
     inventory: InventoryArgs,
     /// The bucket the attachments are copied to.
@@ -50,7 +45,7 @@ struct SyncArgs {
 }
 
 #[derive(clap::Args, Clone)]
-struct InventoryArgs {
+pub(crate) struct InventoryArgs {
     #[command(flatten)]
     name: PipelineName,
     /// The Pipeline document. Its destination must be `gcs`: the bucket and the prefix are read
@@ -71,7 +66,7 @@ struct InventoryArgs {
     #[arg(
         long = "stream",
         id = "stream",
-        value_name = "STREAM",
+        value_name = "NAME",
         required_unless_present_any = ["select", "name"],
         hide = true
     )]
@@ -98,7 +93,11 @@ struct InventoryArgs {
     #[arg(long, default_value_t = 268_435_456)]
     max_input_bytes: u64,
     /// The most records that are read, from 1 to 1000000.
-    #[arg(long, default_value_t = 10_000)]
+    #[arg(
+        long = "max-records",
+        value_name = "MAX_RECORDS",
+        default_value_t = 10_000
+    )]
     max_rows: usize,
     /// Estimated total workspace, divided among decoding, inventory, retained summaries and output (not an RSS limit).
     #[arg(
@@ -134,30 +133,31 @@ impl InventoryArgs {
     }
 }
 
-pub(crate) fn attachments(args: AttachmentsArgs, json: bool) -> ExitCode {
-    let result = match args.command {
-        AttachmentsCommand::Inventory(mut args) => {
-            match args.locate("ops attachments inventory", json) {
-                Ok(()) => inventory(args),
-                Err(code) => Ok(code),
-            }
-        }
-        #[cfg(all(feature = "gcs", feature = "http", unix))]
-        AttachmentsCommand::Sync(mut args) => {
-            match args.inventory.locate("ops attachments sync", json) {
-                Ok(()) => sync(args),
-                Err(code) => Ok(code),
-            }
-        }
-        #[cfg(not(all(feature = "gcs", feature = "http", unix)))]
-        AttachmentsCommand::Sync(_) => Ok(clyote_runtime::exit::command_not_compiled(
-            clyote_core::product::command::OPS,
-            "attachments sync",
-            if cfg!(feature = "gcs") { "http" } else { "gcs" },
-            json,
-        )),
-    };
-    result.unwrap_or_else(|exit| exit.0)
+pub(crate) fn list(verb: InventoryVerb, json: bool) -> ExitCode {
+    let mut args = verb.into_args();
+    match args.locate("ops list attachments", json) {
+        Ok(()) => inventory(args).unwrap_or_else(|exit| exit.0),
+        Err(code) => code,
+    }
+}
+
+#[cfg(all(feature = "gcs", feature = "http", unix))]
+pub(crate) fn copy(verb: SyncVerb, json: bool) -> ExitCode {
+    let mut args = verb.into_args();
+    match args.inventory.locate("ops copy attachments", json) {
+        Ok(()) => sync(args).unwrap_or_else(|exit| exit.0),
+        Err(code) => code,
+    }
+}
+
+#[cfg(not(all(feature = "gcs", feature = "http", unix)))]
+pub(crate) fn copy(_verb: SyncVerb, json: bool) -> ExitCode {
+    clyote_runtime::exit::command_not_compiled(
+        clyote_core::product::command::OPS,
+        "copy attachments",
+        if cfg!(feature = "gcs") { "http" } else { "gcs" },
+        json,
+    )
 }
 
 fn fail(code: &'static str) -> Exit {

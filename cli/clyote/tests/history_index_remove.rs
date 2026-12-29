@@ -1,4 +1,4 @@
-//! `ops history index --remove` over a pipeline an ordinary run committed: every command after it
+//! `ops index history --remove` over a pipeline an ordinary run committed: every command after it
 //! still reads the pipeline: the removal keeps a version that holds what the run has written.
 
 use std::path::Path;

@@ -1,4 +1,4 @@
-//! `clyote enrich taxonomy propose`: a draft taxonomy from a sample of the texts a classification reads.
+//! `clyote enrich propose taxonomy`: a draft taxonomy from a sample of the texts a classification reads.
 //!
 //! In order: the pipeline is checked offline; the classification is selected; the name and the
 //! version of the draft are settled (the next one after the approved file, or 1); the draft's object
@@ -39,13 +39,13 @@ pub struct ProposeArgs {
     #[command(flatten)]
     pub documents: Documents,
     /// The classification to propose for, when the pipeline has several with a taxonomy file.
-    #[arg(long)]
+    #[arg(long, value_name = "NAME")]
     pub operation: Option<String>,
     /// The taxonomy's name. Default: the name in the approved file, else the file's name.
     #[arg(id = "taxonomy_name", long = "name", value_name = "NAME")]
     pub name: Option<String>,
     /// The version of the draft. Default: the approved file's version plus one, or 1.
-    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
     pub version: Option<u32>,
     /// How many texts to sample. Default: `propose.sample_size` of the stage, else 300.
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..=100_000))]

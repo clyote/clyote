@@ -10,7 +10,7 @@ pub(super) fn plan_or_yes(plan: bool) -> OsString {
 
 /// The words of `clyote ops <verb> --json`; the Pipeline of the call ends them.
 pub(super) fn ops_words(verb: &str) -> Vec<OsString> {
-    words(&[verb, "--json"])
+    words(&[verb, "pipeline", "--json"])
 }
 
 pub(super) fn ops_run(
@@ -63,13 +63,13 @@ pub(super) fn ops_clean(
     Ok(command_report(captured))
 }
 
-pub(super) fn ops_iceberg(
+pub(super) fn ops_expire_snapshots(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["iceberg"]);
+    let mut argv = words(&["expire", "snapshots", "pipeline"]);
     arguments.flag("retain_snapshots", "--retain-snapshots", &mut argv);
     argv.push(plan_or_yes(
         arguments.value("plan") == Some(&Value::Bool(true)),
@@ -78,14 +78,14 @@ pub(super) fn ops_iceberg(
     ops_run(server, id, admitted, argv)
 }
 
-/// `clyote ops flat-parts`, which asks only when it deletes.
-pub(super) fn ops_flat_parts(
+/// `clyote ops publish files`, which asks only when it deletes.
+pub(super) fn ops_publish_files(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = ops_words("flat-parts");
+    let mut argv = words(&["publish", "files", "pipeline", "--json"]);
     if arguments.value("prune") == Some(&Value::Bool(true)) {
         argv.extend(words(&["--prune", "--yes"]));
     }
@@ -115,16 +115,16 @@ pub(super) fn ops_repartition(
     ops_run(server, id, admitted, argv)
 }
 
-/// `clyote ops history index`: a build, a removal or, with `collect`, a deletion; `plan` says what
+/// `clyote ops index history`: a build, a removal or, with `collect`, a deletion; `plan` says what
 /// it would do. Only a deletion is asked about, and the guard has checked its typed confirmation.
-pub(super) fn ops_history_index(
+pub(super) fn ops_index_history(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
     let enabled = |name| arguments.value(name) == Some(&Value::Bool(true));
-    let mut argv = words(&["history", "index", "--json"]);
+    let mut argv = words(&["index", "history", "pipeline", "--json"]);
     arguments.flag("timeout_seconds", "--timeout-seconds", &mut argv);
     arguments.flag("collect", "--collect", &mut argv);
     arguments.flag("remove", "--remove", &mut argv);
@@ -145,7 +145,7 @@ pub(super) fn repair(
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
-    let mut argv = words(&["repair", "--json"]);
+    let mut argv = words(&["repair", "pipeline", "--json"]);
     for name in [
         "from",
         "to",

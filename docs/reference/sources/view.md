@@ -9,7 +9,7 @@
 | Sync modes | `incremental` only. |
 | Change capture | No. |
 | What a stream is | One stream of the committed view of another pipeline in the same deployment (Avro or Parquet objects). |
-| Required settings | `origin` with `pipeline_id` and `format`, plus the bucket and prefix of a Cloud Storage origin, or a local directory. Read by `clyote run` only. |
+| Required settings | `origin` with `pipeline_id` and `format`, plus the bucket and prefix of a Cloud Storage origin, or a local directory. Read by `clyote run pipeline` only. |
 | Against a real server | Tested in the tests of this repository; no live cloud store is involved. |
 
 
@@ -134,7 +134,7 @@ fails with one of these codes, and the cursor does not advance.
   another schema version, so the run does not start from it and reads nothing. Reset the stream:
 
   ```sh
-  clyote reset state <pipeline>.<stream-key> --yes
+  clyote reset state pipeline <pipeline>.<stream-key> --yes
   ```
 
   The next run reads the whole origin view again, from its first object. Rows the destination
@@ -156,7 +156,7 @@ a dead-letter topic, as the same document describes.
 
 ## Pub/Sub push trigger
 
-`POST /pubsub` on `clyote serve` runs the one pipeline the service was configured with. The push
+`POST /pubsub` on `clyote serve pipeline` runs the one pipeline the service was configured with. The push
 message body does not name a pipeline: `data`, `attributes` and `subscription` are checked for shape
 and never read for behaviour, so an "unknown pipeline" in a body still runs the configured one.
 The idempotency key is `pubsub-<messageId>`; see [Cloud Run scheduling](../../operations/cloud-run-scheduling.md).
@@ -178,6 +178,6 @@ empty relation, and a join sees only the unconsumed increment of each side, by d
 To transform Parquet that no Clyote pipeline committed, use a [files source](files.md) instead; it
 has no origin commit to rely on, and [the transform page](../../operations/transform.md#which-source-to-use) compares the two.
 
-`clyote run` runs the stage over the source, after the origin pipeline this source reads has committed, and
-`clyote run` runs it alone. See
+`clyote run pipeline` runs the stage over the source, after the origin pipeline this source reads has committed, and
+`clyote run pipeline` runs it alone. See
 [Transform](../../operations/transform.md) and [a transform stage](../../operations/transform.md#a-transform-stage).

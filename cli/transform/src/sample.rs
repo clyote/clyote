@@ -1,4 +1,4 @@
-//! `sample` of a transform stage, which `clyote sample --stage` runs: what the stage's SQL gives
+//! `sample` of a transform stage, which `clyote run pipeline PIPELINE.STAGE --sample` runs: what the stage's SQL gives
 //! over the rows committed now, or over one local Parquet file. The SQL and the destination
 //! schema checks are a run's; nothing is written, no lease is taken on the real state and no
 //! cursor moves.
@@ -31,7 +31,7 @@ use crate::command::{check_pipeline, register};
 use crate::develop::read_parquet;
 use crate::transform::run::{SqlProducer, TransformPlan, output_configurations, plan_of};
 
-/// The rows shown of each output when `--show` does not say.
+/// The rows shown of each output when `--limit` does not say.
 const SHOWN_ROWS: usize = 10;
 
 #[derive(clap::Args, Clone, Default)]
@@ -47,7 +47,7 @@ pub struct SampleArgs {
     #[arg(long, value_name = "FILE")]
     pub input: Option<PathBuf>,
     /// The most rows to print of each output [default 10].
-    #[arg(long, value_name = "N")]
+    #[arg(long = "limit", alias = "show", value_name = "N")]
     pub show: Option<usize>,
     /// Print the rows as JSON.
     #[arg(long)]
@@ -63,6 +63,8 @@ struct SampleProducer {
     sql: SqlProducer,
     outputs: Vec<OutputSpec>,
     found: Arc<Mutex<Option<Result<Found, ()>>>>,
+    /// The rows of each relation the stage read.
+    read: Arc<Mutex<Vec<(String, usize)>>>,
 }
 
 impl OutputProducer for SampleProducer {
@@ -81,6 +83,15 @@ impl OutputProducer for SampleProducer {
         _: &OutputSpec,
         budget: Duration,
     ) -> Result<Vec<RecordBatch>, ExecutionError> {
+        *self.read.lock().unwrap_or_else(PoisonError::into_inner) = relations
+            .iter()
+            .map(|(name, batches)| {
+                (
+                    name.clone(),
+                    batches.iter().map(RecordBatch::num_rows).sum(),
+                )
+            })
+            .collect();
         let found = self
             .outputs
             .clone()
@@ -206,6 +217,7 @@ fn over_committed(
     let lease = clyote_core::commit::object_run_lease_policy(limits.elapsed.as_secs())
         .map_err(|_| refuse("deadline_invalid", None))?;
     let found = Arc::new(Mutex::new(None));
+    let read = Arc::new(Mutex::new(Vec::new()));
     let memory_bytes = resources::transform_memory_bytes();
     let stage = Stage {
         block: Block::TRANSFORM,
@@ -213,6 +225,7 @@ fn over_committed(
             sql: SqlProducer::new(plan.kind, memory_bytes),
             outputs: Vec::new(),
             found: Arc::clone(&found),
+            read: Arc::clone(&read),
         }),
         specs: plan.outputs,
         outputs,
@@ -248,7 +261,15 @@ fn over_committed(
     }
     let made = found.lock().unwrap_or_else(PoisonError::into_inner).take();
     match (made, ran) {
-        (Some(Ok(found)), _) => Ok(found),
+        (Some(Ok(found)), _) => {
+            let read = read.lock().unwrap_or_else(PoisonError::into_inner);
+            if !args.json
+                && let Some(line) = over_line(&read)
+            {
+                console.out(&line);
+            }
+            Ok(found)
+        }
         // The refusal is already on standard error.
         (Some(Err(())), _) => Err(EXIT_RUN_FAILED),
         // No new row from the start of the input: nothing is committed there.
@@ -265,6 +286,20 @@ fn over_committed(
             Err(EXIT_RUN_FAILED)
         }
     }
+}
+
+/// `Over the 1351 committed rows of pokemon.`: a stage reads all that is committed, where a
+/// sample of a source reads a few pages.
+fn over_line(read: &[(String, usize)]) -> Option<String> {
+    let mut read = read.iter();
+    let (name, rows) = read.next()?;
+    let noun = if *rows == 1 { "row" } else { "rows" };
+    let mut line = format!("Over the {rows} committed {noun} of {name}");
+    for (name, rows) in read {
+        line.push_str(&format!(", {rows} of {name}"));
+    }
+    line.push('.');
+    Some(line)
 }
 
 fn print(args: &SampleArgs, found: &Found, console: &mut dyn Console) -> u8 {

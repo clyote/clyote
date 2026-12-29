@@ -1,6 +1,6 @@
 # Release image and release binaries
 
-The [release workflow](../../.github/workflows/release.yml) builds the [product Dockerfile](../../deploy/Dockerfile) on native Linux amd64 and arm64 runners. It publishes one image, which starts `clyote` under `tini`. The first argument is the command: `run` for a load, its transform and enrich stages included (`clyote run -s PIPELINE.transform`, `clyote run --with-enrich`), `ops` for an operator command and `mcp` for the MCP server (see [scheduled transform and enrich jobs](deployment-contract.md#scheduled-transform-and-enrich-jobs)).
+The [release workflow](../../.github/workflows/release.yml) builds the [product Dockerfile](../../deploy/Dockerfile) on native Linux amd64 and arm64 runners. It publishes one image, which starts `clyote` under `tini`. The first argument is the command: `run` for a load, its transform and enrich stages included (`clyote run pipeline PIPELINE.transform`, `clyote run pipeline --with-enrich`), `ops` for an operator command and `mcp` for the MCP server (see [scheduled transform and enrich jobs](deployment-contract.md#scheduled-transform-and-enrich-jobs)).
 
 ## Image contents
 

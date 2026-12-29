@@ -67,7 +67,7 @@ impl Drop for Project {
 }
 
 const NEVER_RAN: &str = "nothing is committed yet for pipeline orders: no run has written to";
-const RUN_IT: &str = "Run `clyote run orders` first";
+const RUN_IT: &str = "Run `clyote run pipeline orders` first";
 
 #[test]
 fn a_pipeline_that_never_ran_gets_one_answer() {
@@ -101,7 +101,7 @@ fn show_run_asks_for_the_option_and_explains_a_wrong_id() {
     assert_eq!(code, Some(2), "{said}");
     assert!(
         said.contains(
-            "`clyote show run` needs a pipeline: name it with `-s PIPELINE`, by name or by file. \
+            "`clyote show run` needs a pipeline: name it with `--pipeline NAME`, by name or by file. \
              There are several: orders, users."
         ),
         "{said}"
@@ -115,7 +115,7 @@ fn show_run_asks_for_the_option_and_explains_a_wrong_id() {
         assert_eq!(code, Some(2), "{said}");
         assert!(
             said.contains(
-                "CLY-STATUS-RUN-ID-INVALID: `latest` is not a run ID. `clyote list runs orders` \
+                "CLY-STATUS-RUN-ID-INVALID: `latest` is not a run ID. `clyote list runs pipeline orders` \
                  lists them."
             ),
             "{said}"
@@ -129,7 +129,7 @@ fn show_run_asks_for_the_option_and_explains_a_wrong_id() {
     // A command whose position is a stage asks for the option too.
     let (code, said) = project.run(&["remove", "stage", "clean", "--plan"]);
     assert_eq!(code, Some(64), "{said}");
-    assert!(said.contains("name it with `-s PIPELINE`"), "{said}");
+    assert!(said.contains("name it with `--pipeline NAME`"), "{said}");
 }
 
 #[test]

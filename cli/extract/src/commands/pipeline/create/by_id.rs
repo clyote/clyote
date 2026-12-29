@@ -153,7 +153,7 @@ fn published(
                     ));
                     version
                 }
-                _ => return Err(not_published(refusal)),
+                _ => return Err(not_published(&id, refusal)),
             },
         },
     };
@@ -177,7 +177,8 @@ fn published(
     } else {
         let published = match fetched {
             Some(published) => published,
-            None => source::published(&format!("{id}@{}", taken.version)).map_err(not_published)?,
+            None => source::published(&format!("{id}@{}", taken.version))
+                .map_err(|refusal| not_published(&id, refusal))?,
         };
         check_files(dir, &taken, &published)?;
         let manifest = SourceManifest::downloaded(&published);
@@ -253,13 +254,14 @@ pub(super) fn no_such_destination(written: &str) -> Vec<Problem> {
     )]
 }
 
-/// The refusal of an id that names no manifest; `near` asks about the published ids like it.
-pub(super) fn no_such_manifest(near: &str) -> Vec<Problem> {
+/// The refusal of `written`, typed as a source, which names none; `near` asks about the published
+/// ids like it. It points into no file: the id was typed.
+pub(super) fn no_such_manifest(written: &str, near: &str) -> Vec<Problem> {
     vec![Problem::new(
         "CLY-MANIFEST-NOT-FOUND",
         "source",
-        "/extract/source",
-        format!("No manifest has this id: run `clyote list manifests` to see the ids.{near}"),
+        "",
+        source::unknown_source(written, near),
     )]
 }
 
@@ -290,9 +292,19 @@ fn check_version(id: &str, version: &str) -> Result<(), Vec<Problem>> {
 
 /// Why the published manifest of the source could not be had. An id the registry does not list
 /// names no manifest.
-fn not_published(refusal: source_index::Refusal) -> Vec<Problem> {
+fn not_published(id: &str, refusal: source_index::Refusal) -> Vec<Problem> {
     if refusal.code == "CLY-SOURCE-PULL-ID-UNKNOWN" {
-        return no_such_manifest(&refusal.near);
+        return source::no_such_database(id).map_or_else(
+            || no_such_manifest(id, &refusal.near),
+            |message| {
+                vec![Problem::new(
+                    "CLY-MANIFEST-NOT-FOUND",
+                    "source",
+                    "/extract/source",
+                    message,
+                )]
+            },
+        );
     }
     vec![Problem::new(
         refusal.code,

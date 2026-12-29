@@ -1,7 +1,7 @@
 # Extract the orders of an example shop and build two tables from them, in one file. The
 # destination is a directory. The address of the API, in the manifest, is an example.
 #
-#   clyote run orders
+#   clyote run pipeline orders
 api_version: clyote/v1
 kind: pipeline
 id: orders

@@ -7,6 +7,7 @@ use std::process::{Command, ExitCode};
 use std::time::Duration;
 
 use clyote_core::execution::CancellationPort;
+use clyote_core::transform::{Tool, stages};
 use clyote_runtime::cancellation::SignalCancellation;
 use clyote_runtime::consent;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_RUN_CANCELLED, EXIT_SUCCESS};
@@ -14,6 +15,8 @@ use clyote_runtime::pipeline_arg::{
     self, Chosen, Part, PipelineName, Places, Refused, say_other_kind, shell_word,
 };
 use clyote_runtime::result::Process;
+use clyote_runtime::suggest::Asked;
+use serde_json::Value;
 
 use super::run::{RunArgs, YES_ALONE};
 
@@ -63,13 +66,13 @@ pub(super) fn settle(name: &PipelineName, args: &mut RunArgs) -> Result<(), Exit
         name.select_into(&mut args.pipeline, json)?;
         // The refusal that follows says which there are.
         if !json && args.pipeline.is_none() && places.one().pipelines().len() > 1 {
-            eprintln!("`{CLI} run --all` runs every one.");
+            eprintln!("`{CLI} run pipeline --all` runs every one.");
         }
     } else {
         let mut chosen =
             pipeline_arg::choose(&places, &values).map_err(|refused| refused.print(json))?;
         for one in &chosen {
-            refuse_streams(one).map_err(|message| said(&message, json))?;
+            refuse_streams(one, args.sample).map_err(|message| said(&message, json))?;
         }
         if args.all && !args.plan {
             let names: Vec<&str> = chosen.iter().map(|one| one.name.as_str()).collect();
@@ -132,7 +135,7 @@ fn stage_part(args: &mut RunArgs) -> Result<(), ExitCode> {
     };
     if !args.parts.is_empty() {
         return Err(said(
-            "name the part once: `-s` already names it, without the option.",
+            "name the part once: the name has it already, so leave the option out.",
             args.json,
         ));
     }
@@ -141,18 +144,23 @@ fn stage_part(args: &mut RunArgs) -> Result<(), ExitCode> {
 }
 
 /// `run` takes the extraction and the stages; one stream alone is not available yet.
-fn refuse_streams(one: &Chosen) -> Result<(), String> {
+fn refuse_streams(one: &Chosen, sample: bool) -> Result<(), String> {
     for (part, written) in &one.parts {
         match part {
             Part::Stream(_) => {
                 return Err(format!(
-                    "`{written}` names one stream, and `{CLI} run` cannot run one stream alone \
+                    "`{written}` names one stream, and `{CLI} run pipeline` cannot run one stream alone \
                      yet: it takes extract, transform, enrich or a stage."
                 ));
             }
             Part::Word(word) => {
+                let document = clyote_core::documents::read_document_value(&one.path, "pipeline")
+                    .unwrap_or(Value::Null);
+                if let Some(message) = tables_for_step(&one.name, &document, word, sample) {
+                    return Err(message);
+                }
                 return Err(format!(
-                    "pipeline {} has no stage `{word}`: `{CLI} run` takes extract, transform, \
+                    "pipeline {} has no stage `{word}`: `{CLI} run pipeline` takes extract, transform, \
                      enrich or a stage, and cannot run one stream alone yet.",
                     one.name
                 ));
@@ -161,6 +169,38 @@ fn refuse_streams(one: &Chosen) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The refusal of `raw`, `transformed` or `enriched`: SQL names tables by these, and `run` takes
+/// the step that writes them.
+pub(super) fn tables_for_step(
+    pipeline: &str,
+    document: &Value,
+    word: &str,
+    sample: bool,
+) -> Option<String> {
+    let tables = word.split('.').next()?;
+    let (step, tool) = match tables {
+        "raw" => ("extract", None),
+        "transformed" => ("transform", Some(Tool::Transform)),
+        "enriched" => ("enrich", Some(Tool::Enrich)),
+        _ => return None,
+    };
+    // No command is printed for a step the Pipeline does not have.
+    if tool.is_some_and(|tool| stages(document, tool).is_empty()) {
+        return Some(format!(
+            "`{tables}` names tables, and pipeline {pipeline} has no {step} stage."
+        ));
+    }
+    let asked = Asked::Pipeline {
+        name: pipeline,
+        sample,
+    };
+    // A sample calls a model only when told to.
+    let command = asked.run(Some(step), sample && tool == Some(Tool::Enrich));
+    Some(format!(
+        "`{tables}` names tables; the step is `{step}`: {command}"
+    ))
 }
 
 fn said(message: &str, json: bool) -> ExitCode {
@@ -178,7 +218,7 @@ fn several(chosen: &[Chosen], args: &RunArgs) -> ExitCode {
     }
     if args.stage.is_some() || !args.backfill.is_empty() {
         return said(
-            "`--stage` and `--backfill` work on one pipeline: name the parts with `-s`.",
+            "`--stage` and `--backfill` work on one pipeline: name one.",
             json,
         );
     }
@@ -194,7 +234,7 @@ fn several(chosen: &[Chosen], args: &RunArgs) -> ExitCode {
             return ExitCode::from(EXIT_NOT_STARTED);
         }
     };
-    let options = other_arguments(std::env::args_os().skip(1));
+    let options = other_arguments(clyote_runtime::grammar::typed().into_iter());
     for (index, one) in chosen.iter().enumerate() {
         if SignalCancellation.is_cancelled() {
             not_run(None, &chosen[index..], json);

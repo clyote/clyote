@@ -147,6 +147,47 @@ fn a_written_stage_leaves_no_temporary_file() {
 }
 
 #[test]
+fn create_stage_creates_its_files_anew() {
+    let bundle = Bundle::new();
+    let folder = bundle.pipeline().parent().unwrap().to_path_buf();
+    let elsewhere = bundle.0.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let pipeline = std::fs::read(bundle.pipeline()).unwrap();
+    let planned = add(&arguments(&["--plan"]), &bundle.pipeline()).map_err(|p| p[0].text());
+    let table = folder.join(&planned.unwrap().files[0]);
+    let sql = table.parent().unwrap().to_path_buf();
+    let refused = || {
+        let refused = match add(&arguments(&[]), &bundle.pipeline()) {
+            Ok(done) => panic!("added stage {}", done.stage),
+            Err(problems) => problems[0].message.clone(),
+        };
+        assert_eq!(std::fs::read(bundle.pipeline()).unwrap(), pipeline);
+        assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0);
+        refused
+    };
+
+    // A link that leads nowhere has its name already.
+    std::fs::create_dir_all(&sql).unwrap();
+    std::os::unix::fs::symlink(elsewhere.join("new.sql"), &table).unwrap();
+    let message = refused();
+    assert!(message.contains(" exists: "), "{message}");
+
+    // The folder of the SQL files is the Pipeline's own, not a link.
+    std::fs::remove_dir_all(&sql).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &sql).unwrap();
+    let message = refused();
+    assert!(message.contains(" is a link: "), "{message}");
+    std::fs::remove_file(&sql).unwrap();
+
+    // The temporary file beside the Pipeline is created too; what has its name stays.
+    let temporary = folder.join(format!(".pipeline.yaml.add-{}", std::process::id()));
+    std::os::unix::fs::symlink(elsewhere.join("new.yaml"), &temporary).unwrap();
+    refused();
+    assert!(temporary.symlink_metadata().is_ok());
+    assert!(table.symlink_metadata().is_err());
+}
+
+#[test]
 fn the_next_step_names_the_pipeline_the_sql_file_and_the_sample() {
     let done = |files: &[&str]| Done {
         pipeline: PathBuf::from("./pipelines/pokemon/pipeline.yaml"),
@@ -160,12 +201,12 @@ fn the_next_step_names_the_pipeline_the_sql_file_and_the_sample() {
     assert!(
         transform.contains("edit ./pipelines/pokemon/sql/pokemon.sql")
             && transform.contains(" validate pipeline pokemon`")
-            && transform.contains(" sample pokemon.pokemon-transform`"),
+            && transform.contains(" run pipeline pokemon.pokemon-transform --sample`"),
         "{transform}"
     );
     let enrich = next_step(&done(&[]));
     assert!(
-        enrich.contains(" run pokemon.pokemon-transform --plan`"),
+        enrich.contains(" run pipeline pokemon.pokemon-transform --plan`"),
         "{enrich}"
     );
     assert_eq!(

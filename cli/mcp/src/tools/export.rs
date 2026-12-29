@@ -40,15 +40,23 @@ pub(super) fn export(
 
 /// The words of the `clyote export` that answers a call.
 fn command(arguments: &Arguments<'_>, pipeline: &OsStr) -> Vec<OsString> {
-    let mut argv = words(&["export", "--jsonl", "--json"]);
+    let source = arguments.text("source");
+    let kind = if source.is_some() {
+        "source"
+    } else {
+        "pipeline"
+    };
+    let mut argv = words(&["export", kind, "--jsonl", "--json"]);
     arguments.flag("sample", "--sample", &mut argv);
-    arguments.flag("source", "--source", &mut argv);
     // `--stream` names one table of the stage that the position names.
     arguments.flag("stream", "--stream", &mut argv);
-    let rows = arguments.number("max_records").unwrap_or(DEFAULT_ROWS);
-    argv.push(OsString::from(format!("--max-records={rows}")));
+    let rows = arguments.number("limit").unwrap_or(DEFAULT_ROWS);
+    argv.push(OsString::from(format!("--limit={rows}")));
     // A source is exported with no Pipeline.
-    if !pipeline.is_empty() {
+    if let Some(source) = source {
+        argv.push("--".into());
+        argv.push(source.into());
+    } else if !pipeline.is_empty() {
         argv.push("--".into());
         let mut named = part_words(arguments, Path::new(pipeline), &["stage"]);
         argv.push(named.pop().unwrap_or_else(|| pipeline.into()));
@@ -209,10 +217,11 @@ mod tests {
             command(&arguments, OsStr::new("pipeline.yaml")),
             words(&[
                 "export",
+                "pipeline",
                 "--jsonl",
                 "--json",
                 "--stream=items",
-                "--max-records=20",
+                "--limit=20",
                 "--",
                 "pipeline.yaml.transform.facts",
             ])
@@ -227,11 +236,13 @@ mod tests {
             command(&arguments, OsStr::new("")),
             words(&[
                 "export",
+                "source",
                 "--jsonl",
                 "--json",
                 "--sample",
-                "--source=orders-api",
-                "--max-records=20",
+                "--limit=20",
+                "--",
+                "orders-api",
             ])
         );
         // The command writes the line of a sample also when it printed every row.

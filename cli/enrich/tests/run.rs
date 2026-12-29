@@ -752,7 +752,7 @@ fn an_evaluation_of_a_batch_stage_keeps_the_call_limit() {
         world
             .enrich(&args, &pipeline)
             .output()
-            .expect("run clyote enrich eval"),
+            .expect("run clyote enrich evaluate"),
     );
     assert_eq!(code, Some(3), "{result} {stderr}");
     assert!(stderr.contains("ENR-BUDGET-EXHAUSTED"), "{stderr}");
@@ -1138,11 +1138,11 @@ enrich:
     model:
       provider: vertex
       project: example-project
-      location: us-central1
-      name: gemini-2.5-flash
+      location: global
+      name: gemini-3.5-flash-lite
       thinking_budget: 0
       endpoint: {endpoint}
-      pricing: {{input_text: 0.30, input_audio: 1.00, output: 2.50}}
+      pricing: {{input_text: 0.30, input_audio: 0.30, output: 2.50}}
     budget:
       max_tokens: 1000000000
     outputs:

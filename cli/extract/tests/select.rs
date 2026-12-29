@@ -129,11 +129,21 @@ fn a_command_of_one_pipeline_refuses_two_and_a_part_it_does_not_take() {
         stream.all()
     );
 
+    let tables = project.run(&["run", "orders.raw"]);
+    assert_eq!(tables.code, Some(64), "{}", tables.all());
+    assert!(
+        tables.stderr.contains(
+            "`raw` names tables; the step is `extract`: clyote run pipeline orders.extract"
+        ),
+        "{}",
+        tables.all()
+    );
+
     let flag = project.run(&["run", "orders", "--stream", "pokemon"]);
     assert_eq!(flag.code, Some(64), "{}", flag.all());
     assert!(
         flag.stderr
-            .contains("`sample PIPELINE --stream NAME` reads one"),
+            .contains("`run pipeline NAME.STREAM --sample` reads one"),
         "{}",
         flag.all()
     );
@@ -204,7 +214,8 @@ fn run_over_several_pipelines_is_asked_for_by_name_or_by_all() {
     let none = project.run(&["run"]);
     assert_eq!(none.code, Some(2), "{}", none.all());
     assert!(
-        none.stderr.contains("`clyote run --all` runs every one."),
+        none.stderr
+            .contains("`clyote run pipeline --all` runs every one."),
         "{}",
         none.all()
     );

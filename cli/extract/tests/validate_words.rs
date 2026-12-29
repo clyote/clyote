@@ -342,7 +342,7 @@ fn an_empty_folder_says_what_to_create() {
     for part in [
         "CLY-VALIDATE-BUNDLE-EMPTY",
         "clyote create pipeline",
-        "clyote create manifest",
+        "clyote create source",
     ] {
         assert!(empty.stderr.contains(part), "{}", empty.all());
     }
@@ -359,7 +359,7 @@ fn a_name_of_the_other_kind_gives_the_command_that_checks_it() {
     assert!(
         unknown.stderr.contains(
             "no pipeline named `customers`. Pipelines found: orders. Manifests found: customers. \
-             There is a manifest of that name: `clyote validate manifest customers`."
+             There is a manifest of that name: `clyote validate source customers`."
         ),
         "{}",
         unknown.all()
@@ -397,7 +397,7 @@ fn a_name_of_the_other_kind_gives_the_command_that_checks_it() {
     assert_eq!(file.code, Some(2), "{}", file.all());
     assert!(
         file.stderr
-            .contains(&format!("`clyote validate manifest {PUBLISHED}`")),
+            .contains(&format!("`clyote validate source {PUBLISHED}`")),
         "{}",
         file.all()
     );
@@ -406,8 +406,16 @@ fn a_name_of_the_other_kind_gives_the_command_that_checks_it() {
 #[test]
 fn a_pipeline_named_like_a_word_is_named_after_the_word() {
     let project = Project::empty();
+    project.pipeline("orders");
+    let made = std::fs::read_to_string(project.0.join("pipelines/orders/pipeline.yaml")).unwrap();
+    std::fs::remove_dir_all(project.0.join("pipelines/orders")).unwrap();
+    assert!(made.contains("\nid: orders\n"), "{made}");
+    // `create` refuses these names now; a Pipeline that already has one is still reached.
     for name in ["pipeline", "manifest", "project"] {
-        project.pipeline(name);
+        project.write(
+            &format!("pipelines/{name}/pipeline.yaml"),
+            &made.replace("\nid: orders\n", &format!("\nid: {name}\n")),
+        );
         let checked = project.run(&["validate", "pipeline", name]);
         assert_eq!(checked.code, Some(0), "{}", checked.all());
         assert!(

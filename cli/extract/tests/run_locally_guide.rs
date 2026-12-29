@@ -322,7 +322,7 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
     let add = blocks(derived, "sh")[0];
     assert_eq!(
         commands(add, "clyote"),
-        [format!("clyote create stage -s {NAME} --kind transform").as_str()]
+        [format!("clyote create stage --pipeline {NAME} --kind transform").as_str()]
     );
     succeeded(&scratch.run_in(&scratch.bundle(), add));
 
@@ -333,7 +333,7 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
         "the stage the guide shows is not in the file:\n{pipeline}"
     );
     assert_eq!(
-        scratch.document("pipelines/github-issues/sql/issues_clean.sql"),
+        scratch.document("pipelines/github-issues/sql/github_issues_transform.sql"),
         blocks(derived, "sql")[0]
     );
 
@@ -350,10 +350,10 @@ fn the_stage_commands_work_as_written_and_write_the_documents_shown() {
     let run = blocks(derived, "sh")[1];
     assert_eq!(
         commands(run, "clyote"),
-        [
-            format!("clyote run -s {NAME}.transform --idempotency-key github-issues-transform-1")
-                .as_str()
-        ]
+        [format!(
+            "clyote run pipeline {NAME}.transform --idempotency-key github-issues-transform-1"
+        )
+        .as_str()]
     );
 }
 
@@ -364,7 +364,7 @@ fn the_raw_run_is_the_one_command_that_sends_requests() {
     assert_eq!(raw.len(), 1);
     assert_eq!(
         commands(raw[0], "clyote"),
-        [format!("clyote run {NAME} --idempotency-key github-issues-1").as_str()]
+        [format!("clyote run pipeline {NAME} --idempotency-key github-issues-1").as_str()]
     );
 }
 

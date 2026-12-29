@@ -1,8 +1,8 @@
-# Example Dagster job that repairs a named range of one stream with `clyote repair`.
+# Example Dagster job that repairs a named range of one stream with `clyote repair pipeline`.
 # This is an example only. The hosted job `dagster` runs this job against a fake `clyote`. It has not
 # repaired a range with the real binary or in a Dagster deployment.
 #
-# Why a job and not a partitioned asset: `clyote run` reads from the committed cursor to now, so a
+# Why a job and not a partitioned asset: `clyote run pipeline` reads from the committed cursor to now, so a
 # Dagster partition or partition backfill does not select data. A range is a repair
 # (docs/reference/repair.md). A repair works on the object-store destinations that commit through a
 # pointer (gcs, local, s3, azure_blob) and on DuckDB, PostgreSQL, MySQL and SQL Server, each with an
@@ -18,7 +18,7 @@
 #
 # Keys and retries: a repair has no idempotency key. The same pipeline, stream, `from`, `to` and
 # `dedup` name the same repair, so running the command again CONTINUES it from the windows already
-# committed. A retry is safe, and a refusal (exit 2) is not retried. Run `clyote repair --plan` first
+# committed. A retry is safe, and a refusal (exit 2) is not retried. Run `clyote repair pipeline --plan` first
 # and copy its `run_arguments` into the run config.
 #
 # The job shows that `Config`, `@op` and `@job` load and run as used here with the pinned Dagster
@@ -53,6 +53,7 @@ def clyote_repair_run(context: OpExecutionContext, config: RepairConfig) -> None
     cmd = [
         config.clyote_bin,
         "repair",
+        "pipeline",
         f"{config.pipeline_path}.{config.stream}",
         "--from",
         config.from_instant,

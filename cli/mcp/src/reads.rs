@@ -258,7 +258,7 @@ pub(crate) fn prompt(
 }
 
 /// With a list set, keep only what is said of the Pipelines on it: the `pipelines` of
-/// `list pipelines`, and the `sources` and `unreadable` files of `update`. `dir` is the folder of
+/// `list pipelines`, and the `sources` and `unreadable` files of `list_updates`. `dir` is the folder of
 /// the bundle, against which each path is read.
 pub(crate) fn only_listed(server: &Server, dir: &Path, output: &mut Value) {
     if server.policy.pipelines.is_empty() && server.policy.locations.is_empty() {

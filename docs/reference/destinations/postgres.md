@@ -13,7 +13,7 @@
 | Formats | none |
 | How a commit becomes visible | Transaction. One transaction writes the rows, the cursor state, the run record and the commit pointer. |
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`, `apply`. See [schema drift](../schema-drift.md). |
-| `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `postgres` job of the Gate, against a PostgreSQL 17 container. See [repair](../repair.md#evidence-per-destination). |
+| `clyote repair pipeline` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `postgres` job of the Gate, against a PostgreSQL 17 container. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status`: yes. `reset state`: yes, through the control table. `ops clean`: no. `repartition`: no. |
 | Required settings | `host`, `database`, `username`, `password_secret` |
@@ -174,7 +174,7 @@ page at a time. Publication is then one transaction, at the end of the run or, w
 5. advance the pointer through the same transaction: cursor state, history, lease released;
 6. check the lease and the budget once more, then commit.
 
-The pointer is part of the transaction. A reader of the tables and a reader of `clyote status`
+The pointer is part of the transaction. A reader of the tables and a reader of `clyote status pipeline`
 see the same state, which is not so for DuckDB and BigQuery, where the pointer is written in a
 separate step. Any error before the commit rolls the transaction back: the rows, the cursor, the
 tables the run created and the control state stay as they were. PostgreSQL DDL is transactional,
@@ -286,13 +286,13 @@ a few thousand rows.
 
 ## Repair
 
-`clyote repair` works on the stream's table of this destination when its `write_mode` is `append` (with `--dedup replace`,
+`clyote repair pipeline` works on the stream's table of this destination when its `write_mode` is `append` (with `--dedup replace`,
 `skip_existing` or `when_changed`) or `append_deduped` (without `--dedup`: each window is merged by the stream's key);
 `overwrite` and `overwrite_deduped` are refused with `CLY-REPAIR-WRITE-MODE-UNSUPPORTED`. A window is
 one PostgreSQL transaction that replaces or adds the window's rows and records the repair's progress in the
 `clyote_control_objects` row of the pipeline. See [Repair on table destinations](../repair.md#repair-on-table-destinations)
 for what each `--dedup` does and what a failure leaves behind. The account needs `DELETE` on the stream's table besides
-the privileges above. Repair ran end to end against a disposable local PostgreSQL 17 server in this repository's tests (a window, repetition, each `--dedup`, a failure, `repair --abandon`, a killed process and a lost connection, a bound a `DATE` column cannot hold, the quality checks of a window, and a plan of a table whose cursor column is text); it was not run against a managed service. The Gate runs these cases on every pull request (the `postgres` job; [evidence](../repair.md#evidence-per-destination)).
+the privileges above. Repair ran end to end against a disposable local PostgreSQL 17 server in this repository's tests (a window, repetition, each `--dedup`, a failure, `repair pipeline --abandon`, a killed process and a lost connection, a bound a `DATE` column cannot hold, the quality checks of a window, and a plan of a table whose cursor column is text); it was not run against a managed service. The Gate runs these cases on every pull request (the `postgres` job; [evidence](../repair.md#evidence-per-destination)).
 
 ## Memory
 
@@ -318,8 +318,8 @@ to temporary files.
   deduplicating modes.
 * A failed run keeps the closed outcome of every destination (`execution_failed` or
   `commit_failed`); the cause is the diagnostic printed beside it, see
-  [Refusals](#refusals). A run record read later by `clyote status` carries only the closed outcome.
-* The terminal record of each run is a row of `clyote_control_objects`, which `clyote status`
+  [Refusals](#refusals). A run record read later by `clyote status pipeline` carries only the closed outcome.
+* The terminal record of each run is a row of `clyote_control_objects`, which `clyote status pipeline`
   reads, and the run's output lists the tables.
 * The role needs `CREATE` on the database when the target schema does not exist, `CREATE` on the
   schema when a table does not exist, and `INSERT`, `UPDATE`, `DELETE` and `SELECT` on the tables.

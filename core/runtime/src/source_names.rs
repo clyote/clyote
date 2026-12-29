@@ -32,3 +32,15 @@ pub fn install(find: Find) {
 pub fn find(name: &str, project: &Path) -> Option<Known> {
     FIND.get().map(|find| find(name, project))
 }
+
+/// Whether `text`, what `create source --from` or a `source` takes, names a document or a place
+/// and not a manifest by its id: a path or an address, or the ending of a document in any case.
+/// The command and the MCP guard both read it here: a text is never a file to one and a name to
+/// the other, and no file is looked for to tell.
+#[must_use]
+pub fn names_a_document(text: &str) -> bool {
+    text.contains(['/', '\\'])
+        || [".json", ".yaml", ".yml"]
+            .iter()
+            .any(|end| text.to_ascii_lowercase().ends_with(end))
+}

@@ -22,6 +22,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let rejections = memory.metrics().rejections;
         let parent_refusals = self.usage.parent_refusals();
         let result = self.read_window_pages(window, interval, split_depth, intervals, collected);
+        // A window that ended without its foreseen page still counts it.
+        self.settle_unused_prefetch(&window.stream.metric_stream, result.is_err());
         if result
             .as_ref()
             .err()

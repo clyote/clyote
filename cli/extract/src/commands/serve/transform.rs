@@ -17,7 +17,7 @@
 //! - **Stop.** SIGTERM reaches every child through the process's child registry; the child records
 //!   its run cancelled and exits `4`.
 //! - **Validation.** `clyote-transform validate` is the offline check, run as a child by `clyote validate
-//!   --serve-project` (skipped with a warning when clyote-transform is not installed) and by the start of
+//!   project` (skipped with a warning when clyote-transform is not installed) and by the start of
 //!   `clyote serve` (which refuses to start without `clyote-transform`).
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

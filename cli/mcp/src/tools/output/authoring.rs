@@ -9,18 +9,18 @@ use super::{Success, any_of, counter, document, keys, object};
 /// The tools this file describes: the unit tests of `output.rs` hold it to the catalog.
 #[cfg(test)]
 pub(super) const NAMES: &[&str] = &[
-    "create_manifest",
+    "create_source",
     "create_pipeline",
     "create_stage",
     "list_config_versions",
     "publish_config",
-    "list_manifests",
-    "update",
+    "list_sources",
+    "list_updates",
     "list_destinations",
     "list_pipelines",
-    "show_manifest",
+    "show_source",
     "show_destination",
-    "infer_schema",
+    "detect_schema",
     "detect_pagination",
 ];
 
@@ -294,7 +294,7 @@ fn source_pull() -> Value {
             "replaced": {"type": "boolean"},
             "previous_version": text_or_null(),
             "unchanged": {"type": "boolean", "description": "The project already held these bytes."},
-            "from": {"type": "string", "description": "The published version copied, `official:<id>@<version>`."},
+            "from": {"type": "string", "description": "What was copied: `official:<id>@<version>` or `manifests/<id>`."},
             "next": {"type": "string", "description": "What the copy is and how a Pipeline reads it."},
             "plan": {"type": "boolean", "description": "Present and true with `plan`: nothing was written."}
         }),
@@ -476,7 +476,7 @@ fn written_keys() -> [(&'static str, Value); 2] {
 
 pub(super) fn success(name: &str) -> Option<Success> {
     Some(match name {
-        "create_manifest" => {
+        "create_source" => {
             let mut success = keys(
                 vec![
                     (
@@ -494,7 +494,7 @@ pub(super) fn success(name: &str) -> Option<Success> {
                                 "streams": counter(),
                                 "auth": {"type": ["string", "null"], "description": "The authentication type of the manifest."},
                                 "secrets": {"type": "array", "items": {"type": "string"}, "description": "The config schema entries marked secret."},
-                                "gaps": {"type": "integer", "description": "With `from_openapi`: the number of things the document did not give, each a `# GAP:` line of the manifest. Such a report has no `streams`, `auth` or `secrets`."}
+                                "gaps": {"type": "integer", "description": "With a document as `from`: the number of things the document did not give, each a `# GAP:` line of the manifest. Such a report has no `streams`, `auth` or `secrets`."}
                             }),
                             &["status", "id"],
                         ),
@@ -506,7 +506,7 @@ pub(super) fn success(name: &str) -> Option<Success> {
             success.properties.extend(written_keys());
             success.or(&["output"])
         }
-        "infer_schema" => {
+        "detect_schema" => {
             let mut success = keys(
                 vec![(
                     "manifest",
@@ -532,9 +532,9 @@ pub(super) fn success(name: &str) -> Option<Success> {
             success.properties.extend(written_keys());
             success
         }
-        "show_manifest" => document(any_of([source_describe(), json!({"type": "object"})])),
-        "list_manifests" => document(source_list()),
-        "update" => document(newer_versions()),
+        "show_source" => document(any_of([source_describe(), json!({"type": "object"})])),
+        "list_sources" => document(source_list()),
+        "list_updates" => document(newer_versions()),
         "list_destinations" => document(destination_list()),
         "show_destination" => document(any_of([destination_describe(), json!({"type": "object"})])),
         "list_pipelines" => document(pipeline_list()),

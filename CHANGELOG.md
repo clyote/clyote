@@ -7,6 +7,43 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-29
+
+Coming from 0.1.4? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-014-to-015) first.
+
+### Added
+
+- `clyote run source NAME` loads a source into this machine: it makes the pipeline of that name when there is none, writing to `local`, and runs it.
+- A sample is `clyote run source NAME --sample` or `clyote run pipeline NAME --sample`: it shows rows and keeps them on this machine, says until when and the command that deletes them, and prints the `clyote query` line. `--no-keep` keeps nothing, and `--limit`, `--all-records`, `--record`, `--replay`, `--state` and `--input` go with `--sample` too. The MCP `sample` tool keeps nothing.
+- `clyote check source NAME` reaches a source with no pipeline, and `clyote list samples` lists the samples kept on this machine.
+- SQL names tables as `raw.NAME`, `transformed.NAME` and `enriched.NAME`; a name alone works where one table has it. `clyote query pipeline NAME` with no SQL lists the tables with their rows, columns, step and folder, and the MCP `query` tool does the same with no `sql`.
+- `clyote export pipeline NAME.raw`, `NAME.transformed` and `NAME.enriched` export those tables, whole or one (`NAME.transformed.TABLE`). An export of `NAME` alone names the tables it left out.
+- `clyote create stage --kind transform --transform-sql TABLE=SELECT...` writes that SQL in place of the starter, and so does `transform_sql` of MCP's `create_stage`, so an agent with only the MCP can write a transform. The stage is planned before anything is written. Tables a `--transform-table` gives in the wrong order are refused with the right one.
+
+### Changed
+
+- Commands read verb, kind, name: a name always has its kind in front of it (`run pipeline orders`, `show source mysql`, `ops clean pipeline orders`). The former forms (`run orders`, `sample --source pokeapi`, `serve --serve-project FILE`) do what they did, on the pipeline, with the same output and exit codes; at a terminal one dim line gives the full form. They go at 1.0.
+- One verb for each action, also inside `ops` and `enrich`: `detect schema source` (was `infer schema`), `list updates` (was `update`), `ops audit history`, `ops index history`, `ops list attachments`, `ops copy attachments`, `ops expire snapshots` (was `ops iceberg`), `ops publish files` (was `ops flat-parts`), `enrich evaluate`, `enrich release budget`, `enrich propose taxonomy`, `enrich approve taxonomy` and `enrich detect drift`. The MCP tools follow, such as `detect_schema` and `list_updates`; the former names are answered.
+- One option for each meaning: `--limit` is the most rows printed (was `--show`, and `--max-records` of `export`), `--sync-mode` (was `--mode`), `--from` of `create source` takes an OpenAPI document too (was `--from-openapi`), `--max-records` of `ops` (was `--max-rows`), and one stream of a pipeline is written `NAME.STREAM` (was `--stream`). `create pipeline --source` takes a document or the address of a list, and its `--url` is the base URL of an OpenAPI document. `--help` no longer lists `--select`, `--dotenv` and `create pipeline --all`. What 0.1.4 accepts still works, and [the upgrade notes](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-014-to-015) list each former form.
+- `source` is the word for what `manifest` was in commands: `create source`, `list sources`, `show source`, `validate source`, `remove source`. `manifest` is still taken. The MCP tools `list_manifests`, `show_manifest` and `create_manifest` are `list_sources`, `show_source` and `create_source`; the former names are answered.
+- `create stage` names the default table after the stage, with `_` for `-`, not `<stream>_clean`. `validate` refuses two stages of one kind that write one table (`CLY-STAGE-TABLE-TAKEN`).
+- `clyote run pipeline NAME.raw` (or `.transformed`, `.enriched`) is refused with the step to run.
+- A new pipeline or source cannot be named `source`, `pipeline`, `stage`, `project`, `destination` or `manifest`. One that is there keeps working.
+- The lines a person reads write the home folder as `~`, as `create pipeline` does. JSON, JSON logs, the commands to copy and refusals keep the whole path.
+- A run that publishes files reads each object it staged back once, before it makes it visible, and not again for the run record. A replayed run, and a recovery that has to rebuild the run record, still verify.
+- A run that reads pages by number or offset asks for the next page before it writes the last batch of the one it has, so the two waits overlap. The rows, the requests and the saved state are the same; a run whose write fails may have sent one request whose answer it never reads, and it waits at most about a second for that answer. A token or next-page address the source gives is followed after the write, as before.
+- A stage says where it wrote: `Stage orders-transform (transform): succeeded, 468 row(s) written to data/transformed/shop/.` Its `run --json` result lists `table_folders`. A destination without data folders says what it said before.
+- `create source NAME --from` takes what `--source` takes: a manifest of the project first, then a published one (`ID`, `ID@VERSION` or `official:ID`); it asked for `official:ID`. So does `from` of MCP's `create_source`. A copy of a manifest of the project needs a name of its own.
+- The documentation, the examples, the deploy and orchestrator files and the agent's skill file write every command in the new form. The Compose service runs `serve project`.
+- The examples, the documents and the line `create stage` suggests name the model `gemini-3.5-flash-lite` with `location: global`: `gemini-2.5-flash` is not offered to a new project.
+
+### Fixed
+
+- The documentation and the Pipeline schema say where the tables of `extract` and of the stages lie, with and without `raw_path` or `path`.
+- A sample finished a moment before is no longer refused as replaced while another process of the same command still holds its lock.
+- A `local` destination keeps the content type and SHA-256 of a landed file, so a `reused` file is still read by an `enrich` stage. A file an earlier release landed is downloaded once more for its type. A row that fails with `input_missing` names the column that has no value.
+- A stop signal while files land ends the program at the next block of the upload, without waiting for the rest of the file or for a retry.
+
 ## [0.1.4] - 2026-12-28
 
 Coming from 0.1.3? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-013-to-014) first.
@@ -161,7 +198,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 - An id that no published manifest has is answered with the ids near it (`Did you mean `usgs-earthquakes`?`) and with `list manifests`, in place of the address of a web page. Over MCP the cause of the failure is that sentence, not a line of the log, and it names the tool `list_manifests`.
 - `create pipeline` writes the `.gitignore` lines of a DuckDB file under a folder whose name starts with `~`, such as `~data/`, and prints its full path: only `~` alone or before `/` is the home directory.
 - The commands `create pipeline` prints never repeat a secret written as a value in `--source-secret` or `--destination-secret`: `REFERENCE` stands in its place.
-- A `cursor_path` or `next_url_path` that meets a list reads the item at the position it names (`[data, boards, "0", items_page, cursor]`), as `records_path` does; before, every read ended after its first page without a word. A path that asks a list for a name now stops the run with `CLY-EXECUTION-CURSOR-PATH-LIST`. **Rows of earlier runs may be missing:** [`repair`](docs/reference/cli.md#clyote-repair) the dates of those streams, or load them again from the start.
+- A `cursor_path` or `next_url_path` that meets a list reads the item at the position it names (`[data, boards, "0", items_page, cursor]`), as `records_path` does; before, every read ended after its first page without a word. A path that asks a list for a name now stops the run with `CLY-EXECUTION-CURSOR-PATH-LIST`. **Rows of earlier runs may be missing:** [`repair`](docs/reference/cli.md#clyote-repair-pipeline) the dates of those streams, or load them again from the start.
 - A Pipeline of a DuckDB source that keeps one row for each key (a key your manifest declares) needs the cursor column in `output.schema`: `validate` refuses one that lacks it (`CLY-DEDUP-CURSOR-UNTYPED`); before, `validate` passed and the run failed, except into SQL Server, which ran it. With Databricks as the destination the run still is what says it (`CLY-DATABRICKS-CURSOR-COLUMN`).
 - With `record_as: json`, two streams of one name in two namespaces that are written apart each take their own key and cursor columns, so their key types may differ.
 - The table `clyote_control_objects` of a `duckdb` file has to be a table: a view under its name is refused.

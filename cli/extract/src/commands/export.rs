@@ -4,7 +4,7 @@ use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clyote_runtime::companion::{self, CLYOTE_OPS, forward};
+use clyote_runtime::companion::{self, CLYOTE_OPS};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_USAGE};
 use clyote_runtime::{pipeline_arg, table};
 
@@ -14,28 +14,37 @@ pub(crate) struct ExportArgs {
     #[arg(long, value_name = "PATH", hide = true)]
     pub(crate) pipeline: Option<PathBuf>,
     /// One table of a stage, beside PIPELINE.STAGE; alone, the same as PIPELINE.STREAM.
-    #[arg(long, value_name = "STREAM")]
+    #[arg(long, value_name = "NAME")]
     pub(crate) stream: Option<String>,
     /// Export the tables a transform or enrich stage wrote, instead of the Pipeline's own streams.
     #[arg(long, value_name = "ID", hide = true)]
     pub(crate) stage: Option<String>,
+    /// The tables a part names: `raw`, `transformed` or `enriched`, or one table of it.
+    #[arg(
+        long,
+        value_name = "PART",
+        hide = true,
+        conflicts_with_all = ["stream", "stage"]
+    )]
+    pub(crate) tables: Option<String>,
     /// Write each committed part as a plain file, in its own format, under this directory,
     /// grouped in one folder per stream. Refuses to overwrite an existing file.
     #[arg(long, value_name = "DIR", conflicts_with = "jsonl")]
-    out: Option<PathBuf>,
+    pub(crate) out: Option<PathBuf>,
     /// Decode committed records and print them as JSON Lines on standard output. A terminal
     /// without --jsonl or --out prints a table; a pipe or a file needs one of the two.
     #[arg(long, conflicts_with = "out")]
-    jsonl: bool,
+    pub(crate) jsonl: bool,
     /// The most records `--jsonl` prints (default: 100). In a terminal's table, the most of each
     /// stream (default: 10).
-    #[arg(long, value_name = "N", conflicts_with = "out")]
+    #[arg(long = "limit", value_name = "N", conflicts_with = "out")]
     max_records: Option<NonZeroUsize>,
-    /// Export the rows `run --sample` kept of the pipeline, not what its runs committed.
+    /// Export the rows a sample kept, not what runs committed: all there is of a source with no
+    /// pipeline.
     #[arg(long)]
-    sample: bool,
-    /// With --sample: export the sample of a source read with no Pipeline, as `run --source` named it.
-    #[arg(long, value_name = "SOURCE")]
+    pub(crate) sample: bool,
+    /// The source of `export source`; none for a Pipeline.
+    #[arg(skip)]
     pub(crate) source: Option<String>,
 }
 
@@ -69,7 +78,7 @@ fn wanted(jsonl: bool, out: bool, terminal: bool, json: bool) -> Option<Wanted> 
 
 fn refuse_neither(json: bool) -> ExitCode {
     let message = format!(
-        "`{} export` needs --jsonl to print the rows, or --out DIR to write the files.",
+        "`{} export pipeline` needs --jsonl to print the rows, or --out DIR to write the files.",
         clyote_core::product::command::CLI
     );
     if json {
@@ -101,7 +110,7 @@ pub(crate) fn run_source(
         .print(globals.json);
     }
     if !args.sample {
-        return source::needs_pipeline(&asked, globals.json);
+        return source::needs_sample("export", &asked, globals.json);
     }
     let (folder, pipeline) = match source::folder_of(&asked, globals.json) {
         Ok(found) => found,
@@ -163,6 +172,9 @@ fn forward_to_ops(args: ExportArgs, of_source: Option<PathBuf>, globals: &Global
     if let Some(stage) = args.stage {
         command.arg(format!("--stage={stage}"));
     }
+    if let Some(tables) = args.tables {
+        command.arg(format!("--tables={tables}"));
+    }
     if let Some(out) = args.out {
         command.arg("--out").arg(out);
     }
@@ -187,7 +199,7 @@ fn forward_to_ops(args: ExportArgs, of_source: Option<PathBuf>, globals: &Global
     if globals.quiet {
         command.arg("--quiet");
     }
-    forward::become_command(command)
+    clyote_runtime::grammar::hand_over(command)
 }
 
 #[cfg(test)]

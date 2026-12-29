@@ -245,7 +245,7 @@ fn a_successful_row_holds_the_operation_columns_and_the_metrics() {
     assert_eq!(row.status(), "succeeded");
     let columns = &row.columns;
     assert_eq!(columns["_clyote_enrich_errors_json"], "[]");
-    assert_eq!(columns["_clyote_enrich_model"], "gemini-2.5-flash");
+    assert_eq!(columns["_clyote_enrich_model"], "gemini-3.5-flash-lite");
     assert_eq!(columns["_clyote_enrich_model_version"], MODEL_VERSION);
     assert_eq!(columns["_clyote_enrich_mode"], "online");
     assert_eq!(columns["_clyote_enrich_enriched_at"], ENRICHED_AT);
@@ -1051,6 +1051,47 @@ fn an_operation_that_reads_an_input_column_uses_its_text() {
     assert_eq!(
         errors_of(row(&outcome, 0)),
         [("sentiment".to_owned(), "input_missing".to_owned(), false)]
+    );
+    assert_eq!(
+        message_of(row(&outcome, 0)),
+        "the column `note` has no value"
+    );
+}
+
+/// The message of the first error a row records.
+fn message_of(row: &EnrichedRow) -> String {
+    let text = row.columns["_clyote_enrich_errors_json"].as_str().unwrap();
+    let errors: Value = serde_json::from_str(text).unwrap();
+    errors[0]["message"].as_str().unwrap_or_default().to_owned()
+}
+
+/// A file that landed with no content type is there, so the row says which column is empty.
+#[test]
+fn a_row_whose_audio_lacks_a_column_names_the_column() {
+    let mut items = items(1);
+    items[0].audio = None;
+    for (column, value) in [
+        ("_clyote_file_path", json!("file:///tmp/a.ogg")),
+        ("_clyote_file_content_type", Value::Null),
+        ("_clyote_file_sha256", json!("digest")),
+        ("_clyote_file_bytes", json!(3)),
+    ] {
+        items[0].columns.insert(column.to_owned(), value);
+    }
+    let outcome = run_with(
+        &serial(fake::only_operations(&["transcript"])),
+        &items,
+        &Fake::new(),
+        &MemoryCache::new(),
+        &VirtualClock::new(),
+    );
+    assert_eq!(
+        errors_of(row(&outcome, 0)),
+        [("transcript".to_owned(), "input_missing".to_owned(), false)]
+    );
+    assert_eq!(
+        message_of(row(&outcome, 0)),
+        "the column `_clyote_file_content_type` has no value"
     );
 }
 

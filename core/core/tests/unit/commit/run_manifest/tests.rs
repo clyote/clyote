@@ -95,6 +95,30 @@ fn manifest_verification_batches_all_outputs_and_fails_on_a_later_corruption() {
 }
 
 #[test]
+fn only_the_record_the_commit_just_verified_is_not_verified_again() {
+    let timeout = std::time::Duration::from_secs(1);
+    let mut store = MemoryStore::default();
+    let path = "staging/conn/own/attempt/part.avro";
+    let stream = prepared("own", "items", WriteMode::Append, path);
+    let receipt = commit_for_test(&mut store, stream, timeout).unwrap();
+    // Whoever reads the output from here on finds it broken.
+    store.corrupt_outputs.insert(path.into());
+    let mut materialize = |committed: &str| {
+        let mut history = HistoryReadContext::new(timeout, None);
+        materialize_committed_run_manifest(
+            &mut store,
+            "conn",
+            "own",
+            committed,
+            timeout,
+            &mut history,
+        )
+    };
+    assert!(materialize("commits/conn/other/attempt.json").is_err());
+    assert!(materialize(&receipt.prepared_path).is_ok());
+}
+
+#[test]
 fn partition_eviction_count_survives_commit_and_manifest_recovery() {
     let mut store = MemoryStore::default();
     let mut stream = prepared(

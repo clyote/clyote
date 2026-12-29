@@ -50,7 +50,7 @@ Since 0.1.2 this no longer holds for published sources: they ship in their own r
 
 ## D10. Single-pipeline CLI selection
 
-`runnel` operates on Pipeline documents via `--pipeline <selector>` (or a serve project via `--serve-project`). Combined `--source` + `--pipeline` + `--destination` flags and `--project` are not part of the `runnel` CLI.
+`runnel` operates on Pipeline documents via `--pipeline <selector>` (or a serve project via `serve project`). Combined `--source` + `--pipeline` + `--destination` flags and `--project` are not part of the `runnel` CLI.
 
 ## D11. Minimal default features; adapters are opt-in
 

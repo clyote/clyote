@@ -29,8 +29,14 @@ ROOT = Path(__file__).resolve().parents[2]
 # Names of executables that a document does not write. A command is written `clyote <word> ...`.
 FORMER_NAMES = ("clyote-transform", "clyote-enrich", "clyote-ops", "clyote-mcp")
 ALWAYS = {"--help", "-h", "--version", "-V"}
-# The kinds `help` takes, as `clyote help pipeline`.
-KINDS = ("pipeline", "manifest", "stage", "destination")
+# The kinds `help` takes, as `clyote help pipeline`; `manifest` is the former word for a source.
+KINDS = ("pipeline", "source", "manifest", "stage", "destination")
+# The former words for a source, taken for ever.
+SYNONYMS = {"manifest": "source", "manifests": "sources"}
+# The options that named a thing before its kind was part of the command.
+OLD_OPTIONS = {"--source", "--serve-project"}
+# Spellings the binary takes and does not list: `sample --all` is `--all-records`.
+HIDDEN_ALIASES = {"sample": {"--all"}}
 # The words whose commands are a surface of their own, with a `help --json` of its own.
 SURFACES = ("enrich", "mcp", "ops")
 # `clyote --all-features` speaks of the build of the executable, not of running it.
@@ -47,6 +53,19 @@ def table(file, constant):
     start = text.index(f"const {constant}:")
     body = text[start : text.index("];", start)]
     return re.findall(r'\(\s*"([^"]+)",\s*"([^"]+)"', body)
+
+
+def verbs_of_a_kind():
+    """The commands whose name has a kind in front of it, as `core/runtime/src/grammar.rs` lists
+    them."""
+    text = (RUNTIME / "grammar.rs").read_text(encoding="utf-8")
+    verbs = set()
+    for constant, prefix in (("CLYOTE", ()), ("OPS", ("ops",)), ("ENRICH", ("enrich",))):
+        start = text.index("verbs:", text.index(f"const {constant}: Grammar"))
+        body = text[start : text.index("former:", start)]
+        for words in re.findall(r"(?:verb|of_source)\(\s*&\[([^\]]*)\]", body):
+            verbs.add(prefix + tuple(re.findall(r'"([^"]+)"', words)))
+    return verbs
 
 
 def gone():
@@ -177,6 +196,10 @@ def load_commands(binary):
         if is_unknown(binary, path):
             del commands[path]
     commands.update(listed)
+    # `sample KIND` is taken and not listed: it is `run KIND --sample`.
+    for kind in ("pipeline", "source"):
+        if ("run", kind) in commands:
+            commands.setdefault(("sample", kind), commands[("run", kind)])
     return commands, root_options
 
 
@@ -198,11 +221,32 @@ def check(tokens, commands, root_options):
         # `clyote state show|reset` writes two commands.
         choices = [choice for choice in token.split("|") if choice]
         extended = [path + (choice,) for path in paths for choice in choices]
+        extended = [
+            path if path in prefixes else path[:-1] + (SYNONYMS.get(path[-1], path[-1]),)
+            for path in extended
+        ]
         if extended and all(path in prefixes for path in extended):
             paths = extended
             index += 1
             continue
         break
+    # A command written before the kind was part of it (`clyote run orders`), which the binary
+    # still takes: it means the pipeline, or the source that `--source` names.
+    old = False
+    kinds = []
+    if len(paths) == 1 and paths[0] in verbs_of_a_kind():
+        written = {token.split("=")[0] for token in tokens[index:]}
+        order = ["pipeline", "source"]
+        if "--source" in written:
+            order.reverse()
+        if "--serve-project" in written:
+            order = ["project"]
+        found = [paths[0] + (kind,) for kind in order if paths[0] + (kind,) in commands]
+        if found:
+            old = True
+            # What a word takes is what any of its kinds takes: `run --stream` was one command.
+            kinds = found
+            paths = found[:1]
     path = paths[0]
     complete = [commands[candidate] for candidate in paths if candidate in commands]
     rest = tokens[index:]
@@ -216,6 +260,10 @@ def check(tokens, commands, root_options):
         if words and words not in prefixes and words not in {(kind,) for kind in KINDS}:
             return f"there is no command `clyote {' '.join(words)}`"
     options = dict(root_options)
+    for kind in kinds:
+        options.update(commands[kind].options)
+    if path:
+        options.update(dict.fromkeys(HIDDEN_ALIASES.get(path[0], ()), False))
     for command in complete:
         options.update(command.options)
         for flag in command.refused:
@@ -226,6 +274,8 @@ def check(tokens, commands, root_options):
         if not token.startswith("-") or len(token) < 2 or token[1].isdigit():
             continue
         for flag in token.split("=")[0].split("|"):
+            if old and flag in OLD_OPTIONS:
+                continue
             if flag.startswith("-") and flag not in options and flag not in ALWAYS:
                 # `clyote --pipeline` in a sentence about the option of several commands.
                 if not path and any(flag in command.options for command in commands.values()):

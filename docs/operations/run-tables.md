@@ -65,7 +65,7 @@ One row for each attempt of a run that ended, stages included. A stage is a pipe
 | `pipeline_id` | text | The pipeline. |
 | `run_id` | text | The run. |
 | `attempt_id` | text | The attempt. A run that ran again after its lease expired has one row for each. |
-| `kind` | text | `run`, `repair` (`clyote repair`) or `maintenance`. |
+| `kind` | text | `run`, `repair` (`clyote repair pipeline`) or `maintenance`. |
 | `state` | text | `succeeded`, `failed` or `cancelled`. |
 | `started_at` | timestamptz | When the attempt claimed the run. |
 | `finished_at` | timestamptz | When it ended. |

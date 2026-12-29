@@ -1,4 +1,4 @@
-//! The download of a published source manifest: `clyote create manifest <id>[@<version>]`, and
+//! The download of a published source manifest: `clyote create source <id>[@<version>]`, and
 //! every command that needs a manifest the project does not hold.
 //!
 //! The index and the files of a version come from the public repository `clyote/clyote-sources` (or
@@ -217,7 +217,7 @@ fn offline(what: &str, fault: &FetchFault) -> Refusal {
     let mut refusal = Refusal::new(
         code,
         format!(
-            "The {what} could not be downloaded: {reason}. Nothing was written. Check the network and retry, set {SOURCES_URL} to a mirror of the manifests repository, or draft your own with `create manifest <id> --url` or `--from-openapi`."
+            "The {what} could not be downloaded: {reason}. Nothing was written. Check the network and retry, set {SOURCES_URL} to a mirror of the manifests repository, or draft your own with `create source <id> --url` or `--from`."
         ),
     );
     refusal.unanswered = matches!(
@@ -298,7 +298,7 @@ pub(crate) fn choose<'a>(
         let mut refusal = Refusal::new(
             "CLY-SOURCE-PULL-ID-UNKNOWN",
             format!(
-                "The index has no manifest with the id {}.{near} `{CLI} list manifests` lists the ids; draft your own with `create manifest <id> --url` or `--from-openapi`.",
+                "The index has no manifest with the id {}.{near} `{CLI} list sources` lists the ids; draft your own with `create source <id> --url` or `--from`.",
                 request.id
             ),
         );
@@ -513,7 +513,7 @@ pub(super) fn place(
             return Err(Refusal::new(
                 "CLY-SOURCE-PULL-REPLACE-REQUIRED",
                 format!(
-                    "{} already holds {} of {}; pulling {} would replace it. Nothing was written. Run again with --force to replace it: stored cursors are kept. Or keep it and choose another name: `{CLI} create manifest my-{} --from {}`.",
+                    "{} already holds {} of {}; pulling {} would replace it. Nothing was written. Run again with --force to replace it: stored cursors are kept. Or keep it and choose another name: `{CLI} create source my-{} --from {}`.",
                     pulled.manifest_path(),
                     pulled
                         .previous_version
@@ -549,6 +549,137 @@ pub(super) fn place(
     Ok(pulled)
 }
 
+/// The manifest of the project in `folder`, with its record and what is beside them, written as
+/// the manifest `name` of `bundle`. Only regular files are copied.
+pub(super) fn copy_held(
+    folder: &Path,
+    from: &str,
+    name: &str,
+    bundle: &Path,
+    replace: bool,
+    plan: bool,
+) -> Result<Pulled, Refusal> {
+    check_target(bundle, &["manifests", name])?;
+    let unreadable = || {
+        Refusal::new(
+            "CLY-SOURCE-PULL-WRITE-FAILED",
+            format!("A file of manifests/{from}/ could not be read. Nothing was written."),
+        )
+    };
+    let unusable = || {
+        Refusal::new(
+            "CLY-SOURCE-PULL-MANIFEST-INVALID",
+            format!(
+                "manifests/{from}/manifest.yaml is not a file with an `id:` line. Nothing was written."
+            ),
+        )
+    };
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut record = None;
+    for entry in fs::read_dir(folder).map_err(|_| unreadable())? {
+        let entry = entry.map_err(|_| unreadable())?;
+        let regular = entry.file_type().map_err(|_| unreadable())?.is_file();
+        let Ok(file) = entry.file_name().into_string() else {
+            continue;
+        };
+        if !regular || file.starts_with('.') {
+            continue;
+        }
+        let bytes = fs::read(entry.path()).map_err(|_| unreadable())?;
+        if file == RECORD_FILE {
+            record = Some(bytes);
+        } else {
+            files.push((file, bytes));
+        }
+    }
+    // The manifest goes first in the report and last into place.
+    files.sort_by_key(|(file, _)| (file != MANIFEST_FILE, file.clone()));
+    let manifest = files
+        .first_mut()
+        .filter(|(file, _)| file == MANIFEST_FILE)
+        .ok_or_else(unusable)?;
+    manifest.1 = with_id(&manifest.1, name).ok_or_else(unusable)?;
+    let version = declared_version(&manifest.1).unwrap_or_default();
+    let record = record.and_then(|bytes| record_of_copy(&bytes, from, name, &files));
+    let target = bundle.join("manifests").join(name);
+    let mut pulled = Pulled {
+        id: name.to_owned(),
+        version,
+        files: files
+            .iter()
+            .map(|(file, bytes)| PulledFile {
+                path: format!("manifests/{name}/{file}"),
+                sha256: sha256_hex(bytes),
+            })
+            .collect(),
+        previous_version: None,
+        replaced: false,
+        unchanged: false,
+        recorded: false,
+    };
+    let (mut differs, mut missing) = (false, false);
+    for (file, bytes) in &files {
+        match fs::read(target.join(file)) {
+            Ok(existing) if existing == *bytes => {}
+            Ok(existing) => {
+                differs = true;
+                if file == MANIFEST_FILE {
+                    pulled.previous_version = declared_version(&existing);
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => missing = true,
+            Err(_) => return Err(write_failed()),
+        }
+    }
+    if differs && !replace {
+        return Err(Refusal::new(
+            "CLY-SOURCE-PULL-REPLACE-REQUIRED",
+            format!(
+                "manifests/{name}/ already holds other files. Nothing was written. Run again with --force to replace them: stored cursors are kept. Or choose another name."
+            ),
+        ));
+    }
+    pulled.replaced = differs;
+    pulled.unchanged = !differs && !missing;
+    if plan || pulled.unchanged {
+        return Ok(pulled);
+    }
+    let ordered: Vec<(&str, &[u8])> = record
+        .iter()
+        .map(|record| (RECORD_FILE, record.as_slice()))
+        .chain(
+            files
+                .iter()
+                .rev()
+                .map(|(file, bytes)| (file.as_str(), bytes.as_slice())),
+        )
+        .collect();
+    install(&target, &ordered)?;
+    Ok(pulled)
+}
+
+/// What the record of `from` says of it, said of a copy named `name`: it has no published
+/// versions, and the names of its files are kept for `remove source`. `None` when the record
+/// says nothing of `from`.
+fn record_of_copy(
+    record: &[u8],
+    from: &str,
+    name: &str,
+    files: &[(String, Vec<u8>)],
+) -> Option<Vec<u8>> {
+    let mut record: Value = serde_json::from_slice(record).ok()?;
+    let mut entry = record["sources"][from].take();
+    if !entry.is_object() {
+        return None;
+    }
+    entry["versions"] = json!([]);
+    let names: Vec<&str> = files.iter().map(|(file, _)| file.as_str()).collect();
+    entry["copied_files"] = json!(names);
+    let record = json!({"schema_version": 1, "sources": {name: entry}});
+    let text = serde_json::to_string_pretty(&record).ok()?;
+    Some(format!("{text}\n").into_bytes())
+}
+
 /// The version as a manifest of the project named `name`: its `id` line says `name`, and the
 /// record says what it was copied from and under which licence, so that a copy of an
 /// experimental source keeps the word after a change.
@@ -578,7 +709,7 @@ fn as_copy(mut published: Published, name: &str) -> Result<Published, Refusal> {
     entry["copied_from"] = json!(origin);
     entry["license"] = json!("Apache-2.0");
     // Under another name the copy is no published id, and has no published versions. The names
-    // of its files are kept for `remove manifest`.
+    // of its files are kept for `remove source`.
     if renamed {
         entry["versions"] = json!([]);
         let names: Vec<&str> = published

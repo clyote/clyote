@@ -1,6 +1,6 @@
 # Sub-minute polling with `interval_seconds`
 
-External cron schedulers such as Cloud Scheduler fire at most once per minute. To poll more frequently on a request-driven service, a Pipeline document can set `interval_seconds` alongside `schedule`, instructing `clyote serve` to run a timed loop inside each scheduled `POST /run` request.
+External cron schedulers such as Cloud Scheduler fire at most once per minute. To poll more frequently on a request-driven service, a Pipeline document can set `interval_seconds` alongside `schedule`, instructing `clyote serve pipeline` to run a timed loop inside each scheduled `POST /run` request.
 
 ## Configuration and validation
 
@@ -20,14 +20,14 @@ Validation rules (`core/core/src/interval.rs`):
 - An `interval_seconds` shorter than the pipeline's run deadline is allowed; `clyote validate` emits an `interval_warning` noting that starts occurring while a previous run is active will be skipped.
 - Changing `interval_seconds` changes the pipeline digest.
 
-## Request loop behavior in `clyote serve`
+## Request loop behavior in `clyote serve pipeline`
 
-In single-pipeline mode (`clyote serve <path>`), the interval loop (`cli/extract/src/commands/serve/interval.rs`) runs when `POST /run` carries Cloud Scheduler headers (`X-CloudScheduler: true` and `X-CloudScheduler-ScheduleTime`). Non-scheduled `POST /run` calls still execute once.
+In single-pipeline mode (`clyote serve pipeline <path>`), the interval loop (`cli/extract/src/commands/serve/interval.rs`) runs when `POST /run` carries Cloud Scheduler headers (`X-CloudScheduler: true` and `X-CloudScheduler-ScheduleTime`). Non-scheduled `POST /run` calls still execute once.
 
 1. **Schedule and deterministic jitter.** Each start `k` in `0 .. period / interval_seconds` targets `request_start + jitter + k * interval_seconds`, anchored to the request start so drift does not accumulate. Jitter is deterministic per pipeline: `sha256(pipeline_id)[..8 bytes] mod min(5000 ms, interval_ms / 4)` (zero when the bound is `<= 1 ms`), spreading concurrent pipelines without breaking redelivery stability. Starts stop once the offset exceeds the request deadline (`1800 s` default).
 2. **Invocation keys.** Start `k` uses `chained_idempotency_key(base_key, k + 1)` derived from `scheduler:<ScheduleTime>`. A redelivered scheduler request maps to the same keys: completed data runs return `reused: true`, and idle runs execute again with no duplicate commit.
 3. **Skip when busy.** If the previous run in the loop is still in flight or the service run slot cannot be acquired on a subsequent tick, that start is skipped (not queued) and `clyote_serve_interval_skipped` (`INFO`) is logged. If the very first start finds no available slot, `POST /run` responds `503 {"code":"service_busy"}`. A run rejected by the control store with `pipeline_active` also counts as skipped rather than failed.
-4. **Failure-streak backoff, on by default.** After consecutive failed runs the loop waits `min(max_backoff, interval * 2^(streak - 1))`. `max_backoff` is 300 seconds unless `CLYOTE_SERVE_FAILURE_BACKOFF_MAX_SECONDS` sets it (`1..=3600`); `0` turns the backoff off. Ticks falling inside the backoff window are skipped and logged as `clyote_serve_backoff_skipped` (`WARNING`); a successful run resets the streak. With a one-second interval and runs that fail at once, a minute holds six runs, not sixty. `clyote serve --serve-project` applies the same backoff to each of its timers ([Multi-pipeline serve](multi-pipeline-serve-2026-11-21.md)).
+4. **Failure-streak backoff, on by default.** After consecutive failed runs the loop waits `min(max_backoff, interval * 2^(streak - 1))`. `max_backoff` is 300 seconds unless `CLYOTE_SERVE_FAILURE_BACKOFF_MAX_SECONDS` sets it (`1..=3600`); `0` turns the backoff off. Ticks falling inside the backoff window are skipped and logged as `clyote_serve_backoff_skipped` (`WARNING`); a successful run resets the streak. With a one-second interval and runs that fail at once, a minute holds six runs, not sixty. `clyote serve project` applies the same backoff to each of its timers ([Multi-pipeline serve](multi-pipeline-serve-2026-11-21.md)).
 5. **Graceful shutdown.** On `SIGTERM`, the loop schedules no further starts and waits for any in-flight run to finish through the normal shutdown path before releasing its slot.
 6. **HTTP response.** Once all started runs finish and every slot is released, `POST /run` returns `200` if all started runs succeeded (including idle runs) or `502` if any started run failed or was cancelled. The JSON body lists `runs` (`[{run_id, status, idle, reused}, ...]`) and `skipped`.
 
@@ -39,4 +39,4 @@ In single-pipeline mode (`clyote serve <path>`), the interval loop (`cli/extract
 
 ## Single-pipeline vs. multi-pipeline hosting
 
-Single-pipeline `clyote serve <path>` does **not** include an in-process timer flag (no `--interval-timer`). Outside Cloud Scheduler, trigger `POST /run` from an external scheduler or host pipelines with `clyote serve --serve-project <serve.yaml>`, which runs an in-process timer loop per listed pipeline using `interval_seconds` (or the uniform period of `schedule`). See [Kubernetes deployment](../operations/kubernetes.md) and [Multi-pipeline serve](multi-pipeline-serve-2026-11-21.md).
+Single-pipeline `clyote serve pipeline <path>` does **not** include an in-process timer flag (no `--interval-timer`). Outside Cloud Scheduler, trigger `POST /run` from an external scheduler or host pipelines with `clyote serve project <serve.yaml>`, which runs an in-process timer loop per listed pipeline using `interval_seconds` (or the uniform period of `schedule`). See [Kubernetes deployment](../operations/kubernetes.md) and [Multi-pipeline serve](multi-pipeline-serve-2026-11-21.md).

@@ -1,4 +1,4 @@
-//! `clyote sample` and `clyote check`: exercise the source without destination or state writes.
+//! `clyote run --sample` and `clyote check`: exercise the source without destination or state writes.
 //! `sample` reads a bounded number of pages and can print the first records; `check` runs the check
 //! the manifest declares.
 use crate::commands::manifest::subject::detect_words;
@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 
 use super::limits;
 use super::recording::{self, Failure};
+use super::samples::SHOWN_ROWS;
 use super::source_client;
 use clyote_core::recording::{Recorder, RecordingError, RecordingSecrets, ReplaySecrets};
 
@@ -31,10 +32,10 @@ pub(crate) struct ExecutionArgs {
     pub(crate) json: bool,
     /// Write the requests and answers of this run to a new folder, without a credential in them.
     /// The folder holds the records the source returned: use a test account.
-    #[arg(long, conflicts_with = "replay")]
+    #[arg(long, value_name = "DIR", conflicts_with = "replay")]
     record: Option<PathBuf>,
     /// Serve this run from a folder made with `--record`, with no network; an unmatched request fails.
-    #[arg(long)]
+    #[arg(long, value_name = "DIR")]
     pub(crate) replay: Option<PathBuf>,
 }
 
@@ -46,6 +47,118 @@ impl ExecutionArgs {
             "The folder {} holds the records the source returned.",
             folder.display()
         ))
+    }
+}
+
+/// What `run --sample` takes of a sample, beside the pages: each goes with `--sample`.
+#[derive(clap::Args, Clone, Debug, Default)]
+pub(crate) struct TrialArgs {
+    /// With --sample: show this many of the first rows of each stream. Records can hold personal
+    /// data.
+    #[arg(long = "limit", value_name = "N")]
+    pub(crate) show: Option<usize>,
+    /// With --sample: keep no rows, only show them.
+    #[arg(long)]
+    pub(crate) no_keep: bool,
+    /// With --sample: read every record of every selected stream and print them with the state
+    /// reached. Nothing is kept.
+    #[arg(long, conflicts_with_all = ["pages", "show", "record", "replay"])]
+    pub(crate) all_records: bool,
+    /// With --sample --all-records: the state an earlier full read printed, to read on from it.
+    #[arg(long, value_name = "FILE", requires = "all_records")]
+    pub(crate) state: Option<PathBuf>,
+    /// With --sample, for a stage: run its SQL over this local file instead of the committed rows.
+    #[arg(long, value_name = "FILE")]
+    pub(crate) input: Option<PathBuf>,
+    /// With --sample: write the requests and answers to a new folder, without a credential in
+    /// them. The folder holds the records the source returned: use a test account.
+    #[arg(long, value_name = "DIR", conflicts_with = "replay")]
+    pub(crate) record: Option<PathBuf>,
+    /// With --sample: serve it from a folder made with `--record`, with no network; an unmatched
+    /// request fails.
+    #[arg(long, value_name = "DIR")]
+    pub(crate) replay: Option<PathBuf>,
+}
+
+impl TrialArgs {
+    /// Why the first of these options that was written cannot be taken without `--sample`.
+    pub(crate) fn without_sample(&self) -> Option<&'static str> {
+        [
+            (
+                self.show.is_some(),
+                "`--limit` goes with `--sample`: a run shows no rows.",
+            ),
+            (
+                self.no_keep,
+                "`--no-keep` goes with `--sample`: a run writes to the destination.",
+            ),
+            (
+                self.all_records,
+                "`--all-records` goes with `--sample`: a run writes what it reads.",
+            ),
+            (
+                self.state.is_some(),
+                "`--state` goes with `--sample --all-records`.",
+            ),
+            (
+                self.input.is_some(),
+                "`--input` goes with `--sample`, for a stage.",
+            ),
+            (
+                self.record.is_some(),
+                "`--record` goes with `--sample`: a run is not recorded.",
+            ),
+            (
+                self.replay.is_some(),
+                "`--replay` goes with `--sample`: a run reads its source.",
+            ),
+        ]
+        .into_iter()
+        .find_map(|(written, why)| written.then_some(why))
+    }
+
+    /// Whether one of these asks for rows that are shown and not kept.
+    pub(crate) fn looks_only(&self) -> bool {
+        self.no_keep
+            || self.all_records
+            || self.input.is_some()
+            || self.record.is_some()
+            || self.replay.is_some()
+    }
+}
+
+/// What `run --sample` was asked, as `sample` reads it.
+pub(crate) struct Trial {
+    pub(crate) pipeline: Option<PathBuf>,
+    pub(crate) json: bool,
+    pub(crate) pages: Option<usize>,
+    pub(crate) yes: bool,
+    pub(crate) stream: Option<String>,
+    pub(crate) stage: Option<String>,
+    pub(crate) from: super::samples::source::SourceArgs,
+    pub(crate) args: TrialArgs,
+}
+
+impl From<Trial> for SampleArgs {
+    fn from(trial: Trial) -> Self {
+        Self {
+            execution: ExecutionArgs {
+                pipeline: trial.pipeline,
+                json: trial.json,
+                record: trial.args.record,
+                replay: trial.args.replay,
+            },
+            pages: trial.pages.unwrap_or(1),
+            from: trial.from,
+            yes: trial.yes,
+            show: trial.args.show,
+            no_keep: trial.args.no_keep,
+            all: trial.args.all_records,
+            state: trial.args.state,
+            stream: trial.stream,
+            stage: trial.stage,
+            input: trial.args.input,
+        }
     }
 }
 
@@ -61,21 +174,26 @@ pub(crate) struct SampleArgs {
         value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(1..),
     )]
     pages: usize,
-    #[command(flatten)]
+    /// The source of `run source --sample`; none for a Pipeline.
+    #[arg(skip)]
     pub(crate) from: super::samples::source::SourceArgs,
-    /// With --source: never ask for a value.
-    #[arg(long, requires = "source")]
+    /// Never ask for a value.
+    #[arg(long)]
     pub(crate) yes: bool,
-    /// Print the first N records read. Records can hold personal data.
-    #[arg(long, value_name = "N")]
-    show: Option<usize>,
-    /// Read every record of every selected stream and print them with the state reached.
-    #[arg(long, conflicts_with_all = ["pages", "show", "record", "replay"])]
+    /// Show this many of the first rows of each stream. Records can hold personal data.
+    #[arg(long = "limit", value_name = "N")]
+    pub(crate) show: Option<usize>,
+    /// Keep no rows: only show them.
+    #[arg(long)]
+    pub(crate) no_keep: bool,
+    /// Read every record of every selected stream and print them with the state reached. Nothing
+    /// is kept.
+    #[arg(long = "all-records", alias = "all", conflicts_with_all = ["pages", "show", "record", "replay"])]
     pub(crate) all: bool,
-    /// With --all: the state an earlier full read printed, to read on from it.
+    /// With --all-records: the state an earlier full read printed, to read on from it.
     #[arg(long, value_name = "FILE", requires = "all")]
     pub(crate) state: Option<std::path::PathBuf>,
-    /// Read this one stream of the Pipeline alone: NAME or NAMESPACE/NAME.
+    /// Read this one stream alone: NAME or NAMESPACE/NAME.
     #[arg(long, value_name = "NAME", conflicts_with_all = ["all", "stage"])]
     pub(crate) stream: Option<String>,
     /// Sample one stage instead of the source: what its SQL gives over the rows committed now.
@@ -99,9 +217,28 @@ impl SampleArgs {
                 .then_some("`--input` goes with a stage: name it as PIPELINE.STAGE.");
         }
         (source || recorded).then_some(
-            "`--pages`, `--all`, `--record` and `--replay` read the source: leave them out for a \
-             stage.",
+            "`--pages`, `--all-records`, `--record` and `--replay` read the source: leave them \
+             out for a stage.",
         )
+    }
+
+    /// Whether what was asked keeps no rows: a look and nothing else.
+    pub(crate) fn looks_only(&self) -> bool {
+        self.no_keep
+            || self.all
+            || self.stage.is_some()
+            || self.input.is_some()
+            || self.execution.record.is_some()
+            || self.execution.replay.is_some()
+    }
+
+    pub(crate) fn pages(&self) -> usize {
+        self.pages
+    }
+
+    /// The first rows of each stream to show: `--limit`, else a few for a person.
+    pub(crate) fn shown_rows(&self) -> usize {
+        self.show.unwrap_or(SHOWN_ROWS)
     }
 }
 
@@ -110,7 +247,7 @@ struct Exercise<'a> {
     args: &'a ExecutionArgs,
     check: bool,
     pages: usize,
-    /// The one stream of `sample --stream`.
+    /// The one stream of `run --sample --stream`.
     stream: Option<&'a str>,
 }
 
@@ -124,9 +261,6 @@ struct Exercised {
     /// Whether `--record` wrote what the source returned to a folder.
     recorded: bool,
 }
-
-/// The rows of each stream a person sees when `--show` names no number.
-const SHOWN_ROWS: usize = 10;
 
 /// Keeps the first `limit` records it is given, of all streams or of each, and discards the rest.
 struct ShowSink {
@@ -380,7 +514,8 @@ fn write_recording<H: HttpPort>(
         .args
         .pipeline
         .as_deref()
-        .map(std::fs::read)
+        // A source read with no Pipeline has its document held, not written.
+        .map(clyote_core::candidate::read)
         .transpose()
         .map_err(|_| {
             ExecutionFailure::Recording(Failure {
@@ -627,7 +762,7 @@ fn with_warnings(report: String, args: &ExecutionArgs) -> String {
     })
 }
 
-/// The answer of `clyote sample`. With `--json`, the report, and the records of `--show` as
+/// The answer of a sample that is only shown. With `--json`, the report, and the records of `--limit` as
 /// `shown_records`. Without it, those records one JSON object per line, then what was read.
 fn format_sample_report(outcome: &Exercised, json: bool, show: Option<usize>) -> String {
     let report = &outcome.report;

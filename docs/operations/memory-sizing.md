@@ -101,7 +101,7 @@ or provider result.
 
 **Volume scaling (host, 2026-10-29).**
 [`measure-duckdb-memory.sh`](../../dev/scripts/measure-duckdb-memory.sh) loads `PAGES` pages of 1,000 rows
-(about 600 bytes of JSON each) through the same `run_duckdb_with_ports` that `clyote run` calls, at `PAGES`
+(about 600 bytes of JSON each) through the same `run_duckdb_with_ports` that `clyote run pipeline` calls, at `PAGES`
 and at four times it, under `/usr/bin/time`, with the engine's default limits and with
 `memory_limit_bytes: 134217728` and `threads: 2`. Every run asserts its exact row count in the table and
 the manifest. Peak resident set on macOS ARM64 (release build, brew libduckdb 1.5.6):
@@ -380,6 +380,7 @@ budget error and a ceiling.
 What the table shows, and a sizing decision must keep in mind:
 
 - **A streamed page of up to 4 MiB is read whole before its first record is delivered.** The read-ahead (`ExecutionPlan::set_body_prefetch_bytes`, default `DEFAULT_BODY_PREFETCH_BYTES`) keeps a slow consumer from leaving the connection idle mid-body. It is taken from the budget only when the budget can spare it, so a page costs up to 4 MiB more than its batch; a larger page, or one the budget cannot hold, is decoded as it arrives. The streamed rows of this table are measured with the read-ahead off (`set_body_prefetch_bytes(0)`), so they show what the decoding pipeline itself keeps. With the default, a page whose body fits the bound holds that body once more: the 1 MiB selected array peaks at 1.70 MiB instead of 0.70 MiB, and the 4 MiB ordinary-JSON page at 8.07 MiB instead of 4.07 MiB in this harness, which also holds its own copy of the response (macOS ARM64, debug build, 2026-11-29). The test `the_default_read_ahead_costs_a_streamed_page_at_most_its_own_bytes_again` asserts that bound.
+- **A page asked for ahead costs up to the same bound once more.** A run that reads pages by number or offset asks for the next page before it writes the last batch of the one it has. Of that answer it reads ahead at most the read-ahead bound (4 MiB), whatever `max_response_bytes` allows; a longer body stays on its connection and is read as the page is decoded. The bytes are taken only while half the budget stays free, and they are given back once the page's own read-ahead has taken them over. A run that stops before it reads that answer keeps them counted until the request ends.
 - **A streamed page costs its own bytes in this harness and a constant beyond that.** The 4 MiB
   rows include the harness's copy of the response; over the production client (the gate rows
   below) the same pages take 0.94 MiB of heap and the response never exists whole.
@@ -414,7 +415,7 @@ that would not fit; it does not make them finish.
 All of these are additive: an option left unset keeps its default, and an
 invalid value stops the process before any effect.
 
-**Run memory envelope.** `clyote run` and `clyote serve` accept
+**Run memory envelope.** `clyote run pipeline` and `clyote serve pipeline` accept
 `--memory-limit-bytes` (default from the instance memory, see the profile table below;
 4 MiB to 64 GiB), `resources.batch_records` (1,000), `resources.batch_bytes` (1 MiB) and `resources.record_bytes` (8 MiB). The first is the
 estimated heap a run may retain at once across decoded batches, queued chunks,
@@ -483,7 +484,7 @@ objects costs about 700 bytes of heap per object, so at 256 MiB the largest buff
 50,000 objects (a little over 1 MiB of text). A record or page that does not fit ends the run with
 `CLY-RUN-BUDGET`, a `clyote_run_budget_refused` event with the limit (`memory` or `record`), the
 figures and the setting to change, and no partial publication. A combination of options that validation
-refuses (`resources.record_bytes: 16777216` at 256 MiB) stops `clyote run` before anything starts, as
+refuses (`resources.record_bytes: 16777216` at 256 MiB) stops `clyote run pipeline` before anything starts, as
 `resources_invalid` with a `message` that names the setting to lower and the memory it would need.
 
 These values are derived by formula; the hosted Linux gate has no measurement of them. At 512 MiB
@@ -494,11 +495,11 @@ field the document leaves unset (see DuckDB below). Under `serve`, each child de
 of the instance (the memory divided by `--max-active-runs`), so with two runs on 1 GiB each child
 gets a 128 MiB budget.
 
-**Service admission.** `clyote serve --max-active-runs N` (default 1) bounds the
+**Service admission.** `clyote serve pipeline --max-active-runs N` (default 1) bounds the
 extraction children alive at once; a request beyond it gets `503` with
 `{"code":"service_busy"}` and `Retry-After: 5`, without spawning anything (see
 [Cloud Run scheduling](cloud-run-scheduling.md)). `serve` runs every request in its
-own `clyote run` process, so `--memory-limit-bytes` there is the whole service's
+own `clyote run pipeline` process, so `--memory-limit-bytes` there is the whole service's
 figure and each child receives its share, `limit / N`. Without it each child derives its
 defaults from its share of the detected instance (see Instance-derived defaults), and keeps
 the 256 MiB default only when no instance limit is found, so for N above 1 set it where none is found.
@@ -510,7 +511,7 @@ number from `destination_buffer_peak_bytes` (an estimate for the output format
 buffers), from `memory_estimate` (the run budget's counters, see below) and from the cgroup
 peak.
 
-**Estimated memory in the output.** `clyote sample --json` and `clyote check --json` carry
+**Estimated memory in the output.** `clyote run pipeline --sample --json` and `clyote check pipeline --json` carry
 `memory_estimate`, the run budget's counters: `limit_bytes`, `peak_bytes`, `waits`, `wait_micros`,
 `forced_admissions`, `rejections`, `streamed_pages`, `buffered_pages`, `selected_pages`. They are
 estimates of retained heap, not RSS, and they sit beside `process_peak_rss_kib`, never in place of
@@ -669,7 +670,7 @@ A workload passes only if all of these hold, **with no exemption for any workloa
 The workloads go through real TLS to a local provider and the production HTTPS client, with the real
 executor and Avro or Parquet writers. They are not warmed up: the process pays for everything it
 loads. A workload whose process is `production-binary` runs the shipped `clyote` as a child of its
-test binary (`clyote sample --json` or `clyote run --json`, trusting only the provider's certificate
+test binary (`clyote run pipeline --sample --json` or `clyote run pipeline --json`, trusting only the provider's certificate
 through `SSL_CERT_FILE`); the cgroup counts the child, the provider that feeds it, the fake GCS the
 `run` workload writes to, and `/tmp`.
 
@@ -679,8 +680,8 @@ through `SSL_CERT_FILE`); the cgroup counts the child, the provider that feeds i
 | `gate_gzip_jsonl`, `gate_zip_jsonl` | the same rows as one gzip member or one ZIP archive (four files) per page |
 | `gate_parents_extra_fields` | `25 x pages` parents, each handing a field to a child request of five records |
 | `gate_multi_worker`, `gate_multi_worker_pressure`, `gate_multi_worker_pressure_refused` | four streams, four workers; the second on ordinary JSON whose cursor reads an index of the body, so each page is held whole, under the smallest budget (4 MiB) with pages of 1,000 rows of 512 bytes of text; the third with 4 KiB of text per row, a body over the budget, refused |
-| `gate_cli_gzip_jsonl`, `gate_cli_dense_json` | the shipped `clyote sample` on gzip JSON lines (40 and 160 pages) and on the dense ordinary-JSON page |
-| `gate_cli_run_gcs` | the shipped `clyote run` of the default build on the same gzip JSON lines as `gate_cli_gzip_jsonl` (40 and 160 pages): extraction, Avro staging, publication and commit to a fake Cloud Storage in the same cgroup (`CLYOTE_GCS_LOOPBACK_ENDPOINT`, anonymous credentials) |
+| `gate_cli_gzip_jsonl`, `gate_cli_dense_json` | the shipped `clyote run pipeline --sample` on gzip JSON lines (40 and 160 pages) and on the dense ordinary-JSON page |
+| `gate_cli_run_gcs` | the shipped `clyote run pipeline` of the default build on the same gzip JSON lines as `gate_cli_gzip_jsonl` (40 and 160 pages): extraction, Avro staging, publication and commit to a fake Cloud Storage in the same cgroup (`CLYOTE_GCS_LOOPBACK_ENDPOINT`, anonymous credentials) |
 | `gate_dedup_overwrite_avro`, `gate_dedup_overwrite_refused` | the bounded dedup mode at 10,000 rows (a tenth repeating keys) and at 40,000 rows, which the default budget refuses |
 | `gate_dedup_append_avro`, `gate_dedup_append_refused`, `gate_dedup_append_by_file` | `append_deduped` at the 512 MiB instance budgets (128 MiB run, 64 MiB buffer), in memory: a committed view of 5,000 rows merged with 5,000 new rows, a tenth of them replacing committed ids; a view of 40,000 rows that holds one key twice with 10,000 new rows, which is refused; and a view of 40,000 rows with 10,000 new rows under a limit of 20,000 rows a run, merged one file at a time |
 | `gate_async_export`, `gate_async_export_refused` | an asynchronous export whose 40,000-row report is held whole, and the same at 160,000 rows, refused |
@@ -740,10 +741,10 @@ by about 70 MiB, which is the room the default 256 MiB budget leaves. A pipeline
 
 **What the gate does not cover.** Read this before treating a pass as a certificate.
 
-- **`clyote run` is covered against a fake GCS; `clyote serve` admission, BigQuery and DuckDB are not.**
-  `gate_cli_run_gcs` runs the production `clyote run` (the staged-output sink, the commit protocol
+- **`clyote run pipeline` is covered against a fake GCS; `clyote serve pipeline` admission, BigQuery and DuckDB are not.**
+  `gate_cli_run_gcs` runs the production `clyote run pipeline` (the staged-output sink, the commit protocol
   and the real HTTPS source client) in a container against a fake provider and a fake Cloud
-  Storage. `clyote serve` admission and its spawned child, the BigQuery destination (it needs the
+  Storage. `clyote serve pipeline` admission and its spawned child, the BigQuery destination (it needs the
   cloud) and the DuckDB destination (it needs a Linux `libduckdb` that is not available without an
   installation) are covered by the in-process workloads and by the unit and integration tests, not
   by a production process under a cgroup. The fake keeps every staged object in memory inside the
@@ -769,7 +770,7 @@ with the cells of `dev/benchmarks/memory/matrix-cells.tsv`; the workloads are `m
 
 ### What each figure measures
 
-- **Linux cells** run the shipped `clyote run` (release build with `http,gcs`) as a child of the test
+- **Linux cells** run the shipped `clyote run pipeline` (release build with `http,gcs`) as a child of the test
   binary in a Docker container with a memory limit (512 MiB or 1 GiB), no swap, one CPU, and `/tmp` on tmpfs,
   as the gate does (Docker 29.6 on a Linux 6.8 kernel under colima on macOS, aarch64). The source is a scripted
   TLS provider in the test process, and the destination is a fake Cloud Storage in the same process.
@@ -849,7 +850,7 @@ with the cells of `dev/benchmarks/memory/matrix-cells.tsv`; the workloads are `m
 
 ### Cells at a 256 MiB instance (2026-11-19)
 
-The shipped `clyote run` (release, `http,gcs`) with `CLYOTE_INSTANCE_MEMORY_BYTES` set to 256 MiB, default
+The shipped `clyote run pipeline` (release, `http,gcs`) with `CLYOTE_INSTANCE_MEMORY_BYTES` set to 256 MiB, default
 settings, one process per cell (`dev/benchmarks/memory/matrix-cells.tsv`, cells `i-256-*`). The writer buffer
 limit follows the run budget (36 MiB at 72 MiB, see [Resource controls](#resource-controls)). The peak is
 `/usr/bin/time -l` on macOS ARM64 with `MallocLargeCache=0`:

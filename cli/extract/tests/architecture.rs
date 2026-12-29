@@ -11,9 +11,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+// The commands the tracked texts write are in the form the program prints.
+#[path = "architecture/command_forms.rs"]
+mod command_forms;
+// The links to a section of a document find it.
+#[path = "architecture/doc_anchors.rs"]
+mod doc_anchors;
 // The direction of the dependencies between the member crates, read from `cargo metadata`.
 #[path = "architecture/dependency_direction.rs"]
 mod dependency_direction;
+// No text of the program teaches a former form of a command.
+#[path = "architecture/former_forms.rs"]
+mod former_forms;
 
 const MAX_NON_TEST_LINES: usize = 1_500;
 
@@ -4264,7 +4273,7 @@ const PRODUCT_NAME_CEILINGS: &[(&str, usize, &str)] = &[
     ),
     (
         "prose",
-        226,
+        224,
         "text that says the product's name or a command line: a message, a hint, a description",
     ),
 ];

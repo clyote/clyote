@@ -7,7 +7,7 @@ parent_version: 2
 proposed:
   reason: drift
   other_rate: 0.18
-  model: gemini-2.5-flash
+  model: gemini-3.5-flash-lite
   sample_digest: "sha256:0b8f1c52"
   at: "2026-11-19T08:00:00Z"
 approved:

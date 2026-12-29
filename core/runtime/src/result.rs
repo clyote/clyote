@@ -743,9 +743,10 @@ fn stored_in(place: &str, pipeline_id: &str) -> String {
             }
         });
     match published {
-        Some(folder) => format!("Stored in: {}", folder.display()),
+        Some(folder) => format!("Stored in: {}", clyote_core::home::shown(&folder)),
         None => format!(
-            "Stored in: {place} (`{} export` writes the rows out as files)",
+            "Stored in: {} (`{} export` writes the rows out as files)",
+            clyote_core::home::shown(std::path::Path::new(place)),
             clyote_core::product::binary::CLI
         ),
     }
@@ -949,7 +950,7 @@ fn failed_run_text(manifest: &RunManifest) -> String {
 /// What to do about an overwrite of nothing, by whether the destination can allow it.
 fn empty_overwrite_action(manifest: &RunManifest) -> String {
     let sample = format!(
-        "See why no row came (`{} sample {}`)",
+        "See why no row came (`{} run pipeline {} --sample`)",
         clyote_core::product::command::CLI,
         manifest.pipeline_id
     );

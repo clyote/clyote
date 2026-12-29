@@ -75,7 +75,7 @@ pub(super) fn plan_summary(done: &Done, document: &str) -> String {
     let place = if done.dir == Path::new(".") {
         String::new()
     } else {
-        format!(" in {}", done.dir.display())
+        format!(" in {}", project_dir::shown(&done.dir))
     };
     let files: String = done
         .files
@@ -243,7 +243,7 @@ pub(super) fn summary(done: &Done) -> String {
     let place = if done.dir == Path::new(".") || done.own {
         String::new()
     } else {
-        format!(" in {}", done.dir.display())
+        format!(" in {}", project_dir::shown(&done.dir))
     };
     let chosen = chosen_lines(done);
     let setting = config_location::setting();
@@ -255,10 +255,10 @@ pub(super) fn summary(done: &Done) -> String {
         set.push('\n');
     }
     let mut text = format!(
-        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\n{also}{chosen}{set}Next{place}:\n  {CLI} sample {target}\n"
+        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\n{also}{chosen}{set}Next{place}:\n  {CLI} run pipeline {target} --sample\n"
     );
     if done.destination.is_some() {
-        text.push_str(&format!("  {CLI} run {target}\n"));
+        text.push_str(&format!("  {CLI} run pipeline {target}\n"));
     }
     if let Some(command) = &done.destination_command {
         text.push_str(&format!("{LOAD_IT}\n  {command}\n"));
@@ -308,14 +308,16 @@ pub(super) fn summary_steps(done: &Done) -> String {
     let place = if done.dir == Path::new(".") || done.own {
         String::new()
     } else {
-        format!(" in {}", done.dir.display())
+        format!(" in {}", project_dir::shown(&done.dir))
     };
     let setting = config_location::setting();
     let (target, why) = called(setting.as_deref(), &done.dir, name, pipeline);
     text.push_str(&to_fill_lines(done));
-    text.push_str(&format!("\n  Next{place}:\n    {CLI} sample {target}\n"));
+    text.push_str(&format!(
+        "\n  Next{place}:\n    {CLI} run pipeline {target} --sample\n"
+    ));
     if done.destination.is_some() {
-        text.push_str(&format!("    {CLI} run {target}\n"));
+        text.push_str(&format!("    {CLI} run pipeline {target}\n"));
     }
     if let Some(command) = &done.destination_command {
         text.push_str(&format!("    {LOAD_IT}\n      {command}\n"));

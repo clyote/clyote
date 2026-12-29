@@ -362,7 +362,7 @@ fn as_text(
                 lines.extend(text.lines().map(|line| format!("    {line}")));
             }
             Some(Err(_)) => lines.push(format!(
-                "  Its calls cannot be counted yet: see the message above, or run `{} run {shown}.extract` first.",
+                "  Its calls cannot be counted yet: see the message above, or run `{} run pipeline {shown}.extract` first.",
                 clyote_core::product::binary::CLI
             )),
             None => {}

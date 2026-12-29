@@ -17,10 +17,23 @@ pub(crate) struct ResetArgs {
 #[derive(Subcommand)]
 enum ResetCommand {
     /// Clear the state of exactly one stream and release its committed identity.
+    State(StateVerb),
+}
+
+#[derive(clap::Args)]
+#[command(disable_help_subcommand = true, arg_required_else_help = true)]
+struct StateVerb {
+    #[command(subcommand)]
+    kind: StateKind,
+}
+
+#[derive(Subcommand)]
+enum StateKind {
+    /// Clear the state of one stream of a pipeline and release its committed identity.
     ///
     /// It needs the stream, named as PIPELINE.STREAM. With `--start-over` it takes the Pipeline
     /// alone.
-    State {
+    Pipeline {
         #[command(flatten)]
         name: PipelineName,
         #[command(flatten)]
@@ -31,7 +44,9 @@ enum ResetCommand {
 pub(crate) fn run(args: ResetArgs, json: bool) -> ExitCode {
     clyote_runtime::pipeline_arg::say_project_above();
     const COMMAND: &str = "reset state";
-    let ResetCommand::State { name, mut args } = args.command;
+    let ResetCommand::State(StateVerb {
+        kind: StateKind::Pipeline { name, mut args },
+    }) = args.command;
     let taken = Takes::Stream(&mut args.given);
     match name
         .apply_to(&mut args.pipeline, taken, COMMAND, json)
@@ -58,7 +73,7 @@ fn takes_no_stream(command: &str, name: &PipelineName, path: &Path) -> String {
     let cli = clyote_core::product::command::CLI;
     format!(
         "`--start-over` starts the whole Pipeline over, not one stream: name the Pipeline alone, \
-         `{cli} {command} {} --start-over`.",
+         `{cli} {command} pipeline {} --start-over`.",
         pipeline_word(name, &document)
     )
 }

@@ -187,21 +187,24 @@ fn a_run_with_stages_ends_once_after_the_last_stage_line_with_what_comes_next() 
         lines,
         [
             "Stage species (transform): succeeded, tables written with 2 row(s) in all.",
-            "Not run: enrich stage notes calls a model, which costs money. See the calls and the cost with `clyote run orders.notes --plan`, then run with --with-enrich.",
+            "Not run: enrich stage notes calls a model, which costs money. See the calls and the cost with `clyote run pipeline orders.notes --plan`, then run with --with-enrich.",
             "  items: 2 rows",
             "Finished in 60.0 s. Destination: local /data.",
-            "Next: clyote run orders --plan",
+            "Next: clyote run pipeline orders --plan",
             "Warning: the response said there is more.",
         ]
     );
 
     let (code, lines) = ended(&succeeds, false);
     assert_eq!(code, EXIT_SUCCESS);
-    // A build with no local directory destination cannot export it, so it names `status`.
-    let next = if cfg!(feature = "localfs") {
-        "Next: clyote export orders --max-records 10"
+    // The tables are listed by `query` where it is installed, else the rows shown by `export`. A
+    // build with no local directory destination has neither, so it names `status`.
+    let next = if !cfg!(feature = "localfs") {
+        "Next: clyote status pipeline orders"
+    } else if clyote_runtime::companion::installed(&clyote_runtime::companion::TRANSFORM).is_ok() {
+        "Next: clyote query pipeline orders"
     } else {
-        "Next: clyote status orders"
+        "Next: clyote export pipeline orders --limit 10"
     };
     assert_eq!(lines[3], next, "{lines:?}");
 
@@ -210,8 +213,20 @@ fn a_run_with_stages_ends_once_after_the_last_stage_line_with_what_comes_next() 
     assert_eq!(code, EXIT_RUN_FAILED);
     assert_eq!(
         lines[lines.len() - 2],
-        "Next: clyote run orders.species",
+        "Next: clyote run pipeline orders.species",
         "{lines:?}"
+    );
+
+    // A stage whose destination has data folders says once where it wrote.
+    std::fs::write(
+        &succeeds,
+        "#!/bin/sh\necho '{\"status\":\"succeeded\",\"outputs\":[{\"records\":2}],\"table_folders\":{\"species\":\"/data/transformed/shop/species\",\"kinds\":\"/data/transformed/shop/kinds\"}}'\n",
+    )
+    .unwrap();
+    let (_, lines) = ended(&succeeds, false);
+    assert_eq!(
+        lines[0],
+        "Stage species (transform): succeeded, 2 row(s) written to /data/transformed/shop/."
     );
     std::fs::remove_file(succeeds).unwrap();
 }
@@ -285,7 +300,7 @@ fn a_stage_that_reads_a_waiting_stage_waits_with_it() {
         [
             "Stage notes (enrich): waiting for a taxonomy: kind. Nothing was read or written.".to_owned(),
             format!(
-                "Stage notes needs approved labels for kind: {CLI} enrich taxonomy propose orders.notes --operation kind (it ends with the approve command)."
+                "Stage notes needs approved labels for kind: {CLI} enrich propose taxonomy pipeline orders.notes --operation kind (it ends with the approve command)."
             ),
             "Stage summary (transform): not run: it reads stage notes, which waits for a taxonomy and has written nothing yet.".to_owned(),
             "Stage report (transform): not run: it reads stage summary, which waits for a taxonomy and has written nothing yet.".to_owned(),
@@ -345,7 +360,7 @@ fn a_stage_without_its_taxonomy_file_names_the_propose_command() {
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(
         said[0].contains("needs approved labels for topic")
-            && said[0].contains("enrich taxonomy propose ")
+            && said[0].contains("enrich propose taxonomy ")
             && said[0].contains(".tag --operation topic"),
         "{said:?}"
     );

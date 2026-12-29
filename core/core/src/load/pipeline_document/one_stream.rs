@@ -1,4 +1,4 @@
-//! The load of one stream of a Pipeline, as `sample --stream` asks for it.
+//! The load of one stream of a Pipeline, as `run --sample --stream` asks for it.
 use super::{
     Identity, LoadPorts, LoadScope, ValidatedConfiguration, ValidationFailure, load_merged,
     load_source_only, narrow_to_stream, read_pipeline, selected_stream_label, written_of,
@@ -7,7 +7,7 @@ use serde_json::Value;
 use std::path::Path;
 
 /// [`load_pipeline_for_source`] with the selection narrowed to the one stream `stream` names, as
-/// `sample --stream` reads it. A stream the Pipeline does not select is refused.
+/// `run --sample --stream` reads it. A stream the Pipeline does not select is refused.
 pub fn load_pipeline_stream_for_source(
     path: &Path,
     scope: LoadScope,

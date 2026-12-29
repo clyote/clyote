@@ -5,7 +5,7 @@
 //! `ValidationReport` (`core/core/src/load.rs`) and the notices of
 //! `cli/extract/src/commands/validate.rs`; `list streams` prints `DiscoveredStream`
 //! (`core/core/src/execution/plan.rs`); `sample` and `check` print `ExecutionReport`
-//! (`core/core/src/execution/runner/report.rs`); `sample --all` prints one JSON line for each record and
+//! (`core/core/src/execution/runner/report.rs`); `run --sample --all-records` prints one JSON line for each record and
 //! one for the state (`cli/extract/src/commands/read.rs`), which the server gathers; `status` prints
 //! the object of `status_value` or `runs_value` (`cli/extract/src/commands/status.rs`); `show state`
 //! prints `StateView` (`core/core/src/commit/inspection.rs`); `run` prints
@@ -30,7 +30,7 @@ pub(super) const NAMES: &[&str] = &[
     "run",
     "show_pipeline",
     "show_run",
-    "ops_iceberg",
+    "ops_expire_snapshots",
 ];
 
 pub(super) fn success(name: &str) -> Option<Success> {
@@ -54,10 +54,15 @@ pub(super) fn success(name: &str) -> Option<Success> {
                     }),
                 ),
                 ("rows_total", counter()),
+                (
+                    "tables",
+                    json!({"type": "array", "items": {"type": "object"}}),
+                ),
                 ("sample", sampled()),
             ],
             &["columns", "records", "rows_total"],
-        ),
+        )
+        .or(&["tables"]),
         "check" => document(execution_report()),
         "list_runs" => document(status()),
         "status" => document(any_of([status(), stage_status()])),
@@ -79,7 +84,7 @@ pub(super) fn success(name: &str) -> Option<Success> {
             enrich::describe(),
         ])),
         "show_run" => document(any_of([status(), json!({"type": "object"})])),
-        "ops_iceberg" => keys(
+        "ops_expire_snapshots" => keys(
             vec![(
                 "output",
                 json!({
@@ -143,7 +148,7 @@ fn run_plan() -> Value {
     )
 }
 
-/// `clyote sample --json`, or, with `all`, the records and the state the server gathers.
+/// `clyote run --sample --json`, or, with `all`, the records and the state the server gathers.
 fn sample() -> Success {
     let mut success = read();
     success.properties.push((
@@ -385,7 +390,7 @@ fn discover() -> Value {
     )
 }
 
-/// `clyote sample --json` and `clyote check --json`: the `ExecutionReport` of the source
+/// `clyote run --sample --json` and `clyote check --json`: the `ExecutionReport` of the source
 /// exercise. The keys that are left out when empty (`credentials_rested`, `ignored_responses`,
 /// `nulled_values`, `coerced_values`, `files`, `partition_retries`, `not_modified`, `repair`) are
 /// not required.
@@ -494,7 +499,7 @@ fn execution_report() -> Value {
     )
 }
 
-/// `clyote sample --all`: the records and the state, which the server gathers from the lines of the
+/// `clyote run --sample --all-records`: the records and the state, which the server gathers from the lines of the
 /// command. A record line is `{"record": {"stream", "namespace", "data"}}`; the last line is
 /// `{"state": {"streams": {...}}}`.
 fn read() -> Success {

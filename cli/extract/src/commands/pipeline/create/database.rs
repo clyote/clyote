@@ -22,7 +22,7 @@ pub(super) fn reads_tables(kind: &str) -> bool {
 
 /// A `--stream` of `schema.table[:mode]` as `schema/table[:mode]`, the form that names the
 /// namespace, for the kinds whose adapters read the two as one name.
-pub(super) fn with_namespace(kind: &str, request: &str) -> String {
+pub(crate) fn with_namespace(kind: &str, request: &str) -> String {
     if !source_type(kind).is_some_and(|entry| entry.dotted_tables) || request.contains('/') {
         request.to_owned()
     } else {
@@ -67,7 +67,7 @@ pub(super) fn example_note(kind: &str, document: &Value, manifest: &Path) -> Opt
 }
 
 /// A streaming stream, such as a webhook, is read incrementally and no other way: that is its mode
-/// when neither `--mode` nor a `NAME:MODE` chose one.
+/// when neither `--sync-mode` nor a `NAME:MODE` chose one.
 pub(super) fn read_streaming_incrementally(
     document: &Value,
     requests: &[String],
@@ -229,7 +229,7 @@ pub(super) struct Reads<'a> {
     pub(super) changes: bool,
     /// The manifest declares streams itself, so no table is named by the Pipeline alone.
     pub(super) declared: bool,
-    /// The `--stream` values and `--mode`.
+    /// The `--stream` values and `--sync-mode`.
     pub(super) requests: &'a [String],
     pub(super) mode: Option<&'a str>,
     /// The write mode keeps one row for each key.

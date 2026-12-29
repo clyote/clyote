@@ -81,7 +81,7 @@ pub const IDENTITY_HOSTS: &str = "CLYOTE_IDENTITY_HOSTS";
 // --- The daily look for a newer version. ---
 
 /// Any value but `0` stops the daily look for a newer version and the line that tells of one.
-/// `clyote update`, typed by a person, still looks.
+/// `clyote list updates`, typed by a person, still looks.
 pub const NO_UPDATE_CHECK: &str = "CLYOTE_NO_UPDATE_CHECK";
 
 // --- Pins an operator sets so a run uses the documents they approved. ---

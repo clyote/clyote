@@ -13,9 +13,14 @@ use crate::{log, view};
 /// Say what was taken from `.env` and not said yet.
 pub fn say() {
     for (file, names) in dotenv::unsaid() {
-        let file = file.display().to_string();
         let listed = names.join(", ");
-        let notice = format!("From .env: {listed} ({file})");
+        let read = if view::for_people() || std::io::stderr().is_terminal() {
+            clyote_core::home::shown(&file)
+        } else {
+            file.display().to_string()
+        };
+        let notice = format!("From .env: {listed} ({read})");
+        let file = file.display().to_string();
         // A command with no view of its own, such as `ops`: a person there reads the words too.
         if !view::for_people() && !view::json_asked() && std::io::stderr().is_terminal() {
             if log::enabled("INFO") {

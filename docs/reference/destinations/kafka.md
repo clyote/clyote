@@ -13,7 +13,7 @@
 | Formats | none |
 | How a commit becomes visible | Request. The messages of a stream are sent to each partition in batches of `batch_max_records`, and batches are separate requests. Without a `control` location there is no commit pointer or cursor. |
 | Schema drift | No. The destination keeps no typed columns to change. |
-| `clyote repair` | No. `clyote repair` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
+| `clyote repair pipeline` | No. `clyote repair pipeline` is refused with `CLY-REPAIR-DESTINATION-UNSUPPORTED`. |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status` and `reset state`: only with a `control` location. `ops clean`: no. `repartition`: no. |
 | Required settings | `bootstrap_servers`, `topic` |
@@ -128,7 +128,7 @@ The messages a run holds until it sends them count against the run's memory budg
 
 The topic is written first and the pointer second. The pointer carries the cursor and the receipt in one conditional write, so a cursor never moves without the receipt, and never moves for a run that did not finish its batches. A run that finds a cursor reads the source from it. A run with no new records moves no cursor. A cursor written for another cursor field or kind is refused with `cursor_identity_mismatch`.
 
-With a `control` location, a stream keeps appending to the topic of its first committed rows. A document that names another one (`topic`) is refused before the source is read and before anything is sent, with `CLY-COMMIT-APPEND-IDENTITY-MISMATCH`, in a message that names the stream and both targets. Put the former setting back, or run `clyote reset state <pipeline>.<stream>`: the next run then reads that stream from the start and writes it to the new target.
+With a `control` location, a stream keeps appending to the topic of its first committed rows. A document that names another one (`topic`) is refused before the source is read and before anything is sent, with `CLY-COMMIT-APPEND-IDENTITY-MISMATCH`, in a message that names the stream and both targets. Put the former setting back, or run `clyote reset state pipeline <pipeline>.<stream>`: the next run then reads that stream from the start and writes it to the new target.
 
 ## Delivery is at-least-once
 

@@ -15,10 +15,10 @@ import sys
 
 
 def _step(args: list[str]) -> str:
-    """The step a `run` names after its Pipeline file, or nothing."""
-    if len(args) < 2 or args[0] != "run":
+    """The step a `run pipeline` names after its Pipeline file, or nothing."""
+    if len(args) < 3 or args[:2] != ["run", "pipeline"]:
         return ""
-    last = args[1].rsplit(".", 1)[-1]
+    last = args[2].rsplit(".", 1)[-1]
     return last if last in ("extract", "transform", "enrich") else ""
 
 

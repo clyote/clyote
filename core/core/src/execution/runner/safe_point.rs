@@ -162,6 +162,13 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         commits.pages = pages.filter(|_| !commits.unsorted);
     }
 
+    /// Whether a commit may end between two pages of the window stream `index` is reading.
+    pub(super) fn holds_page_commits(&self, index: usize) -> bool {
+        self.commits
+            .get(&index)
+            .is_some_and(|commits| commits.pages.is_some())
+    }
+
     /// A page of stream `index` is complete and another one follows.
     pub(super) fn page_complete(&mut self, index: usize) {
         if let Some(pages) = self
@@ -694,11 +701,11 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
 fn put_back_remedy(stream: &str, cursor: &Cursor, from: &Value) -> String {
     match boundary_point(cursor, from) {
         Some(BoundaryPoint::Time(from)) => format!(
-            "{CLI} repair <pipeline>.{stream} --from {} --plan",
+            "{CLI} repair pipeline <pipeline>.{stream} --from {} --plan",
             from.to_rfc3339_opts(SecondsFormat::Secs, true)
         ),
         // A repair needs a datetime cursor.
-        _ => format!("{CLI} reset state <pipeline>.{stream}"),
+        _ => format!("{CLI} reset state pipeline <pipeline>.{stream}"),
     }
 }
 

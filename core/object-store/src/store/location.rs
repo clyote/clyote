@@ -330,12 +330,12 @@ impl<C: StorageClient> ObjectStore<C> {
                     format!(
                         "To come back to it, delete the records of this pipeline there by hand, \
                          or name a place it has not been (another prefix in the control block); \
-                         then run `{CLI} reset state PIPELINE --start-over`, naming the Pipeline \
+                         then run `{CLI} reset state pipeline PIPELINE --start-over`, naming the Pipeline \
                          and no stage of it."
                     )
                 } else {
                     format!(
-                        "It holds no commit pointer: run `{CLI} reset state PIPELINE \
+                        "It holds no commit pointer: run `{CLI} reset state pipeline PIPELINE \
                          --start-over`, naming the Pipeline and no stage of it, to start from the \
                          beginning there."
                     )
@@ -354,7 +354,7 @@ impl<C: StorageClient> ObjectStore<C> {
                 clyote_core::errln!(
                     "{CONTROL_MOVED}: {address} says the control records of pipeline \
                      {pipeline_id} are in {control}, and {looked}. To go on, {write}. To start \
-                     the whole Pipeline over where the document points now, run `{CLI} reset state \
+                     the whole Pipeline over where the document points now, run `{CLI} reset state pipeline \
                      PIPELINE --start-over`, naming the Pipeline and no stage of it; `ops clean` \
                      then removes the data that only the records left behind name.{block}"
                 );
@@ -384,7 +384,7 @@ impl<C: StorageClient> ObjectStore<C> {
                      emptied, replaced or restored without them. Nothing was read or changed. To \
                      go on, restore them, or write the former endpoint if the one of the block \
                      changed. To start the whole Pipeline over, which reads everything again, run \
-                     `{CLI} reset state PIPELINE --start-over`, naming the Pipeline and no stage of \
+                     `{CLI} reset state pipeline PIPELINE --start-over`, naming the Pipeline and no stage of \
                      it."
                 );
             }

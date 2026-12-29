@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "`enrich` stages",
-  "description": "The `enrich` key of a Clyote Pipeline document: a map from stage id to stage, each naming the stream it reads in input. `clyote validate` is authoritative: this schema checks shape only. `clyote run` runs an enrich stage only with `--with-enrich`, and `--stage ID` runs one alone.",
+  "description": "The `enrich` key of a Clyote Pipeline document: a map from stage id to stage, each naming the stream it reads in input. `clyote validate` is authoritative: this schema checks shape only. `clyote run pipeline` runs an enrich stage only with `--with-enrich`, and `--stage ID` runs one alone.",
   "$ref": "#/$defs/stages",
   "$defs": {
     "list": {

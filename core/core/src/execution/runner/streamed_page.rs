@@ -33,7 +33,7 @@
 //! match the prefix already delivered before any more records can reach the sink.
 use super::super as execution;
 use super::Runner;
-use super::read_window::{Batch, Judge, PageView, Window, column_schema};
+use super::read_window::{Batch, Judge, PageEnd, PageView, Window, column_schema};
 use super::reset::SplitCursor;
 use super::stream::StreamedResponse;
 use crate::digest::BodyDigest;
@@ -242,7 +242,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
 
     /// Read the body of an accepted response page by page of records: decode it as it
     /// arrives, judge each record, and hand the records on in batches. Returns once the body
-    /// has ended and every batch was taken; any failure leaves the page incomplete.
+    /// has ended and every batch was taken; any failure leaves the page incomplete. With
+    /// `ahead`, the position this page was asked at, the next page is asked for before the last
+    /// batch is written (see `prefetch`).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn read_streamed_page(
         &mut self,
         window: &Window<'_>,
@@ -251,6 +254,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         collected: &mut super::parent_rows::ParentRows,
         response: StreamedResponse,
         replay: &mut PageReplay,
+        ahead: Option<&execution::pagination::PageState>,
     ) -> Result<StreamedPage> {
         let StreamedResponse {
             headers,
@@ -343,6 +347,11 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         } else {
             Ok(Vec::new())
         };
+        // With the whole body here, a full batch may wait for the record after it, so that the
+        // batch that ends the page is still unwritten when the page is known to have ended.
+        let holds_full_batch = ahead.is_some()
+            && prefetch_permit.is_some()
+            && matches!(&prefetched, Ok(bytes) if bytes.len() < prefetch_cap);
         let remaining_records = replay.record_limit;
         let limits = StreamLimits {
             max_records: remaining_records,
@@ -362,6 +371,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         let mut state = PageState {
             cursor: replay.cursor.clone(),
             page_records: replay.page_records,
+            holds_full_batch,
             ..PageState::default()
         };
         let result = prefetched.and_then(|prefetched| {
@@ -407,7 +417,12 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                                 &mut state,
                                 record,
                             )?;
-                            if can_replay && state.flushed == state.emitted {
+                            // A body held whole cannot fail on the way, so nothing of it is
+                            // read again.
+                            if can_replay
+                                && !state.holds_full_batch
+                                && state.flushed == state.emitted
+                            {
                                 replay.records = state.emitted;
                                 replay.hash = hash.clone();
                                 replay.split = split.clone();
@@ -478,6 +493,23 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         if state.emitted < skip {
             return Err(ExecutionError::Response);
         }
+        let response_probe = sink.map_or(Value::Null, execution::response_probe::ProbeSink::take);
+        if state.holds_full_batch
+            && let Some(from) = ahead
+        {
+            self.prefetch_page(
+                window,
+                interval,
+                from,
+                &PageEnd {
+                    json: &response_probe,
+                    headers: &headers,
+                    last_record: &state.last_record,
+                    records: state.emitted,
+                    items: state.items,
+                },
+            );
+        }
         self.flush_batch(window, collected, &mut permit, &mut state)?;
         let page_records = state.page_records;
         self.usage.memory().note_page(true);
@@ -500,7 +532,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             response_record_count: state.emitted,
             response_item_count: state.items,
             headers,
-            response_probe: sink.map_or(Value::Null, execution::response_probe::ProbeSink::take),
+            response_probe,
         })
     }
 
@@ -516,6 +548,9 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         state: &mut PageState,
         record: Value,
     ) -> Result<()> {
+        if state.holds_full_batch && self.batch_is_full(state) {
+            self.flush_batch(window, collected, permit, state)?;
+        }
         let before = state.batch.records.len();
         {
             let context = Context {
@@ -566,12 +601,15 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 permit.grow_forced(state.batch_output_bytes - permit.bytes())?;
             }
         }
-        if state.batch.records.len() >= self.plan.resources.batch_records
-            || state.batch_bytes >= self.plan.resources.batch_bytes
-        {
+        if !state.holds_full_batch && self.batch_is_full(state) {
             self.flush_batch(window, collected, permit, state)?;
         }
         Ok(())
+    }
+
+    fn batch_is_full(&self, state: &PageState) -> bool {
+        state.batch.records.len() >= self.plan.resources.batch_records
+            || state.batch_bytes >= self.plan.resources.batch_bytes
     }
 
     /// Hand the batch on and release what it held.
@@ -610,6 +648,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
 
 #[derive(Default)]
 struct PageState {
+    /// The last full batch of the page waits for the page's end.
+    holds_full_batch: bool,
     /// Extracted records covered by the most recent successful flush.
     flushed: usize,
     batch: Batch,

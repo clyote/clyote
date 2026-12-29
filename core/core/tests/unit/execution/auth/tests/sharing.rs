@@ -348,6 +348,7 @@ fn token_waiters_observe_cancellation_deadline_and_lease_loss_before_any_provide
             repair_dedup: None,
             repair_source_count: None,
             commits: Default::default(),
+            prefetch: Default::default(),
         };
         let mut request = HttpRequest {
             url: "https://api.example.invalid/items".into(),

@@ -294,7 +294,7 @@ fn detect_and_infer_refuse_a_published_manifest_before_they_read() {
         );
         refused(&output, "CLY-SOURCE-OFFICIAL-EDITED");
         assert!(
-            err(&output).contains("create manifest my-items"),
+            err(&output).contains("create source my-items"),
             "{}",
             err(&output)
         );
@@ -449,7 +449,7 @@ fn a_changed_file_is_refused_with_the_way_to_make_it_your_own() {
     refused(&output, "CLY-SOURCE-OFFICIAL-EDITED");
     for words in [
         format!("{file} is not the published file of {NEW}"),
-        format!("create manifest my-items --from {NEW}"),
+        format!("create source my-items --from {NEW}"),
         "`manifest: my-items`".to_owned(),
     ] {
         assert!(err(&output).contains(&words), "{words}: {}", err(&output));
@@ -512,7 +512,7 @@ fn a_copy_of_a_version_the_project_lacks_is_downloaded_into_your_manifest_only()
     refused(&again, "CLY-SOURCE-PULL-REPLACE-REQUIRED");
     for words in [
         "--force".to_owned(),
-        format!("create manifest my-items --from {OLD}"),
+        format!("create source my-items --from {OLD}"),
     ] {
         assert!(err(&again).contains(&words), "{words}: {}", err(&again));
     }
@@ -521,11 +521,40 @@ fn a_copy_of_a_version_the_project_lacks_is_downloaded_into_your_manifest_only()
             &mirror.url(),
             &project,
             &[
-                "create", "manifest", "--dir", ".", "other", "--from", "items",
+                "create", "manifest", "--dir", ".", "other", "--from", "Items!",
             ],
         ),
         "CLY-SOURCE-PULL-ARGUMENT-INVALID",
     );
+    // A plain id means the manifest of the project, which needs another name to be copied.
+    done(clyote(
+        &mirror.url(),
+        &project,
+        &[
+            "create", "manifest", "--dir", ".", "second", "--from", "mine",
+        ],
+    ));
+    assert!(
+        project
+            .read("manifests/second/manifest.yaml")
+            .contains("id: second\n")
+    );
+    refused(
+        &clyote(
+            &mirror.url(),
+            &project,
+            &["create", "manifest", "--dir", ".", "--from", "mine"],
+        ),
+        "CLY-MANIFEST-CREATE-FILE-EXISTS",
+    );
+    // With no such manifest in the project it is the published one.
+    done(clyote(
+        &mirror.url(),
+        &project,
+        &[
+            "create", "manifest", "--dir", ".", "third", "--from", "items",
+        ],
+    ));
 }
 
 /// With no name the copy keeps the id, and `--from-registry` of 0.1.x means the same.

@@ -13,15 +13,15 @@
 | Formats | `avro`, `parquet`, `jsonl` |
 | How a commit becomes visible | Pointer. A compare-and-set of the commit pointer sends the blob ETag in `If-Match`; a create uses `If-None-Match: *`. |
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`, `apply`. See [schema drift](../schema-drift.md). |
-| `clyote repair` | Yes, through the commit pointer. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `repair-emulators` job of the Gate, against the floci-az emulator; not run against Azure Blob Storage. See [repair](../repair.md#evidence-per-destination). |
+| `clyote repair pipeline` | Yes, through the commit pointer. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `repair-emulators` job of the Gate, against the floci-az emulator; not run against Azure Blob Storage. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | Yes. Results are stored with the commit. |
-| Operations | `status`: yes. `reset state`: yes. `ops clean`: no. `repartition` (`clyote ops repartition`): no. |
+| Operations | `status`: yes. `reset state`: yes. `ops clean`: no. `repartition` (`clyote ops repartition pipeline`): no. |
 | Required settings | `container`, `format`, `account` |
 | Against a live service | Tested against the floci-az emulator. Not run against Microsoft Azure. |
 
 ## Tables as plain files
 
-After each commit the committed rows are also written to `[<prefix>/]data/raw/<source>/<table>/`, one folder per table, which any tool can read. `<source>` is the name of the source, or `source.alias`. A file is named `<UTC start of the run>-<run id, eight characters>-<number>.<ext>`. The identity that runs the Pipeline reads what it staged and reads, writes, lists and deletes under `data/`, lists under `raw/`, and reads and creates under `_clyote/owners/`. With `auth: sas` the signature needs to read, create, write, delete and list blobs; this was not run against the service. The store keeps its own copy of the rows under `_clyote/` for now. `clyote ops flat-parts` does not handle this destination: a run finishes what is pending.
+After each commit the committed rows are also written to `[<prefix>/]data/raw/<source>/<table>/`, one folder per table, which any tool can read. `<source>` is the name of the source, or `source.alias`. The tables of a `transform` stage go to `data/transformed/<source>/<table>/`, of an `enrich` stage to `data/enriched/<source>/<table>/`. A file is named `<UTC start of the run>-<run id, eight characters>-<number>.<ext>`. The identity that runs the Pipeline reads what it staged and reads, writes, lists and deletes under `data/`, lists under `raw/`, and reads and creates under `_clyote/owners/`. With `auth: sas` the signature needs to read, create, write, delete and list blobs; this was not run against the service. The store keeps its own copy of the rows under `_clyote/` for now. `clyote ops publish files pipeline` does not handle this destination: a run finishes what is pending.
 
 ## Size of a deduplicated table
 
@@ -162,7 +162,7 @@ The Cloud Storage destination's other features do not work for `azure_blob` in t
 - **Domain events** (`output.events`): not published. The `events` feature requires `gcs`.
 - **Raw file landing** (`raw_path`): not available. The destination accepts no files. `layout`
   and `empty_part` are Cloud Storage fields and are not accepted here.
-- **Collection** (`clyote ops clean`): it handles the `gcs` destination only. It does not collect
+- **Collection** (`clyote ops clean pipeline`): it handles the `gcs` destination only. It does not collect
   `azure_blob` objects.
 - **The destination check**: it writes one uncommitted block to a probe blob named
   `clyote-write-probe` and passes only on `201 Created`. An uncommitted block creates no blob, and
@@ -171,9 +171,9 @@ The Cloud Storage destination's other features do not work for `azure_blob` in t
 
 ## Leftover staged parts
 
-A run that stops after it uploaded its parts and before the pointer names them (a killed process, a lost lease) leaves those parts under `[<prefix>/]_clyote/staging/<pipeline>/<run>/<attempt>/`. No reader sees them, because no commit references them, but they take space and nothing collects them: `clyote ops clean` does not handle `azure_blob`.
+A run that stops after it uploaded its parts and before the pointer names them (a killed process, a lost lease) leaves those parts under `[<prefix>/]_clyote/staging/<pipeline>/<run>/<attempt>/`. No reader sees them, because no commit references them, but they take space and nothing collects them: `clyote ops clean pipeline` does not handle `azure_blob`.
 
-Do not put an age-based lifecycle management rule on `_clyote/staging/`. Committed views and history reference the staged blobs in place, so such a rule deletes data that is live. Blocks that were uploaded and never committed into a blob need no rule: the service discards them on its own schedule. Committed staged blobs are removed by hand: list `_clyote/staging/<pipeline>/`, keep every blob that a committed view or the history of the pipeline names, and delete the attempts that nothing names once their run is no longer active (`clyote status`). Until `ops clean` covers `azure_blob`, that is the whole of the cleanup.
+Do not put an age-based lifecycle management rule on `_clyote/staging/`. Committed views and history reference the staged blobs in place, so such a rule deletes data that is live. Blocks that were uploaded and never committed into a blob need no rule: the service discards them on its own schedule. Committed staged blobs are removed by hand: list `_clyote/staging/<pipeline>/`, keep every blob that a committed view or the history of the pipeline names, and delete the attempts that nothing names once their run is no longer active (`clyote status pipeline`). Until `ops clean` covers `azure_blob`, that is the whole of the cleanup.
 
 ## Tests
 
@@ -198,6 +198,8 @@ behavior of a real account.
 ## A path of your own for the tables
 
 With `path` in the destination, the tables go to `<container>/<path>/<table>/`, exactly as written: no `data/` is added. Control records and staged objects stay where they are. `path` wins over `source.alias`, and is refused together with `prefix` or `raw_path`. A table already published keeps its folder.
+
+The tables of the stages go to `<path>/transformed/<table>/` and `<path>/enriched/<table>/`. The identity that runs the Pipeline needs on `<path>/` the access it needs under `data/`: read, write, list and delete.
 
 ```yaml
 destination:

@@ -172,7 +172,9 @@ fn the_rows_of_a_sample_stay_in_its_area() {
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
     let printed = String::from_utf8_lossy(&output.stdout);
     assert!(
-        printed.contains("clyote query orders --sample \"SELECT * FROM orders LIMIT 10\""),
+        printed.contains(
+            "clyote query pipeline orders --sample \"SELECT * FROM raw.orders LIMIT 10\""
+        ),
         "{printed}"
     );
     assert!(
@@ -228,6 +230,20 @@ fn a_sample_that_fails_keeps_the_one_before() {
         files_below(&project.samples(), &|_| true) == former,
         "the sample area changed"
     );
+}
+
+#[test]
+fn a_stream_named_in_the_position_is_sampled_alone() {
+    let project = Project::new();
+    let output = project.run(&["run", "pipeline", "orders.orders", "--sample"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(
+        said(&output).contains("One stream alone is read, so these rows are not kept."),
+        "{}",
+        said(&output)
+    );
+    assert!(!project.samples().exists(), "{}", said(&output));
+    assert!(!project.0.join("data").exists(), "{}", said(&output));
 }
 
 #[test]
@@ -298,14 +314,20 @@ fn a_files_source_with_a_stage_has_no_sample() {
         "pipelines/totals.sql",
         "SELECT 1 AS id, sum(amount) AS total FROM orders\n",
     );
-    let output = project.run(&["run", "orders", "--sample"]);
-    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
-    assert!(
-        said(&output).contains("CLY-SAMPLE-IN-PLACE")
-            && said(&output).contains("clyote sample orders.totals"),
-        "{}",
-        said(&output)
-    );
+    // The form that is taught refuses as the former one: it never shows the rows instead.
+    for arguments in [
+        &["run", "orders", "--sample"][..],
+        &["run", "pipeline", "orders", "--sample"],
+    ] {
+        let output = project.run(arguments);
+        assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+        assert!(
+            said(&output).contains("CLY-SAMPLE-IN-PLACE")
+                && said(&output).contains("clyote run pipeline orders.totals --sample"),
+            "{}",
+            said(&output)
+        );
+    }
     assert!(files_below(&project.samples(), &|path| !of_the_area(path)).is_empty());
 }
 

@@ -1,6 +1,6 @@
 #![cfg(feature = "http")]
 //! `clyote create manifest` reads the API before it writes: one command gives what `create
-//! manifest --offline`, `detect pagination` and `infer schema` give in a row, a read that cannot
+//! manifest --offline`, `detect pagination` and `detect schema` give in a row, a read that cannot
 //! be made or fails leaves a draft, and the last line says what finishes it.
 //!
 //! The API is a TLS server on loopback, trusted through the test certificate hook of the binary.
@@ -283,7 +283,7 @@ fn offline_sends_no_request() {
     let workspace = Workspace::new();
     let text = told(&api.create(&workspace, "orders=orders", &["--offline"]));
     assert!(api.requests().is_empty(), "{:?}", api.requests());
-    assert!(text.contains("detect pagination orders"), "{text}");
+    assert!(text.contains("detect pagination source orders"), "{text}");
     assert!(
         workspace.manifest()["streams"][0]
             .get("pagination")
@@ -299,7 +299,7 @@ fn a_secret_without_its_reference_sends_nothing_and_names_the_commands() {
     assert!(api.requests().is_empty(), "{:?}", api.requests());
     assert_eq!(
         last(&text),
-        "Wrote manifests/orders/manifest.yaml as a draft. The API was not read, for want of api_token: finish it with `clyote detect pagination orders --source-secret api_token=env:VARIABLE` and `clyote infer schema orders --source-secret api_token=env:VARIABLE`."
+        "Wrote manifests/orders/manifest.yaml as a draft. The API was not read, for want of api_token: finish it with `clyote detect pagination source orders --source-secret api_token=env:VARIABLE` and `clyote detect schema source orders --source-secret api_token=env:VARIABLE`."
     );
     assert!(
         workspace.manifest()["streams"][0]
@@ -381,7 +381,7 @@ fn an_api_that_does_not_answer_leaves_a_draft() {
     assert!(text.contains("Stream orders was not read: CLY-"), "{text}");
     assert_eq!(
         last(&text),
-        "Wrote manifests/orders/manifest.yaml as a draft. Finish it with `clyote detect pagination orders` and `clyote infer schema orders`."
+        "Wrote manifests/orders/manifest.yaml as a draft. Finish it with `clyote detect pagination source orders` and `clyote detect schema source orders`."
     );
     assert_eq!(workspace.manifest()["id"], "orders");
     alone(&workspace);

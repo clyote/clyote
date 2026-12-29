@@ -25,7 +25,7 @@ fn the_refusal_says_what_to_do_and_then_one_reason_on_each_line() {
     let text = no_stream(&gaps);
     let lines: Vec<&str> = text.lines().collect();
     assert!(
-        lines[0].contains("create manifest MANIFEST --url URL"),
+        lines[0].contains("create source SOURCE --url URL"),
         "{text}"
     );
     assert_eq!(lines[2], "  skipped GET /a0: deprecated");
@@ -76,7 +76,7 @@ fn two_lists() -> Value {
     }))
 }
 
-/// The manifest `create manifest shop --from-openapi` writes from `document` with these flags, and
+/// The manifest `create source shop --from-openapi` writes from `document` with these flags, and
 /// its gaps.
 fn drafted(test: &str, document: &Value, flags: &[&str]) -> Result<(Value, Vec<String>), Refusal> {
     let folder = std::env::temp_dir().join(format!("openapi-{}-{test}", std::process::id()));

@@ -79,7 +79,7 @@ enum TokenOption {
 }
 
 /// Where the page loop stands within one stream partition.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct PageState {
     page: usize,
     offset: usize,
@@ -611,6 +611,12 @@ impl Pagination {
     /// pagination that its `stop_condition` did not end.
     pub(super) fn ended_without_token(&self, state: &PageState) -> bool {
         self.reads_tokens() && !state.ended_by_stop
+    }
+
+    /// Whether the next page is the client's own count of pages or records. A token or an address
+    /// the source gives may be a cursor the source moves when it is followed.
+    pub(super) fn counts_positions(&self) -> bool {
+        matches!(self.strategy, Strategy::Increment { .. })
     }
 
     /// Whether the paginator counts pages of a size, so that a shorter page ends the read.

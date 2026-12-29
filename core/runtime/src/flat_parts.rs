@@ -8,7 +8,7 @@
 //! The publication follows the commit and never changes the run's outcome. A publication that
 //! fails, or a process that dies between the commit and the publication, leaves the stream pending;
 //! the next run of the pipeline, idle or not, finishes it under the same names, and so does
-//! `clyote ops flat-parts`.
+//! `clyote ops publish files`.
 use clyote_core::ValidatedConfiguration;
 use clyote_core::commit::{CommitControlPort, RunManifest, TerminalStatus};
 use clyote_core::product::env::crash_point;
@@ -18,6 +18,7 @@ use clyote_object_store::flat_parts::{
     Area, EmptyPart, FlatPartsOutcome, FlatPartsTarget, FlatStream, NAME_TAKEN,
     PublishedObjectPort, StreamPublication, declares_empty_part, declares_flat_parts,
     flat_parts_pending, place_in_data_folder, publish_flat_parts, published_prefix,
+    published_table,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -341,6 +342,45 @@ pub(crate) fn table_address(loaded: &ValidatedConfiguration, folder: &str, dir: 
     format!("{}{table}", uri_root(loaded))
 }
 
+/// Where a person finds the table of the stream `key`, which the run `pipeline_id` of `loaded`
+/// committed; `None` when no data folder holds it.
+pub fn published_address<C: CommitControlPort + ?Sized>(
+    control: &mut C,
+    loaded: &ValidatedConfiguration,
+    pipeline_id: &str,
+    key: &str,
+    timeout: Duration,
+) -> Option<String> {
+    let dir = loaded.raw_names().remove(key).unwrap_or_else(|| {
+        let (namespace, name): (Option<String>, String) =
+            serde_json::from_str(key).unwrap_or_default();
+        clyote_core::raw_names::default_raw_name(namespace.as_deref(), &name)
+    });
+    let stream = FlatStream {
+        key: key.to_owned(),
+        dir,
+        empty_part: None,
+        home: None,
+    };
+    let prefix = loaded
+        .plan
+        .destination()
+        .map_or("", |destination| destination.prefix.as_str());
+    let table = published_table(
+        control,
+        pipeline_id,
+        &stream,
+        prefix,
+        &loaded.raw_path(),
+        timeout,
+    )?;
+    #[cfg(feature = "localfs")]
+    if let Some(base) = local_base(loaded) {
+        return Some(base.join(table).display().to_string());
+    }
+    Some(format!("{}{table}", uri_root(loaded)))
+}
+
 /// The address of the owner marker of the folder `folder`: the object `marker` of the delivery
 /// bucket, or on this machine the folder that holds `.owner.json`.
 pub(crate) fn marker_address(
@@ -477,7 +517,10 @@ fn say_folder(publication: &StreamPublication, folder: &str) {
         "WARNING"
     };
     if crate::view::for_people() {
-        if crate::log::enabled(severity) {
+        let shown = clyote_core::home::shown(std::path::Path::new(folder));
+        if crate::log::enabled(severity)
+            && let Some(line) = folder_line(publication, &shown)
+        {
             clyote_core::errln!("{line}");
         }
     } else {

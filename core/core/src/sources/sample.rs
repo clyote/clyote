@@ -1,4 +1,4 @@
-//! What `clyote sample` reads of a table: the pages it asks for, of each stream. A stream that has
+//! What `clyote run --sample` reads of a table: the pages it asks for, of each stream. A stream that has
 //! them ends with success and the next one starts, and its statement asks for no more rows than
 //! that. A run reads whole tables under the limits of the run.
 

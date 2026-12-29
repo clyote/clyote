@@ -87,7 +87,7 @@ impl Project {
 
 /// The published version the project's own `manifests/<id>/` is, when it is an unchanged one and
 /// not a copy a person asked for. An id with no record in the folder and none shipped before is
-/// looked up in `index`, as `list manifests` does.
+/// looked up in `index`, as `list sources` does.
 fn published_copy(dir: &Path, id: &str, index: Option<&Index>) -> Option<String> {
     let folder = dir.join("manifests").join(id);
     let bytes = clyote_core::candidate::read(&folder.join(MANIFEST_FILE)).ok()?;

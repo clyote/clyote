@@ -36,7 +36,10 @@ fn commands() -> Vec<(String, Vec<Value>)> {
                 .filter_map(Value::as_str)
                 .collect();
             // What `clyote enrich` shares with the pipeline's commands is listed once.
-            if word == "enrich" && !["eval", "taxonomy", "ledger", "cache"].contains(&path[0]) {
+            let own = [
+                "evaluate", "release", "propose", "approve", "detect", "cache",
+            ];
+            if word == "enrich" && !own.contains(&path[0]) {
                 continue;
             }
             let words = format!("{word} {}", path.join(" ")).trim().to_owned();
@@ -62,7 +65,7 @@ fn kinds_of(words: &str, arguments: &[Value]) -> BTreeSet<&'static str> {
             Some("--pipeline") => Some("pipeline"),
             Some("--stage") => Some("stage"),
             Some("--destination") => Some("destination"),
-            Some("--source") => Some("manifest"),
+            Some("--source") => Some("source"),
             _ => None,
         };
         let by_value = argument["value_name"]
@@ -140,8 +143,12 @@ fn a_line_of_a_command_of_this_binary_is_read_by_its_parser() {
 fn a_command_started_with_a_kind_is_answered_with_the_one_to_write() {
     let typed = |words: &str| -> Vec<String> { words.split(' ').map(str::to_owned).collect() };
     for (kind, words, command) in [
-        ("pipeline", "run orders", "clyote run orders"),
-        ("pipeline", "run orders --plan", "clyote run orders --plan"),
+        ("pipeline", "run orders", "clyote run pipeline orders"),
+        (
+            "pipeline",
+            "run orders --plan",
+            "clyote run pipeline orders --plan",
+        ),
         ("pipeline", "show orders", "clyote show pipeline orders"),
         (
             "pipeline",
@@ -149,22 +156,22 @@ fn a_command_started_with_a_kind_is_answered_with_the_one_to_write() {
             "clyote validate pipeline orders",
         ),
         ("pipeline", "remove orders", "clyote remove pipeline orders"),
-        ("pipeline", "status orders", "clyote status orders"),
+        ("pipeline", "status orders", "clyote status pipeline orders"),
         (
             "pipeline",
             "reset state orders",
-            "clyote reset state orders",
+            "clyote reset state pipeline orders",
         ),
         (
             "manifest",
             "validate orders",
-            "clyote validate manifest orders",
+            "clyote validate source orders",
         ),
-        ("manifest", "list", "clyote list manifests"),
+        ("source", "list", "clyote list sources"),
         (
             "manifest",
             "detect pagination orders",
-            "clyote detect pagination orders",
+            "clyote detect pagination source orders",
         ),
     ] {
         let (verb, _) = words.split_once(' ').unwrap_or((words, ""));
@@ -188,13 +195,14 @@ fn help_of_a_kind_lists_lines_ready_to_copy() {
     assert_eq!(asked(&["pipeline".to_owned()]), Some("pipeline"));
     assert_eq!(asked(&["run".to_owned()]), None);
     assert_eq!(asked(&["pipeline".to_owned(), "create".to_owned()]), None);
-    let printed = lines("manifest", |_| true);
-    assert_eq!(printed[0], "Commands that work on a manifest:");
+    assert_eq!(asked(&["manifest".to_owned()]), Some("source"));
+    let printed = lines("source", |_| true);
+    assert_eq!(printed[0], "Commands that work on a source:");
     assert!(
-        printed.iter().any(
-            |line| line.starts_with("  clyote validate manifest MANIFEST ")
-                && line.ends_with("# check it, offline")
-        ),
+        printed
+            .iter()
+            .any(|line| line.starts_with("  clyote validate source SOURCE ")
+                && line.ends_with("# check it, offline")),
         "{printed:?}"
     );
     let without = lines("pipeline", |command| !command.starts_with("ops "));

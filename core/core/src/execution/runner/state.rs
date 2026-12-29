@@ -79,4 +79,6 @@ pub(in crate::execution) struct Runner<'a, 'lease, 'cancel, H: ?Sized, C: ?Sized
         Option<super::repair_dedup::RepairSourceCountState<'lease>>,
     /// What each stream has not committed yet, by stream index.
     pub(in crate::execution) commits: BTreeMap<usize, super::safe_point::StreamCommits>,
+    /// The page asked for while the one before it is written.
+    pub(in crate::execution) prefetch: super::prefetch::Slot,
 }

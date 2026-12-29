@@ -18,10 +18,8 @@ const VERBS: &[&str] = &[
     "list",
     "show",
     "detect",
-    "infer",
     "validate",
     "check",
-    "sample",
     "run",
     "serve",
     "status",
@@ -30,13 +28,47 @@ const VERBS: &[&str] = &[
     "repair",
     "reset",
     "publish",
-    "update",
     "enrich",
     "ops",
     "mcp",
     "explain",
     "completions",
     "help",
+];
+
+/// The verbs of the surfaces, written after the surface's word: `clyote ops VERB KIND NAME`.
+const SURFACE_VERBS: &[(&str, &[&str])] = &[
+    (
+        "enrich",
+        &["evaluate", "release", "propose", "approve", "detect"],
+    ),
+    ("mcp", &["install", "remove"]),
+    (
+        "ops",
+        &[
+            "list",
+            "copy",
+            "publish",
+            "clean",
+            "audit",
+            "index",
+            "expire",
+            "repartition",
+        ],
+    ),
+];
+
+/// The commands that are one word. `help`, `explain` and `completions` take a word, a code and a
+/// shell; `mcp` serves; `enrich` and `ops` start the commands below them; `validate` alone checks
+/// everything.
+const ALONE: &[&str] = &[
+    "completions",
+    "enrich",
+    "explain",
+    "help",
+    "mcp",
+    "ops",
+    "validate",
 ];
 
 /// Words that would say again what a verb says.
@@ -97,24 +129,23 @@ const SHARED: &[&str] = &[
     "--yes",
     "--force",
     "--json",
-    "--show",
+    "--pages",
 ];
 
 /// Where one of them is written another way: `--stream NAME=PATH` declares a stream of a new
 /// manifest.
-const WRITTEN_APART: &[(&str, &str)] = &[("create manifest", "--stream")];
+const WRITTEN_APART: &[(&str, &str)] = &[("create source", "--stream")];
 
-/// Commands whose second word is spelled like a verb and is in the grammar's table: one run,
-/// taking the server out of a client, and one sample.
-const THINGS: &[&str] = &["show run", "mcp remove", "remove sample"];
+/// The command whose second word is spelled like a verb and names a thing: one run.
+const THINGS: &[&str] = &["show run"];
 
-/// The commands whose position is not the pipeline, so only `-s` names it.
+/// The commands whose position is not the pipeline, so only `--pipeline` or `-s` names it.
 const NAMES_ANOTHER: &[&str] = &[
     "create stage",
     "remove stage",
     "show run",
-    "detect pagination",
-    "infer schema",
+    "detect pagination source",
+    "detect schema source",
 ];
 
 /// One command: its words, and what `help --json` says of it.
@@ -191,10 +222,53 @@ fn tree() -> Vec<Entry> {
     all
 }
 
+/// The words of a command from its verb on, and the verbs that verb is one of.
+fn from_verb(words: &[String]) -> (&[String], &'static [&'static str]) {
+    match SURFACE_VERBS
+        .iter()
+        .find(|(surface, _)| words.len() > 1 && words[0] == *surface)
+    {
+        Some((_, verbs)) => (&words[1..], verbs),
+        None => (words, VERBS),
+    }
+}
+
 #[test]
 fn every_command_starts_with_a_verb_of_the_grammar() {
     for entry in tree() {
-        assert!(VERBS.contains(&entry.words[0].as_str()), "{}", entry.path());
+        let (words, verbs) = from_verb(&entry.words);
+        assert!(verbs.contains(&words[0].as_str()), "{}", entry.path());
+    }
+}
+
+#[test]
+fn a_verb_is_followed_by_what_it_acts_on() {
+    for entry in tree() {
+        let (words, _) = from_verb(&entry.words);
+        // `mcp install` and `mcp remove` name a client, which has a name of its own.
+        if words.len() == 1 && entry.words[0] != "mcp" {
+            assert!(ALONE.contains(&words[0].as_str()), "{}", entry.path());
+        }
+    }
+}
+
+/// `show destination NAME`, never `show NAME`.
+#[test]
+fn a_name_comes_after_its_kind() {
+    for entry in tree() {
+        for argument in &entry.arguments {
+            if argument["positional"].is_string()
+                && let Some(kind @ ("PIPELINE" | "SOURCE" | "STAGE" | "DESTINATION")) =
+                    argument["value_name"].as_str()
+            {
+                assert_eq!(
+                    entry.words.last(),
+                    Some(&kind.to_lowercase()),
+                    "{}",
+                    entry.path()
+                );
+            }
+        }
     }
 }
 
@@ -219,7 +293,7 @@ fn a_verb_is_in_one_place() {
         if THINGS.contains(&entry.path().as_str()) {
             continue;
         }
-        for word in &entry.words[1..] {
+        for word in &from_verb(&entry.words).0[1..] {
             assert!(
                 !VERBS.contains(&word.as_str()),
                 "`{}` repeats the verb `{word}`",
@@ -299,20 +373,24 @@ fn the_pipeline_is_named_by_position_and_one_way() {
                 .iter()
                 .any(|argument| argument["long"] == long)
         };
-        assert!(!takes("--pipeline"), "`{path}` shows `--pipeline`");
+        // Where the position names something else, the option is what names the pipeline.
+        assert!(
+            !takes("--pipeline") || NAMES_ANOTHER.contains(&path.as_str()),
+            "`{path}` shows `--pipeline`"
+        );
         // The help says what the name is, wherever a command takes one.
         for argument in &entry.arguments {
             if argument["positional"] == "name" {
                 assert!(
                     matches!(
                         argument["value_name"].as_str(),
-                        Some("PIPELINE" | "MANIFEST" | "STAGE" | "DESTINATION")
+                        Some("PIPELINE" | "SOURCE" | "STAGE" | "DESTINATION")
                     ),
                     "`{path}`: {argument}"
                 );
             }
         }
-        if NAMES_ANOTHER.contains(&path.as_str()) && takes("--select") {
+        if NAMES_ANOTHER.contains(&path.as_str()) && takes("--pipeline") {
             another.insert(path);
         }
     }
@@ -320,27 +398,107 @@ fn the_pipeline_is_named_by_position_and_one_way() {
         .iter()
         .map(|path| (*path).to_owned())
         .collect();
-    assert_eq!(another, expected, "these take `--select`");
+    assert_eq!(another, expected, "these take `--pipeline`");
 }
 
-/// `-s` is taken wherever the position is the pipeline: the one selector.
+/// The commands of `command` whose position is the pipeline and that do not take `-s`.
+fn without_select(command: &clap::Command, path: &[String], missing: &mut Vec<String>) {
+    let position = command.get_positionals().any(|argument| {
+        argument.get_value_names().is_some_and(|names| {
+            names
+                .first()
+                .is_some_and(|name| name.as_str() == "PIPELINE")
+        })
+    });
+    let selects = command
+        .get_arguments()
+        .any(|argument| argument.get_long() == Some("select"));
+    // The position of `create pipeline` is the name of the new one.
+    if position && !selects && path != ["create", "pipeline"] {
+        missing.push(path.join(" "));
+    }
+    for inner in command
+        .get_subcommands()
+        .filter(|inner| !inner.is_hide_set())
+    {
+        let mut path = path.to_vec();
+        path.push(inner.get_name().to_owned());
+        without_select(inner, &path, missing);
+    }
+}
+
+/// `-s` is taken wherever the position is the pipeline, and no help shows it: the position is the
+/// one way that is taught.
 #[test]
-fn every_command_that_takes_a_pipeline_takes_select() {
-    let mut missing = Vec::new();
+fn select_is_taken_and_not_shown() {
     for entry in tree() {
-        let position = entry.arguments.iter().any(|argument| {
-            argument["positional"].is_string() && argument["value_name"] == "PIPELINE"
-        });
-        let select = entry
-            .arguments
-            .iter()
-            .any(|argument| argument["long"] == "--select");
-        // The position of `create pipeline` is the name of the new one.
-        if position && !select && entry.path() != "create pipeline" {
-            missing.push(entry.path());
+        assert!(
+            !entry
+                .arguments
+                .iter()
+                .any(|argument| argument["long"] == "--select"),
+            "{}",
+            entry.path()
+        );
+    }
+    let mut missing = Vec::new();
+    without_select(&Cli::command(), &[], &mut missing);
+    assert!(missing.is_empty(), "{}", missing.join("\n"));
+}
+
+/// The options that take two kinds of value, and why each stays.
+const TWO_VALUES: &[(&str, &[&str], &str)] = &[
+    (
+        "--from",
+        &["FROM", "SOURCE|FILE|URL"],
+        "`create source` says what to write from, `repair` where the period starts",
+    ),
+    (
+        "--out",
+        &["DIR", "FILE"],
+        "a file where one is written, a directory where many are",
+    ),
+    (
+        "--records-path",
+        &["FIELD[.FIELD]", "NAME=FIELD[.FIELD...]"],
+        "a new source can have several streams, so it names which",
+    ),
+    (
+        "--stream",
+        &["NAME", "NAME=PATH", "NAME[:MODE]"],
+        "a new source declares a stream with its path, a new pipeline with its sync mode",
+    ),
+    (
+        "--to",
+        &["LOCATION", "TO"],
+        "`publish config` says where, `repair` where the period ends",
+    ),
+];
+
+#[test]
+fn an_option_takes_one_kind_of_value() {
+    let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for entry in tree() {
+        for argument in &entry.arguments {
+            if let Some(long) = argument["long"].as_str() {
+                let value = argument["value_name"].as_str().unwrap_or_default();
+                found
+                    .entry(long.to_owned())
+                    .or_default()
+                    .insert(value.to_owned());
+            }
         }
     }
-    assert!(missing.is_empty(), "{}", missing.join("\n"));
+    found.retain(|_, values| values.len() > 1);
+    let allowed: BTreeMap<String, BTreeSet<String>> = TWO_VALUES
+        .iter()
+        .map(|(long, values, why)| {
+            assert!(!why.is_empty(), "{long}");
+            let values = values.iter().map(|value| (*value).to_owned()).collect();
+            ((*long).to_owned(), values)
+        })
+        .collect();
+    assert_eq!(found, allowed);
 }
 
 #[test]
@@ -360,19 +518,22 @@ fn plan_is_the_only_option_that_writes_nothing() {
 /// The effects of a command that changes what is stored.
 const CHANGES: &[&str] = &["writes_destination", "changes_state", "deletes"];
 
-/// `run` and `serve` are what writes; `create` asks its own questions and overwrites nothing
-/// without `--force`; `enrich` and `ops` alone only start the commands below them.
-const NOT_ASKING: &[&str] = &["run", "serve", "enrich", "ops"];
+/// `run` and `serve` are what writes, whatever is named after them; `create` asks its own questions
+/// and overwrites nothing without `--force`.
+const WRITES_BY_NAME: &[&str] = &["run", "serve"];
+
+/// `enrich` and `ops` alone only start the commands below them.
+const NOT_ASKING: &[&str] = &["enrich", "ops"];
 
 /// Commands that change something and lack `--plan` or `--yes`: which, and why.
 const WITHOUT: &[(&str, &[&str], &str)] = &[
     (
-        "ops attachments sync",
+        "ops copy attachments pipeline",
         &["--plan", "--yes"],
         "copies the attachments of one pinned generation, as `run` copies rows: it deletes nothing",
     ),
     (
-        "ops flat-parts",
+        "ops publish files pipeline",
         &["--plan"],
         "what it would copy, delete or merge is known only by doing it; --prune and --compact ask",
     ),
@@ -387,7 +548,11 @@ fn a_command_that_changes_something_has_a_plan_and_asks() {
             .effects
             .iter()
             .any(|effect| CHANGES.contains(&effect.as_str()));
-        if !changes || NOT_ASKING.contains(&path.as_str()) || entry.words[0] == "create" {
+        if !changes
+            || NOT_ASKING.contains(&path.as_str())
+            || WRITES_BY_NAME.contains(&entry.words[0].as_str())
+            || entry.words[0] == "create"
+        {
             continue;
         }
         let missing: Vec<&str> = ["--plan", "--yes"]
@@ -415,4 +580,23 @@ fn a_command_that_changes_something_has_a_plan_and_asks() {
         listed, all,
         "an exception names no command that changes something"
     );
+}
+
+#[test]
+fn a_pipeline_named_serve_does_not_make_the_command_serve() {
+    let args = |words: &[&str]| -> Vec<std::ffi::OsString> {
+        words.iter().map(std::ffi::OsString::from).collect()
+    };
+    assert!(crate::is_serve(&args(&[
+        "clyote", "serve", "pipeline", "orders"
+    ])));
+    assert!(crate::is_serve(&args(&[
+        "clyote",
+        "--log-level",
+        "debug",
+        "serve"
+    ])));
+    assert!(!crate::is_serve(&args(&[
+        "clyote", "run", "pipeline", "serve", "orders"
+    ])));
 }

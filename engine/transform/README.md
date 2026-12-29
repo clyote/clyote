@@ -8,8 +8,8 @@ and talks to no catalog or message bus. It has no workspace dependency and no `c
 dependency: third-party crates only.
 
 The `clyote-transform-cli` package, in `cli/transform`, is the one crate that calls the library:
-`clyote run` applies a pipeline's `transform` block to what Clyote committed to GCS, and
-`clyote sample PIPELINE.STAGE` runs one SQL file over a local Parquet file. The `clyote` binary does not depend on
+`clyote run pipeline` applies a pipeline's `transform` block to what Clyote committed to GCS, and
+`clyote run pipeline PIPELINE.STAGE --sample` runs one SQL file over a local Parquet file. The `clyote` binary does not depend on
 this crate. See [transform operations](../../docs/operations/transform.md).
 
 ## Interface
@@ -137,7 +137,7 @@ kept with the Clyote planning artifacts.
 
 ## Development CLI
 
-`clyote sample PIPELINE.STAGE`, in the `clyote-transform-cli` crate, reads one local Parquet file (every common codec, brotli
+`clyote run pipeline PIPELINE.STAGE --sample`, in the `clyote-transform-cli` crate, reads one local Parquet file (every common codec, brotli
 included) and writes one local Parquet file when asked. It reads no pipeline and touches no cloud
 storage.
 
@@ -161,7 +161,7 @@ cargo clippy -p clyote-transform-cli --all-targets -- -D warnings
 ```
 
 The tests use synthetic data only. The golden table `cli/transform/tests/golden/survey_readings.txt` is
-checked by the `clyote sample PIPELINE.STAGE` test in `clyote-transform-cli`, which reads this crate's `sql/` and `tests/common`.
+checked by the `clyote run pipeline PIPELINE.STAGE --sample` test in `clyote-transform-cli`, which reads this crate's `sql/` and `tests/common`.
 Regenerate it only after a reviewed change, with `CLYOTE_TRANSFORM_UPDATE_GOLDEN=1`.
 
 This crate is a part of [Clyote](https://github.com/clyote/clyote) and has no stability promise: its interface changes between releases without notice.

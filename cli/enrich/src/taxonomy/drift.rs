@@ -1,4 +1,4 @@
-//! `clyote enrich taxonomy drift`: the next taxonomy version, when the labels stop covering the items.
+//! `clyote enrich detect drift`: the next taxonomy version, when the labels stop covering the items.
 //!
 //! Every committed run leaves the stats of its classifications in the store ([`crate::stats`]). The
 //! check sums the stats of the active taxonomy version over the configured window, and acts only
@@ -56,7 +56,7 @@ pub struct DriftArgs {
     #[command(flatten)]
     pub documents: Documents,
     /// The classification to check, when the pipeline has several with a taxonomy file.
-    #[arg(long)]
+    #[arg(long, value_name = "NAME")]
     pub operation: Option<String>,
     /// The taxonomy's name. Default: the name in the approved file.
     #[arg(id = "taxonomy_name", long = "name", value_name = "NAME")]
@@ -371,7 +371,7 @@ pub(crate) fn after_run<C: CommitControlPort + Send>(
 }
 
 /// Reports what a drift check found. The share, the version and the object of the draft are in the
-/// result of `clyote enrich taxonomy drift`; the log line says only that a draft exists.
+/// result of `clyote enrich detect drift`; the log line says only that a draft exists.
 fn report(checked: &Checked) {
     if checked.status == Status::Proposed {
         notice::warning(Warning::TaxonomyDrifted, Some("drift_check"));

@@ -1,4 +1,4 @@
-# One long-lived `clyote serve --serve-project serve.yaml` process hosts the Pipeline and runs it
+# One long-lived `clyote serve project serve.yaml` process hosts the Pipeline and runs it
 # on its own timer, at the `interval_seconds` of the document. A start that finds the previous run
 # still going is skipped, never queued.
 api_version: clyote/v1

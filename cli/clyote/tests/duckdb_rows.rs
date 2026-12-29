@@ -197,10 +197,11 @@ fn rows_loaded_into_duckdb_are_read_as_those_of_a_local_destination() {
     let stdout = project.succeeds(&["run", "duck"]);
     let database = project.dir.join("pipelines/duck/warehouse/shop.duckdb");
     assert!(database.is_file());
+    let named = clyote_core::home::shown(&database);
     for line in [
-        format!("DuckDB file: {} (new file)", database.display()),
+        format!("DuckDB file: {named} (new file)"),
         "Committed DuckDB table: clyote_items".to_owned(),
-        "Next: clyote query duck \"select * from clyote_items limit 10\"".to_owned(),
+        "Next: clyote query pipeline duck \"SELECT * FROM raw.items LIMIT 10\"".to_owned(),
     ] {
         assert!(stdout.contains(&line), "{line}: {stdout}");
     }
@@ -208,7 +209,7 @@ fn rows_loaded_into_duckdb_are_read_as_those_of_a_local_destination() {
     // The next run finds the file, and does not call it new.
     let again = project.succeeds(&["run", "duck"]);
     assert!(
-        again.contains(&format!("DuckDB file: {}\n", database.display())),
+        again.contains(&format!("DuckDB file: {named}\n")),
         "{again}"
     );
     // A folder that is not there, such as that of a disk that is not mounted, is made with a new

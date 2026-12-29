@@ -204,6 +204,20 @@ pub fn read_run_manifest_with_history(
     timeout: std::time::Duration,
     history: &mut super::HistoryReadContext<'_>,
 ) -> Result<RunManifest, CommitError> {
+    checked_run_manifest(store, pipeline_id, run_id, timeout, history, None)
+}
+
+/// [`read_run_manifest_with_history`], where `committed_record` names a prepared commit record
+/// whose every output this process has just verified, before the pointer swap that published it:
+/// the outputs of that record alone are not read a second time.
+fn checked_run_manifest(
+    store: &mut impl CommitControlPort,
+    pipeline_id: &str,
+    run_id: &str,
+    timeout: std::time::Duration,
+    history: &mut super::HistoryReadContext<'_>,
+    committed_record: Option<&str>,
+) -> Result<RunManifest, CommitError> {
     history.check()?;
     if !valid_segment(pipeline_id) || !valid_segment(run_id) {
         return Err(CommitError::InvalidManifest);
@@ -349,6 +363,7 @@ pub fn read_run_manifest_with_history(
         let mut records = 0_u64;
         let batch_size = store.output_verification_batch_size().clamp(1, 8);
         let mut verify_batch = Vec::with_capacity(batch_size);
+        let verified = committed_record == Some(reference.path.as_str());
         for stream in &record.streams {
             if stream.pipeline_id != pipeline_id
                 || stream.run_id != run_id
@@ -373,7 +388,9 @@ pub fn read_run_manifest_with_history(
                 {
                     return Err(CommitError::InvalidManifest);
                 }
-                verify_batch.push(object.clone());
+                if !verified {
+                    verify_batch.push(object.clone());
+                }
                 if verify_batch.len() == batch_size {
                     history
                         .complete(store.verify_outputs(&verify_batch, history.timeout(timeout)?))?;
@@ -710,6 +727,42 @@ pub fn materialize_run_manifest_with_history(
 ) -> Result<RunManifest, CommitError> {
     history.check()?;
     let manifest = read_run_manifest_with_history(store, pipeline_id, run_id, timeout, history)?;
+    write_run_manifest(store, manifest, pipeline_id, run_id, timeout, history)
+}
+
+/// The run manifest of the commit this process has just made, at `committed_record`
+/// ([`super::CommitReceipt::prepared_path`]): the commit verified each output before the pointer
+/// swap, so the projection does not read the objects again. A replayed run, and a recovery that
+/// has to rebuild the run record, use [`materialize_run_manifest_with_history`] and verify.
+pub(super) fn materialize_committed_run_manifest(
+    store: &mut impl CommitControlPort,
+    pipeline_id: &str,
+    run_id: &str,
+    committed_record: &str,
+    timeout: std::time::Duration,
+    history: &mut super::HistoryReadContext<'_>,
+) -> Result<RunManifest, CommitError> {
+    history.check()?;
+    let manifest = checked_run_manifest(
+        store,
+        pipeline_id,
+        run_id,
+        timeout,
+        history,
+        Some(committed_record),
+    )?;
+    write_run_manifest(store, manifest, pipeline_id, run_id, timeout, history)
+}
+
+/// Write the projection of `manifest` at its run's path.
+fn write_run_manifest(
+    store: &mut impl CommitControlPort,
+    manifest: RunManifest,
+    pipeline_id: &str,
+    run_id: &str,
+    timeout: std::time::Duration,
+    history: &mut super::HistoryReadContext<'_>,
+) -> Result<RunManifest, CommitError> {
     let manifest_bytes = serde_json::to_vec(&manifest).map_err(|_| CommitError::InvalidManifest)?;
     // Every control read, including lost-ack reconciliation, has this cap. Never
     // create a projection that the same protocol cannot read back on a retry.

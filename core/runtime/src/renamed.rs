@@ -1,8 +1,8 @@
 //! The kinds `clyote help` groups commands by, and where the help of a command is.
 
-/// The kinds `clyote help <kind>` lists the commands of. `clyote pipeline …` and `clyote manifest …`
+/// The kinds `clyote help <kind>` lists the commands of. `clyote pipeline …` and `clyote source …`
 /// are answered by that binary, with the command to write.
-pub const KINDS: &[&str] = &["pipeline", "manifest", "stage", "destination"];
+pub const KINDS: &[&str] = &["pipeline", "source", "stage", "destination"];
 
 /// The command that prints the arguments of the command `path`. The text help of another surface's
 /// command is that surface's own, so it is asked there.

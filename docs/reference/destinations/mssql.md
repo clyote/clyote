@@ -13,7 +13,7 @@
 | Formats | none |
 | How a commit becomes visible | Transaction. One transaction commits the rows, the cursor state, the run record and the fenced pointer. Table creation and added columns run inside it. |
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `refuse`; widening: `refuse`. See [schema drift](../schema-drift.md). |
-| `clyote repair` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `mssql` job of the Gate, against a SQL Server 2022 container. See [repair](../repair.md#evidence-per-destination). |
+| `clyote repair pipeline` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `mssql` job of the Gate, against a SQL Server 2022 container. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status`: yes. `reset state`: yes, through the control table. `ops clean`: no. `repartition`: no. |
 | Required settings | `host`, `database` |
@@ -155,13 +155,13 @@ uncommitted rows; no test covers that case.
 
 ## Repair
 
-`clyote repair` works on the stream's table of this destination when its `write_mode` is `append` (with `--dedup replace`,
+`clyote repair pipeline` works on the stream's table of this destination when its `write_mode` is `append` (with `--dedup replace`,
 `skip_existing` or `when_changed`) or `append_deduped` (without `--dedup`: each window is merged by the stream's key);
 `overwrite` and `overwrite_deduped` are refused with `CLY-REPAIR-WRITE-MODE-UNSUPPORTED`. A window is
 one SQL Server transaction that replaces or adds the window's rows and records the repair's progress in the
 `clyote_control_objects` row of the pipeline. See [Repair on table destinations](../repair.md#repair-on-table-destinations)
 for what each `--dedup` does and what a failure leaves behind. The account needs `DELETE` on the stream's table besides
-the privileges above. Repair ran end to end against a disposable SQL Server 2022 container (a window, repetition, each `--dedup`, a resume after a kill, a failure at the source, `repair --abandon`, a lost connection and a killed process while a window waits on a lock, a bound a `DATE` column cannot hold (`CLY-REPAIR-BOUND-UNREPRESENTABLE`), the quality checks of a window, and a plan of a table whose cursor column is text); it was not run against a managed service. The Gate runs these cases on every pull request (the `mssql` job; [evidence](../repair.md#evidence-per-destination)).
+the privileges above. Repair ran end to end against a disposable SQL Server 2022 container (a window, repetition, each `--dedup`, a resume after a kill, a failure at the source, `repair pipeline --abandon`, a lost connection and a killed process while a window waits on a lock, a bound a `DATE` column cannot hold (`CLY-REPAIR-BOUND-UNREPRESENTABLE`), the quality checks of a window, and a plan of a table whose cursor column is text); it was not run against a managed service. The Gate runs these cases on every pull request (the `mssql` job; [evidence](../repair.md#evidence-per-destination)).
 
 ## Schema drift
 
@@ -182,7 +182,7 @@ For `CLY-MSSQL-DESTINATION-DATABASE-FAILED` the failure also carries a closed `r
 
 - Table and column names are checked and quoted. A name longer than 128 characters is refused.
 - The destination never drops a table and never changes the type of a column.
-- The run record in the database is the source of truth, and `clyote status` reads it.
+- The run record in the database is the source of truth, and `clyote status pipeline` reads it.
 - A parallel plan of a move statement can deadlock with itself, so every move statement runs
   with `OPTION (MAXDOP 1)`.
 

@@ -26,7 +26,6 @@ use clyote_core::destinations::{
 };
 use clyote_core::execution::{DestinationFormat, ExecutionError};
 use clyote_core::mapping::{CLYOTE_COLUMN_PREFIX, OutputIdentity};
-use clyote_core::product::command::CLI;
 use clyote_core::transform::Tool;
 use clyote_core::{Diagnostic, ValidatedConfiguration, ValidationFailure};
 use clyote_runtime::derived::convert::{
@@ -34,14 +33,19 @@ use clyote_runtime::derived::convert::{
 };
 use clyote_runtime::exit::{EXIT_RUN_FAILED, EXIT_SUCCESS, operator_commit_error};
 use clyote_runtime::result::{Console, Process, print_run_error, start_failed};
+use clyote_runtime::suggest::Asked;
 use clyote_runtime::{limits, load, pipeline_arg, resources, samples, table};
-use clyote_transform::{LimitKind, PlanError, Relation, TransformError};
+use clyote_transform::{LimitKind, PlanError, Relation, TableName, TransformError};
 use serde_json::{Value, json};
 
 use crate::command::register;
 use crate::transform::LIMITS;
 
-/// The rows printed when `--show` does not say. Every row is still read and counted.
+mod list;
+mod names;
+use names::chosen;
+
+/// The rows printed when `--limit` does not say. Every row is still read and counted.
 const SHOWN_ROWS: usize = 50;
 /// The most bytes of a `--file`.
 const MAX_SQL_BYTES: u64 = 1 << 20;
@@ -51,8 +55,6 @@ const READ_TIMEOUT: Duration = Duration::from_secs(60);
 const BATCH_ROWS: usize = 2_048;
 /// The name the engine gives the one output of a query.
 const OUTPUT: &str = "query";
-/// The most table names a refusal lists.
-const LISTED_TABLES: usize = 40;
 
 #[derive(clap::Args, Clone, Default)]
 pub struct QueryArgs {
@@ -63,7 +65,7 @@ pub struct QueryArgs {
     #[arg(
         long,
         value_name = "SQL",
-        required_unless_present = "file",
+        required_unless_present_any = ["file", "list"],
         conflicts_with = "file"
     )]
     pub sql: Option<String>,
@@ -71,7 +73,7 @@ pub struct QueryArgs {
     #[arg(long, value_name = "FILE")]
     pub file: Option<PathBuf>,
     /// The most rows to print [default 50]. Every row is still read and counted.
-    #[arg(long, value_name = "N")]
+    #[arg(long = "limit", alias = "show", value_name = "N")]
     pub show: Option<usize>,
     /// Print the result, or the failure, as JSON.
     #[arg(long)]
@@ -80,6 +82,15 @@ pub struct QueryArgs {
     /// `clyote_runtime::samples`.
     #[arg(long, hide = true, value_name = "PATH")]
     pub sample_folder: Option<PathBuf>,
+    /// List the tables, with no SELECT: what the parent does when it is given none.
+    #[arg(long, hide = true, conflicts_with_all = ["sql", "file"])]
+    pub list: bool,
+    /// The Pipeline as the parent was given it, which a hint names it by.
+    #[arg(long, hide = true, value_name = "NAME")]
+    pub asked: Option<String>,
+    /// The source whose sample is asked, which no Pipeline names.
+    #[arg(long, hide = true, value_name = "SOURCE")]
+    pub of_source: Option<String>,
 }
 
 /// Why a query gave no result.
@@ -143,19 +154,20 @@ impl Table {
         }
     }
 
-    /// The command that commits the table, of the Pipeline `pipeline` names.
-    fn command(&self, pipeline: &str) -> String {
+    /// The command that commits the table, of what `asked` names.
+    fn command(&self, asked: Asked<'_>) -> String {
         match &self.place {
-            Place::Stream { .. } => format!("`{CLI} run {pipeline}`"),
+            Place::Stream { .. } => format!("`{}`", asked.run(None, false)),
             Place::Stage {
                 tool: Tool::Transform,
                 id,
-            } => format!("`{CLI} run {pipeline}.{id}`"),
+            } => format!("`{}`", asked.run(Some(id), false)),
             Place::Stage {
                 tool: Tool::Enrich,
                 id,
             } => format!(
-                "`{CLI} run {pipeline}.{id} --with-enrich`, which calls a model and costs money,"
+                "`{}`, which calls a model and costs money,",
+                asked.run(Some(id), true)
             ),
         }
     }
@@ -347,7 +359,7 @@ pub fn execute(args: &QueryArgs, console: &mut dyn Console) -> u8 {
     if args.file.is_none() {
         clyote_runtime::view::query_is_inline();
     }
-    let sql = match sql_of(args) {
+    let sql = match (!args.list).then(|| sql_of(args)).transpose() {
         Ok(sql) => sql,
         Err(refusal) => return refuse(console, args.json, refusal),
     };
@@ -359,8 +371,24 @@ pub fn execute(args: &QueryArgs, console: &mut dyn Console) -> u8 {
         Ok(document) => document,
         Err(failure) => return not_loaded(console, args.json, failure),
     };
-    match found(args, path, &loaded, &document, &sql) {
-        Ok(found) => print(args, &sql, found, record, console),
+    let name = args
+        .asked
+        .clone()
+        .unwrap_or_else(|| pipeline_arg::shown(path));
+    let asked = match args.of_source.as_deref() {
+        Some(source) => Asked::Source(source),
+        None => Asked::Pipeline {
+            name: &name,
+            sample: args.sample_folder.is_some(),
+        },
+    };
+    let done = match sql {
+        None => list::list(args, path, &loaded, &document, asked, record, console),
+        Some(sql) => found(args, path, &loaded, &document, &sql, asked)
+            .map(|found| print(args, &sql, found, record, console)),
+    };
+    match done {
+        Ok(code) => code,
         Err(Failure::Load(failure)) => not_loaded(console, args.json, failure),
         Err(Failure::Refused(mut refusal)) => {
             if refusal.code == "CLY-QUERY-TABLE-NOT-COMMITTED"
@@ -502,85 +530,6 @@ fn alias_of(loaded: &ValidatedConfiguration, key: &str, name: &str) -> Option<St
         .filter(|alias| alias != name)
 }
 
-/// Whether the engine can read a table under `name`: a lower-case identifier.
-fn is_table_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    matches!(chars.next(), Some(c) if c.is_ascii_lowercase() || c == '_')
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-}
-
-/// The table each name the SQL reads stands for.
-fn chosen<'a>(
-    tables: &'a [Table],
-    named: &BTreeSet<String>,
-) -> Result<BTreeMap<String, &'a Table>, Refusal> {
-    let mut chosen = BTreeMap::new();
-    for name in named {
-        let mut matches: Vec<&Table> = tables.iter().filter(|table| table.name == *name).collect();
-        if matches.is_empty() {
-            matches = tables
-                .iter()
-                .filter(|table| {
-                    !is_table_name(&table.name) && table.name.eq_ignore_ascii_case(name)
-                })
-                .collect();
-        }
-        // A table's own name wins over the name the destination gives another.
-        let mut aliased = false;
-        if matches.is_empty() {
-            matches = tables
-                .iter()
-                .filter(|table| {
-                    table
-                        .alias
-                        .as_deref()
-                        .is_some_and(|alias| alias.eq_ignore_ascii_case(name))
-                })
-                .collect();
-            aliased = !matches.is_empty();
-        }
-        let table = match matches.as_slice() {
-            [table] => *table,
-            [] => {
-                let known: BTreeSet<&str> = tables
-                    .iter()
-                    .map(|table| table.name.as_str())
-                    .filter(|name| is_table_name(name))
-                    .collect();
-                let listed: Vec<&str> = known.into_iter().take(LISTED_TABLES).collect();
-                return Err(Refusal::before(
-                    "CLY-QUERY-TABLE-UNKNOWN",
-                    format!(
-                        "No table is named `{name}`. This Pipeline's tables: {}.",
-                        listed.join(", ")
-                    ),
-                ));
-            }
-            [first, second, ..] => {
-                return Err(Refusal::before(
-                    "CLY-QUERY-TABLE-AMBIGUOUS",
-                    format!(
-                        "`{name}` names both {} and {}.",
-                        first.label(),
-                        second.label()
-                    ),
-                ));
-            }
-        };
-        if !aliased && !is_table_name(&table.name) {
-            return Err(Refusal::before(
-                "CLY-QUERY-TABLE-UNKNOWN",
-                format!(
-                    "SQL reads a table by a lower-case name of letters, digits and `_`, and {} has another. A transform stage can read it under one with `as`.",
-                    table.label()
-                ),
-            ));
-        }
-        chosen.insert(name.clone(), table);
-    }
-    Ok(chosen)
-}
-
 /// The store of the destination of `loaded`, read only. `None` when it holds nothing yet.
 fn store_of(loaded: &ValidatedConfiguration) -> Result<Option<DestinationStore>, Refusal> {
     let unsupported = || {
@@ -629,13 +578,13 @@ fn read_failed(table: &Table, error: &CommitError) -> Refusal {
 }
 
 /// The refusal of a table that was never committed.
-fn never_committed(table: &Table, shown: &str) -> Refusal {
+fn never_committed(table: &Table, asked: Asked<'_>) -> Refusal {
     Refusal::before(
         "CLY-QUERY-TABLE-NOT-COMMITTED",
         format!(
             "{} has no committed rows. {} commits it.",
             table.label(),
-            table.command(shown)
+            table.command(asked)
         ),
     )
 }
@@ -645,7 +594,7 @@ fn pointer_of(
     table: &Table,
     store: &mut DestinationStore,
     pipeline_id: &str,
-    shown: &str,
+    asked: Asked<'_>,
 ) -> Result<CommitPointer, Refusal> {
     if let Some(code) = clyote_core::commit::read_data_version(store, pipeline_id, READ_TIMEOUT)
         .map_err(|error| read_failed(table, &error))?
@@ -667,7 +616,7 @@ fn pointer_of(
             READ_TIMEOUT,
         )
         .map_err(|error| read_failed(table, &error))?
-        .ok_or_else(|| never_committed(table, shown))?;
+        .ok_or_else(|| never_committed(table, asked))?;
     clyote_core::commit::parse_pointer_object(&pointer).map_err(|error| read_failed(table, &error))
 }
 
@@ -685,16 +634,16 @@ fn committed(
     loaded: &ValidatedConfiguration,
     pipeline_id: &str,
     key: &str,
-    shown: &str,
+    asked: Asked<'_>,
     opened: &mut Opened,
 ) -> Result<Arc<dyn Relation>, Refusal> {
     if clyote_core::destinations::runtime(&loaded.destination_type)
         .is_some_and(|runtime| runtime.reads_tables())
     {
-        let relation = database_table(table, loaded, pipeline_id, key, shown, opened)?;
+        let relation = database_table(table, loaded, pipeline_id, key, asked, opened)?;
         return Ok(Arc::new(relation));
     }
-    let relation = stored_table(table, loaded, pipeline_id, key, shown)?;
+    let relation = stored_table(table, loaded, pipeline_id, key, asked)?;
     opened.stores.push(Arc::clone(&relation.store));
     Ok(Arc::new(relation))
 }
@@ -705,10 +654,10 @@ fn database_table(
     loaded: &ValidatedConfiguration,
     pipeline_id: &str,
     key: &str,
-    shown: &str,
+    asked: Asked<'_>,
     opened: &mut Opened,
 ) -> Result<DatabaseTable, Refusal> {
-    let never = || never_committed(table, shown);
+    let never = || never_committed(table, asked);
     let cannot_open = |message: String| Refusal::during("CLY-QUERY-READ-FAILED", message);
     let runtime = clyote_core::destinations::runtime(&loaded.destination_type).ok_or_else(never)?;
     let path = runtime.control_database_path(loaded);
@@ -727,7 +676,7 @@ fn database_table(
     };
     let (name, columns) = {
         let mut held = database.lock().unwrap_or_else(PoisonError::into_inner);
-        let pointer = pointer_of(table, held.control(), pipeline_id, shown)?;
+        let pointer = pointer_of(table, held.control(), pipeline_id, asked)?;
         let name = pointer
             .external_streams
             .get(key)
@@ -755,11 +704,11 @@ fn stored_table(
     loaded: &ValidatedConfiguration,
     pipeline_id: &str,
     key: &str,
-    shown: &str,
+    asked: Asked<'_>,
 ) -> Result<CommittedTable, Refusal> {
-    let never = || never_committed(table, shown);
+    let never = || never_committed(table, asked);
     let mut store = store_of(loaded)?.ok_or_else(never)?;
-    let pointer = pointer_of(table, &mut store, pipeline_id, shown)?;
+    let pointer = pointer_of(table, &mut store, pipeline_id, asked)?;
     let view = pointer.streams.get(key).ok_or_else(never)?;
     let objects =
         clyote_core::commit::view_objects(&mut store, pipeline_id, key, view, READ_TIMEOUT)
@@ -808,6 +757,7 @@ fn found(
     loaded: &ValidatedConfiguration,
     document: &Value,
     sql: &str,
+    asked: Asked<'_>,
 ) -> Result<Found, Failure> {
     let named = clyote_transform::table_references(OUTPUT, sql).map_err(|error| {
         let message = match error {
@@ -820,25 +770,19 @@ fn found(
         Refusal::before("CLY-QUERY-SQL-INVALID", message)
     })?;
     let tables = tables_of(loaded, document);
-    let shown_name = pipeline_arg::shown(path);
-    let mut relations: BTreeMap<String, Arc<dyn Relation>> = BTreeMap::new();
+    let mut relations: BTreeMap<TableName, Arc<dyn Relation>> = BTreeMap::new();
     let mut opened = Opened::default();
-    for (name, table) in chosen(&tables, &named)? {
+    for (name, table) in chosen(&tables, &named, asked)? {
         let relation = match &table.place {
-            Place::Stream { key } => committed(
-                table,
-                loaded,
-                &loaded.pipeline_id,
-                key,
-                &shown_name,
-                &mut opened,
-            )?,
+            Place::Stream { key } => {
+                committed(table, loaded, &loaded.pipeline_id, key, asked, &mut opened)?
+            }
             Place::Stage { tool, id } => {
                 let stage = load::load_stage(Some(path), *tool, Some(id), register)
                     .map_err(Failure::Load)?;
                 let pipeline_id = format!("{id}--{}", table.name);
                 let key = clyote_core::commit::stream_key(None, &table.name);
-                committed(table, &stage, &pipeline_id, &key, &shown_name, &mut opened)?
+                committed(table, &stage, &pipeline_id, &key, asked, &mut opened)?
             }
         };
         relations.insert(name, relation);
@@ -850,11 +794,11 @@ fn found(
     Ok(result?)
 }
 
-/// Runs `sql` over `relations`, counting every row and keeping the first `--show`.
+/// Runs `sql` over `relations`, counting every row and keeping the first `--limit`.
 fn run(
     args: &QueryArgs,
     path: &Path,
-    relations: &BTreeMap<String, Arc<dyn Relation>>,
+    relations: &BTreeMap<TableName, Arc<dyn Relation>>,
     sql: &str,
 ) -> Result<Found, Refusal> {
     let memory_bytes = resources::transform_memory_bytes();
@@ -871,13 +815,13 @@ fn run(
         kept: Vec::new(),
     };
     let (mut kept_rows, mut kept_bytes) = (0_usize, 0_u64);
-    clyote_transform::run_streaming::<TransformError>(
+    clyote_transform::run_query::<TransformError>(
+        (OUTPUT, sql),
         relations,
-        &[(OUTPUT, sql)],
         &query_limits,
         Some(deadline),
         Arc::new(AtomicBool::new(false)),
-        |_, batch| {
+        |batch| {
             found.schema.get_or_insert_with(|| batch.schema());
             found.rows += batch.num_rows() as u64;
             let take = shown.saturating_sub(kept_rows).min(batch.num_rows());

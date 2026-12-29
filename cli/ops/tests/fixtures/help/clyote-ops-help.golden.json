@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "binary": "clyote ops",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "global_arguments": [
     {
       "long": "--log-level",
@@ -30,8 +30,9 @@
   "commands": [
     {
       "path": [
+        "list",
         "attachments",
-        "inventory"
+        "pipeline"
       ],
       "about": "Inspect attachment metadata in one pinned committed stream; does not copy files",
       "takes_documents": [
@@ -49,15 +50,6 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
-        },
-        {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--pointer-generation",
@@ -118,8 +110,8 @@
           "help": "The most bytes all of those objects together may have"
         },
         {
-          "long": "--max-rows",
-          "value_name": "MAX_ROWS",
+          "long": "--max-records",
+          "value_name": "MAX_RECORDS",
           "value_type": "integer",
           "default": "10000",
           "required": false,
@@ -153,18 +145,13 @@
           "repeatable": false,
           "help": "The longest the whole command may take, in seconds, from 1 to 86400"
         }
-      ],
-      "conflicts": [
-        [
-          "--select",
-          "name"
-        ]
       ]
     },
     {
       "path": [
+        "copy",
         "attachments",
-        "sync"
+        "pipeline"
       ],
       "about": "Copy observed attachments from a pinned committed stream",
       "takes_documents": [
@@ -185,15 +172,6 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
-        },
-        {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--pointer-generation",
@@ -254,8 +232,8 @@
           "help": "The most bytes all of those objects together may have"
         },
         {
-          "long": "--max-rows",
-          "value_name": "MAX_ROWS",
+          "long": "--max-records",
+          "value_name": "MAX_RECORDS",
           "value_type": "integer",
           "default": "10000",
           "required": false,
@@ -340,17 +318,13 @@
           "repeatable": false,
           "help": "The longest the copy of one attachment may take, in seconds, from 1 to 3600"
         }
-      ],
-      "conflicts": [
-        [
-          "--select",
-          "name"
-        ]
       ]
     },
     {
       "path": [
-        "flat-parts"
+        "publish",
+        "files",
+        "pipeline"
       ],
       "about": "Finish the flat parts publication of a `layout: flat_parts` pipeline; --prune deletes stray names",
       "takes_documents": [
@@ -371,15 +345,6 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
-        },
-        {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--prune",
@@ -426,17 +391,12 @@
           "repeatable": false,
           "help": "Print the result as JSON"
         }
-      ],
-      "conflicts": [
-        [
-          "--select",
-          "name"
-        ]
       ]
     },
     {
       "path": [
-        "clean"
+        "clean",
+        "pipeline"
       ],
       "about": "Remove staged objects, raw files or cache entries nothing references",
       "takes_documents": [
@@ -454,15 +414,6 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
-        },
-        {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--plan",
@@ -563,17 +514,14 @@
         [
           "--plan",
           "--yes"
-        ],
-        [
-          "--select",
-          "name"
         ]
       ]
     },
     {
       "path": [
+        "audit",
         "history",
-        "audit"
+        "pipeline"
       ],
       "about": "Verify the pointer and complete archive chain, without changing stored state",
       "takes_documents": [
@@ -593,15 +541,6 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
           "long": "--timeout-seconds",
           "value_name": "TIMEOUT_SECONDS",
           "value_type": "integer",
@@ -617,18 +556,13 @@
           "repeatable": false,
           "help": "Print the result as JSON"
         }
-      ],
-      "conflicts": [
-        [
-          "--select",
-          "name"
-        ]
       ]
     },
     {
       "path": [
+        "index",
         "history",
-        "index"
+        "pipeline"
       ],
       "about": "Build the run index of the archive chain in one walk and swap the pointer to it; with --remove, write the pointer back without the index (both refused while a run holds the lease); with --collect, delete the objects under the pipeline's run-index/ prefix that the pointer's index does not reach and that are older than a safety age. --plan writes nothing",
       "takes_documents": [
@@ -649,15 +583,6 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
-        },
-        {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--plan",
@@ -748,18 +673,16 @@
         [
           "--plan",
           "--yes"
-        ],
-        [
-          "--select",
-          "name"
         ]
       ]
     },
     {
       "path": [
-        "iceberg"
+        "expire",
+        "snapshots",
+        "pipeline"
       ],
-      "about": "Expire old snapshot references of the Iceberg tables a destination publishes",
+      "about": "Expire old snapshot references of the tables a destination publishes",
       "takes_documents": [
         "pipeline:reads"
       ],
@@ -777,15 +700,6 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
-        },
-        {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--retain-snapshots",
@@ -817,16 +731,13 @@
         [
           "--plan",
           "--yes"
-        ],
-        [
-          "--select",
-          "name"
         ]
       ]
     },
     {
       "path": [
-        "repartition"
+        "repartition",
+        "pipeline"
       ],
       "about": "Rewrite a committed object stream from a saved plan, without reading the source",
       "takes_documents": [
@@ -844,15 +755,6 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
-        },
-        {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--plan",
@@ -991,10 +893,6 @@
         [
           "--plan",
           "--yes"
-        ],
-        [
-          "--select",
-          "name"
         ]
       ]
     }

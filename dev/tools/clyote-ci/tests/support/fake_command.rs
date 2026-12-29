@@ -247,8 +247,8 @@ fn main() {
             if !flag("FAKE_SCENARIOS") {
                 process::exit(1);
             }
-            // `validate pipeline FILE` and `run FILE`: the Pipeline document is the positional
-            // argument.
+            // `validate pipeline FILE` and `run pipeline FILE`: the Pipeline document is the
+            // positional argument.
             if args[0] == "validate" {
                 assert_eq!(args[1], "pipeline");
                 assert!(Path::new(&args[2]).is_file(), "no pipeline at {}", args[2]);
@@ -263,7 +263,8 @@ fn main() {
                 return;
             }
             assert_eq!(args[0], "run");
-            assert!(Path::new(&args[1]).is_file(), "no pipeline at {}", args[1]);
+            assert_eq!(args[1], "pipeline");
+            assert!(Path::new(&args[2]).is_file(), "no pipeline at {}", args[2]);
             eprintln!("{{\"event\":\"invocation_started\",\"idempotency_key\":\"fixture\"}}");
             let key = args[args.iter().position(|a| a == "--idempotency-key").unwrap() + 1]
                 .split('-')
@@ -272,7 +273,7 @@ fn main() {
             match key {
                 "g2a" => {
                     // <work>/pipelines/<suffix>/pipeline.yaml
-                    let work = Path::new(&args[1]).ancestors().nth(3).unwrap();
+                    let work = Path::new(&args[2]).ancestors().nth(3).unwrap();
                     let mut log = OpenOptions::new()
                         .append(true)
                         .open(work.join("requests.log"))

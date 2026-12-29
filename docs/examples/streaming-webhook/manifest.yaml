@@ -1,5 +1,5 @@
 # Example of an experimental webhook source: the sender posts records to a listener that
-# `clyote serve` runs, and Clyote commits them in micro-batches. A request is answered with
+# `clyote serve pipeline` runs, and Clyote commits them in micro-batches. A request is answered with
 # success only after the batch that holds its records is committed. The service is made up and
 # lives at example.com, a domain reserved for documentation (RFC 2606). The test in
 # cli/extract/tests/streaming_webhook_run.rs runs this manifest against a local test client.

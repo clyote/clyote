@@ -97,7 +97,7 @@ contacts it.
 | `batch.window_seconds` | 5 (1 to 300) | A batch ends this long after its first record. A quiet listener makes no empty batch. |
 | `batch.max_bytes` | 4194304 (1024 to 67108864) | A batch ends at this many bytes of request bodies. It must be at least `max_event_bytes`. |
 | `max_event_bytes` | 1048576 (1024 to 16777216) | **The largest request body.** A larger one is refused with `413`. |
-| `max_duration_seconds` | 3600 (1 to 86400) | The session ends, with its open batch committed, after this long. Under `clyote serve` the listener's `clyote run` is then started again. |
+| `max_duration_seconds` | 3600 (1 to 86400) | The session ends, with its open batch committed, after this long. Under `clyote serve pipeline` the listener's `clyote run pipeline` is then started again. |
 
 The keys `position`, `event_types`, `on_close`, `idle_timeout_seconds` and `reconnect` belong to
 forms that hold a connection and are refused with `webhook`.
@@ -237,16 +237,16 @@ A refusal for size or authentication closes the connection.
 
 ## The listener
 
-The listener is part of `clyote run`: it starts before the first run of a pipeline that declares a
+The listener is part of `clyote run pipeline`: it starts before the first run of a pipeline that declares a
 webhook stream, serves for as long as the chain of runs lasts, and stops when the chain ends. Under
-`clyote serve` the service starts that `clyote run` and starts it again whenever it ends.
+`clyote serve pipeline` the service starts that `clyote run pipeline` and starts it again whenever it ends.
 
 | Setting | Meaning |
 | --- | --- |
-| `--webhook-port <port>` | The port. Required for a pipeline with a webhook stream; without it the start fails with `CLY-RUN-WEBHOOK-NOT-CONFIGURED` (`clyote serve` says `CLY-SERVE-WEBHOOK-PORT-REQUIRED`). `0` lets the system choose; the port in use is in the `clyote_webhook_listening` event. `clyote serve` refuses `0` with `CLY-SERVE-WEBHOOK-PORT-REQUIRED`: it starts the listener again after every end, and each start would pick another port. |
+| `--webhook-port <port>` | The port. Required for a pipeline with a webhook stream; without it the start fails with `CLY-RUN-WEBHOOK-NOT-CONFIGURED` (`clyote serve pipeline` says `CLY-SERVE-WEBHOOK-PORT-REQUIRED`). `0` lets the system choose; the port in use is in the `clyote_webhook_listening` event. `clyote serve pipeline` refuses `0` with `CLY-SERVE-WEBHOOK-PORT-REQUIRED`: it starts the listener again after every end, and each start would pick another port. |
 | `--webhook-bind <address>` | The address. Defaults to `127.0.0.1`, so nothing outside the host can reach it. Any other address is a deliberate act: `0.0.0.0` or a public interface exposes the listener to the network. |
 
-Both flags are accepted by `clyote serve` and `clyote run`; `clyote serve` hands them to its child.
+Both flags are accepted by `clyote serve pipeline` and `clyote run pipeline`; `clyote serve pipeline` hands them to its child.
 They are settings of the process, not of the manifest: the same manifest can be served on any
 address.
 
@@ -283,7 +283,7 @@ hop private.
   counts `received`, `committed_requests`, `committed_records`, `refused_unauthenticated`,
   `refused_invalid`, `refused_too_large`, `retry_queue_full`, `retry_not_committed`, `handshakes` and
   `queued`. Counts only: no value of a request.
-* `clyote serve` forwards both events to its own log, and answers `GET /webhooks` (behind the
+* `clyote serve pipeline` forwards both events to its own log, and answers `GET /webhooks` (behind the
   serve token, like `/status`) with the address, port and paths it was given, whether the
   listener's run is up (`running`) and how many times it was started again (`restarts`).
   The counters of the listener are in the forwarded events; OpenTelemetry instruments for them are
@@ -292,19 +292,19 @@ hop private.
 The MCP server has no tool that opens a listener. Its `run` tool never passes `--webhook-port`, so a
 webhook pipeline run through it fails with `CLY-RUN-WEBHOOK-NOT-CONFIGURED`.
 
-## Under `clyote serve`
+## Under `clyote serve pipeline`
 
 ```sh
-clyote serve pipeline.yaml --port 8080 \
+clyote serve pipeline pipeline.yaml --port 8080 \
   --webhook-bind 127.0.0.1 --webhook-port 9000
 ```
 
-The service starts one `clyote run` for the pipeline and keeps it running. That run owns the
+The service starts one `clyote run pipeline` for the pipeline and keeps it running. That run owns the
 listener and commits the batches, and holds one of the service's run slots (`--max-active-runs`)
 for as long as it lives, so `POST /run` to a service with one slot answers `503 service_busy`
 while the listener is up. A webhook pipeline needs `--max-active-runs 1` (the default): with
 more slots a scheduled or requested run would start next to the listener's run and try to bind
-its port, so `clyote serve` refuses to start with `CLY-SERVE-WEBHOOK-ACTIVE-RUNS`. When the run
+its port, so `clyote serve pipeline` refuses to start with `CLY-SERVE-WEBHOOK-ACTIVE-RUNS`. When the run
 ends (its `max_duration_seconds` passed, a run failed, the process was stopped) the service starts
 another. After failures in a row the wait doubles with each one, up to 30 seconds. A run that ends
 with exit code 0, as one whose `max_duration_seconds` passed does, is not a failure, however short
@@ -323,8 +323,8 @@ takes nothing.
 A stopping service hands its SIGTERM to that run, which answers the requests it owes with the retry
 status, commits no half batch and exits.
 
-A serve project (`--serve-project`) does not host webhook pipelines: a pipeline with a webhook
-stream in a project fails its runs with `CLY-RUN-WEBHOOK-NOT-CONFIGURED`. Run one `clyote serve` per
+A serve project (`serve project`) does not host webhook pipelines: a pipeline with a webhook
+stream in a project fails its runs with `CLY-RUN-WEBHOOK-NOT-CONFIGURED`. Run one `clyote serve pipeline` per
 webhook pipeline.
 
 ## Diagnostics
@@ -334,8 +334,8 @@ webhook pipeline.
 | `CLY-RUN-WEBHOOK-NOT-CONFIGURED` | The pipeline declares a webhook stream and `--webhook-port` was not given. |
 | `CLY-RUN-WEBHOOK-SECRET-UNAVAILABLE` | A secret the webhook block names is not in `source.secrets`, could not be read, or is empty. |
 | `CLY-RUN-WEBHOOK-LISTENER-FAILED` | `--webhook-bind` is not an IP address, the port is taken, or two streams declare the same path. |
-| `CLY-SERVE-WEBHOOK-PORT-REQUIRED` | `clyote serve` was started for a pipeline with a webhook stream without `--webhook-port`, or with `--webhook-port 0`. |
-| `CLY-SERVE-WEBHOOK-ACTIVE-RUNS` | `clyote serve` was started for a pipeline with a webhook stream and `--max-active-runs` above 1. |
+| `CLY-SERVE-WEBHOOK-PORT-REQUIRED` | `clyote serve pipeline` was started for a pipeline with a webhook stream without `--webhook-port`, or with `--webhook-port 0`. |
+| `CLY-SERVE-WEBHOOK-ACTIVE-RUNS` | `clyote serve pipeline` was started for a pipeline with a webhook stream and `--max-active-runs` above 1. |
 | `CLY-SERVE-WEBHOOK-STOPPED` | The listener's run could not start, or failed 10 times in a row, so the service stopped instead of restarting it for ever. |
 | `CLY-EXECUTION-STREAM-EVENT-TOO-MANY-RECORDS` | One request holds more records than `limits.max_records`. The sender gets the retry status and the run fails; raise `limits.max_records`. |
 
@@ -348,4 +348,4 @@ An invalid `streaming` block is reported by `clyote validate` at the stream's `s
 * Server-side TLS in the listener.
 * Replay protection inside the timestamp tolerance (deduplicate by key).
 * A sender whose signature header carries several signatures.
-* `clyote sample --all` and `clyote check` do not listen: a webhook stream there reads an empty stream.
+* `clyote run pipeline --sample --all-records` and `clyote check pipeline` do not listen: a webhook stream there reads an empty stream.

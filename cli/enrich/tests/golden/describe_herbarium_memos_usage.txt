@@ -1,8 +1,8 @@
 Stage herbarium-memos-enriched
   Input stream: survey_memos
   Mode: online
-  Model: vertex gemini-2.5-flash (example-project, us-central1), rows go to us-central1-aiplatform.googleapis.com
-  Sends to us-central1-aiplatform.googleapis.com: the audio file
+  Model: vertex gemini-3.5-flash-lite (example-project, global), rows go to aiplatform.googleapis.com
+  Sends to aiplatform.googleapis.com: the audio file
   Limits:
     Per call: input not limited, output at most 8,192 tokens a call.
     Stage (enrich.herbarium-memos-enriched.budget.max_tokens): 50,000,000 tokens, period day; used 0, remaining 50,000,000.
@@ -11,15 +11,15 @@ Stage herbarium-memos-enriched
     Primary key: survey_id, memo_id
     Order by: _clyote_enrich_enriched_at
     Operation transcript (transcription) reads audio
-      Model and cost: gemini-2.5-flash, online USD 0.3 text in, 1 audio in, 2.5 out per million tokens; batch no price declared
+      Model and cost: gemini-3.5-flash-lite, online USD 0.3 text in, 0.3 audio in, 2.5 out per million tokens; batch no price declared
     Operation sentiment (sentiment) reads operation.transcript
-      Model and cost: gemini-2.5-flash, online USD 0.3 text in, 1 audio in, 2.5 out per million tokens; batch no price declared
+      Model and cost: gemini-3.5-flash-lite, online USD 0.3 text in, 0.3 audio in, 2.5 out per million tokens; batch no price declared
     Operation summary (summary) reads operation.transcript
-      Model and cost: gemini-2.5-flash, online USD 0.3 text in, 1 audio in, 2.5 out per million tokens; batch no price declared
+      Model and cost: gemini-3.5-flash-lite, online USD 0.3 text in, 0.3 audio in, 2.5 out per million tokens; batch no price declared
     Operation growth_topic (classification) reads operation.summary
-      Model and cost: gemini-2.5-flash, online USD 0.3 text in, 1 audio in, 2.5 out per million tokens; batch no price declared
+      Model and cost: gemini-3.5-flash-lite, online USD 0.3 text in, 0.3 audio in, 2.5 out per million tokens; batch no price declared
     Operation visit_reason (classification) reads operation.transcript
-      Model and cost: gemini-2.5-flash, online USD 0.3 text in, 1 audio in, 2.5 out per million tokens; batch no price declared
+      Model and cost: gemini-3.5-flash-lite, online USD 0.3 text in, 0.3 audio in, 2.5 out per million tokens; batch no price declared
     Schema:
       {
         "additionalProperties": false,

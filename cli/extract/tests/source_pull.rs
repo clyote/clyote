@@ -486,11 +486,15 @@ fn create_manifest_with_a_name_alone_writes_nothing_and_says_the_way() {
         let output = clyote(&published.url(), &bundle.0, &["create", "manifest", name]);
         refused_with(&output, "CLY-MANIFEST-CREATE-BASE-URL-INVALID");
         let text = err(&output);
-        assert!(text.contains("--url"), "{name}: {text}");
-        assert!(text.contains("--from-openapi"), "{name}: {text}");
+        let published_name = name != "nothing";
         assert_eq!(
-            text.contains(&format!("create pipeline PIPELINE --source {name}")),
-            name != "nothing",
+            text.contains(&format!("run source {name}.")),
+            published_name,
+            "{name}: {text}"
+        );
+        assert_eq!(
+            text.contains("--url") && text.contains("--from with an OpenAPI document"),
+            !published_name,
             "{name}: {text}"
         );
         assert!(!bundle.0.join("manifests").exists(), "{name}");
@@ -516,7 +520,7 @@ fn create_manifest_with_a_published_name_names_the_way_offline_too() {
     );
     refused_with(&output, "CLY-MANIFEST-CREATE-BASE-URL-INVALID");
     assert!(
-        err(&output).contains("create pipeline PIPELINE --source github"),
+        err(&output).contains("run source github."),
         "{}",
         err(&output)
     );

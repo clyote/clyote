@@ -92,20 +92,20 @@ fn a_plan_says_what_it_compared_with_and_a_publication_what_to_run_next() {
         report.ending(),
         [
             "Version 4 (digest 0123456789ab) is now current at s3://bucket.",
-            "Next: clyote run <name> --config-location=s3://bucket",
+            "Next: clyote run pipeline <name> --config-location=s3://bucket",
         ]
     );
     // The variable says it already.
     assert_eq!(
         next_command("s3://bucket", Some("s3://bucket")),
-        "clyote run <name>"
+        "clyote run pipeline <name>"
     );
     assert_eq!(
         next_command(
             "postgres://db/warehouse?username=a&password_secret=env:P",
             None
         ),
-        "clyote run <name> --config-location='postgres://db/warehouse?username=a&password_secret=env:P'"
+        "clyote run pipeline <name> --config-location='postgres://db/warehouse?username=a&password_secret=env:P'"
     );
 }
 

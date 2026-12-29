@@ -7,9 +7,9 @@ the `network` block inside the `source` block of the Pipeline. This page covers 
 `network.allow_hosts` field that lifts it for named hosts, and what the block means for the
 pipeline's pin.
 
-Status: the block is validated offline and read before a pipeline loads. The `run`,
-`sample` and `check` commands apply the default refusal and honor the field. `clyote ops attachments`
-refuses every private host in every build.
+Status: the block is validated offline and read before a pipeline loads. The `run`
+and `check` commands, a `--sample` included, apply the default refusal and honor the field. `clyote ops list attachments pipeline`
+and `clyote ops copy attachments pipeline` refuse every private host in every build.
 
 ## What is refused by default
 
@@ -150,7 +150,7 @@ For a listed host:
 
 `clyote validate` prints this block when the `source` block lists any host, and `--json` carries it as
 `insecure_transport` (`insecure_http_hosts` and `warning`). `check`, `list streams` and
-`sample` print the same block to stderr, never to stdout, so stdout holds only their output:
+`run --sample` print the same block to stderr, never to stdout, so stdout holds only their output:
 
 ```text
 Warning: plain HTTP is enabled (insecure_http_hosts). It is for a proof of concept, a test or a private network. Production should use HTTPS.
@@ -181,7 +181,7 @@ written, no URL, path, query or secret) and `insecure_transport_warning`. `serve
   `https://` URL is never retried over HTTP.
 - The refusal and the warning carry no secret. Redaction is unchanged.
 
-The attachment backup (`clyote ops attachments`) never takes plain HTTP.
+The attachment backup (`clyote ops copy attachments pipeline`) never takes plain HTTP.
 
 ## A private certificate authority
 
@@ -286,9 +286,10 @@ The test hook `CLYOTE_TEST_EGRESS_STRICT` makes a debug build refuse as a releas
 It has no effect in a release build, and a production deployment must not set it. The
 source's `network.allow_hosts` applies in both builds whenever the policy is strict.
 
-The `run`, `sample`, `check` and `list streams` commands read the allow list from the `source`
-block of the Pipeline, before the pipeline loads. `clyote ops attachments` builds a strict client in every build, so it
-refuses every private host even in a debug build.
+The `run`, `check` and `list streams` commands read the allow list from the `source`
+block of the Pipeline, before the pipeline loads. `clyote ops list attachments pipeline` and
+`clyote ops copy attachments pipeline` build a strict client in every build, so they refuse every
+private host even in a debug build.
 
 ## When a run refuses a host
 

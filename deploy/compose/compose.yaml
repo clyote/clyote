@@ -1,4 +1,4 @@
-# PostgreSQL 17 and `clyote serve` from the published image. The rows and the control records are in
+# PostgreSQL 17 and `clyote serve pipeline` from the published image. The rows and the control records are in
 # one database, and nothing listens outside this machine.
 #
 #   cp .env.example .env     # then replace the three passwords in .env
@@ -42,7 +42,7 @@ services:
       - postgres-data:/var/lib/postgresql/data
 
   clyote:
-    image: ${CLYOTE_IMAGE:-ghcr.io/clyote/clyote:0.1.4}
+    image: ${CLYOTE_IMAGE:-ghcr.io/clyote/clyote:0.1.5}
     restart: unless-stopped
     network_mode: "service:postgres"
     depends_on:
@@ -53,7 +53,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env, see .env.example}
     command:
       - serve
-      - --serve-project=/project/serve.yaml
+      - project
+      - /project/serve.yaml
     volumes:
       - ./project:/project:ro
     cap_drop:

@@ -1,6 +1,6 @@
 name: Compose
 # deploy/compose runs as docs/operations/docker-compose.md says, from the image this commit builds:
-# PostgreSQL and `clyote serve`, then Grafana over the views of the runs. Nothing is published.
+# PostgreSQL and `clyote serve pipeline`, then Grafana over the views of the runs. Nothing is published.
 on:
   push:
     # Branches only: a path filter does not hold a tag back.

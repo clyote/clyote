@@ -29,28 +29,12 @@ fn phrase(reason: NullReason) -> &'static str {
 }
 
 /// The table `clyote query` reads the stream of `key` under, when it can: the destination is one it
-/// reads and the stream's name is a lower-case identifier no other selected stream has.
+/// reads and SQL writes the name with no quotes, which would end the ones around the command.
 fn queried_table(loaded: &ValidatedConfiguration, key: &str) -> Option<String> {
     if !super::run::exports(&loaded.destination_type) {
         return None;
     }
-    let name_of = |key: &str| {
-        serde_json::from_str::<(Option<String>, String)>(key)
-            .ok()
-            .map(|(_, name)| name)
-    };
-    let name = name_of(key)?;
-    let mut chars = name.chars();
-    let identifier = matches!(chars.next(), Some(c) if c.is_ascii_lowercase() || c == '_')
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-    let alone = loaded
-        .plan
-        .selected_stream_descriptors()
-        .iter()
-        .filter(|stream| name_of(&stream.stream_key).as_ref() == Some(&name))
-        .count()
-        == 1;
-    (identifier && alone).then_some(name)
+    clyote_runtime::table_names::raw_of(loaded, key).filter(|table| !table.contains('"'))
 }
 
 /// The command that reads the rows of `ids` in `table`.
@@ -61,7 +45,7 @@ fn query_command(pipeline: &str, table: &str, ids: &[String]) -> String {
         .collect::<Vec<_>>()
         .join(",");
     format!(
-        "{} query {pipeline} \"SELECT * FROM {table} WHERE {RAW_ID_COLUMN} IN ({ids})\"",
+        "{} query pipeline {pipeline} \"SELECT * FROM {table} WHERE {RAW_ID_COLUMN} IN ({ids})\"",
         clyote_core::product::command::CLI
     )
 }
@@ -171,7 +155,7 @@ pub(crate) fn summary_lines(stream: &StreamNulls, show_run: &str) -> Vec<String>
 /// The command that shows one run of the Pipeline named `pipeline`.
 pub(crate) fn show_run_command(pipeline: &str, run_id: &str) -> String {
     format!(
-        "{} show run {run_id} -s {pipeline}",
+        "{} show run {run_id} --pipeline {pipeline}",
         clyote_core::product::command::CLI
     )
 }

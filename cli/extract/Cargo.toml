@@ -34,7 +34,7 @@ cloud-control = ["dep:clyote-gcs", "dep:clyote-gcs-client", "clyote-destinations
 # The cloud secret and control backend: both of the above.
 gcp = ["cloud-control", "secrets"]
 # Test builds only: the crash points of `clyote-core` (`clyote-core/crash-points`) that the emulator
-# proofs of `clyote repair` use. Never part of a shipped build.
+# proofs of `clyote repair pipeline` use. Never part of a shipped build.
 crash-points = ["clyote-core/crash-points"]
 # Cloud-free when used with --no-default-features.
 local = ["http", "duckdb", "localfs"]
@@ -116,31 +116,31 @@ clap.workspace = true
 serde_json.workspace = true
 serde-saphyr.workspace = true
 jsonschema.workspace = true
-clyote-core = { path = "../../core/core", version = "=0.1.4" }
-clyote-runtime = { path = "../../core/runtime", version = "=0.1.4", default-features = false }
-clyote-destinations = { path = "../../core/destinations", version = "=0.1.4", default-features = false }
-clyote-http ={ path = "../../core/http", version = "=0.1.4", optional = true }
-clyote-gcs = { path = "../../providers/gcp/gcs", version = "=0.1.4", default-features = false, optional = true }
-clyote-gcs-client = { path = "../../providers/gcp/gcs-client", version = "=0.1.4", optional = true }
-clyote-azure-blob = { path = "../../providers/azure/blob", version = "=0.1.4", optional = true }
-clyote-s3 = { path = "../../providers/aws/s3", version = "=0.1.4", optional = true }
-clyote-redshift = { path = "../../adapters/redshift", version = "=0.1.4", optional = true }
-clyote-gcp-auth = { path = "../../providers/gcp/gcp-auth", version = "=0.1.4", optional = true }
-clyote-databricks = { path = "../../adapters/databricks", version = "=0.1.4", optional = true }
-clyote-bigquery = { path = "../../providers/gcp/bigquery", version = "=0.1.4", optional = true }
-clyote-sheets = { path = "../../adapters/sheets", version = "=0.1.4", optional = true }
-clyote-pubsub = { path = "../../providers/gcp/pubsub", version = "=0.1.4", optional = true }
-clyote-kafka = { path = "../../adapters/kafka", version = "=0.1.4", optional = true }
-clyote-formats = { path = "../../core/formats", version = "=0.1.4", optional = true }
-clyote-iceberg = { path = "../../adapters/iceberg", version = "=0.1.4", default-features = false }
-clyote-postgres = { path = "../../adapters/postgres", version = "=0.1.4", optional = true }
-clyote-mysql = { path = "../../adapters/mysql", version = "=0.1.4", optional = true }
-clyote-duckdb = { path = "../../adapters/duckdb", version = "=0.1.4", optional = true }
-clyote-mssql = { path = "../../adapters/mssql", version = "=0.1.4", optional = true }
-clyote-snowflake = { path = "../../adapters/snowflake", version = "=0.1.4", optional = true }
-clyote-clickhouse = { path = "../../adapters/clickhouse", version = "=0.1.4", optional = true }
-clyote-view = { path = "../../adapters/clyote-view", version = "=0.1.4", optional = true }
-clyote-local = { path = "../../adapters/local", version = "=0.1.4", optional = true }
+clyote-core = { path = "../../core/core", version = "=0.1.5" }
+clyote-runtime = { path = "../../core/runtime", version = "=0.1.5", default-features = false }
+clyote-destinations = { path = "../../core/destinations", version = "=0.1.5", default-features = false }
+clyote-http ={ path = "../../core/http", version = "=0.1.5", optional = true }
+clyote-gcs = { path = "../../providers/gcp/gcs", version = "=0.1.5", default-features = false, optional = true }
+clyote-gcs-client = { path = "../../providers/gcp/gcs-client", version = "=0.1.5", optional = true }
+clyote-azure-blob = { path = "../../providers/azure/blob", version = "=0.1.5", optional = true }
+clyote-s3 = { path = "../../providers/aws/s3", version = "=0.1.5", optional = true }
+clyote-redshift = { path = "../../adapters/redshift", version = "=0.1.5", optional = true }
+clyote-gcp-auth = { path = "../../providers/gcp/gcp-auth", version = "=0.1.5", optional = true }
+clyote-databricks = { path = "../../adapters/databricks", version = "=0.1.5", optional = true }
+clyote-bigquery = { path = "../../providers/gcp/bigquery", version = "=0.1.5", optional = true }
+clyote-sheets = { path = "../../adapters/sheets", version = "=0.1.5", optional = true }
+clyote-pubsub = { path = "../../providers/gcp/pubsub", version = "=0.1.5", optional = true }
+clyote-kafka = { path = "../../adapters/kafka", version = "=0.1.5", optional = true }
+clyote-formats = { path = "../../core/formats", version = "=0.1.5", optional = true }
+clyote-iceberg = { path = "../../adapters/iceberg", version = "=0.1.5", default-features = false }
+clyote-postgres = { path = "../../adapters/postgres", version = "=0.1.5", optional = true }
+clyote-mysql = { path = "../../adapters/mysql", version = "=0.1.5", optional = true }
+clyote-duckdb = { path = "../../adapters/duckdb", version = "=0.1.5", optional = true }
+clyote-mssql = { path = "../../adapters/mssql", version = "=0.1.5", optional = true }
+clyote-snowflake = { path = "../../adapters/snowflake", version = "=0.1.5", optional = true }
+clyote-clickhouse = { path = "../../adapters/clickhouse", version = "=0.1.5", optional = true }
+clyote-view = { path = "../../adapters/clyote-view", version = "=0.1.5", optional = true }
+clyote-local = { path = "../../adapters/local", version = "=0.1.5", optional = true }
 chrono.workspace = true
 uuid.workspace = true
 ctrlc.workspace = true
@@ -153,7 +153,7 @@ opentelemetry = { version = "0.33.0", default-features = false, features = ["tra
 opentelemetry_sdk = { version = "0.33.0", default-features = false, features = ["trace", "metrics"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
-# Hands a stopping `serve`'s SIGTERM to its `clyote run` children, and hides a key typed at a
+# Hands a stopping `serve`'s SIGTERM to its `clyote run pipeline` children, and hides a key typed at a
 # question of `create pipeline`.
 nix = { version = "0.32", default-features = false, features = ["signal", "term"] }
 

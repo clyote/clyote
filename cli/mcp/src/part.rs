@@ -4,6 +4,7 @@
 use clyote_core::transform::{Tool as StageTool, stages};
 use clyote_runtime::pipeline_arg::{Part, part, split};
 use serde_json::{Map, Value};
+use std::path::Path;
 
 use crate::confine::{ARGUMENT_INVALID, Refusal};
 use crate::guard;
@@ -28,16 +29,33 @@ pub(crate) fn arguments(
         return Ok(None);
     };
     let places = crate::location::places(server.workdir.root());
-    let (written, Some(word)) = split(&places, &places.pipelines(), text) else {
+    let (written, word) = split(&places, &places.pipelines(), text);
+    let argument = pointer("pipeline");
+    // The list comes before anything is read: a Pipeline that is not on it is answered the same
+    // whether or not it is there.
+    let may_name_a_part = Path::new(text).extension().is_some_and(|extension| {
+        !["yaml", "yml", "json"]
+            .iter()
+            .any(|document| extension.eq_ignore_ascii_case(document))
+    });
+    if may_name_a_part {
+        let named = guard::pipeline_path(server, written);
+        let named = server
+            .workdir
+            .file(&named.display().to_string(), &argument)
+            .unwrap_or(named);
+        guard::on_pipeline_list(server, &named, &argument)?;
+    }
+    let Some(word) = word else {
         return Ok(None);
     };
-    let argument = pointer("pipeline");
     let refuse = |message: String| Refusal::new(ARGUMENT_INVALID, &argument, message);
     // Judged before it is read: its stages and streams say what the word means.
     let file = guard::pipeline_path(server, written);
     let file = server
         .workdir
         .file(&file.display().to_string(), &argument)?;
+    guard::listed(server, &file, &argument)?;
     let document = clyote_core::read_document_value(&file, "pipeline").unwrap_or(Value::Null);
     let found = part(&document, written, word).map_err(refuse)?;
 
@@ -62,6 +80,13 @@ pub(crate) fn arguments(
         Part::Tool(of) if run => Some(("step", of.key().to_owned())),
         Part::Tool(of) if stage => Some(("stage", only(of)?)),
         Part::Stage(id) if stage => Some(("stage", id)),
+        // SQL and `clyote export` name tables by these words; a tool takes a stage or a stream.
+        Part::Word(ref word) if stream && names_tables(word) => {
+            return Err(refuse(format!(
+                "`{text}` names tables, which `{}` does not take in `pipeline`: give `pipeline` as `{written}`, with `stage` or `stream`.",
+                tool.name
+            )));
+        }
         Part::Stream(name) | Part::Word(name) if stream => Some(("stream", name)),
         Part::Word(id) if stage && !run => Some(("stage", id)),
         _ if run => {
@@ -103,4 +128,11 @@ pub(crate) fn arguments(
         split.insert(name.to_owned(), Value::from(value));
     }
     Ok(Some(split))
+}
+
+/// Whether `word` names the tables of a step: `raw`, `transformed` or `enriched`, with or without
+/// a table after it.
+fn names_tables(word: &str) -> bool {
+    let step = word.split('.').next().unwrap_or(word);
+    ["raw", "transformed", "enriched"].contains(&step)
 }

@@ -227,7 +227,7 @@ impl RunArguments {
             format!(" --dedup {}", self.dedup.as_str())
         };
         let mut line = format!(
-            "clyote repair {}.{} \\\n    --from {} --to {}{} --step {}",
+            "clyote repair pipeline {}.{} \\\n    --from {} --to {}{} --step {}",
             quote(&clyote_runtime::pipeline_arg::shown(std::path::Path::new(
                 &self.pipeline
             ))),

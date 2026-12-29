@@ -1,4 +1,4 @@
-# Example Argo Workflows CronWorkflow that runs `clyote run` once per schedule tick.
+# Example Argo Workflows CronWorkflow that runs `clyote run pipeline` once per schedule tick.
 # Example only: not run in CI or against a cluster. Every statement about Argo below is
 # unverified (written from memory of the Argo documentation, not checked against a pinned version).
 #
@@ -43,6 +43,7 @@ spec:
           image: "ghcr.io/clyote/clyote:<version>@sha256:<image-digest>"
           args:
             - "run"
+            - "pipeline"
             - "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml"
             - "--idempotency-key"
             - "{{workflow.name}}-r{{retries}}"

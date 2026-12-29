@@ -595,10 +595,10 @@ impl Outcome<'_> {
         let named = quoted(path);
         match self.failed {
             Some(step) => stage_command(&named, step, false),
-            None if self.waiting => format!("{CLI} run {named} --plan"),
+            None if self.waiting => format!("{CLI} run pipeline {named} --plan"),
             None => match query {
                 Some(table) => super::run::query_command(path, table),
-                None => super::run::next_command(path, readable),
+                None => super::run::next_command(path, readable, super::run::queries()),
             },
         }
     }
@@ -611,13 +611,13 @@ fn stage_command(pipeline: &str, step: &Step, plan: bool) -> String {
         (false, true) => " --with-enrich",
         (false, false) => "",
     };
-    format!("{CLI} run {pipeline}.{}{option}", step.id)
+    format!("{CLI} run pipeline {pipeline}.{}{option}", step.id)
 }
 
 /// The line that says the labels of `operation` of the stage `id` come first, with the command.
 fn label_step(pipeline: &Path, id: &str, operation: &str) -> String {
     format!(
-        "Stage {id} needs approved labels for {operation}: {CLI} enrich taxonomy propose {}.{id} --operation {operation} (it ends with the approve command).",
+        "Stage {id} needs approved labels for {operation}: {CLI} enrich propose taxonomy pipeline {}.{id} --operation {operation} (it ends with the approve command).",
         quoted(pipeline)
     )
 }
@@ -673,7 +673,7 @@ fn apply<'a>(
         // In a sample there is no stage to run alone: the sample is run again.
         let command = |plan| {
             if args.sample {
-                format!("{CLI} run {shown} --sample")
+                format!("{CLI} run pipeline {shown} --sample")
             } else {
                 stage_command(&shown, step, plan)
             }
@@ -820,7 +820,7 @@ fn apply<'a>(
                         ""
                     };
                     console.out(&format!(
-                        "  If the {before} step has not committed yet, run it first: {CLI} run {shown}.{before}{paid}"
+                        "  If the {before} step has not committed yet, run it first: {CLI} run pipeline {shown}.{before}{paid}"
                     ));
                 }
             }
@@ -894,7 +894,7 @@ fn apply<'a>(
         && !args.json
     {
         console.out(&format!(
-            "Not run: enrich stage {} calls a model, which costs money. See the calls and the cost with `{CLI} run {shown}.{first} --plan`, then run with --with-enrich.",
+            "Not run: enrich stage {} calls a model, which costs money. See the calls and the cost with `{CLI} run pipeline {shown}.{first} --plan`, then run with --with-enrich.",
             pending.join(", ")
         ));
         for id in &pending {
@@ -985,6 +985,25 @@ fn merged_by_file(answer: &Value) -> Vec<clyote_core::dedup::ByObjectReport> {
     serde_json::from_value(answer["merged_by_file"].clone()).unwrap_or_default()
 }
 
+/// The folders that hold the folders of the tables a stage wrote, as a person reads them; `None`
+/// for a destination without data folders, and when a table is still waiting to be published.
+fn folders_written(answer: &Value) -> Option<String> {
+    if answer["publication_warnings"]
+        .as_array()
+        .is_some_and(|warnings| !warnings.is_empty())
+    {
+        return None;
+    }
+    let folders: std::collections::BTreeSet<String> = answer["table_folders"]
+        .as_object()?
+        .values()
+        .filter_map(Value::as_str)
+        .filter_map(|table| table.trim_end_matches('/').rsplit_once('/'))
+        .map(|(above, _)| format!("{}/", super::run::shown_place(above)))
+        .collect();
+    (!folders.is_empty()).then(|| Vec::from_iter(folders).join(" and "))
+}
+
 /// One line about a stage that ended with exit code 0.
 fn summary(answer: &Value) -> String {
     // A stage none of whose operations can run says `outputs_written`: it read and wrote nothing.
@@ -1017,7 +1036,10 @@ fn summary(answer: &Value) -> String {
             });
         match rows {
             // Not the number of new rows: a merge writes the earlier rows of a table again.
-            Some(rows) => format!("{status}, tables written with {rows} row(s) in all."),
+            Some(rows) => match folders_written(answer) {
+                Some(folders) => format!("{status}, {rows} row(s) written to {folders}."),
+                None => format!("{status}, tables written with {rows} row(s) in all."),
+            },
             None => format!("{status}."),
         }
     };

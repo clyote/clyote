@@ -6,7 +6,7 @@
 # workflow with `run.jobs.run`, `run.jobs.runWithOverrides`, `run.executions.get` and `run.operations.get`.
 #
 # The three jobs get the same key. Extract uses it as it is and a stage adds its own id, so the runs carry the
-# keys that one `clyote run` of the whole Pipeline would give them, and none does the work of another.
+# keys that one `clyote run pipeline` of the whole Pipeline would give them, and none does the work of another.
 # `containerOverrides[].args` replaces the `args` of the job, so each step passes the full command.
 main:
   params:
@@ -28,6 +28,7 @@ main:
               containerOverrides:
                 - args:
                     - "run"
+                    - "pipeline"
                     - ${pipeline_path + ".extract"}
                     - "--idempotency-key"
                     - ${idempotency_key}
@@ -46,6 +47,7 @@ main:
               containerOverrides:
                 - args:
                     - "run"
+                    - "pipeline"
                     - ${pipeline_path + ".transform"}
                     - "--idempotency-key"
                     - ${idempotency_key}
@@ -64,6 +66,7 @@ main:
               containerOverrides:
                 - args:
                     - "run"
+                    - "pipeline"
                     - ${pipeline_path + ".enrich"}
                     - "--with-enrich"
                     - "--idempotency-key"

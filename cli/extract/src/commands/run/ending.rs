@@ -2,8 +2,10 @@
 
 use std::collections::BTreeMap;
 
+use clyote_runtime::companion::{self, TRANSFORM};
 use clyote_runtime::result::StreamCount;
-use clyote_runtime::view;
+use clyote_runtime::suggest::Asked;
+use clyote_runtime::{table_names, view};
 
 /// The full path of the database file the Pipeline writes, for a destination that is one.
 pub(super) fn database_file(loaded: &clyote_core::ValidatedConfiguration) -> Option<String> {
@@ -19,30 +21,35 @@ pub(super) fn database_file(loaded: &clyote_core::ValidatedConfiguration) -> Opt
     )
 }
 
-/// The first table a run wrote in a database that SQL can name as it is.
-pub(super) fn loaded_table(manifest: &clyote_core::commit::RunManifest) -> Option<String> {
+/// The first table a run of `loaded` wrote in a database, by the name SQL reads it under.
+pub(super) fn loaded_table(
+    manifest: &clyote_core::commit::RunManifest,
+    loaded: &clyote_core::ValidatedConfiguration,
+) -> Option<String> {
     let runtime = clyote_core::destinations::runtime(&manifest.configuration.destination_type)?;
     manifest
         .external_outputs
         .iter()
         .filter(|_| runtime.reads_tables())
-        .map(|output| &output.target.table)
-        .find(|table| {
-            table.starts_with(|first: char| first.is_ascii_lowercase() || first == '_')
-                && table
-                    .chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-        })
-        .cloned()
+        .find_map(|output| table_names::raw_of(loaded, &output.stream))
 }
 
 /// The command that shows the first rows of `table` of the pipeline at `path`.
 pub(in crate::commands) fn query_command(path: &std::path::Path, table: &str) -> String {
-    format!(
-        "{} query {} \"select * from {table} limit 10\"",
-        clyote_core::product::command::CLI,
-        status_argument(path)
-    )
+    asked(&status_argument(path)).rows_of(table)
+}
+
+/// The pipeline `name`, as a command asks of it.
+const fn asked(name: &str) -> Asked<'_> {
+    Asked::Pipeline {
+        name,
+        sample: false,
+    }
+}
+
+/// Whether this installation has the tool `query` is part of.
+pub(in crate::commands) fn queries() -> bool {
+    companion::installed(&TRANSFORM).is_ok()
 }
 
 /// The folder a person finds the tables in, for a local destination without a `path`: its
@@ -82,8 +89,7 @@ pub(super) fn summary_lines(
     let destination = if place.is_empty() {
         kind.to_owned()
     } else {
-        let current = std::env::current_dir().ok();
-        format!("{kind} {}", from_here(place, current.as_deref()))
+        format!("{kind} {}", shown_place(place))
     };
     lines.push(format!(
         "Finished in {:.1} s. Destination: {destination}.",
@@ -119,6 +125,14 @@ pub(super) fn summary_steps((rows, since): Streams<'_>, lines: Vec<String>) -> V
     steps
 }
 
+/// `place` as a person reads it: relative below the current folder, from `~` below the home
+/// folder, and as it is otherwise.
+pub(in crate::commands) fn shown_place(place: &str) -> String {
+    let current = std::env::current_dir().ok();
+    let near = from_here(place, current.as_deref());
+    clyote_core::home::shown(std::path::Path::new(&near))
+}
+
 /// `place` as a person standing in `current` would type it: relative when it is a directory
 /// inside that one, and as it is otherwise.
 pub(super) fn from_here(place: &str, current: Option<&std::path::Path>) -> String {
@@ -128,12 +142,18 @@ pub(super) fn from_here(place: &str, current: Option<&std::path::Path>) -> Strin
         .map_or_else(|| place.to_owned(), |inside| inside.display().to_string())
 }
 
-/// What a person does after a run in which nothing failed: look at the first rows where they can
-/// be read, else ask for the status.
-pub(in crate::commands) fn next_command(path: &std::path::Path, readable: bool) -> String {
-    if readable {
+/// What a person does after a run in which nothing failed: see the tables where the rows can be
+/// read, by `query` when this installation `queries`, else by `export`; else ask for the status.
+pub(in crate::commands) fn next_command(
+    path: &std::path::Path,
+    readable: bool,
+    queries: bool,
+) -> String {
+    if readable && queries {
+        asked(&status_argument(path)).list()
+    } else if readable {
         format!(
-            "{} export {} --max-records 10",
+            "{} export pipeline {} --limit 10",
             clyote_core::product::command::CLI,
             status_argument(path)
         )
@@ -145,7 +165,7 @@ pub(in crate::commands) fn next_command(path: &std::path::Path, readable: bool) 
 /// The command that shows what the runs of the pipeline at `path` came to.
 fn status_command(path: &std::path::Path) -> String {
     format!(
-        "{} status {}",
+        "{} status pipeline {}",
         clyote_core::product::command::CLI,
         status_argument(path)
     )
