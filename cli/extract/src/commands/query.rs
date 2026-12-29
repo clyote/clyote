@@ -24,7 +24,7 @@ pub(crate) struct QueryArgs {
     #[arg(long, value_name = "FILE")]
     file: Option<PathBuf>,
     /// The most rows to print [default 50]. Every row is still read and counted.
-    #[arg(long, value_name = "N")]
+    #[arg(long = "limit", value_name = "N")]
     show: Option<usize>,
     /// Ask the rows `run pipeline --sample` kept, not what its runs committed.
     #[arg(long)]
@@ -47,7 +47,7 @@ pub(crate) struct QuerySourceArgs {
     #[arg(long, value_name = "FILE")]
     file: Option<PathBuf>,
     /// The most rows to print [default 50]. Every row is still read and counted.
-    #[arg(long, value_name = "N")]
+    #[arg(long = "limit", value_name = "N")]
     show: Option<usize>,
     /// The rows `run source --sample` kept: all there is of a source with no pipeline.
     #[arg(long)]

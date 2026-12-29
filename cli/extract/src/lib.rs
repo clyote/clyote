@@ -34,7 +34,6 @@ use clap::{CommandFactory, Parser, Subcommand};
 use commands::create::{CreateArgs, CreateCommand};
 use commands::detect::DetectArgs;
 use commands::help::HelpArgs;
-use commands::infer::InferArgs;
 use commands::list::ListArgs;
 use commands::named::{
     CheckVerb, ExportVerb, QueryVerb, RepairKind, RepairVerb, RunVerb, SampleVerb, ServeKind,
@@ -44,21 +43,17 @@ use commands::publish::PublishArgs;
 use commands::remove::RemoveArgs;
 use commands::reset::ResetArgs;
 use commands::show::ShowArgs;
-use commands::update::UpdateArgs;
 pub use commands::update::notice::UpdateNotice;
 use commands::validate::ValidateArgs;
 
 /// The headings of `clyote --help` and the commands under each, in order.
 pub(crate) const HELP_GROUPS: &[(&str, &[&str])] = &[
-    (
-        "Describe",
-        &["create", "remove", "list", "show", "detect", "infer"],
-    ),
+    ("Describe", &["create", "remove", "list", "show", "detect"]),
     ("Check", &["validate", "check"]),
     ("Run", &["run", "serve", "status"]),
     ("Share", &["publish"]),
     ("Data", &["export", "query", "repair", "reset"]),
-    ("Tools", &["enrich", "ops", "mcp", "update"]),
+    ("Tools", &["enrich", "ops", "mcp"]),
     ("Help", &["explain", "completions", "help"]),
 ];
 
@@ -136,7 +131,7 @@ pub(crate) struct Cli {
     verbose: bool,
     /// Accepted, and changes nothing: the project's `.env` is read without it. `serve` never
     /// reads it.
-    #[arg(long, global = true, help_heading = GLOBAL)]
+    #[arg(long, global = true, hide = true)]
     #[allow(dead_code, reason = "scripts that pass it keep working")]
     dotenv: bool,
     /// Read pipelines and manifests from a folder, or from the version published at a `gs://`,
@@ -154,14 +149,12 @@ enum Command {
     Create(CreateArgs),
     /// Remove a pipeline, a source or a stage; data and state stay.
     Remove(RemoveArgs),
-    /// List pipelines, sources, destinations, streams, runs or repairs.
+    /// List pipelines, sources, destinations, runs, repairs or updates.
     List(ListArgs),
     /// Show a pipeline, source, destination, state or run.
     Show(ShowArgs),
-    /// Find how an API pages, and write it to the manifest.
+    /// Find how an API pages or what its records hold, and write it to the manifest.
     Detect(DetectArgs),
-    /// Infer each stream's schema, and write it to the manifest.
-    Infer(InferArgs),
     /// Check a pipeline, a source, a project or everything, offline.
     ///
     /// The word after `validate` says what is checked: a pipeline with the source and destination
@@ -179,7 +172,7 @@ enum Command {
     Run(RunVerb),
     /// Run pipelines on requests over HTTP or a project's schedules.
     Serve(ServeVerb),
-    /// Show the last run of a pipeline.
+    /// Show the last run of a pipeline, for a monitor.
     Status(StatusVerb),
     /// Write committed records to files, or print them.
     Export(ExportVerb),
@@ -208,7 +201,7 @@ enum Command {
     },
     /// Evaluate models, propose labels and release budget.
     Enrich {
-        /// Arguments of `clyote enrich`, as `clyote enrich eval PIPELINE` passes `eval PIPELINE`
+        /// Arguments of `clyote enrich`, as `clyote enrich evaluate PIPELINE` passes `evaluate PIPELINE`
         #[arg(
             value_name = "ARGS",
             trailing_var_arg = true,
@@ -218,7 +211,7 @@ enum Command {
     },
     /// Clean up and audit what a destination stores.
     Ops {
-        /// Arguments of `clyote ops`, as `clyote ops clean orders` passes `clean orders`
+        /// Arguments of `clyote ops`, as `clyote ops clean pipeline orders` passes `clean pipeline orders`
         #[arg(
             value_name = "ARGS",
             trailing_var_arg = true,
@@ -236,12 +229,6 @@ enum Command {
         )]
         args: Vec<String>,
     },
-    /// Only look for newer versions; change nothing.
-    ///
-    /// It only looks: the version of this program and the newest release, and each published source
-    /// the Pipelines of the project name, with the newest version this program supports and the line
-    /// to write. Two GET requests of public files, with nothing of the project in them.
-    Update(UpdateArgs),
     /// Explain a diagnostic code and how to resolve it.
     Explain {
         /// The code as a refusal prints it, such as `CLY-CLI-PIPELINE-REQUIRED`.
@@ -466,7 +453,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             unavailable_feature: None,
         },
         Ann {
-            path: &["infer", "schema", "source"],
+            path: &["detect", "schema", "source"],
             takes_documents: &[
                 "source_manifest:reads",
                 "source_manifest:writes",
@@ -660,7 +647,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             unavailable_feature: None,
         },
         Ann {
-            path: &["update"],
+            path: &["list", "updates"],
             takes_documents: &["pipeline:reads", "source_manifest:reads"],
             effect: Effect::None,
             effect_flags: &[],
@@ -770,7 +757,7 @@ pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
         observed("clyote.detect.pagination"),
     ),
     (
-        &["infer", "schema", "source"],
+        &["detect", "schema", "source"],
         observed("clyote.infer.schema"),
     ),
     (
@@ -837,7 +824,7 @@ pub(crate) const COMMAND_TELEMETRY: &[(&[&str], CommandTelemetry)] = &[
     (&["ops"], CommandTelemetry::Skipped),
     (&["mcp"], CommandTelemetry::Skipped),
     (
-        &["update"],
+        &["list", "updates"],
         observed(clyote_core::product::telemetry::UPDATE),
     ),
     (&["explain"], CommandTelemetry::Skipped),
@@ -941,26 +928,28 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     {
         return clyote_runtime::companion::forward::forward(tool, args[2..].to_vec());
     }
-    // `clyote NAME` of a Pipeline or a source says the command to write.
-    if let Some(code) = commands::first_use::not_a_command(&args) {
-        return code;
-    }
-    // A command written without the kind of its name is read as it was.
+    // A command written in an older form, without the kind of its name or in former words, is
+    // read as it was.
     let rewritten = match grammar::rewrite(
         &args,
         clyote_core::product::command::CLI,
         &Cli::command(),
-        grammar::CLYOTE,
+        &grammar::CLYOTE,
         &grammar::is_local_pipeline,
     ) {
         Ok(rewritten) => rewritten,
         Err(message) => return grammar::refuse(&message, &args),
     };
+    // `clyote NAME` of a Pipeline or a source says the command to write.
+    if let Some(code) = commands::first_use::not_a_command(&rewritten.args) {
+        return code;
+    }
     let serves = rewritten.args.iter().any(|word| word == "serve");
     if !serves {
         grammar::keep(&rewritten, clyote_core::product::command::CLI);
     }
-    let args = rewritten.args;
+    let mut args = rewritten.args;
+    commands::create::document_after_from(&mut args);
     let mut cli = match clyote_runtime::cli::parse_cli::<Cli>(&args) {
         Ok(cli) => cli,
         Err(code) => return code,
@@ -1051,7 +1040,6 @@ fn writes_project_files(command: &Command) -> Option<&'static str> {
         Command::Create(_) => Some("create"),
         Command::Remove(args) if !args.removes_a_sample() => Some("remove"),
         Command::Detect(_) => Some("detect"),
-        Command::Infer(_) => Some("infer"),
         _ => None,
     }
 }
@@ -1133,12 +1121,10 @@ fn dispatch(cli: Cli) -> ExitCode {
         Command::List(args) => commands::list::run(args.command, cli.json),
         Command::Show(args) => commands::show::run(args.command, cli.json),
         Command::Detect(args) => commands::detect::run(args, cli.json),
-        Command::Infer(args) => commands::infer::run(args, cli.json),
         Command::Check(verb) => commands::named::check(verb, cli.json),
         Command::Sample(verb) => commands::named::sample(verb, cli.json),
         Command::Run(verb) => commands::named::run(verb, cli.json),
         Command::Publish(args) => commands::publish::run(args, cli.json),
-        Command::Update(args) => commands::update::run(args, cli.json),
         Command::Repair(verb) => {
             let RepairKind::Pipeline(args) = verb.kind;
             commands::repair::repair(*args)

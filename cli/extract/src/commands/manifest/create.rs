@@ -26,24 +26,24 @@ const FILE_EXISTS: &str = "CLY-MANIFEST-CREATE-FILE-EXISTS";
 #[derive(clap::Args, Default)]
 pub(crate) struct CreateArgs {
     /// The `id` of the manifest: a lowercase letter, then lowercase letters, digits, hyphens or
-    /// underscores, at most 64 characters. With --from-openapi it defaults to the file's name,
+    /// underscores, at most 64 characters. With a document as --from it defaults to the file's name,
     /// and with --from to the published id.
     #[arg(id = "name", value_name = "SOURCE")]
     pub(crate) id: Option<String>,
     /// The base URL of the API, `https://` only, without user information, query or fragment.
-    /// Without --stream it may be the address of one list: see --stream. With --from-openapi it
+    /// Without --stream it may be the address of one list: see --stream. With a document as --from it
     /// replaces the servers of the document.
     #[arg(long = "url", value_name = "URL")]
     pub(crate) base_url: Option<String>,
     /// One stream, NAME=PATH: its name and its request path relative to the base URL, which may
     /// end in a query (`orders=orders?status=open`). Repeatable. Without it, the last part of the
-    /// path of --url is the one stream and names it. With --from-openapi, NAME alone: only that
+    /// path of --url is the one stream and names it. With a document as --from, NAME alone: only that
     /// stream of the document is written.
     #[arg(long = "stream", value_name = "NAME=PATH")]
     pub(crate) stream: Vec<String>,
     /// Where the records are inside a stream's response, NAME=FIELD[.FIELD...]; with one stream,
     /// FIELD alone. Repeatable; without
-    /// it the response is read as the records, or as the document says. With --from-openapi, one
+    /// it the response is read as the records, or as the document says. With a document as --from, one
     /// stream must be written.
     #[arg(long = "records-path", value_name = "NAME=FIELD[.FIELD...]")]
     pub(crate) records_path: Vec<String>,
@@ -54,10 +54,10 @@ pub(crate) struct CreateArgs {
     #[arg(long = "header", value_name = "NAME=VALUE")]
     pub(crate) header: Vec<String>,
     /// The primary key of a stream, NAME=FIELD[,FIELD...]; several fields make a composite key.
-    /// Repeatable. With --from-openapi, one stream must be written.
+    /// Repeatable. With a document as --from, one stream must be written.
     #[arg(long = "primary-key", value_name = "NAME=FIELD[,FIELD...]")]
     pub(crate) primary_key: Vec<String>,
-    /// How the API authenticates a request: none unless given, or with --from-openapi what the
+    /// How the API authenticates a request: none unless given, or with a document as --from what the
     /// document declares. Every credential becomes a `config_schema` entry marked secret; the value
     /// is given as a reference to `clyote create pipeline`.
     #[arg(long, value_parser = ["none", "bearer", "api_key", "basic"])]
@@ -74,7 +74,7 @@ pub(crate) struct CreateArgs {
     #[arg(long, value_name = "REFERENCE")]
     pub(crate) documentation: Vec<String>,
     /// Write the manifest to this file, not to `manifests/MANIFEST/manifest.yaml` of the project.
-    #[arg(short = 'o', long)]
+    #[arg(short = 'o', long, value_name = "FILE")]
     pub(crate) out: Option<PathBuf>,
     /// Replace the manifest when its file exists.
     #[arg(long)]
@@ -311,7 +311,7 @@ pub(super) fn given(args: &CreateArgs, problems: &mut Vec<Problem>) -> Given {
     }
 }
 
-/// Without `--stream`, `--url` is the address of one list, as `create pipeline --url` reads it:
+/// Without `--stream`, `--url` is the address of one list, as `create pipeline --source` reads it:
 /// everything up to its last part is the base URL, and that part is the stream. The stream's name,
 /// or nothing when the flags are left as given.
 fn stream_from_url(args: &mut CreateArgs) -> Option<String> {
@@ -583,7 +583,7 @@ fn streams(args: &CreateArgs, base_url: &str, problems: &mut Vec<Problem>) -> Ve
     streams
         .into_iter()
         .map(|mut stream| {
-            // A schema `infer schema` replaces; `{type: object}` accepts every record.
+            // A schema `detect schema` replaces; `{type: object}` accepts every record.
             stream.insert("schema".into(), json!({"type": "object"}));
             Value::Object(stream)
         })

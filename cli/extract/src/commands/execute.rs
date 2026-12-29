@@ -32,10 +32,10 @@ pub(crate) struct ExecutionArgs {
     pub(crate) json: bool,
     /// Write the requests and answers of this run to a new folder, without a credential in them.
     /// The folder holds the records the source returned: use a test account.
-    #[arg(long, conflicts_with = "replay")]
+    #[arg(long, value_name = "DIR", conflicts_with = "replay")]
     record: Option<PathBuf>,
     /// Serve this run from a folder made with `--record`, with no network; an unmatched request fails.
-    #[arg(long)]
+    #[arg(long, value_name = "DIR")]
     pub(crate) replay: Option<PathBuf>,
 }
 
@@ -55,7 +55,7 @@ impl ExecutionArgs {
 pub(crate) struct TrialArgs {
     /// With --sample: show this many of the first rows of each stream. Records can hold personal
     /// data.
-    #[arg(long, value_name = "N")]
+    #[arg(long = "limit", value_name = "N")]
     pub(crate) show: Option<usize>,
     /// With --sample: keep no rows, only show them.
     #[arg(long)]
@@ -86,7 +86,7 @@ impl TrialArgs {
         [
             (
                 self.show.is_some(),
-                "`--show` goes with `--sample`: a run shows no rows.",
+                "`--limit` goes with `--sample`: a run shows no rows.",
             ),
             (
                 self.no_keep,
@@ -181,7 +181,7 @@ pub(crate) struct SampleArgs {
     #[arg(long)]
     pub(crate) yes: bool,
     /// Show this many of the first rows of each stream. Records can hold personal data.
-    #[arg(long, value_name = "N")]
+    #[arg(long = "limit", value_name = "N")]
     show: Option<usize>,
     /// Keep no rows: only show them.
     #[arg(long)]
@@ -236,7 +236,7 @@ impl SampleArgs {
         self.pages
     }
 
-    /// The first rows of each stream to show: `--show`, else a few for a person.
+    /// The first rows of each stream to show: `--limit`, else a few for a person.
     pub(crate) fn shown_rows(&self) -> usize {
         self.show.unwrap_or(SHOWN_ROWS)
     }
@@ -761,7 +761,7 @@ fn with_warnings(report: String, args: &ExecutionArgs) -> String {
     })
 }
 
-/// The answer of a sample that is only shown. With `--json`, the report, and the records of `--show` as
+/// The answer of a sample that is only shown. With `--json`, the report, and the records of `--limit` as
 /// `shown_records`. Without it, those records one JSON object per line, then what was read.
 fn format_sample_report(outcome: &Exercised, json: bool, show: Option<usize>) -> String {
     let report = &outcome.report;

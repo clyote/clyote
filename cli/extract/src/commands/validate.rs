@@ -281,7 +281,7 @@ impl ScheduleRuns {
             .collect();
         (!runs.is_empty()).then(|| {
             format!(
-                "Next runs: {}\nThese start only while `{} serve --serve-project serve.yaml` runs.",
+                "Next runs: {}\nThese start only while `{} serve project serve.yaml` runs.",
                 runs.join(", "),
                 clyote_core::product::command::CLI
             )

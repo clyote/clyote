@@ -369,10 +369,10 @@ impl Looked {
 
     /// What is still to do, one sentence each; none for a manifest that was read whole.
     fn to_do(&self, name: &str, dir: &str) -> Vec<String> {
-        // `detect pagination` and `infer schema` with what finishes the manifest.
+        // `detect pagination` and `detect schema` with what finishes the manifest.
         let commands = |given: &str| {
             format!(
-                "`{CLI} detect pagination source {name}{dir}{given}` and `{CLI} infer schema source {name}{dir}{given}`"
+                "`{CLI} detect pagination source {name}{dir}{given}` and `{CLI} detect schema source {name}{dir}{given}`"
             )
         };
         let mut left = Vec::new();

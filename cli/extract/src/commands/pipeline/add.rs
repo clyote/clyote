@@ -32,7 +32,7 @@ pub(crate) struct AddArgs {
     #[arg(skip)]
     transform_stage: Option<String>,
     /// What the stage reads: STREAM, or STAGE:TABLE for a table another stage of this file writes. For transform: repeatable, also PIPELINE:STREAM for another Pipeline of the project, with =AS to name the relation; default every selected stream. For enrich: one of them, needed when the Pipeline selects several streams.
-    #[arg(long = "stream", value_name = "STREAM")]
+    #[arg(long = "stream", value_name = "NAME")]
     stream: Vec<String>,
     /// The output table of an input, TABLE=RELATION. Repeatable. Default the stage's name with `_`, and `_<stream>` after it when it reads several streams.
     #[arg(long = "transform-table", value_name = "NAME=RELATION")]

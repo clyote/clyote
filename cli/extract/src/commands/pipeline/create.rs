@@ -17,6 +17,7 @@ mod database;
 mod fill;
 mod flags;
 mod guided;
+pub(crate) use guided::names_a_document;
 mod keys;
 mod offered;
 mod one_schema;
@@ -74,19 +75,17 @@ pub(crate) struct CreateArgs {
     /// The Pipeline's id and folder name. It names the state, so it is chosen, never derived.
     #[arg(value_name = "PIPELINE")]
     name: Option<String>,
-    /// Where the rows come from: an OpenAPI document or the address of one list of an API, as
-    /// --from-openapi and --url take them, or a manifest id `list sources` shows, or `official:id@x.y.z` for one version of a published one, which is what the Pipeline then names. One the project lacks is downloaded to `manifests/official/` and pinned in `product.lock`.
-    #[arg(long, conflicts_with_all = ["from_openapi", "url"])]
+    /// Where the rows come from: a manifest id `list sources` shows, or `official:id@x.y.z` for one version of a published one, which is what the Pipeline then names (one the project lacks is downloaded to `manifests/official/` and pinned in `product.lock`); an OpenAPI document, a file or an `https://` URL; or the address of one list of an API, with --stream NAME, or its base URL, with --stream NAME=PATH.
+    #[arg(long, conflicts_with = "from_openapi")]
     source: Option<String>,
-    /// An OpenAPI 3 document, a file or an `https://` URL: its manifest is written first.
-    #[arg(long = "from-openapi", value_name = "FILE|URL")]
+    // What `--source` takes, under its former name.
+    #[arg(long = "from-openapi", value_name = "FILE|URL", hide = true)]
     from_openapi: Option<String>,
-    /// The URL of one list of an API, with --stream NAME, or its base URL, with --stream NAME=PATH:
-    /// the manifest is written first. With --from-openapi: the base URL of the API, where the
-    /// document names no https server.
+    /// The base URL of an OpenAPI document given to --source that names no https server.
+    // Alone it is the address of a list, which `--source` takes.
     #[arg(long, value_name = "URL")]
     url: Option<String>,
-    /// With --url: how the API authenticates a request. Default none.
+    /// With the URL of a list: how the API authenticates a request. Default none.
     #[arg(long, value_parser = ["none", "bearer", "api_key", "basic"])]
     auth: Option<String>,
     /// With `--auth api_key`: the header that carries the key.
@@ -95,10 +94,10 @@ pub(crate) struct CreateArgs {
     /// With `--auth api_key`: the query parameter that carries the key.
     #[arg(long = "auth-param", value_name = "PARAMETER")]
     auth_param: Option<String>,
-    /// With --url: a header every request sends, NAME=VALUE. Repeatable.
+    /// With the URL of a list: a header every request sends, NAME=VALUE. Repeatable.
     #[arg(long = "header", value_name = "NAME=VALUE")]
     header: Vec<String>,
-    /// With --url: the field of the response that holds the records, when it is not found.
+    /// With the URL of a list: the field of the response that holds the records, when it is not found.
     #[arg(long = "records-path", value_name = "FIELD[.FIELD]")]
     records_path: Option<String>,
     /// A destination id `list destinations` shows as available; `local` when none is given and
@@ -124,8 +123,8 @@ pub(crate) struct CreateArgs {
     /// The day a secret of the destination expires, NAME=YYYY-MM-DD. Repeatable.
     #[arg(long = "destination-secret-expires", value_name = "NAME=YYYY-MM-DD")]
     destination_secret_expires: Vec<String>,
-    /// Select NAME[:MODE] or NAMESPACE/NAME[:MODE]. Repeatable. With --url, NAME=PATH also says
-    /// where the list is under it.
+    /// Select NAME[:MODE] or NAMESPACE/NAME[:MODE]. Repeatable. With the base URL of an API as
+    /// --source, NAME=PATH also says where the list is under it.
     #[arg(long = "stream", value_name = "NAME[:MODE]")]
     stream: Vec<String>,
     /// The `NAME=PATH` given with --url, of which `stream` keeps the name: the command that says
@@ -133,10 +132,14 @@ pub(crate) struct CreateArgs {
     #[arg(skip)]
     stream_path: Option<String>,
     /// Select every static stream (also the default).
-    #[arg(long, conflicts_with = "stream")]
+    #[arg(long, conflicts_with = "stream", hide = true)]
     all: bool,
     /// The sync mode of a selected stream that names none. Default full_refresh; incremental for files and with replication_method=cdc.
-    #[arg(long, value_parser = ["full_refresh", "incremental"])]
+    #[arg(
+        long = "sync-mode",
+        value_name = "SYNC_MODE",
+        value_parser = ["full_refresh", "incremental"]
+    )]
     mode: Option<String>,
     /// Read a database table by a column, only new or updated rows: NAME=COLUMN, with `:datetime` or `:incrementing` when the source cannot be read now. Repeatable.
     #[arg(long = "cursor", value_name = "NAME=COLUMN")]

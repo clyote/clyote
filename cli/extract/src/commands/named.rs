@@ -214,7 +214,7 @@ pub(crate) struct StatusVerb {
 
 #[derive(Subcommand)]
 pub(crate) enum StatusKind {
-    /// Show the last run of a pipeline.
+    /// Show the last run of a pipeline, for a monitor.
     Pipeline {
         #[command(flatten)]
         name: PipelineName,
@@ -236,6 +236,8 @@ pub(crate) enum ExportKind {
     ///
     /// NAME alone writes the raw records and names the tables it left out. NAME.raw,
     /// NAME.transformed and NAME.enriched name tables, whole or one: NAME.transformed.TABLE.
+    // A stream of a pipeline is written NAME.STREAM.
+    #[command(mut_arg("stream", |arg| arg.hide(true)))]
     Pipeline {
         #[command(flatten)]
         name: PipelineName,
@@ -352,7 +354,7 @@ const SAMPLED: &str = "run pipeline --sample";
 /// The sample of the pipeline `name` names; `keeping` is the run that keeps its rows.
 fn sample_of_pipeline(name: &PipelineName, mut args: SampleArgs, keeping: RunArgs) -> ExitCode {
     let json = args.execution.json;
-    let taken = Takes::Stage(&mut args.stage);
+    let taken = Takes::StageOrStream(&mut args.stage, &mut args.stream, None);
     if let Err(code) = name.apply_to(&mut args.execution.pipeline, taken, SAMPLED, json) {
         return code;
     }
@@ -384,7 +386,7 @@ fn sample_pipeline(args: SampleArgs, keeping: RunArgs, json: bool) -> ExitCode {
         return super::execute::sample(args, json);
     }
     let why_not = if args.stream.is_some() {
-        Some("`--stream` reads one stream alone, so these rows are not kept.".to_owned())
+        Some("One stream alone is read, so these rows are not kept.".to_owned())
     } else {
         super::samples::cannot_keep(&path)
     };
@@ -461,12 +463,13 @@ fn names_a_part(name: &PipelineName, json: bool) -> Result<bool, ExitCode> {
         return Ok(false);
     };
     let places = Places::of_values(&values, json)?;
-    // `raw`, `transformed` and `enriched` name tables: the run says which step writes them.
+    // `extract` is the step a sample runs whole, and `raw`, `transformed` and `enriched` name
+    // tables: the run says what to write for each.
     Ok(split(&places, &places.pipelines(), value)
         .1
         .is_some_and(|part| {
             let first = part.split('.').next();
-            !matches!(first, Some("raw" | "transformed" | "enriched"))
+            part != "extract" && !matches!(first, Some("raw" | "transformed" | "enriched"))
         }))
 }
 
@@ -577,7 +580,7 @@ pub(crate) fn export(verb: ExportVerb, globals: &super::export::Globals<'_>) -> 
                 Err(code) => return code,
             }
             let options = kept_options(&args);
-            let taken = Takes::StageOrStream(&mut args.stage, &mut args.stream, &options);
+            let taken = Takes::StageOrStream(&mut args.stage, &mut args.stream, Some(&options));
             match name.apply_to(&mut args.pipeline, taken, "export", globals.json) {
                 Ok(()) => super::export::run(args, globals),
                 Err(code) => code,

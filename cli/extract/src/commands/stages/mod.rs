@@ -617,7 +617,7 @@ fn stage_command(pipeline: &str, step: &Step, plan: bool) -> String {
 /// The line that says the labels of `operation` of the stage `id` come first, with the command.
 fn label_step(pipeline: &Path, id: &str, operation: &str) -> String {
     format!(
-        "Stage {id} needs approved labels for {operation}: {CLI} enrich taxonomy propose pipeline {}.{id} --operation {operation} (it ends with the approve command).",
+        "Stage {id} needs approved labels for {operation}: {CLI} enrich propose taxonomy pipeline {}.{id} --operation {operation} (it ends with the approve command).",
         quoted(pipeline)
     )
 }

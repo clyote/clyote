@@ -233,6 +233,20 @@ fn a_sample_that_fails_keeps_the_one_before() {
 }
 
 #[test]
+fn a_stream_named_in_the_position_is_sampled_alone() {
+    let project = Project::new();
+    let output = project.run(&["run", "pipeline", "orders.orders", "--sample"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    assert!(
+        said(&output).contains("One stream alone is read, so these rows are not kept."),
+        "{}",
+        said(&output)
+    );
+    assert!(!project.samples().exists(), "{}", said(&output));
+    assert!(!project.0.join("data").exists(), "{}", said(&output));
+}
+
+#[test]
 fn what_does_not_go_with_a_sample_is_refused_before_anything_is_made() {
     let project = Project::new();
     let refused: [&[&str]; 6] = [

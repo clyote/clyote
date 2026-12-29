@@ -1,4 +1,4 @@
-//! `clyote update` and the daily line, through the shipped binary. Every answer is from a server of
+//! `clyote list updates` and the daily line, through the shipped binary. Every answer is from a server of
 //! this machine: `CLYOTE_SOURCES_URL` and, in a debug build, `CLYOTE_TEST_RELEASE_URL` name it, and
 //! `CLYOTE_TEST_STDERR_TERMINAL` stands for the terminal of a person.
 
@@ -108,7 +108,7 @@ fn update_says_what_is_newer_and_changes_nothing() {
     );
     assert!(
         text.ends_with(
-            "  poke: official:pokeapi@0.0.9, newer: 0.1.0\n    write `manifest: official:pokeapi@0.1.0` in pipelines/poke/pipeline.yaml\n\n`clyote update` only looks: nothing was changed.\n"
+            "  poke: official:pokeapi@0.0.9, newer: 0.1.0\n    write `manifest: official:pokeapi@0.1.0` in pipelines/poke/pipeline.yaml\n\n`clyote list updates` only looks: nothing was changed.\n"
         ),
         "{text}"
     );
@@ -162,7 +162,7 @@ fn a_command_at_a_terminal_ends_with_one_line_a_day() {
     assert_eq!(output.status.code(), quiet.status.code());
     assert_eq!(out(&output), out(&quiet), "standard output is not touched");
     let line = format!(
-        "Clyote 999.0.0 is out (this is {OWN}) and 1 source of this project has a newer version: clyote update\n"
+        "Clyote 999.0.0 is out (this is {OWN}) and 1 source of this project has a newer version: clyote list updates\n"
     );
     assert_eq!(err(&output), format!("{}{line}", err(&quiet)));
     assert_eq!(machine.server.requests().len(), 2);
@@ -182,7 +182,7 @@ fn a_command_that_fails_keeps_its_exit_code() {
     assert_eq!(output.status.code(), quiet.status.code());
     assert_eq!(out(&output), out(&quiet));
     assert!(
-        err(&output).ends_with(": clyote update\n"),
+        err(&output).ends_with(": clyote list updates\n"),
         "{}",
         err(&output)
     );
@@ -193,7 +193,7 @@ fn no_line_and_no_request_for_a_program() {
     let machine = Machine::new("silent", "999.0.0");
     let silent = |output: Output, why: &str| {
         assert!(
-            !err(&output).contains("clyote update"),
+            !err(&output).contains("clyote list updates"),
             "{why}: {}",
             err(&output)
         );

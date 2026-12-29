@@ -1,4 +1,4 @@
-//! The manifest `detect pagination` and `infer schema` are given: by id or file, with values from
+//! The manifest `detect pagination` and `detect schema` are given: by id or file, with values from
 //! the flags or from the one Pipeline that reads it.
 use super::*;
 
@@ -90,7 +90,7 @@ fn a_manifest_alone_is_read_with_the_values_of_the_flags() {
     assert_eq!(open(&args, false).unwrap().manifest, file);
 }
 
-/// `detect pagination` and `infer schema` load the manifest they complete with this selection: a
+/// `detect pagination` and `detect schema` load the manifest they complete with this selection: a
 /// stream the manifest gives no schema is not a reason to refuse it.
 #[cfg(feature = "http")]
 #[test]

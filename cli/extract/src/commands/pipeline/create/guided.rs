@@ -3,7 +3,7 @@
 //! Pipeline that reads it.
 //!
 //! The manifest is drafted and read in a scratch folder (see `probe`), through the functions
-//! behind `create source`, `detect pagination` and `infer schema`, so a failure
+//! behind `create source`, `detect pagination` and `detect schema`, so a failure
 //! or an interrupt leaves no file in the bundle.
 use super::super::selection::Chosen;
 use super::super::{
@@ -138,9 +138,14 @@ pub(super) fn origin(
     } else {
         return Err(missing(
             "/extract/source",
-            "Give the source: --source ID, --from-openapi FILE|URL, or --url URL with --stream NAME.",
+            "Give the source: --source ID, an OpenAPI document, or the URL of a list with --stream NAME.",
         ));
     };
+    if args.url.is_some() && args.source.is_some() && !matches!(origin, Origin::OpenApi(_)) {
+        return Err(refused(
+            "--url is the base URL of an OpenAPI document: this --source is none",
+        ));
+    }
     if !matches!(origin, Origin::Url(_))
         && (args.auth.is_some()
             || args.auth_header.is_some()
@@ -149,7 +154,7 @@ pub(super) fn origin(
             || !args.header.is_empty())
     {
         return Err(refused(
-            "--auth, --auth-header, --auth-param, --header and --records-path go with --url",
+            "--auth, --auth-header, --auth-param, --header and --records-path go with the URL of a list as --source",
         ));
     }
     if matches!(origin, Origin::Manifest(_)) {
@@ -183,9 +188,19 @@ pub(super) fn origin(
     Ok((origin, asked))
 }
 
+/// Whether `--source` reads `location` as a list of an API, or with `document` as an OpenAPI
+/// document, so that a command that is said again can give it so.
+pub(super) fn source_takes(location: &str, document: bool) -> bool {
+    if openapi::is_address(location) {
+        looks_like_description(location) == document
+    } else {
+        document && names_a_document(location)
+    }
+}
+
 /// Whether `text` is a file that is there and no manifest id, which holds no `/` and ends in no
 /// extension of a document.
-fn names_a_document(text: &str) -> bool {
+pub(crate) fn names_a_document(text: &str) -> bool {
     (text.contains(['/', '\\']) || looks_like_description(text)) && Path::new(text).is_file()
 }
 
@@ -264,7 +279,7 @@ fn ask_origin(args: &CreateArgs, prompter: &mut dyn Prompter) -> Result<Origin, 
         prompter,
         "Source: one of these ids, an OpenAPI document (file or URL), or the URL of one list of an API:",
         "Where the rows come from: an id of the list above (a part of a name lists the ids that hold it), the OpenAPI document of your API, or the address that answers one list of it, such as https://api.example.com/v1/orders.",
-        "--source, --from-openapi or --url",
+        "--source",
         |answer| {
             // `official:id@x.y.z` is one version of a published id.
             let id = clyote_core::official::id_of(answer);
@@ -389,7 +404,7 @@ pub(super) fn only_new(
         prompter,
         "Each run: everything again, or only what is new? [everything again]",
         "`everything` reads every record on each run. `new` keeps where the last run stopped and reads from there.",
-        "--mode",
+        "--sync-mode",
         |answer| match answer {
             "" | "everything" | "everything again" => Ok(false),
             "new" | "only what is new" => Ok(true),
@@ -617,9 +632,7 @@ fn draft_from_url(
             (url.to_owned(), path)
         }
         None => split_url(url).ok_or_else(|| {
-            refused(
-                "--url takes the address of one list, for example https://api.example.com/v1/orders",
-            )
+            refused("give the address of one list, for example https://api.example.com/v1/orders")
         })?,
     };
     if args.stream.is_empty() && !asking {
@@ -649,7 +662,9 @@ fn draft_from_url(
         *asked = true;
     }
     if args.stream.len() > 1 {
-        return Err(refused("--url writes one stream: give --stream once"));
+        return Err(refused(
+            "the URL of a list writes one stream: give --stream once",
+        ));
     }
     let stream = args.stream[0]
         .split(':')
@@ -725,7 +740,7 @@ fn draft_from_url(
     // A signed link and the like, which the manifest's own rules do not name.
     if clyote_core::authoring::address_holds_credential(url) {
         return Err(refused(
-            "--url holds a credential, such as a signature, and a manifest holds none: take it out of the URL and give it with --auth.",
+            "The URL holds a credential, such as a signature, and a manifest holds none: take it out of the URL and give it with --auth.",
         ));
     }
     Ok(crate::commands::pipeline::manifest_yaml(&manifest).into_bytes())
@@ -959,7 +974,7 @@ fn look_at_the_api(
     }
     if streams.len() > MAX_PROBED_STREAMS {
         prompter.tell(&format!(
-            "Looked at the first {MAX_PROBED_STREAMS} streams; use `detect pagination` and `infer schema` for the others."
+            "Looked at the first {MAX_PROBED_STREAMS} streams; use `detect pagination` and `detect schema` for the others."
         ));
     }
     // The sample is read with what was written above, so it is what a run reads.
@@ -1118,7 +1133,7 @@ pub(super) fn draft(
         asked |= !given && args.records_path.is_some();
     } else {
         prompter.tell(&format!(
-            "The API was not read, as {} is not set. Once it is, check `records_path` in the manifest and run `{CLI} detect pagination source {id}` and `{CLI} infer schema source {id}`.",
+            "The API was not read, as {} is not set. Once it is, check `records_path` in the manifest and run `{CLI} detect pagination source {id}` and `{CLI} detect schema source {id}`.",
             unset.join(" and ")
         ));
     }

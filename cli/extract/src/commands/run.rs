@@ -103,7 +103,7 @@ pub(crate) struct RunArgs {
     pub(super) stage: Option<String>,
     /// With --sample: show this one stream alone, NAME or NAMESPACE/NAME, and keep nothing. A run
     /// reads every stream the Pipeline selects.
-    #[arg(long, value_name = "NAME")]
+    #[arg(long, value_name = "NAME", hide = true)]
     pub(super) stream: Vec<String>,
     /// Run every pipeline of the project, one after the other. Asks at a terminal and needs --yes
     /// elsewhere.
@@ -354,7 +354,7 @@ impl RunArgs {
             Some(YES_ALONE)
         } else if !self.stream.is_empty() && !from_source {
             Some(
-                "`run` cannot run one stream alone yet: it reads every stream the Pipeline selects. `run pipeline NAME --sample --stream NAME` reads one.",
+                "`run` cannot run one stream alone yet: it reads every stream the Pipeline selects. `run pipeline NAME.STREAM --sample` reads one.",
             )
         } else if self.pages.is_some() && !self.sample {
             Some("`--pages` goes with `--sample`: a run reads everything.")

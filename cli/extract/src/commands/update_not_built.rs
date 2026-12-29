@@ -1,4 +1,4 @@
-//! `update` in a build without the `http` feature: the command says that it is not built, and no
+//! `list updates` in a build without the `http` feature: the command says that it is not built, and no
 //! line is said after a command.
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -11,12 +11,12 @@ pub(crate) struct UpdateArgs {
     dir: Option<PathBuf>,
 }
 
-/// `clyote update`.
+/// `clyote list updates`.
 pub(crate) fn run(args: UpdateArgs, json: bool) -> ExitCode {
     let _ = &args.dir;
     clyote_runtime::exit::command_not_compiled(
         clyote_core::product::binary::CLI,
-        "update",
+        "list updates",
         "http",
         json,
     )

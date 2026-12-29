@@ -26,7 +26,7 @@ pub(in crate::commands) fn choose_all(offered: &[Offered], default_mode: &str) -
 }
 
 /// The requested mode when the stream supports it, full refresh otherwise, so
-/// `--all --mode incremental` selects incremental only where it can run.
+/// `--all --sync-mode incremental` selects incremental only where it can run.
 fn fitting_mode(stream: &Offered, wanted: &str) -> String {
     if stream.modes.iter().any(|mode| mode == wanted) {
         wanted.to_owned()

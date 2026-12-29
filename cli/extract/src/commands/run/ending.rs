@@ -153,7 +153,7 @@ pub(in crate::commands) fn next_command(
         asked(&status_argument(path)).list()
     } else if readable {
         format!(
-            "{} export pipeline {} --max-records 10",
+            "{} export pipeline {} --limit 10",
             clyote_core::product::command::CLI,
             status_argument(path)
         )

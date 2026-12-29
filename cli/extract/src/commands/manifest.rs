@@ -1,5 +1,5 @@
 //! What writes and completes a source manifest: `create source`, `detect pagination` and
-//! `infer schema`.
+//! `detect schema`.
 pub(crate) mod create;
 pub(crate) mod detect_pagination;
 pub(crate) mod edit;

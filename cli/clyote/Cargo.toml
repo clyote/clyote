@@ -18,8 +18,8 @@ path = "src/main.rs"
 # (`clyote-extract`) is always linked, and each other surface is a feature. See
 # docs/operations/build-features.md.
 #
-# `default` is every surface (`full`) with every destination and source, `clyote ops attachments
-# sync` included. Two things are left out: `duckdb`, whose engine is C++ that a build has to link
+# `default` is every surface (`full`) with every destination and source, `clyote ops copy
+# attachments` included. Two things are left out: `duckdb`, whose engine is C++ that a build has to link
 # (the release adds it, compiled from source: deploy/build-binaries.sh), and `crash-points`, which
 # only tests use. A slim build leaves `full` out:
 # `--no-default-features --features http,gcs,localfs,secrets,otel-otlp`. A word whose surface is left
@@ -55,7 +55,7 @@ gcp = ["clyote-extract/gcp"]
 crash-points = ["clyote-extract/crash-points"]
 local = ["clyote-extract/local", "clyote-transform-cli?/duckdb", "clyote-enrich-cli?/duckdb", "clyote-ops?/local", "clyote-ops?/duckdb"]
 http = ["clyote-extract/http"]
-# `clyote ops attachments sync`, which fetches over HTTPS. `ops` alone leaves it out.
+# `clyote ops copy attachments`, which fetches over HTTPS. `ops` alone leaves it out.
 ops-http = ["ops", "clyote-ops/http"]
 protobuf = ["clyote-extract/protobuf"]
 grpc = ["clyote-extract/grpc"]

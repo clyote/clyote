@@ -90,20 +90,20 @@ fn the_line_says_what_is_newer_and_the_command() {
     let newest = Version::parse("0.1.3");
     assert_eq!(
         line("0.1.2", newest, 0).as_deref(),
-        Some("Clyote 0.1.3 is out (this is 0.1.2): clyote update")
+        Some("Clyote 0.1.3 is out (this is 0.1.2): clyote list updates")
     );
     assert_eq!(
         line("0.1.2", None, 1).as_deref(),
-        Some("1 source of this project has a newer version: clyote update")
+        Some("1 source of this project has a newer version: clyote list updates")
     );
     assert_eq!(
         line("0.1.2", None, 2).as_deref(),
-        Some("2 sources of this project have a newer version: clyote update")
+        Some("2 sources of this project have a newer version: clyote list updates")
     );
     assert_eq!(
         line("0.1.2", newest, 2).as_deref(),
         Some(
-            "Clyote 0.1.3 is out (this is 0.1.2) and 2 sources of this project have a newer version: clyote update"
+            "Clyote 0.1.3 is out (this is 0.1.2) and 2 sources of this project have a newer version: clyote list updates"
         )
     );
     assert_eq!(line("0.1.2", None, 0), None);
@@ -115,7 +115,7 @@ fn it_is_said_once_a_day_after_two_requests() {
     let requests = Arc::default();
     assert_eq!(
         command(&folder, NOW, &requests).as_deref(),
-        Some("Clyote 999.0.0 is out (this is 1.0.0): clyote update")
+        Some("Clyote 999.0.0 is out (this is 1.0.0): clyote list updates")
     );
     assert_eq!(requests.load(Ordering::SeqCst), 2);
     for later in [1, 60, DAY - 1] {
@@ -132,7 +132,7 @@ fn the_sources_of_the_project_are_counted_from_the_index() {
     let requests = Arc::default();
     assert_eq!(
         command_saying(&folder, NOW, "1.0.0", 2, &requests).as_deref(),
-        Some("2 sources of this project have a newer version: clyote update")
+        Some("2 sources of this project have a newer version: clyote list updates")
     );
 }
 
@@ -235,7 +235,7 @@ fn only_a_person_at_a_terminal_is_told() {
         "clyote serve orders",
         "clyote --log-level debug serve orders",
         "clyote mcp --workdir .",
-        "clyote update",
+        "clyote list updates",
         "clyote completions bash",
         "clyote ops completions bash",
         "clyote --log-level debug enrich completions bash",

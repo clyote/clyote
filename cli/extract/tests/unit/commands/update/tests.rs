@@ -1,4 +1,4 @@
-//! What `clyote update` reads and says: the two requests, how the program was installed, and the
+//! What `clyote list updates` reads and says: the two requests, how the program was installed, and the
 //! published sources of a project. The server is one of this machine.
 use super::*;
 use crate::commands::source_index::Index;
@@ -134,7 +134,7 @@ Published sources of the project ({}):
     write `manifest: official:stripe@0.2.0` in pipelines/pay/pipeline.yaml
     stripe 0.3.0 needs Clyote 999.0.0 or later
 
-`clyote update` only looks: nothing was changed.",
+`clyote list updates` only looks: nothing was changed.",
             folder.0.display()
         )
     );
@@ -197,7 +197,7 @@ fn a_manifest_the_person_copied_is_theirs() {
 
 No Pipeline of the project ({}) names a published source.
 
-`clyote update` only looks: nothing was changed.",
+`clyote list updates` only looks: nothing was changed.",
             folder.0.display()
         )
     );

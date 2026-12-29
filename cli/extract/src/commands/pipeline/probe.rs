@@ -189,7 +189,7 @@ pub(crate) enum Told {
 }
 
 /// Find how `stream` of the draft pages and what a record of it holds, where the draft does not
-/// say, and write both into it, as `detect pagination` and `infer schema` do. `quiet` leaves out
+/// say, and write both into it, as `detect pagination` and `detect schema` do. `quiet` leaves out
 /// the lines of those two.
 pub(crate) fn complete_stream(
     scratch: &Scratch,

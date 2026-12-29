@@ -58,7 +58,7 @@ pub(crate) fn expand(args: &[String]) -> Vec<String> {
 /// another directory still names readable files.
 ///
 /// Every command that loads a pipeline takes `--pipeline` alone, so a `--source` on such a
-/// command is always rewritten; `infer schema` and `detect pagination` are two of them, and
+/// command is always rewritten; `detect schema` and `detect pagination` are two of them, and
 /// annotate the manifest their Pipeline names. `create pipeline` takes a source id under `--source`
 /// itself, and the old `pipeline` and `manifest` names are refused as written: all are left alone.
 pub(crate) fn expand_in(args: &[String], base: &Path) -> Vec<String> {
