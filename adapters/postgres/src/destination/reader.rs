@@ -560,6 +560,15 @@ impl CommittedTables for Reader {
         }
     }
 
+    fn release(&mut self) {
+        self.cursors.clear();
+        if let Ok(mut client) = held(&self.client) {
+            // The end of the transaction also lets go of its cursors and locks. A connection
+            // that is gone holds neither.
+            let _ = client.batch_execute("ROLLBACK");
+        }
+    }
+
     fn rounded(&self) -> Vec<RoundedIntegers> {
         self.rounded
             .iter()

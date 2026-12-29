@@ -6,6 +6,7 @@
 //! `CLYOTE_TEST_POSTGRES_PORT`, the disposable server the other PostgreSQL tests use (role and
 //! database `clyote_test`). `dev/scripts/test-postgres-local.sh` runs them one at a time.
 
+use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::sync::Arc;
@@ -242,6 +243,12 @@ destination:
 
     /// `clyote` with `args`, the destination's password variable holding `secret`.
     fn clyote_with(&self, secret: &str, args: &[&str]) -> Output {
+        self.command(secret, args)
+            .output()
+            .expect("the binary starts")
+    }
+
+    fn command(&self, secret: &str, args: &[&str]) -> Command {
         let mut command = Command::new(super::BINARY);
         command
             .args(args)
@@ -253,7 +260,7 @@ destination:
             }
         }
         command.env(PASSWORD_VARIABLE, secret);
-        command.output().expect("the binary starts")
+        command
     }
 
     fn succeeds(&self, args: &[&str]) -> String {
@@ -473,4 +480,44 @@ fn a_query_over_postgres_sends_no_sql_and_says_why_it_cannot_read() {
     assert_eq!(code, Some(3), "{said}");
     assert!(said.contains("clyote_big"), "{said}");
     assert!(said.contains("SELECT"), "{said}");
+}
+
+/// The tables are let go of before the first row is printed: a reader of the output that is slow
+/// holds no lock and no transaction on the server.
+#[test]
+#[ignore = "requires a disposable loopback PostgreSQL"]
+fn a_query_holds_no_table_while_it_prints() {
+    let project = Project::new("held");
+    project.succeeds(&["run", "pipeline", "pg"]);
+    // More than a pipe holds, so the command waits at its printing until it is read.
+    let args = [
+        "query",
+        "pipeline",
+        "pg",
+        "SELECT id, body FROM big",
+        "--limit",
+        "5000",
+        "--json",
+    ];
+    let mut child = project
+        .command(&password(), &args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the binary starts");
+    let mut out = child.stdout.take().expect("a pipe");
+    let mut first = [0_u8; 1];
+    out.read_exact(&mut first).expect("the start of the result");
+    let held: i64 = admin()
+        .query_one(
+            "SELECT count(*) FROM pg_catalog.pg_locks l JOIN pg_catalog.pg_class c ON c.oid = l.relation JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND l.mode = 'AccessShareLock' AND l.pid <> pg_catalog.pg_backend_pid()",
+            &[&project.schema],
+        )
+        .expect("the locks")
+        .get(0);
+    let mut rest = Vec::new();
+    out.read_to_end(&mut rest).expect("the result");
+    assert!(child.wait().expect("the command ends").success());
+    assert!(rest.len() > 1 << 16, "{} bytes", rest.len());
+    assert_eq!(held, 0);
 }

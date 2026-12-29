@@ -372,6 +372,19 @@ struct Opened {
     databases: BTreeMap<(String, String), Database>,
 }
 
+impl Opened {
+    /// Lets go of what the reading holds on each database, before anything is printed: a
+    /// reader of the output that is slow keeps no table held.
+    fn release(&self) {
+        for database in self.databases.values() {
+            database
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .release();
+        }
+    }
+}
+
 /// The process entry of `clyote-transform query`.
 pub fn query(args: &QueryArgs) -> ExitCode {
     ExitCode::from(execute(args, &mut Process))
@@ -894,9 +907,10 @@ fn found(
             held.rounded()
         })
         .collect();
+    opened.release();
     // A store may own an async runtime, which must not be dropped from inside the engine's, where
     // a query that was stopped can let go of it last. The command ends here, so they are kept.
-    std::mem::forget(opened);
+    std::mem::forget(std::mem::take(&mut opened.stores));
     let mut found = result?;
     found.rounded = rounded;
     Ok(found)

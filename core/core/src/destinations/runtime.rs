@@ -461,6 +461,10 @@ pub trait CommittedTables: Send {
     /// Ends the scan, which may have rows left.
     fn close(&mut self, scan: u64);
 
+    /// Ends what the reading holds on the database, such as its transaction and the locks of
+    /// its tables. Nothing is read after it.
+    fn release(&mut self) {}
+
     /// The columns in which the pages read so far changed a whole number, none for a destination
     /// that reads every number as it holds it (the default).
     fn rounded(&self) -> Vec<RoundedIntegers> {
