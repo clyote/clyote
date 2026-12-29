@@ -537,10 +537,14 @@ impl<'a> Converter<'a> {
             Kind::Heading(level) => {
                 self.leave_table();
                 self.out.block(2);
-                for _ in 0..level {
-                    self.out.marker.push('#');
+                // Where all is on one line no line will start with the marker, and one that waits
+                // would keep the breaks after it from being written.
+                if !self.out.flat() {
+                    for _ in 0..level {
+                        self.out.marker.push('#');
+                    }
+                    self.out.marker.push(' ');
                 }
-                self.out.marker.push(' ');
                 self.out.headings += 1;
             }
             Kind::Unordered | Kind::Ordered => {
@@ -565,6 +569,11 @@ impl<'a> Converter<'a> {
                         marker = format!("{}. ", list.number);
                         list.number = list.number.saturating_add(1);
                     }
+                }
+                // As for a heading: in a cell or a heading an item has no line of its own.
+                if self.out.flat() {
+                    self.out.space = true;
+                    return;
                 }
                 self.out.marker.clear();
                 self.out.block(1);
@@ -823,9 +832,12 @@ impl<'a> Converter<'a> {
                 self.out.block(if self.lists == 0 { 2 } else { 1 });
             }
             Kind::Item => {
-                self.out.indent = self.out.indent.saturating_sub(frame.mark);
-                self.out.marker.clear();
-                self.out.marker_width = 0;
+                // An item without a marker changed neither the indent nor what waits.
+                if frame.mark > 0 {
+                    self.out.indent = self.out.indent.saturating_sub(frame.mark);
+                    self.out.marker.clear();
+                    self.out.marker_width = 0;
+                }
                 self.out.block(1);
             }
             Kind::Quote => {

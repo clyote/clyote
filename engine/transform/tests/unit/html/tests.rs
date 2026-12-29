@@ -74,6 +74,24 @@ fn tables_are_markdown_tables() {
 }
 
 #[test]
+fn words_of_a_list_in_a_cell_or_a_heading_stay_apart() {
+    for items in [
+        "<li>One<br>Two</li>",
+        "<li><p>One</p><p>Two</p></li>",
+        "<li><div>One</div><div>Two</div></li>",
+        "<li>One</li><li>Two</li>",
+    ] {
+        check(
+            &format!("<table><tr><td><ul>{items}</ul></td></tr></table>"),
+            "| One Two |\n| --- |",
+        );
+    }
+    // A cell that no table holds does not end the heading it stands in.
+    check("<h2>a<td><h3>b<br>c</h3></td></h2>", "## a b c");
+    check("<h2><li>One</li></h2>", "## One");
+}
+
+#[test]
 fn a_table_that_lays_a_page_out_is_read_as_blocks() {
     check(
         "<table><tr><td><h1>T</h1><p>body</p></td><td>side</td></tr></table>",
