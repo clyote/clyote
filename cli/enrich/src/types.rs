@@ -40,16 +40,15 @@ pub(crate) fn input_columns(
     let path = pipeline?;
     let input = clyote_core::stage_inputs(path, Tool::Enrich, &loaded.pipeline_id)
         .into_iter()
-        .next()?;
-    let format_schema = match input.format_schema {
-        Some(schema) => schema,
-        None => {
-            let written = written_by_a_stage(path, input.pipeline.as_deref()?);
-            // Reading the other stage noted it: the refusals that follow are this stage's.
-            clyote_core::transform::note_stage(Tool::Enrich, Some(&loaded.pipeline_id));
-            written?
-        }
-    };
+        .next();
+    let format_schema = input.and_then(|input| {
+        input
+            .format_schema
+            .or_else(|| written_by_a_stage(path, input.pipeline.as_deref()?))
+    });
+    // Reading another stage noted it: the refusals that follow are this stage's.
+    clyote_core::transform::note_stage(Tool::Enrich, Some(&loaded.pipeline_id));
+    let format_schema = format_schema?;
     let properties = format_schema.get("properties")?.as_object()?;
     // A stream the manifest declares no column of says nothing about what it holds.
     if properties.keys().all(|name| name.starts_with('_')) {

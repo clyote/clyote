@@ -23,7 +23,7 @@
 
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -501,6 +501,19 @@ pub(crate) fn derived_schema(
             format!("output `{table}`: {detail}"),
         ))
     })
+}
+
+/// The schema of the table `table` of the stage `stage` of the Pipeline at `pipeline`: the declared
+/// one, or the one its SQL gives over its inputs. `None` when only a run can know it. An `enrich`
+/// stage that reads the table takes the types of its key from here.
+#[must_use]
+pub fn planned_schema(pipeline: &Path, stage: &str, table: &str) -> Option<Value> {
+    let loaded = load_documents_offline(Some(pipeline), Some(stage)).ok()?;
+    let plan = plan_of(&loaded).ok()??;
+    plan.outputs
+        .into_iter()
+        .find(|output| output.table == table)
+        .map(|output| output.schema)
 }
 
 /// The columns of an output's declared schema that give no table column, with the type each

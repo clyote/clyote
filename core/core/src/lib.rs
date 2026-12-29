@@ -116,7 +116,7 @@ pub use load::{
     read_pipeline_source, read_stage_limits, resolve_pipeline_blocks, selected_stream_label,
     stage_reads_in_place,
 };
-pub use load::{StageInput, stage_inputs};
+pub use load::{StageInput, TablePlanner, register_table_planner, stage_inputs};
 pub use partial::{IgnoredCause, IgnoredKind, IgnoredStream, IgnoredStreams};
 pub use secret_paths::spec_secret_paths;
 pub use validation::nearest as nearest_name;

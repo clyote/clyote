@@ -801,10 +801,23 @@ pub struct StageInput {
     pub format_schema: Option<Value>,
 }
 
+/// Gives the schema of the table of a `transform` stage that declares none, from the Pipeline's
+/// file, the stage and the table; `None` when only a run can know it.
+pub type TablePlanner = fn(&Path, &str, &str) -> Option<Value>;
+
+static TABLE_PLANNER: std::sync::OnceLock<TablePlanner> = std::sync::OnceLock::new();
+
+/// The SQL engine is the transform tool's, so the executable that holds it and the enrich tool
+/// gives it here; without it, an `enrich` stage needs the `schema` of the table it reads.
+pub fn register_table_planner(planner: TablePlanner) {
+    let _ = TABLE_PLANNER.set(planner);
+}
+
 /// The inputs of the stage `id` of `tool` in the Pipeline at `path`, each with the columns the
 /// same document gives it: a stream of the extraction from its manifest and output schema, and an
-/// output of another stage from that stage's declared schema. Offline; empty for a Pipeline that
-/// cannot be read, whose load reports why.
+/// output of another stage from that stage's declared schema, or for an `enrich` stage from the
+/// SQL of a `transform` stage. Offline; empty for a Pipeline that cannot be read, whose load
+/// reports why.
 #[must_use]
 pub fn stage_inputs(path: &Path, tool: crate::transform::Tool, id: &str) -> Vec<StageInput> {
     let Ok(PipelineFile { value: raw, .. }) = read_file(path) else {
@@ -824,7 +837,12 @@ pub fn stage_inputs(path: &Path, tool: crate::transform::Tool, id: &str) -> Vec<
                 None => extraction
                     .as_ref()
                     .and_then(|loaded| committed_schema(loaded, &input.stream)),
-                Some(named) => stage_output_schema(&raw, named),
+                Some(named) => stage_output_schema(&raw, named).or_else(|| {
+                    // Only what an enrich stage reads: a transform stage is checked as before.
+                    (tool == crate::transform::Tool::Enrich)
+                        .then(|| planned_output_schema(path, &raw, named))
+                        .flatten()
+                }),
             };
             StageInput {
                 relation: input.relation,
@@ -865,6 +883,20 @@ fn stage_output_schema(pipeline: &Value, named: &str) -> Option<Value> {
             "/outputs/{}/schema",
             crate::documents::pointer_segment(table)
         ))?;
+    written_as(schema)
+}
+
+/// [`stage_output_schema`] of a table of a `transform` stage, from the columns its SQL gives.
+fn planned_output_schema(path: &Path, pipeline: &Value, named: &str) -> Option<Value> {
+    let (stage, table) = named.rsplit_once("--")?;
+    crate::transform::stages(pipeline, crate::transform::Tool::Transform)
+        .into_iter()
+        .find(|entry| entry.id == stage)?;
+    written_as(&TABLE_PLANNER.get()?(path, stage, table)?)
+}
+
+/// The schema of the rows a table with the schema `schema` is written with.
+fn written_as(schema: &Value) -> Option<Value> {
     crate::mapping::Mapper::compile_with_metadata(schema, "parquet")
         .ok()
         .map(|mapper| mapper.format_schema().clone())

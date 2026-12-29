@@ -1729,6 +1729,48 @@ fn the_chat_completions_stage_that_create_writes_passes_its_own_check() {
     assert!(bundle.source.seen().is_empty());
 }
 
+/// The key of a table of a `transform` stage that declares no schema has the type its SQL gives,
+/// so an `enrich` stage over it asks for no `schema`.
+#[test]
+fn an_enrich_stage_reads_a_table_whose_columns_only_its_sql_says() {
+    let bundle = Bundle::new("planned-key", "SELECT id, name FROM items", "string", "");
+    let (code, stdout, stderr) = bundle.clyote(&[
+        "create",
+        "stage",
+        "letters",
+        "--kind",
+        "transform",
+        "--transform-sql",
+        "letters=SELECT id, name FROM items",
+    ]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+
+    let (code, stdout, stderr) = bundle.clyote(&[
+        "create",
+        "stage",
+        "letter-notes",
+        "--kind",
+        "enrich",
+        "--stream",
+        "letters:letters",
+        "--enrich-input",
+        "text:name",
+        "--enrich-provider",
+        "chat_completions",
+        "--enrich-endpoint",
+        "http://127.0.0.1:8000/v1",
+        "--enrich-model",
+        "local-model",
+        "--enrich-max-tokens",
+        "1000",
+    ]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    assert!(!stderr.contains("warning"), "{stderr}");
+    let (code, stdout, stderr) = bundle.clyote(&["validate"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    assert!(bundle.source.seen().is_empty());
+}
+
 #[test]
 fn the_words_only_a_child_runs_are_unknown_when_typed() {
     let bundle = Bundle::new("child-only", "SELECT id, name FROM items", "string", "");

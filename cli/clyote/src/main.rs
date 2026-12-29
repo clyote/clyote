@@ -103,6 +103,9 @@ fn main() -> ExitCode {
     // workspace's provider, the one rustls picked while it was the only one.
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     companion::declare_own_surfaces(OWN);
+    // An enrich stage takes the types of a table of a transform stage from its SQL.
+    #[cfg(all(feature = "transform", feature = "enrich"))]
+    clyote_core::register_table_planner(clyote_transform_cli::validate::planned_schema);
     let mut args: Vec<OsString> = std::env::args_os().collect();
     // Another command of this executable started it; anything else is what a person or a
     // program typed, which reaches no command that only such a child runs.
