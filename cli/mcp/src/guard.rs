@@ -32,6 +32,7 @@ use crate::places::within;
 use crate::places::{
     destination_allowed, destination_kind, locations_allowed, unlisted_destination,
 };
+use crate::stores::Stores;
 use crate::tools::{Arguments, Kind, Server, Tool, WRITE, pointer};
 
 mod alone;
@@ -243,6 +244,8 @@ pub(crate) struct Admitted {
     /// The other Pipelines a call named, resolved.
     kept: Vec<PathBuf>,
     pins: Vec<Pinned>,
+    /// What a call that reads what was committed opens; none for any other call.
+    stores: Stores,
 }
 
 impl Admitted {
@@ -253,7 +256,13 @@ impl Admitted {
             paths: Vec::new(),
             kept: Vec::new(),
             pins: Vec::new(),
+            stores: Stores::default(),
         }
+    }
+
+    /// What the call reads of the stores of its Pipeline.
+    pub(crate) fn stores(&self) -> &Stores {
+        &self.stores
     }
 
     /// A call whose paths a test gives, without the checks of [`admit`].
@@ -268,6 +277,7 @@ impl Admitted {
             paths,
             kept,
             pins: Vec::new(),
+            stores: Stores::default(),
         }
     }
 
@@ -1135,7 +1145,8 @@ fn uses(tool: &Tool, arguments: &Arguments<'_>, usage: Use) -> Vec<Use> {
             vec![Use::Sample]
         };
     }
-    if arguments.text("stage").is_some() {
+    // `export` of a stage only reads what was committed.
+    if arguments.text("stage").is_some() && usage != Use::Rows {
         vec![Use::Companion]
     } else if spends
         // The cache of model answers is read and written by `clyote enrich`.
@@ -1164,8 +1175,9 @@ fn asks_a_model(tool: &Tool, arguments: &Arguments<'_>) -> bool {
     }
 }
 
-/// A `stage` that a Pipeline with stages does not have is refused, naming the ones it has.
-fn known_stage(pipeline: &Path, arguments: &Arguments<'_>) -> Result<(), Refusal> {
+/// A `stage` that a Pipeline with stages does not have is refused, naming the ones it has. With
+/// `needs_one`, a Pipeline without stages refuses it too.
+fn known_stage(pipeline: &Path, arguments: &Arguments<'_>, needs_one: bool) -> Result<(), Refusal> {
     let Some(wanted) = arguments.text("stage") else {
         return Ok(());
     };
@@ -1177,6 +1189,14 @@ fn known_stage(pipeline: &Path, arguments: &Arguments<'_>) -> Result<(), Refusal
         .flat_map(|tool| clyote_core::transform::stages(&document, tool))
         .map(|entry| entry.id)
         .collect();
+    if ids.is_empty() && needs_one {
+        return Err(Refusal::new(
+            ARGUMENT_INVALID,
+            &pointer("stage"),
+            "The Pipeline has no such stage: it holds no stage.",
+        )
+        .with_hint("Call without `stage`, or add one with `create_stage`."));
+    }
     if ids.is_empty() || ids.contains(&wanted) {
         return Ok(());
     }
@@ -1307,21 +1327,20 @@ pub(crate) fn admit(
                 // Again on the file a name stands for.
                 not_the_audit_log(server, &file, &argument)?;
                 let path = server.workdir.file(&file, &argument)?;
-                let mut uses = uses(tool, arguments, usage);
-                // `query` loads each stage whose table its SQL names, as `export` with `stage`
-                // loads one, so a Pipeline with stages is judged as that call is.
-                // A sample is asked from its own folder: see `Use::Sample`.
-                if tool.name == "query"
-                    && arguments.value("sample") != Some(&Value::Bool(true))
-                    && server.workdir.has_stages(&path)
-                {
-                    uses.push(Use::Companion);
-                }
+                let uses = uses(tool, arguments, usage);
                 for usage in &uses {
                     server
                         .workdir
                         .pipeline(&path, &argument, *usage)
                         .map_err(|refusal| no_stage(&path, arguments, refusal))?;
+                }
+                // Before the list is asked: a call that reads says which entry to add.
+                if uses
+                    .iter()
+                    .any(|usage| matches!(usage, Use::Rows | Use::Status))
+                {
+                    let stage = arguments.text("stage");
+                    admitted.stores = crate::stores::admit(server, &path, stage, &argument)?;
                 }
                 allowed(server, &path, &argument)?;
                 if tool.name == "create_stage" {
@@ -1340,7 +1359,7 @@ pub(crate) fn admit(
                     crate::companion::check_enrich(&document, &argument)?;
                 }
                 if tool.name != "create_stage" {
-                    known_stage(&path, arguments)?;
+                    known_stage(&path, arguments, uses.contains(&Use::Rows))?;
                 }
                 admitted.pins.push(Pinned::take(path.clone()));
                 for linked in server.workdir.bundle_documents(&path) {

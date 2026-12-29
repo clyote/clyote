@@ -9,7 +9,9 @@ use clyote_core::output_contract::{COLUMN_PREFIX, PAYLOAD_COLUMN};
 use clyote_runtime::table::leave_out_control_columns;
 use serde_json::{Map, Value};
 
-use super::{Admitted, Arguments, Reply, Server, Stop, clyote, command_report, part_words, words};
+use super::{
+    Admitted, Arguments, Reply, Server, Stop, clyote_reading, command_report, part_words, words,
+};
 
 /// The rows asked of the command when the call names no number.
 const DEFAULT_ROWS: u64 = 20;
@@ -29,7 +31,8 @@ pub(super) fn export(
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
     let argv = command(arguments, admitted.pipeline().as_os_str());
-    let mut reply = command_report(clyote(server, id, admitted, argv)?);
+    // Only committed rows are read, with what the destinations of the call need and no more.
+    let mut reply = command_report(clyote_reading(server, id, admitted, false, argv)?);
     shape(
         &mut reply,
         arguments.number("max_bytes").unwrap_or(DEFAULT_BYTES),

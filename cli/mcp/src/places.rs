@@ -77,14 +77,123 @@ pub(crate) fn destination_allowed(
         return Err(Some(setting));
     }
     let fields = block.get("config").unwrap_or(block);
-    location_values(workdir, directory, kind, fields)
-        .filter(|places| locations_allowed(workdir, entries, places))
-        .ok_or(None)?;
+    if !(kind == "postgres" && named_whole(entries, fields)) {
+        location_values(workdir, directory, kind, fields)
+            .filter(|places| locations_allowed(workdir, entries, places))
+            .ok_or(None)?;
+    }
     if control_allowed(workdir, entries, directory, block) {
         Ok(())
     } else {
         Err(Some(CONTROL))
     }
+}
+
+/// The whole places of a PostgreSQL destination: `host/database/schema` and, with a port,
+/// `host:port/database/schema`.
+fn whole_places(fields: &Value) -> Option<Vec<String>> {
+    let part = |value: &str| (!value.is_empty() && !value.contains('/')).then(|| value.to_owned());
+    let text = |name: &str| fields.get(name).and_then(Value::as_str).and_then(part);
+    let (host, database) = (text("host")?, text("database")?);
+    let schema = match fields.get("target_schema") {
+        None => "public".to_owned(),
+        Some(schema) => part(schema.as_str()?)?,
+    };
+    let mut places = vec![format!("{host}/{database}/{schema}")];
+    if let Some(port) = fields.get("port").and_then(Value::as_u64) {
+        places.push(format!("{host}:{port}/{database}/{schema}"));
+    }
+    Some(places)
+}
+
+/// Whether an entry is the whole place of the PostgreSQL destination. It is compared whole: an
+/// entry `host/name` names a schema, and never starts to allow the database `name`.
+fn named_whole(entries: &[String], fields: &Value) -> bool {
+    whole_places(fields).is_some_and(|places| {
+        places.iter().any(|place| {
+            entries
+                .iter()
+                .any(|entry| entry.trim_end_matches('/') == place)
+        })
+    })
+}
+
+/// Whether the list `entries` let a call that reads rows use the destination block `block`: as
+/// [`destination_allowed`], except that a PostgreSQL destination takes only the entry that is its
+/// whole place.
+pub(crate) fn read_allowed(
+    workdir: &Workdir,
+    entries: &[String],
+    directory: &Path,
+    kind: &str,
+    block: &Value,
+) -> bool {
+    if kind != "postgres" {
+        return destination_allowed(workdir, entries, directory, kind, block).is_ok();
+    }
+    unlisted_address(entries, block).is_none()
+        && named_whole(entries, block.get("config").unwrap_or(block))
+        && control_allowed(workdir, entries, directory, block)
+}
+
+/// Of the places of one thing, the entries that name it: each directory of this machine, else
+/// the one that holds the whole of it.
+fn entry_of(places: Vec<String>, narrowest_last: bool) -> Vec<String> {
+    if places.iter().all(|place| Path::new(place).is_absolute()) {
+        return places;
+    }
+    let chosen = if narrowest_last {
+        places.last()
+    } else {
+        places.first()
+    };
+    chosen.cloned().into_iter().collect()
+}
+
+/// The entries to add so that [`read_allowed`] holds for `block`. `None` when a place cannot be
+/// told, so that no entry names it.
+pub(crate) fn entries_for(
+    workdir: &Workdir,
+    entries: &[String],
+    directory: &Path,
+    kind: &str,
+    block: &Value,
+) -> Option<Vec<String>> {
+    let mut bare = block.clone();
+    let holder = if bare.get("config").is_some() {
+        bare.get_mut("config")
+    } else {
+        Some(&mut bare)
+    };
+    if let Some(fields) = holder.and_then(Value::as_object_mut) {
+        fields.remove(CONTROL);
+    }
+    let mut add = Vec::new();
+    if !read_allowed(workdir, entries, directory, kind, &bare) {
+        let fields = bare.get("config").unwrap_or(&bare);
+        add.extend(if kind == "postgres" {
+            whole_places(fields)?.pop().into_iter().collect()
+        } else {
+            // An address of its own, and a container, come with their prefix first.
+            let narrowest_last = kind == "azure_blob" || fields.get("endpoint").is_some();
+            entry_of(
+                location_values(workdir, directory, kind, fields)?,
+                narrowest_last,
+            )
+        });
+    }
+    if !control_allowed(workdir, entries, directory, block) {
+        let fields = block.get("config").unwrap_or(block);
+        let control = fields.get(CONTROL)?;
+        let kind = control.get("type").and_then(Value::as_str)?;
+        let narrowest_last =
+            matches!(kind, "azure_blob" | "postgres") || control.get("endpoint").is_some();
+        add.extend(entry_of(
+            control_places(workdir, directory, block)??,
+            narrowest_last,
+        ));
+    }
+    Some(add)
 }
 
 /// The block that names another place for the commit pointer, the cursors and the run records.
@@ -95,10 +204,23 @@ const CONTROL: &str = "control";
 const NAMESPACES: [&str; 4] = ["bucket", "container", "path", "database"];
 
 /// Whether the list allows the place the `control` block of a destination names, where a run of
-/// this Pipeline writes. A destination without the block keeps its records with its data. A block
-/// taken from a secret, of a type this program does not know, or that names two namespaces cannot
-/// be compared, so it is refused. Its own endpoint is held to the list as an address setting.
+/// this Pipeline writes. A destination without the block keeps its records with its data.
 fn control_allowed(workdir: &Workdir, entries: &[String], directory: &Path, block: &Value) -> bool {
+    match control_places(workdir, directory, block) {
+        Some(None) => true,
+        Some(Some(places)) => locations_allowed(workdir, entries, &places),
+        None => false,
+    }
+}
+
+/// The places of the `control` block of a destination; `Some(None)` without the block. A block
+/// taken from a secret, of a type this program does not know, or that names two namespaces cannot
+/// be compared, and gives `None`. Its own endpoint is held to the list as an address setting.
+fn control_places(
+    workdir: &Workdir,
+    directory: &Path,
+    block: &Value,
+) -> Option<Option<Vec<String>>> {
     let from_secret = block
         .get("secrets")
         .and_then(Value::as_object)
@@ -108,31 +230,28 @@ fn control_allowed(workdir: &Workdir, entries: &[String], directory: &Path, bloc
                 .any(|key| key == CONTROL || key.starts_with("control."))
         });
     if from_secret {
-        return false;
+        return None;
     }
     let fields = block.get("config").unwrap_or(block);
     let Some(control) = fields.get(CONTROL) else {
-        return true;
+        return Some(None);
     };
-    let Some(kind) = control.get("type").and_then(Value::as_str) else {
-        return false;
-    };
+    let kind = control.get("type").and_then(Value::as_str)?;
     let (namespace, settings): (&str, &[&str]) = match kind {
         "gcs" | "s3" => ("bucket", &["bucket", "endpoint"]),
         "azure_blob" => ("container", &["account", "container", "endpoint"]),
         "postgres" => ("database", &[]),
         "local" => ("path", &["path"]),
-        _ => return false,
+        _ => return None,
     };
     let other = NAMESPACES
         .iter()
         .any(|name| *name != namespace && control.get(name).is_some());
     if other || control.get(namespace).is_none() {
-        return false;
+        return None;
     }
     if kind == "postgres" {
-        return database_places(fields)
-            .is_some_and(|places| locations_allowed(workdir, entries, &places));
+        return database_places(fields).map(Some);
     }
     let mut place = serde_json::Map::new();
     for name in settings {
@@ -146,8 +265,7 @@ fn control_allowed(workdir: &Workdir, entries: &[String], directory: &Path, bloc
     {
         place.insert("path".to_owned(), prefix.clone());
     }
-    location_values(workdir, directory, kind, &Value::Object(place))
-        .is_some_and(|places| locations_allowed(workdir, entries, &places))
+    location_values(workdir, directory, kind, &Value::Object(place)).map(Some)
 }
 
 /// The places of a `control` block in PostgreSQL: `host/database/schema` and, with a port,

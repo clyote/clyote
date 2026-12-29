@@ -24,6 +24,7 @@ mod redact;
 mod report;
 mod resources;
 mod start_failure;
+mod stores;
 mod tools;
 
 use std::ffi::OsString;

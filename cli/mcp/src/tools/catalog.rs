@@ -33,7 +33,7 @@ const SOURCE_SECRET: Property = optional(
 );
 /// The `pipeline` of a tool that also takes a source with no Pipeline.
 const SAMPLE_PIPELINE: Property = optional("pipeline", Kind::Pipeline(Use::Read), PIPELINE);
-const ROWS_PIPELINE: Property = optional("pipeline", Kind::Pipeline(Use::Destination), PIPELINE);
+const ROWS_PIPELINE: Property = optional("pipeline", Kind::Pipeline(Use::Rows), PIPELINE);
 /// One of `pipeline` or `source` says what a sample is of.
 const PIPELINE_OR_SOURCE: &[&str] = &["pipeline", "source"];
 const SOURCE_ALONE: Property = optional(
@@ -639,7 +639,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "show_state",
         title: "Committed state of a pipeline",
-        description: "`clyote show state pipeline`: each stream's committed state (`gcs`, `bigquery`, `duckdb` or `local`): last run, schema version and cursor kind, never cursor values.",
+        description: "`clyote show state pipeline`: each stream's committed state: last run, schema version and cursor kind, never cursor values.",
         class: Class::Read,
         network: true,
         companion: None,
@@ -920,7 +920,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "status",
         title: "Status of a pipeline",
-        description: "`clyote status pipeline`: the last run of a pipeline and of each stage. With `stage`: its last run, batch jobs and token use. Reads `gcs`, `bigquery`, `duckdb` and `local` destinations.",
+        description: "`clyote status pipeline`: the last run of a pipeline and of each stage. With `stage`: its last run, batch jobs and token use. Reads `local`, `gcs`, `s3`, `azure_blob`, `bigquery`, `duckdb` and `postgres` destinations.",
         class: Class::Read,
         network: true,
         companion: None,

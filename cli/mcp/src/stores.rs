@@ -1,0 +1,308 @@
+//! What a call of `query`, `export` or the status tools reads: the destination of the Pipeline,
+//! those of its stages and the `control` place of each, decided from the documents once the call
+//! is admitted. From it come the environment the command is given, and the rule that a secret, or
+//! an address of a document's own, is handed only to a place the operator named.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use clyote_core::product::env::{DOTENV_NAMES, SECRET_REFS};
+use clyote_core::transform::{Tool, stages};
+use clyote_runtime::composition::{reference_listed, register_secret_syntaxes};
+use serde_json::{Value, json};
+
+use crate::confine::{Refusal, Workdir};
+use crate::guard::{NOT_ALLOWED, as_listed, names_a_store};
+use crate::places::{destination_kind, entries_for, read_allowed};
+use crate::tools::Server;
+
+/// The settings that hold the reference of a secret a store signs in with.
+const SECRET_SETTINGS: [&str; 3] = ["password_secret", "secret", "control_secret"];
+
+/// What the stores of a call need. The default reads none.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Stores {
+    /// A store of Google Cloud, or a secret of its Secret Manager.
+    pub(crate) google: bool,
+    /// A store of Amazon S3, or a secret of AWS Secrets Manager.
+    pub(crate) aws: bool,
+    pub(crate) azure: bool,
+    /// The variables that the `env:` references of the stores name.
+    pub(crate) env_names: BTreeSet<String>,
+    /// The references of secret stores that the stores name.
+    pub(crate) references: BTreeSet<String>,
+}
+
+impl Stores {
+    /// Whether a secret reference is read to open the stores.
+    pub(crate) fn hands_a_secret(&self) -> bool {
+        !self.env_names.is_empty() || !self.references.is_empty()
+    }
+
+    fn take(&mut self, reference: &str) {
+        if let Some(name) = reference.strip_prefix("env:") {
+            self.env_names.insert(name.to_owned());
+        } else if names_a_store(reference) {
+            self.google |= reference.starts_with("projects/");
+            self.aws |= reference.starts_with("awssm:");
+            self.references.insert(reference.to_owned());
+        }
+    }
+
+    fn kind(&mut self, kind: &str) {
+        match kind {
+            "gcs" | "bigquery" => self.google = true,
+            "s3" => self.aws = true,
+            "azure_blob" => self.azure = true,
+            _ => {}
+        }
+    }
+
+    /// The references of secret stores that `--secret-ref` lets the call read. Without the flag
+    /// the server holds no list, and each one the stores name may be read. The answer is the
+    /// whole list of the command, so none of them means no store secret at all.
+    pub(crate) fn allowed_references(&self, server: &Server) -> Vec<String> {
+        let listed: Option<Vec<String>> = server
+            .environment
+            .iter()
+            .find(|(name, _)| name == SECRET_REFS)
+            .map(|(_, value)| value.to_string_lossy().lines().map(str::to_owned).collect());
+        // Which references are versions of a listed one is the store's rule.
+        register_secret_syntaxes();
+        self.references
+            .iter()
+            .filter(|reference| {
+                listed
+                    .as_ref()
+                    .is_none_or(|listed| reference_listed(listed, reference))
+            })
+            .cloned()
+            .collect()
+    }
+}
+
+/// The names the operator gave with `--secret-env`.
+pub(crate) fn secret_env(server: &Server) -> BTreeSet<String> {
+    server
+        .environment
+        .iter()
+        .find(|(name, _)| name == DOTENV_NAMES)
+        .map(|(_, value)| value.to_string_lossy().into_owned())
+        .unwrap_or_default()
+        .split(',')
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Each string of `value` that is the reference of a secret, as the settings of a secret hold
+/// them, under `block`'s `config`, `secrets` and `control`.
+fn secret_settings<'a>(value: &'a Value, found: &mut Vec<&'a str>) {
+    match value {
+        Value::Object(map) => {
+            for (key, child) in map {
+                let name = key.rsplit('.').next().unwrap_or(key);
+                match child.as_str() {
+                    Some(text) if SECRET_SETTINGS.contains(&name) => found.push(text),
+                    _ => secret_settings(child, found),
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                secret_settings(item, found);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What two references share when they name one secret, whatever the version.
+fn secret_of(reference: &str) -> &str {
+    if reference.starts_with("awssm:") {
+        reference.split('#').next().unwrap_or(reference)
+    } else if reference.starts_with("projects/") {
+        reference.split("/versions/").next().unwrap_or(reference)
+    } else {
+        reference
+    }
+}
+
+/// Every reference of a secret that the source of `document` names.
+fn source_references(document: &Value) -> BTreeSet<&str> {
+    fn walk<'a>(value: &'a Value, found: &mut BTreeSet<&'a str>) {
+        match value {
+            Value::String(text) if text.starts_with("env:") || names_a_store(text) => {
+                found.insert(secret_of(text));
+            }
+            Value::Object(map) => map.values().for_each(|child| walk(child, found)),
+            Value::Array(items) => items.iter().for_each(|child| walk(child, found)),
+            _ => {}
+        }
+    }
+    let mut found = BTreeSet::new();
+    for part in ["source", "secrets"] {
+        if let Some(value) = document.get(part) {
+            walk(value, &mut found);
+        }
+    }
+    found
+}
+
+/// Whether the destination block reaches `s3` or `azure_blob` at an address of its own, for its
+/// data or its control records.
+fn own_endpoint(block: &Value, kind: &str) -> bool {
+    let fields = block.get("config").unwrap_or(block);
+    let from_secret = |setting: &str| {
+        block
+            .get("secrets")
+            .is_some_and(|secrets| secrets.get(setting).is_some())
+    };
+    let store = |kind: &str| matches!(kind, "s3" | "azure_blob");
+    let control = fields.get("control");
+    (store(kind) && (fields.get("endpoint").is_some() || from_secret("endpoint")))
+        || (control
+            .and_then(|control| control.get("type"))
+            .and_then(Value::as_str)
+            .is_some_and(store)
+            && control.is_some_and(|control| control.get("endpoint").is_some()))
+        || from_secret("control.endpoint")
+}
+
+/// The destination blocks of `document`: that of the Pipeline, and that of each stage the call
+/// reads, which is each stage when the call names none. `true` for the blocks the call reads.
+fn blocks<'a>(document: &'a Value, stage: Option<&str>) -> Vec<(&'a Value, bool)> {
+    let own = document
+        .get("destination")
+        .filter(|block| block.is_object())
+        .map(|block| (block, true));
+    let staged = Tool::ALL
+        .into_iter()
+        .flat_map(|tool| stages(document, tool))
+        .filter_map(|entry| {
+            let read = stage.is_none_or(|stage| entry.id == stage);
+            entry.value.get("destination").map(|block| (block, read))
+        });
+    own.into_iter().chain(staged).collect()
+}
+
+/// The refusal of a call whose stores the list of `--allow-destination-location` does not name:
+/// it says the entries to add.
+fn unlisted(argument: &str, secret: bool, entries: Option<BTreeSet<String>>) -> Refusal {
+    let why = if secret {
+        "This call reads the destination with a secret, or at an address of its own, so it runs only when --allow-destination-location names the place."
+    } else {
+        "The destination of this Pipeline is not on a list this server was started with."
+    };
+    let add = match entries.filter(|entries| !entries.is_empty()) {
+        Some(entries) => format!(
+            " An operator can start the server with {}.",
+            entries
+                .iter()
+                .map(|entry| format!("--allow-destination-location {entry}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        ),
+        None => " Its place cannot be told from the document, so no entry names it.".to_owned(),
+    };
+    Refusal::new(NOT_ALLOWED, argument, format!("{why}{add}"))
+}
+
+/// What the call reads of the Pipeline at `path`, or why it may not read it. A document that
+/// cannot be read gives nothing: the command says what is wrong with it.
+pub(crate) fn admit(
+    server: &Server,
+    path: &Path,
+    stage: Option<&str>,
+    argument: &str,
+) -> Result<Stores, Refusal> {
+    let policy = &server.policy;
+    // A Pipeline that is not on its list is refused as such, before anything is said of it.
+    if !policy.pipelines.is_empty() && !policy.pipelines.contains(&as_listed(server, path)) {
+        return Ok(Stores::default());
+    }
+    let Ok(document) = clyote_core::read_document_value(path, "pipeline") else {
+        return Ok(Stores::default());
+    };
+    // With the `control` that `settings.yaml` gives it, which the command reads.
+    let document =
+        clyote_core::settings::control_written_beside(path, document.clone()).unwrap_or(document);
+    // The place of a `control` block is read with its secret reference, which only a registered
+    // syntax accepts.
+    register_secret_syntaxes();
+    let workdir: &Workdir = &server.workdir;
+    let directory = path.parent().unwrap_or(workdir.root());
+    let source = source_references(&document);
+    let mut stores = Stores::default();
+    let mut endpoint = false;
+    // The kind of each block, which the list is asked about whether this call reads it or not.
+    let mut written: BTreeMap<String, (&Value, String)> = BTreeMap::new();
+    for (block, read) in blocks(&document, stage) {
+        let kind = destination_kind(path, &json!({ "destination": block }));
+        written.insert(block.to_string(), (block, kind.clone()));
+        if !read {
+            continue;
+        }
+        stores.kind(&kind);
+        let fields = block.get("config").unwrap_or(block);
+        if let Some(control) = fields.pointer("/control/type").and_then(Value::as_str) {
+            stores.kind(control);
+        }
+        endpoint |= own_endpoint(block, &kind);
+        let mut references = Vec::new();
+        secret_settings(block, &mut references);
+        for reference in references {
+            if source.contains(secret_of(reference)) {
+                return Err(Refusal::new(
+                    NOT_ALLOWED,
+                    argument,
+                    format!(
+                        "The destination names {reference}, which the source of this Pipeline also uses, so a call that reads is not given it. Give the destination a secret of its own."
+                    ),
+                ));
+            }
+            stores.take(reference);
+        }
+    }
+    let secret = stores.hands_a_secret() || endpoint;
+    if secret || !policy.locations.is_empty() {
+        let refused: Vec<&(&Value, String)> = written
+            .values()
+            .filter(|(block, kind)| {
+                !read_allowed(workdir, &policy.locations, directory, kind, block)
+            })
+            .collect();
+        if !refused.is_empty() {
+            let entries = refused
+                .iter()
+                .map(|(block, kind)| {
+                    entries_for(workdir, &policy.locations, directory, kind, block)
+                })
+                .collect::<Option<Vec<_>>>()
+                .map(|entries| entries.into_iter().flatten().collect());
+            return Err(unlisted(argument, secret, entries));
+        }
+    }
+    let given = secret_env(server);
+    let missing: Vec<&str> = stores
+        .env_names
+        .iter()
+        .filter(|name| !given.contains(*name))
+        .map(String::as_str)
+        .collect();
+    if let Some(name) = missing.first() {
+        return Err(Refusal::new(
+            NOT_ALLOWED,
+            argument,
+            format!(
+                "The destination reads the variable {name}, which this server was not given. An operator can start it with --secret-env {}; a line of the project's .env is then read too.",
+                missing.join(" --secret-env ")
+            ),
+        ));
+    }
+    Ok(stores)
+}
+
+#[cfg(test)]
+#[path = "../tests/unit/stores.rs"]
+mod tests;

@@ -450,16 +450,15 @@ pub(super) fn show_manifest(
     Ok(report(captured, Shape::Json))
 }
 
-/// What reads the commit pointer of a destination: the environment has the credentials of the
-/// cloud and none of a source.
+/// What reads the commit pointer of a destination: the environment has what its stores need and
+/// no credential of a source.
 fn pointer_command(
     server: &Server,
     id: &Value,
     admitted: &Admitted,
     argv: Vec<OsString>,
 ) -> Result<Reply, Stop> {
-    let environment = ChildEnvironment::Status { cloud: true };
-    let captured = clyote_with(server, id, admitted, environment, argv)?;
+    let captured = clyote_reading(server, id, admitted, true, argv)?;
     Ok(report(captured, Shape::Json))
 }
 
@@ -471,8 +470,11 @@ pub(super) fn status(
 ) -> Result<Reply, Stop> {
     let mut argv = words(&["status", "pipeline", "--json"]);
     name_part(&mut argv, arguments, admitted, &["stage"]);
-    let environment = stage_environment(arguments, ChildEnvironment::Status { cloud: true });
-    let captured = clyote_with(server, id, admitted, environment, argv)?;
+    // A stage is read with what its tool needs.
+    if arguments.text("stage").is_none() {
+        return pointer_command(server, id, admitted, argv);
+    }
+    let captured = clyote_with(server, id, admitted, ChildEnvironment::Companion, argv)?;
     Ok(report(captured, Shape::Json))
 }
 

@@ -1,0 +1,360 @@
+//! What a call that reads is given, and what refuses it before a command starts.
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use super::{Stores, admit};
+use crate::child::Running;
+use crate::companion::{self, Executables};
+use crate::confine::{Refusal, Workdir};
+use crate::guard::{NOT_ALLOWED, Policy};
+use crate::places::destination_allowed;
+use crate::redact::Mask;
+use crate::tools::Server;
+use clyote_core::product::env::{DOTENV_NAMES, SECRET_REFS};
+use serde_json::json;
+
+/// A project of its own with the Pipeline `orders` and the server that reads it.
+struct Project {
+    root: PathBuf,
+    server: Server,
+}
+
+impl Project {
+    fn new(name: &str, document: &str, locations: &[&str], secret_env: &str) -> Self {
+        let root =
+            std::env::temp_dir().join(format!("clyote-mcp-stores-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("pipelines")).unwrap();
+        std::fs::write(
+            root.join("pipelines/orders.yaml"),
+            format!("id: orders\n{document}"),
+        )
+        .unwrap();
+        let mut policy = Policy::open();
+        policy.locations = locations.iter().map(|entry| (*entry).to_owned()).collect();
+        let server = Server {
+            workdir: Workdir::open(&root).unwrap(),
+            allow_effects: false,
+            clyote: companion::beside("/nonexistent/clyote"),
+            companions: Executables::default(),
+            feature_commands: Default::default(),
+            environment: vec![(DOTENV_NAMES.into(), secret_env.into())],
+            mask: Mask::new(&[]),
+            running: Arc::new(Running::default()),
+            policy,
+            audit: None,
+        };
+        Self { root, server }
+    }
+
+    fn admit(&self, stage: Option<&str>) -> Result<Stores, Refusal> {
+        let path = self.server.workdir.root().join("pipelines/orders.yaml");
+        admit(&self.server, &path, stage, "pipeline")
+    }
+
+    /// The message of the refusal of a call with no stage.
+    fn refused(&self) -> String {
+        let refusal = self.admit(None).expect_err("the call is refused");
+        assert_eq!(refusal.code, NOT_ALLOWED);
+        refusal.message
+    }
+}
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+const WAREHOUSE: &str = "destination:\n  manifest: postgres\n  config: {host: db.internal, port: 5432, database: shop, user: reader}\n  secrets: {password_secret: \"env:PGPASS\"}\n";
+
+#[test]
+fn a_postgres_password_goes_only_to_the_whole_place_that_is_listed() {
+    let unlisted = Project::new("unlisted", WAREHOUSE, &[], "PGPASS");
+    let message = unlisted.refused();
+    assert!(
+        message.contains("--allow-destination-location db.internal:5432/shop/public"),
+        "{message}"
+    );
+    for (name, entry) in [
+        ("host", "other.internal/shop/public"),
+        ("port", "db.internal:6432/shop/public"),
+        ("database", "db.internal/sales/public"),
+        ("schema", "db.internal/shop/private"),
+        // `host/name` names a schema for the other tools, and allows no read.
+        ("two-parts", "db.internal/public"),
+        ("two-parts-database", "db.internal/shop"),
+    ] {
+        let project = Project::new(name, WAREHOUSE, &[entry], "PGPASS");
+        let message = project.refused();
+        assert!(
+            message.contains("db.internal:5432/shop/public"),
+            "{entry}: {message}"
+        );
+    }
+    for (name, entry) in [
+        ("whole", "db.internal/shop/public"),
+        ("whole-port", "db.internal:5432/shop/public/"),
+    ] {
+        let project = Project::new(name, WAREHOUSE, &[entry], "PGPASS");
+        let stores = project.admit(None).unwrap();
+        assert_eq!(
+            stores.env_names.iter().collect::<Vec<_>>(),
+            ["PGPASS"],
+            "{entry}"
+        );
+        assert!(!stores.google && !stores.aws && !stores.azure, "{entry}");
+    }
+}
+
+#[test]
+fn a_schema_in_the_list_never_allows_a_database_of_that_name() {
+    let sales = WAREHOUSE.replace("database: shop", "database: sales");
+    let project = Project::new("sales", &sales, &["db.internal/sales"], "PGPASS");
+    let message = project.refused();
+    assert!(
+        message.contains("db.internal:5432/sales/public"),
+        "{message}"
+    );
+}
+
+#[test]
+fn every_destination_block_is_on_the_list_also_one_the_call_does_not_read() {
+    let document = "destination:\n  manifest: gcs\n  config: {bucket: rows}\ntransform:\n  clean:\n    destination:\n      manifest: gcs\n      config: {bucket: elsewhere}\n";
+    let project = Project::new("stage", document, &["gs://rows"], "");
+    for stage in [None, Some("clean"), Some("other")] {
+        let refusal = project.admit(stage).expect_err("the call is refused");
+        assert!(
+            refusal.message.contains("gs://elsewhere"),
+            "{stage:?}: {}",
+            refusal.message
+        );
+    }
+    let project = Project::new("stages", document, &["gs://rows", "gs://elsewhere"], "");
+    assert!(project.admit(None).unwrap().google);
+}
+
+#[test]
+fn a_control_place_off_the_list_refuses_the_call() {
+    let written = "destination:\n  manifest: gcs\n  config:\n    bucket: rows\n    control: {type: postgres, host: cp.internal, database: ctl, target_schema: clyote, user: reader}\n    control_secret: \"env:CTLPASS\"\n";
+    let project = Project::new("control", written, &["gs://rows"], "CTLPASS");
+    let message = project.refused();
+    assert!(
+        message.contains("--allow-destination-location cp.internal/ctl/clyote"),
+        "{message}"
+    );
+    let project = Project::new(
+        "control-listed",
+        written,
+        &["gs://rows", "cp.internal/ctl/clyote"],
+        "CTLPASS",
+    );
+    let stores = project.admit(None).unwrap();
+    assert_eq!(stores.env_names.iter().collect::<Vec<_>>(), ["CTLPASS"]);
+
+    // The `control` of `settings.yaml` is read by the command, so it is held to the list too.
+    let beside = Project::new(
+        "settings",
+        "destination:\n  manifest: gcs\n  config: {bucket: rows}\n",
+        &["gs://rows"],
+        "CTLPASS",
+    );
+    assert!(beside.admit(None).is_ok());
+    std::fs::write(
+        beside.root.join("settings.yaml"),
+        "control: {type: postgres, host: cp.internal, database: ctl, target_schema: clyote, user: reader}\ncontrol_secret: \"env:CTLPASS\"\n",
+    )
+    .unwrap();
+    let message = beside.refused();
+    assert!(message.contains("cp.internal/ctl/clyote"), "{message}");
+}
+
+#[test]
+fn an_address_of_the_documents_own_and_a_secret_need_the_list() {
+    let endpoint = "destination:\n  manifest: s3\n  config: {bucket: rows, endpoint: \"https://objects.internal\"}\n";
+    let project = Project::new("endpoint", endpoint, &[], "");
+    let message = project.refused();
+    assert!(
+        message.contains("--allow-destination-location https://objects.internal/rows"),
+        "{message}"
+    );
+    let project = Project::new(
+        "endpoint-listed",
+        endpoint,
+        &["https://objects.internal/rows"],
+        "",
+    );
+    assert!(project.admit(None).unwrap().aws);
+
+    // At its provider's address and with no secret, no list is needed.
+    let project = Project::new(
+        "provider",
+        "destination:\n  manifest: s3\n  config: {bucket: rows}\n",
+        &[],
+        "",
+    );
+    assert!(project.admit(None).unwrap().aws);
+
+    let signed = "destination:\n  manifest: azure_blob\n  config: {account: acme, container: rows}\n  secrets: {secret: \"env:SIGNATURE\"}\n";
+    let project = Project::new("azure", signed, &[], "SIGNATURE");
+    let message = project.refused();
+    assert!(
+        message.contains("--allow-destination-location azure://acme/rows"),
+        "{message}"
+    );
+    let project = Project::new("azure-listed", signed, &["azure://acme/rows"], "SIGNATURE");
+    assert!(project.admit(None).unwrap().azure);
+}
+
+#[test]
+fn a_secret_of_the_source_is_not_given_to_a_read() {
+    for (name, source, destination) in [
+        ("env", "env:SHARED", "env:SHARED"),
+        ("aws", "awssm:orders#token", "awssm:orders#password"),
+        (
+            "gcp",
+            "projects/p/secrets/s/versions/1",
+            "projects/p/secrets/s/versions/2",
+        ),
+    ] {
+        let document = format!(
+            "source:\n  manifest: orders\n  secrets: {{token: \"{source}\"}}\n{}",
+            WAREHOUSE.replace("env:PGPASS", destination)
+        );
+        let project = Project::new(
+            &format!("reuse-{name}"),
+            &document,
+            &["db.internal/shop/public"],
+            "SHARED",
+        );
+        let message = project.refused();
+        assert!(
+            message.contains("which the source of this Pipeline also uses"),
+            "{name}: {message}"
+        );
+    }
+}
+
+#[test]
+fn a_variable_the_server_was_not_given_is_named_and_its_value_is_not() {
+    let project = Project::new("missing", WAREHOUSE, &["db.internal/shop/public"], "OTHER");
+    let message = project.refused();
+    assert!(message.contains("--secret-env PGPASS"), "{message}");
+}
+
+#[test]
+fn a_read_may_resolve_only_the_references_that_are_listed() {
+    let mut project = Project::new("references", WAREHOUSE, &[], "");
+    let stores = Stores {
+        references: ["awssm:listed", "awssm:other"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        ..Stores::default()
+    };
+    assert_eq!(
+        stores.allowed_references(&project.server),
+        ["awssm:listed", "awssm:other"]
+    );
+    project
+        .server
+        .environment
+        .push((SECRET_REFS.into(), "awssm:listed".into()));
+    assert_eq!(stores.allowed_references(&project.server), ["awssm:listed"]);
+}
+
+#[test]
+fn the_tools_that_write_keep_the_two_part_place_and_take_the_whole_one() {
+    let project = Project::new("run", WAREHOUSE, &[], "");
+    let block =
+        json!({"manifest": "postgres", "config": {"host": "db.internal", "database": "shop"}});
+    let allowed = |entry: &str| {
+        destination_allowed(
+            &project.server.workdir,
+            &[entry.to_owned()],
+            project.server.workdir.root(),
+            "postgres",
+            &block,
+        )
+        .is_ok()
+    };
+    // `host/schema`, where the schema is `target_schema`, else `database`, as before.
+    assert!(allowed("db.internal/shop"));
+    assert!(allowed("db.internal/shop/public"));
+    assert!(!allowed("db.internal/shop/private"));
+    assert!(!allowed("db.internal/public"));
+}
+
+#[test]
+fn each_type_says_which_cloud_and_which_secrets_the_read_needs() {
+    let none = Stores::default();
+    let cloud = |google, aws, azure| Stores {
+        google,
+        aws,
+        azure,
+        ..Stores::default()
+    };
+    let named = |name: &str| [name.to_owned()].into();
+    for (name, destination, expected) in [
+        (
+            "local",
+            "manifest: local\n  config: {path: data}",
+            none.clone(),
+        ),
+        (
+            "duckdb",
+            "manifest: duckdb\n  config: {path: data.duckdb}",
+            none,
+        ),
+        (
+            "gcs",
+            "manifest: gcs\n  config: {bucket: rows}",
+            cloud(true, false, false),
+        ),
+        (
+            "s3",
+            "manifest: s3\n  config: {bucket: rows}",
+            cloud(false, true, false),
+        ),
+        (
+            "azure",
+            "manifest: azure_blob\n  config: {account: acme, container: rows}",
+            cloud(false, false, true),
+        ),
+        (
+            "postgres",
+            "manifest: postgres\n  config: {host: db.internal, database: shop}\n  secrets: {password_secret: \"env:PGPASS\"}",
+            Stores {
+                env_names: named("PGPASS"),
+                ..Stores::default()
+            },
+        ),
+        (
+            "control",
+            "manifest: gcs\n  config:\n    bucket: rows\n    control: {type: postgres, host: cp.internal, database: ctl, target_schema: clyote}\n    control_secret: \"awssm:control#password\"",
+            Stores {
+                google: true,
+                aws: true,
+                references: named("awssm:control#password"),
+                ..Stores::default()
+            },
+        ),
+    ] {
+        let project = Project::new(
+            &format!("type-{name}"),
+            &format!("destination:\n  {destination}\n"),
+            &[
+                "db.internal/shop/public",
+                "data",
+                "data.duckdb",
+                "gs://rows",
+                "s3://rows",
+                "azure://acme/rows",
+                "cp.internal/ctl/clyote",
+                ".",
+            ],
+            "PGPASS",
+        );
+        assert_eq!(project.admit(None).unwrap(), expected, "{name}");
+    }
+}

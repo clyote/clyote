@@ -44,7 +44,7 @@ use commands::{
     validate,
 };
 use config::{list_config_versions, publish_config};
-pub(crate) use environment::{ChildEnvironment, command_for};
+pub(crate) use environment::{ChildEnvironment, command_for, command_for_read};
 use listing::{list_pipelines, update};
 use maintenance::{
     command_report, ops_clean, ops_expire_snapshots, ops_index_history, ops_publish_files,
@@ -819,6 +819,28 @@ fn clyote_with(
     )
 }
 
+/// Runs `clyote` for a call that reads what was committed, with what its stores need. `status`
+/// is a call of the status tools.
+fn clyote_reading(
+    server: &Server,
+    id: &Value,
+    admitted: &Admitted,
+    status: bool,
+    argv: Vec<OsString>,
+) -> Result<Captured, Stop> {
+    let mut command = command_for_read(server, &server.clyote, admitted.stores(), status);
+    name_stage_tools(server, &mut command);
+    spawn(
+        server,
+        id,
+        admitted,
+        command,
+        argv,
+        CLYOTE_UNAVAILABLE,
+        "The clyote executable",
+    )
+}
+
 /// The environment of a command that reads one stage when `stage` is given, and `otherwise`
 /// without it: a stage is read with what its tool needs and no credential of a source.
 fn stage_environment(arguments: &Arguments<'_>, otherwise: ChildEnvironment) -> ChildEnvironment {
@@ -931,23 +953,199 @@ mod tests {
         }
     }
 
+    /// A server given the variables `names`, each with a value of its own, and the list of
+    /// `--secret-env` `secret`.
+    #[cfg(unix)]
+    fn given_server(names: &[&str], secret: &str) -> Server {
+        let mut server = plain_server();
+        server.environment = names
+            .iter()
+            .map(|name| ((*name).into(), format!("value-of-{name}").into()))
+            .collect();
+        server.environment.push((
+            clyote_core::product::env::DOTENV_NAMES.into(),
+            secret.into(),
+        ));
+        server
+    }
+
+    /// Every variable of the command of a read call, `NAME=VALUE`, sorted.
+    #[cfg(unix)]
+    fn read_environment(
+        server: &Server,
+        stores: &crate::stores::Stores,
+        status: bool,
+    ) -> Vec<String> {
+        let program = crate::companion::beside("/bin/sh");
+        let mut given: Vec<String> = command_for_read(server, &program, stores, status)
+            .get_envs()
+            .filter_map(|(name, value)| Some(format!("{}={}", name.to_str()?, value?.to_str()?)))
+            .filter(|entry| !entry.starts_with("TRACEPARENT="))
+            .collect();
+        given.sort();
+        given
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_read_is_given_only_what_its_stores_need() {
+        use crate::stores::Stores;
+        // What a server may hold: the keys of a source and of a model, the password of the token
+        // ledger and of another destination, and the credentials of every cloud.
+        let cloud = [
+            "PATH",
+            "HOME",
+            "GOOGLE_APPLICATION_CREDENTIALS",
+            "AWS_ACCESS_KEY_ID",
+            "AWS_SECRET_ACCESS_KEY",
+            "AZURE_CLIENT_ID",
+            "CLYOTE_LOCAL_SECRETS_FILE",
+            "CLYOTE_TOKEN_LEDGER",
+            "CLYOTE_TOKEN_LEDGER_SECRET",
+            "SOURCE_API_KEY",
+            "MODEL_API_KEY",
+            "LEDGER_PASSWORD",
+            "OTHER_PASSWORD",
+            "PG_PASSWORD",
+        ];
+        let secret = "SOURCE_API_KEY,MODEL_API_KEY,LEDGER_PASSWORD,OTHER_PASSWORD,PG_PASSWORD";
+        let server = given_server(&cloud, secret);
+        let own = ["PATH=value-of-PATH"];
+        let off = [
+            "CLYOTE_DOTENV=off",
+            "CLYOTE_DOTENV_NAMES=",
+            "CLYOTE_SECRET_REFS=",
+        ];
+        let expected = |more: &[&str]| {
+            let mut all: Vec<String> = own.iter().chain(more).map(|&e| e.to_owned()).collect();
+            all.sort();
+            all
+        };
+        let with_off = |more: &[&str]| expected(&[&off[..], more].concat());
+        let store = |google, aws, azure| Stores {
+            google,
+            aws,
+            azure,
+            ..Stores::default()
+        };
+        // `query` and `export` keep the pin of the document and the limits of a spill; the
+        // status tools are not given them.
+        let pinned = given_server(
+            &["CLYOTE_PIPELINE_CONFIG_SHA256", "CLYOTE_DEDUP_SPILL_DIR"],
+            "",
+        );
+        assert_eq!(
+            read_environment(&pinned, &Stores::default(), false).len(),
+            off.len() + 2
+        );
+        assert_eq!(
+            read_environment(&pinned, &Stores::default(), true).len(),
+            off.len()
+        );
+        // A local or DuckDB destination, and a sample.
+        assert_eq!(
+            read_environment(&server, &Stores::default(), false),
+            with_off(&[])
+        );
+        assert_eq!(
+            read_environment(&server, &store(true, false, false), false),
+            with_off(&[
+                "HOME=value-of-HOME",
+                "GOOGLE_APPLICATION_CREDENTIALS=value-of-GOOGLE_APPLICATION_CREDENTIALS",
+            ])
+        );
+        // S3: the keys, and no file under a HOME.
+        assert_eq!(
+            read_environment(&server, &store(false, true, false), false),
+            with_off(&[
+                "AWS_ACCESS_KEY_ID=value-of-AWS_ACCESS_KEY_ID",
+                "AWS_SECRET_ACCESS_KEY=value-of-AWS_SECRET_ACCESS_KEY",
+                "AWS_SHARED_CREDENTIALS_FILE=",
+                "AWS_CONFIG_FILE=",
+            ])
+        );
+        // S3 and a Google store: HOME, and still no file of AWS keys under it.
+        let both = read_environment(&server, &store(true, true, false), false);
+        for entry in [
+            "HOME=value-of-HOME",
+            "AWS_SHARED_CREDENTIALS_FILE=",
+            "AWS_CONFIG_FILE=",
+        ] {
+            assert!(both.iter().any(|given| given == entry), "{entry}: {both:?}");
+        }
+        assert_eq!(
+            read_environment(&server, &store(false, false, true), false),
+            with_off(&["AZURE_CLIENT_ID=value-of-AZURE_CLIENT_ID"])
+        );
+        // A PostgreSQL destination: its password and no other.
+        let postgres = Stores {
+            env_names: ["PG_PASSWORD".to_owned()].into(),
+            ..Stores::default()
+        };
+        assert_eq!(
+            read_environment(&server, &postgres, true),
+            expected(&[
+                "PG_PASSWORD=value-of-PG_PASSWORD",
+                "CLYOTE_DOTENV_NAMES=PG_PASSWORD",
+                "CLYOTE_SECRET_REFS=",
+                "CLYOTE_LOCAL_SECRETS_FILE=value-of-CLYOTE_LOCAL_SECRETS_FILE",
+            ])
+        );
+        // A name that is not on `--secret-env` is not given, though the server holds it.
+        let unlisted = Stores {
+            env_names: ["CLYOTE_TOKEN_LEDGER_SECRET".to_owned()].into(),
+            ..Stores::default()
+        };
+        let given = read_environment(&server, &unlisted, false);
+        assert!(
+            !given
+                .iter()
+                .any(|entry| entry.starts_with("CLYOTE_TOKEN_LEDGER")),
+            "{given:?}"
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_read_names_the_only_secret_references_it_may_resolve() {
+        use crate::stores::Stores;
+        let named = "projects/p/secrets/password/versions/1";
+        let other = "projects/p/secrets/other/versions/1";
+        let stores = Stores {
+            google: true,
+            references: [named.to_owned(), other.to_owned()].into(),
+            ..Stores::default()
+        };
+        // Without `--secret-ref` the list is what the stores name, and never absent.
+        let mut server = given_server(&["PATH"], "");
+        let references = |server: &Server, stores: &Stores| {
+            read_environment(server, stores, false)
+                .into_iter()
+                .find_map(|entry| entry.strip_prefix("CLYOTE_SECRET_REFS=").map(str::to_owned))
+                .expect("always set")
+        };
+        assert_eq!(references(&server, &stores), format!("{other}\n{named}"));
+        assert_eq!(references(&server, &Stores::default()), "");
+        // With it, a reference it does not hold is not on the list of the command.
+        server
+            .environment
+            .push((clyote_core::product::env::SECRET_REFS.into(), named.into()));
+        assert_eq!(references(&server, &stores), named);
+        assert_eq!(references(&server, &Stores::default()), "");
+    }
+
     #[test]
     fn child_environments_exclude_unrelated_source_credentials() {
         let credential = OsStr::new("SOURCE_API_TOKEN");
         assert!(ChildEnvironment::Clyote.allows(credential));
         assert!(!ChildEnvironment::Companion.allows(credential));
-        assert!(!ChildEnvironment::Status { cloud: true }.allows(credential));
         assert!(!ChildEnvironment::Probe.allows(credential));
         // Only the command that reads a source reads `.env` and `env:` variables. The list of
         // names it is given is one of the variables of the server.
         let names = clyote_core::product::env::DOTENV_NAMES;
         assert!(ChildEnvironment::Clyote.allows(OsStr::new(names)));
         assert!(ChildEnvironment::Clyote.overrides().is_empty());
-        for other in [
-            ChildEnvironment::Probe,
-            ChildEnvironment::Status { cloud: true },
-            ChildEnvironment::Companion,
-        ] {
+        for other in [ChildEnvironment::Probe, ChildEnvironment::Companion] {
             assert!(!other.allows(OsStr::new(names)));
             assert_eq!(
                 other.overrides(),
@@ -963,7 +1161,6 @@ mod tests {
             ChildEnvironment::Probe,
             ChildEnvironment::Clyote,
             ChildEnvironment::Unkeyed,
-            ChildEnvironment::Status { cloud: false },
             ChildEnvironment::Companion,
         ] {
             assert!(environment.allows(folder));
@@ -972,8 +1169,6 @@ mod tests {
         }
         let adc = OsStr::new("GOOGLE_APPLICATION_CREDENTIALS");
         assert!(ChildEnvironment::Companion.allows(adc));
-        assert!(ChildEnvironment::Status { cloud: true }.allows(adc));
-        assert!(!ChildEnvironment::Status { cloud: false }.allows(adc));
         assert!(!ChildEnvironment::Probe.allows(adc));
         assert!(
             !ChildEnvironment::Companion
@@ -2900,6 +3095,57 @@ mod tests {
         assert_eq!(refusal_label("CLY-MCP-NEW-CODE"), REFUSED_OTHER);
         assert_eq!(refusal_label("/tmp/secret/path"), REFUSED_OTHER);
         assert_eq!(refusal_label(""), REFUSED_OTHER);
+    }
+
+    #[test]
+    fn a_read_of_a_secret_is_refused_before_a_command_starts() {
+        let root = std::env::temp_dir().join(format!("clyote-mcp-place-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("pipelines")).unwrap();
+        std::fs::write(
+            root.join("pipelines/orders.yaml"),
+            "id: orders\ndestination:\n  manifest: postgres\n  config: {host: db.internal, database: shop, user: reader}\n  secrets: {password_secret: \"env:PGPASS\"}\n",
+        )
+        .unwrap();
+        let mut server = plain_server();
+        server.workdir = Workdir::open(&root).unwrap();
+        server.environment = vec![(
+            clyote_core::product::env::DOTENV_NAMES.into(),
+            "PGPASS".into(),
+        )];
+        let pipeline = "pipelines/orders.yaml";
+        let calls = [
+            ("query", json!({"pipeline": pipeline})),
+            ("export", json!({"pipeline": pipeline})),
+            ("status", json!({"pipeline": pipeline})),
+            ("list_runs", json!({"pipeline": pipeline})),
+            ("show_state", json!({"pipeline": pipeline})),
+            (
+                "show_run",
+                json!({"pipeline": pipeline, "run": "00000000-0000-0000-0000-000000000000"}),
+            ),
+        ];
+        let label = |server: &Server, tool: &str, arguments: &Value| {
+            let (_, label) = dispatch(server, tool, arguments.as_object().unwrap(), &json!(1));
+            label
+        };
+        for (tool, arguments) in &calls {
+            assert_eq!(
+                label(&server, tool, arguments),
+                crate::guard::NOT_ALLOWED,
+                "{tool}"
+            );
+        }
+        // With its place listed, the same call goes on to start a command, which is not there.
+        server.policy.locations = vec!["db.internal/shop/public".to_owned()];
+        for (tool, arguments) in &calls {
+            assert_ne!(
+                label(&server, tool, arguments),
+                crate::guard::NOT_ALLOWED,
+                "{tool}"
+            );
+        }
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
