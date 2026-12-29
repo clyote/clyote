@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::{held_in, kept_bundle};
+use super::{Answer, Console, held_in, kept_bundle};
 
 /// A folder of one test, removed with it.
 struct Scratch(PathBuf);
@@ -129,4 +129,23 @@ output:
 
     let _opened = area::open(&folder, Some(&held)).unwrap();
     crate::commands::load_selected_pipeline(Some(&held)).unwrap();
+}
+
+/// The diagnostics of a run are text with line breaks of its own: held, they stay between the
+/// lines they were said between.
+#[test]
+fn what_a_run_says_is_held_in_its_order() {
+    let mut answer = Answer {
+        held: false,
+        errors_held: true,
+        lines: Vec::new(),
+        errors: String::new(),
+    };
+    answer.err("configuration_invalid");
+    answer.err_raw("CLY-ONE at /source\n  what to do\n");
+    answer.err("the end");
+    assert_eq!(
+        answer.errors,
+        "configuration_invalid\nCLY-ONE at /source\n  what to do\nthe end\n"
+    );
 }

@@ -471,7 +471,7 @@ fn take(mut args: RunArgs, telemetry: &Telemetry, making: Making) -> u8 {
         held: json || look.is_some(),
         errors_held: !json && look.is_some(),
         lines: Vec::new(),
-        errors: Vec::new(),
+        errors: String::new(),
     };
     // One run for a person and for a program: the extraction and every stage, in their order.
     let code = super::run::execute(&args, &mut answer, &host);
@@ -706,7 +706,8 @@ struct Answer {
     held: bool,
     errors_held: bool,
     lines: Vec<String>,
-    errors: Vec<String>,
+    /// What the run said on standard error, with its line breaks.
+    errors: String,
 }
 
 impl Console for Answer {
@@ -724,14 +725,19 @@ impl Console for Answer {
 
     fn err(&mut self, line: &str) {
         if self.errors_held {
-            self.errors.push(line.to_owned());
+            self.errors.push_str(line);
+            self.errors.push('\n');
         } else {
             Process.err(line);
         }
     }
 
     fn err_raw(&mut self, text: &str) {
-        Process.err_raw(text);
+        if self.errors_held {
+            self.errors.push_str(text);
+        } else {
+            Process.err_raw(text);
+        }
     }
 }
 
@@ -753,9 +759,7 @@ impl Answer {
         for line in lines {
             Process.out(&line);
         }
-        for line in std::mem::take(&mut self.errors) {
-            Process.err(&line);
-        }
+        Process.err_raw(&std::mem::take(&mut self.errors));
     }
 }
 
