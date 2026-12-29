@@ -300,6 +300,28 @@ impl Workdir {
         &self.root
     }
 
+    /// The `settings.yaml` a command reads for `pipeline`, when its folder is in the working
+    /// directory, leads to no file outside it: a link is followed by the command.
+    fn settings_inside(&self, pipeline: &Path, argument: &str) -> Result<(), Refusal> {
+        let Some(file) = clyote_core::settings::file_of(pipeline).filter(|file| {
+            file.parent().is_some_and(|folder| {
+                folder.starts_with(&self.root) || crate::location::holds(folder)
+            }) && file.symlink_metadata().is_ok()
+        }) else {
+            return Ok(());
+        };
+        file.to_str()
+            .and_then(|text| self.inside(&self.root, text, argument).ok())
+            .map(|_| ())
+            .ok_or_else(|| {
+                Refusal::new(
+                    PATH_OUTSIDE,
+                    argument,
+                    "The settings.yaml beside this Pipeline leads to a file the server does not open: it must be inside the working directory it was started with.",
+                )
+            })
+    }
+
     /// The documents a Pipeline reads besides itself, resolved: the manifest its `source` block
     /// names by id, and the `settings.yaml` of its folder. Only a file inside the working
     /// directory is listed. The guard keeps these to notice a document that changes between its
@@ -445,6 +467,7 @@ impl Workdir {
         argument: &str,
         usage: Use,
     ) -> Result<(), Refusal> {
+        self.settings_inside(pipeline, argument)?;
         let document = match clyote_core::read_document_value(pipeline, "pipeline") {
             Ok(document) => document,
             // A companion reads the document itself, so a document this check cannot read is refused.

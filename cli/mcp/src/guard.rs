@@ -967,6 +967,7 @@ fn serve_project(
         }
         on_pipeline_list(server, &resolved, at)?;
         let written = parent.join(text);
+        let (pins, _held) = pin_documents(workdir, &written);
         // Clyote loads each entry using the path as written, so relative links use that parent.
         // A Pipeline with a stage is served by a companion: a transform or an enrich stage.
         let usage =
@@ -980,13 +981,7 @@ fn serve_project(
         workdir.pipeline(&written, at, usage)?;
         allowed(server, &resolved, at)?;
         crate::reads::check(server, &written, at)?;
-        admitted.pins.push(Pinned::take(written.clone()));
-        admitted.pins.extend(
-            workdir
-                .bundle_documents(&written)
-                .into_iter()
-                .map(Pinned::take),
-        );
+        admitted.pins.extend(pins);
         admitted.pipelines.push((written, usage));
     }
     Ok(())
@@ -1023,15 +1018,13 @@ fn other_pipelines(
         not_the_audit_log(server, &file, &argument)?;
         let path = server.workdir.file(&file, &argument)?;
         on_pipeline_list(server, &path, &argument)?;
+        let (pins, _held) = pin_documents(&server.workdir, &path);
         for usage in uses(tool, arguments, Use::Destination) {
             server.workdir.pipeline(&path, &argument, usage)?;
             admitted.pipelines.push((path.clone(), usage));
         }
         allowed(server, &path, &argument)?;
-        admitted.pins.push(Pinned::take(path.clone()));
-        for linked in server.workdir.bundle_documents(&path) {
-            admitted.pins.push(Pinned::take(linked));
-        }
+        admitted.pins.extend(pins);
         admitted.kept.push(path);
     }
     Ok(())
@@ -2005,5 +1998,29 @@ mod tests {
             admitted.verify(&workdir).unwrap_err().code,
             DOCUMENT_CHANGED
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_settings_of_a_folder_are_held_as_its_pipeline_is() {
+        let (dir, workdir) = sandbox("settings-link");
+        let work = dir.join("work");
+        std::fs::create_dir_all(work.join("pipelines")).unwrap();
+        std::fs::write(work.join("pipelines/c.yaml"), "kind: pipeline\nid: c\n").unwrap();
+        let path = workdir.file("pipelines/c.yaml", "/pipeline").unwrap();
+        let text = "api_version: clyote/v1\nkind: settings\n";
+        std::fs::write(work.join("settings.yaml"), text).unwrap();
+        assert!(workdir.pipeline(&path, "/pipeline", Use::Rows).is_ok());
+        std::fs::remove_file(work.join("settings.yaml")).unwrap();
+        std::fs::write(dir.join("outside/settings.yaml"), text).unwrap();
+        std::os::unix::fs::symlink(
+            dir.join("outside/settings.yaml"),
+            work.join("settings.yaml"),
+        )
+        .unwrap();
+        for usage in [Use::Rows, Use::Status, Use::Write, Use::Validate] {
+            let refused = workdir.pipeline(&path, "/pipeline", usage).unwrap_err();
+            assert_eq!(refused.code, crate::confine::PATH_OUTSIDE);
+        }
     }
 }
