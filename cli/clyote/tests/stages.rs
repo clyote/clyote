@@ -1388,6 +1388,26 @@ fn a_plan_says_where_a_stage_with_a_destination_of_its_own_writes() {
 }
 
 #[test]
+fn a_sample_of_one_stage_connects_to_no_collector() {
+    let bundle = Bundle::new("one-quiet", "SELECT id, name FROM items", "string", "");
+    let (code, first, stderr) = bundle.run("key-1", &["-s", EXTRACT]);
+    assert_eq!(code, Some(0), "{first} {stderr}");
+    let collector = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    collector.set_nonblocking(true).expect("a port");
+    let endpoint = format!("http://{}", collector.local_addr().expect("a port"));
+    let mut command = bundle.command(&["run", "pipeline", "items.species-stage", "--sample"]);
+    command
+        .env("HOME", bundle.dir.join("home"))
+        .env("NO_PROXY", "127.0.0.1")
+        .env("OTEL_EXPORTER_OTLP_ENDPOINT", &endpoint);
+    let output = command.output().expect("the binary starts");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    let connected = collector.accept().map(|(_, from)| from);
+    assert!(connected.is_err(), "{connected:?} {stderr}");
+}
+
+#[test]
 fn one_stage_is_run_shown_sampled_and_asked_for_its_status() {
     let bundle = Bundle::new("one", "SELECT id, name FROM items", "string", "");
     let (code, first, stderr) = bundle.run("key-1", &["-s", EXTRACT]);

@@ -83,6 +83,7 @@ fn ask(
     stage: &str,
     command: fn(&Kind) -> Option<&'static str>,
     more: &[OsString],
+    variables: &[(&str, &str)],
     without: &dyn Fn(&Step) -> String,
 ) -> u8 {
     let pipeline = super::super::config_dir::resolve_pipeline(pipeline);
@@ -109,6 +110,7 @@ fn ask(
     };
     match child(&step, &program, command, &pipeline)
         .args(more)
+        .envs(variables.iter().copied())
         .status()
     {
         Ok(status) => status
@@ -125,7 +127,7 @@ fn ask(
 /// `show --stage`: what the stage reads, calls and writes, offline.
 pub(crate) fn show(pipeline: &Path, stage: &str, json: bool) -> u8 {
     let more: Vec<OsString> = json.then(|| "--json".into()).into_iter().collect();
-    ask(pipeline, stage, |kind| Some(kind.show), &more, &|_| {
+    ask(pipeline, stage, |kind| Some(kind.show), &more, &[], &|_| {
         String::new()
     })
 }
@@ -150,7 +152,9 @@ pub(crate) fn sample(
         more.push("--json".into());
     }
     let shown = super::quoted(pipeline);
-    ask(pipeline, stage, |kind| kind.sample, &more, &|step| {
+    // As every process of a sample, the stage's starts no exporter.
+    let quiet = &[super::NO_TELEMETRY];
+    ask(pipeline, stage, |kind| kind.sample, &more, quiet, &|step| {
         format!(
             "A sample of stage {} would call a model, which costs money. `{} run pipeline {shown}.{} --plan` says what a run would call, without calling it.",
             step.id,
