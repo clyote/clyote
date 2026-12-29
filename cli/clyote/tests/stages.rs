@@ -1388,6 +1388,22 @@ fn a_plan_says_where_a_stage_with_a_destination_of_its_own_writes() {
 }
 
 #[test]
+fn a_sample_of_the_extraction_runs_no_stage() {
+    let bundle = Bundle::new("extract-alone", "SELECT id, name FROM items", "string", "");
+    let (code, stdout, stderr) = bundle.typed(&["run", "pipeline", "items.extract", "--sample"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    assert!(stdout.contains("bulbasaur"), "{stdout}");
+    assert!(
+        stderr.contains("The extraction alone is read, so these rows are not kept."),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("species-stage"), "{stderr}");
+    let (code, stdout, stderr) =
+        bundle.typed(&["query", "pipeline", "items", "SELECT 1", "--sample"]);
+    assert_ne!(code, Some(0), "{stdout} {stderr}");
+}
+
+#[test]
 fn a_sample_of_one_stage_connects_to_no_collector() {
     let bundle = Bundle::new("one-quiet", "SELECT id, name FROM items", "string", "");
     let (code, first, stderr) = bundle.run("key-1", &["-s", EXTRACT]);

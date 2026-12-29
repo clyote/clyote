@@ -362,6 +362,11 @@ fn sample_of_pipeline(name: &PipelineName, mut args: SampleArgs, keeping: RunArg
     if let Some(message) = args.stage_refusal() {
         return Refused::Said(message.to_owned()).print(json);
     }
+    // A part that is no stage and no stream is the extraction.
+    let extraction_alone = match names_a_part(name, json) {
+        Ok(part) => part && args.stage.is_none() && args.stream.is_none(),
+        Err(code) => return code,
+    };
     if args.all {
         return super::read::read(ReadArgs {
             pipeline: args.execution.pipeline,
@@ -374,13 +379,19 @@ fn sample_of_pipeline(name: &PipelineName, mut args: SampleArgs, keeping: RunArg
     {
         return code;
     }
-    sample_pipeline(args, keeping, json)
+    sample_pipeline(args, keeping, extraction_alone, json)
 }
 
-/// The look at a pipeline: its rows kept, but where an option or one stream alone only shows them.
+/// The look at a pipeline: its rows kept, but where an option, one stream alone or the extraction
+/// alone only shows them.
 /// Rows that cannot be kept are refused by the run that would keep them, never shown instead: the
 /// refusal is what holds a sample to its area.
-fn sample_pipeline(args: SampleArgs, keeping: RunArgs, json: bool) -> ExitCode {
+fn sample_pipeline(
+    args: SampleArgs,
+    keeping: RunArgs,
+    extraction_alone: bool,
+    json: bool,
+) -> ExitCode {
     let Some(path) = args.execution.pipeline.clone() else {
         // The refusal says which pipelines there are.
         return super::execute::sample(args, json);
@@ -391,6 +402,13 @@ fn sample_pipeline(args: SampleArgs, keeping: RunArgs, json: bool) -> ExitCode {
     if args.stream.is_some() {
         if !json {
             eprintln!("One stream alone is read, so these rows are not kept.");
+        }
+        return super::execute::sample(args, json);
+    }
+    // No stage runs: a kept sample holds what every stage gives.
+    if extraction_alone {
+        if !json {
+            eprintln!("The extraction alone is read, so these rows are not kept.");
         }
         return super::execute::sample(args, json);
     }
@@ -477,8 +495,7 @@ fn names_a_part(name: &PipelineName, json: bool) -> Result<bool, ExitCode> {
     {
         return Err(Refused::Said(message).print(json));
     }
-    // `extract` is the step a sample runs whole.
-    Ok(part != "extract")
+    Ok(true)
 }
 
 /// Whether a stream the Pipeline selects is named `name` or, with its namespace, `namespace/name`.
