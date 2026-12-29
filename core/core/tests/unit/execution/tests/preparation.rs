@@ -371,8 +371,9 @@ fn a_run_stopped_between_the_reservation_writes_completes_with_the_same_key() {
                 &mut Http::new(vec![(200, json!({"items":[{"id":2,"date":"2026-09-27"}]}))]),
                 &mut Secrets::default(),
                 &mut Time::default(),
+                // The staged object lies under the run and the attempt that wrote it.
                 PreparedSink {
-                    run: "stopped".into(),
+                    run: format!("stopped/{attempt}"),
                     rows: rows.clone(),
                 },
                 &Limits::default(),
