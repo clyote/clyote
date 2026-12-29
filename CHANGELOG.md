@@ -19,7 +19,8 @@ Coming from 0.1.5? Read [what you can meet](https://github.com/clyote/clyote/blo
 ### Changed
 
 - Over MCP, a destination read with a secret (`password_secret`, `secret` or `control_secret`), or at an `s3` or `azure_blob` `endpoint` of its own, needs `--allow-destination-location`; the refusal gives the entries to add. Pass an AWS key with `--secret-env`.
-- Over MCP, an `--allow-destination-location` entry without a port names PostgreSQL port 5432 alone. A `control` place or a destination on another port that such an entry allowed is refused: write the port in the entry, as `host:port/database` or `host:port/database/schema`. The refusal prints the entry.
+- Over MCP, an `--allow-destination-location` entry without a port names PostgreSQL port 5432 alone, for `run` and the other tools that write as for the calls that read. A destination or a `control` place on another port that such an entry allowed is refused: write the port in the entry, as `host:port/schema` or `host:port/database/schema` for a destination, `host:port/database` or `host:port/database/schema` for control records. The refusal prints the entry.
+- `query` and `export` hold to `CLYOTE_PIPELINE_CONFIG_SHA256`, as `run` does: where it is set, a Pipeline whose file has another digest is refused (`CLY-RUN-PIPELINE-CONFIG-MISMATCH`).
 - `run … --sample` shows the rows first, then what the run did, and says nothing of the files of the sample. `--json` is as it was.
 - An `enrich` stage over the table of a `transform` stage needs no `schema` where the SQL gives the type of its key.
 - After `create stage --transform-sql` the `Next:` line no longer asks to edit the SQL it was given.
