@@ -548,3 +548,140 @@ proptest! {
         prop_assert_eq!(to_markdown(&html), markdown);
     }
 }
+
+/// Whole pages as sites write them, so that a change of what a page gives is seen here.
+#[test]
+fn whole_ordinary_pages_give_this_markdown() {
+    let documentation = r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Install - Docs</title>
+  <link rel="stylesheet" href="/s.css">
+  <script>var x = "<p>no</p>";</script>
+</head>
+<body>
+<header><a href="/">Docs</a></header>
+<nav>
+  <ul>
+    <li><a href="/start">Start</a></li>
+    <li><a href="/install">Install</a>
+      <ul>
+        <li><a href="/install/linux">Linux</a></li>
+        <li><a href="/install/mac">macOS</a></li>
+      </ul>
+    </li>
+  </ul>
+</nav>
+<main>
+  <h1>Install <a class="headerlink" href="#install">¶</a></h1>
+  <p>Get the <strong>latest</strong> release from <a href="https://example.com/releases">the releases page</a>, then run:</p>
+  <pre><code class="language-sh">curl -LO https://example.com/tool.tar.gz
+tar xf tool.tar.gz
+</code></pre>
+  <table>
+    <thead><tr><th>System</th><th>File</th></tr></thead>
+    <tbody>
+      <tr><td>Linux</td><td><code>tool.tar.gz</code></td></tr>
+      <tr><td>macOS</td><td><code>tool.pkg</code></td></tr>
+    </tbody>
+  </table>
+  <p><img src="/flow.png" alt="flow"></p>
+  <ol>
+    <li>Unpack the file.</li>
+    <li>Move it:
+      <ul><li>to <code>/usr/local/bin</code></li></ul>
+    </li>
+  </ol>
+</main>
+<footer><p>&copy; 2026 Example</p></footer>
+</body>
+</html>
+"##;
+    check(
+        documentation,
+        r#"[Docs](/)
+
+- [Start](/start)
+- [Install](/install)
+  - [Linux](/install/linux)
+  - [macOS](/install/mac)
+
+# Install
+
+Get the **latest** release from [the releases page](https://example.com/releases), then run:
+
+```sh
+curl -LO https://example.com/tool.tar.gz
+tar xf tool.tar.gz
+```
+
+| System | File |
+| --- | --- |
+| Linux | `tool.tar.gz` |
+| macOS | `tool.pkg` |
+
+1. Unpack the file.
+2. Move it:
+   - to `/usr/local/bin`
+
+© 2026 Example"#,
+    );
+
+    let post = r##"<!doctype html>
+<html><head><title>Notes</title><style>.x{}</style></head>
+<body>
+<article>
+  <header>
+    <h1><a href="#top">#</a>Release notes</h1>
+    <p>By <em>Ana</em> on <time datetime="2026-12-29">29 December</time></p>
+  </header>
+  <p>We shipped three things:<br>speed, safety and docs.</p>
+  <blockquote>
+    <p>It just works.</p>
+    <p>A reader</p>
+  </blockquote>
+  <h2>What changed</h2>
+  <ul>
+    <li><p>Faster reads.</p></li>
+    <li><p>Safer links, see <a href="/safety?x=1&amp;y=2#top">why</a>.</p></li>
+  </ul>
+  <p><button>Share</button><button>Follow</button></p>
+  <div hidden><p>Draft text</p></div>
+  <hr>
+  <p>Comments are closed.</p>
+</article>
+<script>track();</script>
+</body></html>
+"##;
+    check(
+        post,
+        "# Release notes\n\nBy *Ana* on 29 December\n\nWe shipped three things:\n\
+         speed, safety and docs.\n\n> It just works.\n>\n> A reader\n\n## What changed\n\n\
+         - Faster reads.\n- Safer links, see [why](/safety?x=1&y=2#top).\n\nShare Follow\n\n\
+         ---\n\nComments are closed.",
+    );
+
+    let xhtml = r##"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head><title/><script type="text/javascript" src="a.js"/></head>
+<body>
+<h1>Prices</h1>
+<div class="empty"/>
+<p>All in <abbr title="euro">EUR</abbr>.<br/>Updated weekly.</p>
+<table>
+<tr><th>Plan</th><th>Price</th></tr>
+<tr><td>Free</td><td/></tr>
+<tr><td>Team</td><td>12</td></tr>
+</table>
+<p><img src="x.png" alt=""/>Contact <a href="mailto:sales@example.com">sales</a></p>
+</body>
+</html>
+"##;
+    check(
+        xhtml,
+        "# Prices\n\nAll in EUR.\nUpdated weekly.\n\n| Plan | Price |\n| --- | --- |\n\
+         | Free | |\n| Team | 12 |\n\nContact [sales](mailto:sales@example.com)",
+    );
+}
