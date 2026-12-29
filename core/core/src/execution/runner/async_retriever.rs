@@ -120,10 +120,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .ok_or(ExecutionError::SourceJobControl)?;
         let now = self.now;
         // A page that is downloaded whole is turned into UTF-8 while its headers are here.
-        let text_download = matches!(
-            self.plan.streams[stream_index].decoder,
-            super::super::decode::Decoder::Text
-        );
+        let decoder = &self.plan.streams[stream_index].decoder;
+        let text_download = decoder.reads_text().then(|| decoder.clone());
         let failed_retry_wait = if let Some(key) = &async_plan.failed_retry_wait_config_key {
             let value = self.config.get(key).ok_or(ExecutionError::Configuration)?;
             let seconds = value
@@ -633,9 +631,12 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                         timeout,
                         auth_refresh_at,
                     )?;
-                    if text_download {
+                    if let Some(decoder) = &text_download {
+                        let body = decoder
+                            .unzipped_text(response.body, download_limit)?
+                            .ok_or(ExecutionError::Budget)?;
                         let content_type = response.headers.get("content-type").map(String::as_str);
-                        super::super::decode::text::to_utf8(content_type, response.body).map_err(
+                        super::super::decode::text::to_utf8(content_type, body).map_err(
                             |charset| ExecutionError::PageNotText {
                                 page: "of the download".to_owned(),
                                 charset,

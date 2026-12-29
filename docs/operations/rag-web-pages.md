@@ -171,13 +171,22 @@ Both are available in the SQL of a `transform` stage, in samples and in `clyote 
 
 **`html_to_markdown(text)`** gives the Markdown of an HTML text.
 
-- Headings, paragraphs, lists, links with their address, code, tables and emphasis are kept.
-- Scripts, styles, comments, images and hidden elements are dropped. An element is hidden when it
-  has `hidden`, `aria-hidden="true"`, a `style` with `display: none` or `visibility: hidden`, or is a
-  `dialog` without `open`. Stylesheets and class names are not read.
-- A link stays as written: a relative address is not completed with that of the page.
+- Headings, paragraphs, lists, links with their address, code, tables, quotes and emphasis are kept.
+- These elements are dropped with all the text in them: `script`, `style`, `title`, `noscript`,
+  `noembed`, `noframes`, `iframe`, `textarea`, `xmp`, `plaintext`, `template`, `canvas` and `svg`.
+  Images, `input` fields and comments give nothing.
+- Hidden elements are dropped too. An element is hidden when it has `hidden`, `aria-hidden="true"`,
+  a `style` with `display: none` or `visibility: hidden`, or is a `dialog` without `open`.
+  Stylesheets and class names are not read.
+- A link is written when its address is relative or starts with `http:`, `https:`, `mailto:` or
+  `tel:`. With any other address its text is written without a link. A relative address is not
+  completed with that of the page.
 - Menus, headers and footers of a site are text of the page, and are kept.
 - Broken HTML does not fail. NULL gives NULL.
+
+**Do not trust the result.** It is text of a page you do not control, and it is not escaped: what
+the page writes as `&lt;script&gt;` becomes `<script>`, and text that looks like Markdown, a link
+among it, is read as Markdown. Escape or sanitize it before you show it as HTML.
 
 **`chunk_text(text, size, overlap)`** gives the chunks of a text, as a list for `unnest`. Each item
 is JSON text, `{"index": 0, "text": "..."}`, read with `json_get_int` and `json_get_str`.

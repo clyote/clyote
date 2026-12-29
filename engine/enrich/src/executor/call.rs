@@ -2,10 +2,13 @@
 
 use super::estimate::{backoff, item_seed};
 use super::*;
-use crate::budget::{GlobalError, Refused};
+use crate::budget::{GlobalError, GlobalTokens, Refused};
 use crate::cache::CacheError;
 use crate::model::{Charge, ModelErrorKind, ModelRequest, ModelResponse};
 use crate::prompt::CODE_INVALID_REQUEST;
+
+/// How often a worker that waits for another looks for a cancellation.
+const CANCEL_POLL: Duration = Duration::from_millis(100);
 
 impl Shared<'_, '_> {
     /// The input check, the budget reservation, the call and the settlement of one request.
@@ -34,7 +37,9 @@ impl Shared<'_, '_> {
     /// Checks the call against the stage's limits and then the installation's, in that order, and
     /// reserves its estimate at each level. A call reserves the most it may cost, so one that a
     /// total has no room for waits while other calls of this run are in flight, which give back
-    /// what they do not use. `false` means the run stopped.
+    /// what they do not use. One over the number of calls waits while the installation has not
+    /// answered for another, which it may refuse. `false` means the run stopped, and then
+    /// nothing is left reserved.
     fn reserve(&self, estimate: Estimate, task: &Task) -> bool {
         loop {
             let Some(settled) = self.reserve_in_stage(estimate, task) else {
@@ -46,7 +51,7 @@ impl Shared<'_, '_> {
             // The ledger is read and written outside the lock: its latency must not hold the
             // workers that are settling their calls.
             let Err(error) = global.reserve(estimate.tokens) else {
-                return true;
+                return self.granted_by_installation(estimate, task, global.as_ref());
             };
             if !self.refused_by_installation(estimate, task, error, settled) {
                 return false;
@@ -54,18 +59,55 @@ impl Shared<'_, '_> {
         }
     }
 
+    /// Counts the installation's answer, and takes both reservations back when the run was
+    /// cancelled while it was asked.
+    fn granted_by_installation(
+        &self,
+        estimate: Estimate,
+        task: &Task,
+        global: &dyn GlobalTokens,
+    ) -> bool {
+        let cancelled = {
+            let mut state = locked(&self.state);
+            state.asking -= 1;
+            let cancelled = self.context.cancel.load(Ordering::SeqCst);
+            if cancelled {
+                state.stop(StopReason::Cancelled);
+                self.take_back(&mut state, estimate, task);
+            }
+            self.wake.notify_all();
+            cancelled
+        };
+        if cancelled && let Err(message) = global.settle(estimate.tokens, 0) {
+            self.stop(StopReason::Ledger(message));
+        }
+        !cancelled
+    }
+
+    /// Takes the stage's reservation of a call that will not be made back.
+    fn take_back(&self, state: &mut State<'_>, estimate: Estimate, task: &Task) {
+        state.spend.release(estimate);
+        state.stats.provider_calls -= 1;
+        state.operations[task.plan].provider_calls -= 1;
+    }
+
     /// Reserves `estimate` against the stage's limits and returns how many calls were settled by
-    /// then. `None` means the run stopped: the call does not fit with none in flight.
+    /// then. `None` means the run stopped: it was cancelled, or the call does not fit and nothing
+    /// that is waited for can make room.
     fn reserve_in_stage(&self, estimate: Estimate, task: &Task) -> Option<u64> {
         let mut state = locked(&self.state);
         loop {
-            if state.stop.is_some() {
+            if self.stop_if_cancelled(&mut state) {
                 return None;
             }
             let Err(refused) = state.spend.reserve(estimate) else {
                 break;
             };
-            if matches!(refused, Refused::Limit(_)) && state.spend.reserved() > 0 {
+            let may_fit_later = match refused {
+                Refused::Calls(_) => state.asking > 0,
+                Refused::Limit(_) => state.spend.reserved() > 0,
+            };
+            if may_fit_later {
                 state = self.await_a_call(state);
                 continue;
             }
@@ -78,6 +120,9 @@ impl Shared<'_, '_> {
         }
         state.stats.provider_calls += 1;
         state.operations[task.plan].provider_calls += 1;
+        if self.exec.options.global.is_some() {
+            state.asking += 1;
+        }
         Some(state.settled)
     }
 
@@ -91,13 +136,14 @@ impl Shared<'_, '_> {
         settled: u64,
     ) -> bool {
         let mut state = locked(&self.state);
-        state.spend.release(estimate);
-        state.stats.provider_calls -= 1;
-        state.operations[task.plan].provider_calls -= 1;
+        state.asking -= 1;
+        self.take_back(&mut state, estimate, task);
         self.wake.notify_all();
         let stop = match error {
             GlobalError::Over(reached) => {
-                while state.stop.is_none() && state.settled == settled && state.spend.reserved() > 0
+                while !self.stop_if_cancelled(&mut state)
+                    && state.settled == settled
+                    && state.spend.reserved() > 0
                 {
                     state = self.await_a_call(state);
                 }
@@ -113,21 +159,16 @@ impl Shared<'_, '_> {
         false
     }
 
-    /// Waits until a worker has something to tell, such as a call that was settled. A run that was
-    /// cancelled meanwhile stops, so that no further call is made.
+    /// Waits until a worker has something to tell, such as a call that was settled, or for
+    /// [`CANCEL_POLL`], so that the caller looks at the cancel flag, which wakes nobody.
     fn await_a_call<'guard, 'run>(
         &self,
         state: MutexGuard<'guard, State<'run>>,
     ) -> MutexGuard<'guard, State<'run>> {
-        let mut state = self
-            .wake
-            .wait(state)
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if self.context.cancel.load(Ordering::SeqCst) {
-            state.stop(StopReason::Cancelled);
-            self.wake.notify_all();
-        }
-        state
+        self.wake
+            .wait_timeout(state, CANCEL_POLL)
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .0
     }
 
     fn settle(&self, task: &Task, estimate: Estimate, charged: u64, charge: Option<Charge>) {

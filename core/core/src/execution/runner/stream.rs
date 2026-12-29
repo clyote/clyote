@@ -170,9 +170,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
     /// `decoder: text` page held by the limit of one response is named, with the setting that
     /// raises it.
     fn past_response_grant(&self, stream: &Stream, url: &str, granted: usize) -> ExecutionError {
-        if matches!(stream.decoder, execution::decode::Decoder::Text)
-            && granted >= self.limits.response_bytes
-        {
+        if stream.decoder.reads_text() && granted >= self.limits.response_bytes {
             ExecutionError::PageTooLarge {
                 page: self.page_name(url),
                 max_response_bytes: self.limits.response_bytes,
@@ -182,15 +180,33 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         }
     }
 
-    /// Turn the body of a `decoder: text` page into UTF-8, from the charset the server names.
-    pub(super) fn text_of_page(&self, url: &str, response: &mut HttpResponse) -> Result<()> {
+    /// Turn the body of a `decoder: text` page, gzipped or not, into UTF-8, from the charset the
+    /// server names.
+    pub(super) fn text_of_page(
+        &self,
+        stream: &Stream,
+        url: &str,
+        response: &mut HttpResponse,
+    ) -> Result<()> {
+        let body = std::mem::take(&mut response.body);
+        let Some(body) = stream
+            .decoder
+            .unzipped_text(body, self.limits.response_bytes)?
+        else {
+            self.usage.note_oversized_response();
+            return Err(ExecutionError::PageTooLarge {
+                page: self.page_name(url),
+                max_response_bytes: self.limits.response_bytes,
+            });
+        };
         let content_type = response.headers.get("content-type").map(String::as_str);
         response.body =
-            execution::decode::text::to_utf8(content_type, std::mem::take(&mut response.body))
-                .map_err(|charset| ExecutionError::PageNotText {
+            execution::decode::text::to_utf8(content_type, body).map_err(|charset| {
+                ExecutionError::PageNotText {
                     page: self.page_name(url),
                     charset,
-                })?;
+                }
+            })?;
         Ok(())
     }
 
@@ -563,8 +579,8 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                         return Ok(match unread.take() {
                             None => {
                                 let mut response = response;
-                                if matches!(stream.decoder, execution::decode::Decoder::Text) {
-                                    self.text_of_page(&request.url, &mut response)?;
+                                if stream.decoder.reads_text() {
+                                    self.text_of_page(stream, &request.url, &mut response)?;
                                 }
                                 Sent::Buffered(response)
                             }

@@ -1,9 +1,10 @@
 //! A web page as Markdown, for `html_to_markdown`.
 //!
 //! What is kept: headings, paragraphs, lists, links with their address, code, tables, quotes and
-//! emphasis. What is dropped: scripts, styles, comments, the document title, form text areas,
-//! inline drawings, images and hidden elements. Text is not escaped, and an address stays as the
-//! page wrote it, relative or not.
+//! emphasis. What is dropped: comments, hidden elements, and the elements [`Kind::of`] reads as
+//! `Raw`, `Dropped` or `Void`. Text is not escaped: the result is as little to be trusted as the
+//! page. A link is written when its address is relative or of one of [`SCHEMES`]; a relative one
+//! stays relative.
 //!
 //! The input comes from the web, so it is read as hostile. No tree is built and nothing recurses:
 //! the elements that are open are a list of at most [`MAX_DEPTH`], lists and quotes are indented
@@ -20,7 +21,8 @@ mod tests;
 
 use tokens::{Token, Tokens, attribute};
 
-/// The most elements kept open. What opens below this depth is read without its own formatting.
+/// The most elements kept open. What opens below this depth is read without its own formatting,
+/// and only counted on the open element of the same name, so that its end tag ends nothing else.
 const MAX_DEPTH: usize = 256;
 /// The most levels of lists and quotes that the indent of a line shows.
 const MAX_SHOWN_LEVELS: usize = 6;
@@ -28,6 +30,23 @@ const MAX_SHOWN_LEVELS: usize = 6;
 const MAX_MARKS: usize = 8;
 /// The longest address a link is written with. A longer one leaves its text without a link.
 const MAX_ADDRESS_BYTES: usize = 2048;
+
+/// The schemes a link is written with, besides relative addresses. A list of what is refused
+/// would have to know every way a renderer of Markdown reads a scheme.
+const SCHEMES: [&str; 4] = ["http", "https", "mailto", "tel"];
+/// The elements that are not HTML: a drawing and a formula.
+const FOREIGN: [&str; 2] = ["svg", "math"];
+/// The elements of a drawing or a formula whose content is HTML again.
+const HOLDS_HTML: [&str; 8] = [
+    "foreignObject",
+    "desc",
+    "annotation-xml",
+    "mi",
+    "mo",
+    "mn",
+    "ms",
+    "mtext",
+];
 
 /// What an element does to the text.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -44,6 +63,9 @@ enum Kind {
     Raw,
     /// An element whose content is markup that is not text of the page.
     Dropped,
+    /// An element a browser shows apart from what stands next to it, on the same line: a choice
+    /// of a list, a button.
+    Apart,
     Block,
     Paragraph,
     Heading(u8),
@@ -83,6 +105,7 @@ impl Kind {
             b"script" | b"style" | b"title" | b"textarea" | b"iframe" | b"noembed"
             | b"noframes" | b"noscript" | b"xmp" | b"plaintext" => Self::Raw,
             b"svg" | b"template" | b"canvas" => Self::Dropped,
+            b"select" | b"option" | b"optgroup" | b"button" => Self::Apart,
             b"p" => Self::Paragraph,
             b"h1" => Self::Heading(1),
             b"h2" => Self::Heading(2),
@@ -97,7 +120,7 @@ impl Kind {
             b"dt" => Self::Term,
             b"dd" => Self::Definition,
             b"blockquote" => Self::Quote,
-            b"pre" => Self::Pre,
+            b"pre" | b"listing" => Self::Pre,
             b"code" | b"kbd" | b"samp" | b"tt" => Self::Code,
             b"em" | b"i" => Self::Emphasis,
             b"strong" | b"b" => Self::Strong,
@@ -110,7 +133,7 @@ impl Kind {
             b"address" | b"article" | b"aside" | b"caption" | b"center" | b"details"
             | b"dialog" | b"div" | b"fieldset" | b"figcaption" | b"figure" | b"footer"
             | b"form" | b"header" | b"hgroup" | b"main" | b"nav" | b"section" | b"summary"
-            | b"legend" => Self::Block,
+            | b"legend" | b"search" => Self::Block,
             _ => Self::Inline,
         }
     }
@@ -147,12 +170,25 @@ struct Frame<'a> {
     hides: bool,
     /// It opened inside a hidden element or inside code, so it did nothing.
     silent: bool,
-    /// An item: the columns its lines are indented by. A link to a place of the page: where the
-    /// output was when it opened.
+    /// An item: the columns its lines are indented by.
     mark: usize,
+    /// A link to a place of the page: where the output was when it opened.
+    before: Option<Place>,
     /// A list: the number of its next item, and the items it has had.
     number: i64,
     items: usize,
+    /// The elements of its name that opened past the depth limit and have not ended.
+    past_limit: usize,
+}
+
+/// Where the output is: what is written, and what waits to be written before the next word.
+#[derive(Clone, Copy)]
+struct Place {
+    length: usize,
+    newlines: u8,
+    space: bool,
+    in_line: bool,
+    line_quotes: usize,
 }
 
 /// An emphasis or a link that is open: its two ends in Markdown, and the element it is of.
@@ -205,6 +241,26 @@ struct Output {
 }
 
 impl Output {
+    fn place(&self) -> Place {
+        Place {
+            length: self.text.len(),
+            newlines: self.newlines,
+            space: self.space,
+            in_line: self.in_line,
+            line_quotes: self.line_quotes,
+        }
+    }
+
+    /// Takes back what was written after `place`. The break or the space that stood before it
+    /// stands before what comes next.
+    fn return_to(&mut self, place: Place) {
+        self.text.truncate(place.length);
+        self.newlines = self.newlines.max(place.newlines);
+        self.space |= place.space;
+        self.in_line = place.in_line;
+        self.line_quotes = place.line_quotes;
+    }
+
     /// Everything is on one line: in a heading and in a table cell.
     fn flat(&self) -> bool {
         self.headings > 0 || self.in_cell
@@ -413,38 +469,47 @@ fn address(attributes: &str) -> Address {
     if href.len() > MAX_ADDRESS_BYTES {
         return Address::None;
     }
-    let href = entities::decode(href, true);
+    // Judged as what will be written: a browser reads `java\nscript:` as `javascript:`.
+    let href: String = entities::decode(href, true)
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
     let href = href.trim();
     if href.starts_with('#') {
         return Address::Here;
     }
-    // A browser reads `java\nscript:` as `javascript:`.
-    let scheme: String = href
-        .chars()
-        .filter(|c| !c.is_whitespace() && !c.is_control())
-        .take(11)
-        .map(|c| c.to_ascii_lowercase())
-        .collect();
-    if href.is_empty()
-        || ["javascript:", "data:", "vbscript:"]
-            .iter()
-            .any(|refused| scheme.starts_with(refused))
-    {
+    // A `:` before the first `/`, `?` or `#` ends a scheme; without one the address is relative.
+    let start = href.split(['/', '?', '#']).next().unwrap_or_default();
+    let refused = start
+        .split_once(':')
+        .is_some_and(|(scheme, _)| !SCHEMES.iter().any(|s| scheme.eq_ignore_ascii_case(s)));
+    if href.is_empty() || refused {
         return Address::None;
     }
     let mut written = String::with_capacity(href.len());
-    for c in href.chars() {
+    for (at, c) in href.char_indices() {
         match c {
             ' ' => written.push_str("%20"),
             '(' => written.push_str("%28"),
             ')' => written.push_str("%29"),
             '<' => written.push_str("%3C"),
             '>' => written.push_str("%3E"),
-            c if c.is_control() => {}
+            // What a renderer of Markdown would read as another character, such as the `:` of a
+            // scheme: an escape, and a reference that is left after one decoding.
+            '\\' => written.push_str("%5C"),
+            '`' => written.push_str("%60"),
+            '&' if starts_reference(&href[at + 1..]) => written.push_str("%26"),
             c => written.push(c),
         }
     }
     Address::Elsewhere(written)
+}
+
+/// Whether `text`, after a `&`, is read as a character reference: `#` and a number, with or
+/// without its `;`, or a name and `;`.
+fn starts_reference(text: &str) -> bool {
+    let name = text.bytes().take_while(u8::is_ascii_alphanumeric).count();
+    text.starts_with('#') || (name > 0 && text.as_bytes().get(name) == Some(&b';'))
 }
 
 struct Converter<'a> {
@@ -456,24 +521,103 @@ struct Converter<'a> {
     tables: Vec<Table>,
     capture: Option<Capture>,
     out: Output,
+    /// The page is XHTML: it starts with an XML declaration.
+    xml: bool,
+    /// The most bytes of text held, and whether that was passed, so that reading stops.
+    limit: usize,
+    over: bool,
 }
 
 impl<'a> Converter<'a> {
+    fn new(html: &'a str, limit: usize) -> Self {
+        Self {
+            tokens: Tokens::new(html),
+            stack: Vec::new(),
+            hidden: 0,
+            lists: 0,
+            tables: Vec::new(),
+            capture: None,
+            out: Output::default(),
+            xml: html
+                .trim_start_matches(|c: char| c == '\u{feff}' || c.is_whitespace())
+                .starts_with("<?xml"),
+            limit,
+            over: false,
+        }
+    }
+
+    /// The bytes of text held: what is written and the code that waits to be.
+    fn held(&self) -> usize {
+        let waiting = self
+            .capture
+            .as_ref()
+            .map_or(0, |capture| capture.text.len());
+        self.out.text.len().saturating_add(waiting)
+    }
+
+    /// Whether `more` bytes can be held too. When they cannot, the page is read no further.
+    fn room_for(&mut self, more: usize) -> bool {
+        self.over |= self.held().saturating_add(more) > self.limit;
+        !self.over
+    }
+
+    /// Reads the page. `false` when its Markdown passes the limit.
+    fn read(&mut self) -> bool {
+        while let Some(token) = self.tokens.next() {
+            match token {
+                Token::Text(text) => self.text(text),
+                Token::Start {
+                    name,
+                    attributes,
+                    self_closing,
+                } => self.start(name, attributes, self_closing),
+                Token::End(name) => self.end(name),
+            }
+            if !self.room_for(0) {
+                return false;
+            }
+        }
+        self.close_to(0);
+        self.out.end_marks();
+        !self.over
+    }
+
+    /// Whether a tag stands in a drawing or a formula, or starts one.
+    fn is_foreign(&self, name: &str) -> bool {
+        let is_one = |name: &str, list: &[&str]| list.iter().any(|n| name.eq_ignore_ascii_case(n));
+        is_one(name, &FOREIGN)
+            || self
+                .stack
+                .iter()
+                .rev()
+                .find_map(|open| {
+                    let foreign = is_one(open.name, &FOREIGN);
+                    (foreign || is_one(open.name, &HOLDS_HTML)).then_some(foreign)
+                })
+                .unwrap_or(false)
+    }
+
     fn start(&mut self, name: &'a str, attributes: &'a str, self_closing: bool) {
         let kind = Kind::of(name);
+        // `/>` ends an element in XML and in a drawing or a formula. In HTML it says nothing:
+        // `<script/>` starts a script, as a browser reads it.
+        let whole = self_closing && (self.xml || self.is_foreign(name));
         match kind {
             Kind::Root => return,
             Kind::Raw => {
-                // Inside a drawing, `<style/>` is a whole element.
-                if !(self_closing && self.hidden > 0) {
+                if !whole {
                     self.tokens.skip_raw(name);
                 }
                 return;
             }
-            Kind::Dropped if self_closing => return,
+            Kind::Dropped if whole => return,
             _ => {}
         }
-        self.imply(kind);
+        // Past the limit, inside a hidden element, the lists and tables that keep an end from
+        // being implied may not be open here: nothing is, so that nothing hidden is shown.
+        if !(self.hidden > 0 && self.stack.len() >= MAX_DEPTH) {
+            self.imply(kind);
+        }
         let silent = self.hidden > 0 || self.capture.is_some();
         if let Some(capture) = &mut self.capture {
             // The lines of highlighted code are often one element each.
@@ -494,10 +638,14 @@ impl<'a> Converter<'a> {
                 return;
             }
             Kind::Rule => {
-                if !silent && !is_hidden(name, attributes) && !self.out.flat() {
-                    self.out.block(2);
-                    self.out.raw("---");
-                    self.out.block(2);
+                if !silent && !is_hidden(name, attributes) {
+                    if self.out.flat() {
+                        self.out.space = true;
+                    } else {
+                        self.out.block(2);
+                        self.out.raw("---");
+                        self.out.block(2);
+                    }
                 }
                 return;
             }
@@ -509,6 +657,10 @@ impl<'a> Converter<'a> {
             if !silent && kind.is_block() {
                 self.out.block(2);
             }
+            self.out.space |= !silent && kind == Kind::Apart;
+            if !whole && let Some(at) = self.ended_by(name, kind) {
+                self.stack[at].past_limit += 1;
+            }
             return;
         }
         let mut frame = Frame {
@@ -517,8 +669,10 @@ impl<'a> Converter<'a> {
             hides,
             silent,
             mark: 0,
+            before: None,
             number: 1,
             items: 0,
+            past_limit: 0,
         };
         if hides {
             self.hidden += 1;
@@ -526,21 +680,29 @@ impl<'a> Converter<'a> {
             self.open(&mut frame, attributes);
         }
         self.stack.push(frame);
+        if whole {
+            self.close_to(self.stack.len() - 1);
+        }
     }
 
     /// What an element that is shown does where it opens.
     fn open(&mut self, frame: &mut Frame<'a>, attributes: &'a str) {
         let index = self.stack.len();
         match frame.kind {
+            Kind::Apart => self.out.space = true,
             Kind::Block | Kind::Paragraph | Kind::Definitions | Kind::Term => self.out.block(2),
             Kind::Definition => self.out.block(1),
             Kind::Heading(level) => {
                 self.leave_table();
                 self.out.block(2);
-                for _ in 0..level {
-                    self.out.marker.push('#');
+                // Where all is on one line no line will start with the marker, and one that waits
+                // would keep the breaks after it from being written.
+                if !self.out.flat() {
+                    for _ in 0..level {
+                        self.out.marker.push('#');
+                    }
+                    self.out.marker.push(' ');
                 }
-                self.out.marker.push(' ');
                 self.out.headings += 1;
             }
             Kind::Unordered | Kind::Ordered => {
@@ -565,6 +727,11 @@ impl<'a> Converter<'a> {
                         marker = format!("{}. ", list.number);
                         list.number = list.number.saturating_add(1);
                     }
+                }
+                // As for a heading: in a cell or a heading an item has no line of its own.
+                if self.out.flat() {
+                    self.out.space = true;
+                    return;
                 }
                 self.out.marker.clear();
                 self.out.block(1);
@@ -602,7 +769,7 @@ impl<'a> Converter<'a> {
                     opening: "[",
                     closing: format!("]({address})"),
                 }),
-                Address::Here => frame.mark = self.out.text.len(),
+                Address::Here => frame.before = Some(self.out.place()),
                 Address::None => {}
             },
             Kind::Table => {
@@ -757,14 +924,8 @@ impl<'a> Converter<'a> {
         }
     }
 
-    fn end(&mut self, name: &str) {
-        let kind = Kind::of(name);
-        match kind {
-            // What follows `</body>` is still read.
-            Kind::Root => return,
-            Kind::Break => return self.start("br", "", false),
-            _ => {}
-        }
+    /// The open element that the end tag of `name` ends.
+    fn ended_by(&self, name: &str, kind: Kind) -> Option<usize> {
         let closes = |open: &Frame<'a>| {
             open.name.eq_ignore_ascii_case(name)
                 || matches!((open.kind, kind), (Kind::Heading(_), Kind::Heading(_)))
@@ -775,14 +936,25 @@ impl<'a> Converter<'a> {
             Kind::RowGroup | Kind::Row | Kind::Cell => open.kind == Kind::Table,
             _ => matches!(open.kind, Kind::Table | Kind::Cell),
         };
-        let nearest = self
-            .stack
+        self.stack
             .iter()
-            .rposition(|open| closes(open) || stops(open));
-        if let Some(at) = nearest
-            && closes(&self.stack[at])
-        {
-            self.close_to(at);
+            .rposition(|open| closes(open) || stops(open))
+            .filter(|&at| closes(&self.stack[at]))
+    }
+
+    fn end(&mut self, name: &str) {
+        let kind = Kind::of(name);
+        match kind {
+            // What follows `</body>` is still read.
+            Kind::Root => return,
+            Kind::Break => return self.start("br", "", false),
+            _ => {}
+        }
+        if let Some(at) = self.ended_by(name, kind) {
+            match self.stack[at].past_limit.checked_sub(1) {
+                Some(left) => self.stack[at].past_limit = left,
+                None => self.close_to(at),
+            }
             return;
         }
         if kind == Kind::Paragraph && self.hidden == 0 && self.capture.is_none() {
@@ -811,6 +983,7 @@ impl<'a> Converter<'a> {
     /// What an element that is shown does where it closes.
     fn close(&mut self, frame: &Frame<'a>, index: usize) {
         match frame.kind {
+            Kind::Apart => self.out.space = true,
             Kind::Block | Kind::Paragraph | Kind::Definitions => self.out.block(2),
             Kind::Term | Kind::Definition | Kind::Pre => self.out.block(1),
             Kind::Heading(_) => {
@@ -823,9 +996,12 @@ impl<'a> Converter<'a> {
                 self.out.block(if self.lists == 0 { 2 } else { 1 });
             }
             Kind::Item => {
-                self.out.indent = self.out.indent.saturating_sub(frame.mark);
-                self.out.marker.clear();
-                self.out.marker_width = 0;
+                // An item without a marker changed neither the indent nor what waits.
+                if frame.mark > 0 {
+                    self.out.indent = self.out.indent.saturating_sub(frame.mark);
+                    self.out.marker.clear();
+                    self.out.marker_width = 0;
+                }
                 self.out.block(1);
             }
             Kind::Quote => {
@@ -836,12 +1012,12 @@ impl<'a> Converter<'a> {
             Kind::Link => {
                 self.out.end_marks_of(index);
                 // The sign that documentation puts after a heading to link to it.
-                if frame.mark > 0
-                    && let Some(added) = self.out.text.get(frame.mark..)
+                if let Some(before) = frame.before
+                    && let Some(added) = self.out.text.get(before.length..)
                     && added.len() <= 8
                     && matches!(added.trim(), "¶" | "#" | "§")
                 {
-                    self.out.text.truncate(frame.mark);
+                    self.out.return_to(before);
                 }
             }
             Kind::Table => {
@@ -872,7 +1048,8 @@ impl<'a> Converter<'a> {
         }
     }
 
-    /// Writes the code of an element that closed.
+    /// Writes the code of an element that closed, when it has room: what it becomes is measured
+    /// before it is made, as indents, quotes and backticks make it many times the code.
     fn code(&mut self, capture: &Capture) {
         let text: String = capture
             .text
@@ -884,10 +1061,17 @@ impl<'a> Converter<'a> {
             if text.is_empty() {
                 return;
             }
-            let fence = "`".repeat(longest_backticks(text).max(2) + 1);
+            let ticks = longest_backticks(text).max(2) + 1;
+            if !self.room_for(text.len().saturating_add(ticks.saturating_mul(2))) {
+                return;
+            }
+            let fence = "`".repeat(ticks);
             self.out.block(2);
             self.out.whole_line(&format!("{fence}{}", capture.language));
             for line in text.split('\n') {
+                if !self.room_for(line.len()) {
+                    return;
+                }
                 self.out.whole_line(line);
             }
             self.out.whole_line(&fence);
@@ -896,10 +1080,17 @@ impl<'a> Converter<'a> {
         }
         let spaced_before = text.starts_with(char::is_whitespace);
         let spaced_after = text.ends_with(char::is_whitespace);
-        let code = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut code = String::with_capacity(text.len());
+        for word in text.split_whitespace() {
+            if !code.is_empty() {
+                code.push(' ');
+            }
+            code.push_str(word);
+        }
         self.out.space |= spaced_before;
-        if !code.is_empty() {
-            let fence = "`".repeat(longest_backticks(&code) + 1);
+        let ticks = longest_backticks(&code) + 1;
+        if !code.is_empty() && self.room_for(code.len().saturating_add(ticks.saturating_mul(2))) {
+            let fence = "`".repeat(ticks);
             let pad = if code.starts_with('`') || code.ends_with('`') {
                 " "
             } else {
@@ -915,9 +1106,12 @@ impl<'a> Converter<'a> {
             return;
         }
         let text = entities::decode(text, false);
-        match &mut self.capture {
-            Some(capture) => capture.text.push_str(&text),
-            None => self.out.words(&text),
+        if self.capture.is_none() {
+            self.out.words(&text);
+        } else if self.room_for(text.len())
+            && let Some(capture) = &mut self.capture
+        {
+            capture.text.push_str(&text);
         }
     }
 }
@@ -925,31 +1119,10 @@ impl<'a> Converter<'a> {
 /// `html` as Markdown, or `None` when the Markdown passes `max_bytes`. Nothing else fails:
 /// markup that is broken is read as far as it can be.
 pub(crate) fn to_markdown(html: &str, max_bytes: usize) -> Option<String> {
-    let mut converter = Converter {
-        tokens: Tokens::new(html),
-        stack: Vec::new(),
-        hidden: 0,
-        lists: 0,
-        tables: Vec::new(),
-        capture: None,
-        out: Output::default(),
-    };
-    while let Some(token) = converter.tokens.next() {
-        match token {
-            Token::Text(text) => converter.text(text),
-            Token::Start {
-                name,
-                attributes,
-                self_closing,
-            } => converter.start(name, attributes, self_closing),
-            Token::End(name) => converter.end(name),
-        }
-        if converter.out.text.len() > max_bytes {
-            return None;
-        }
+    let mut converter = Converter::new(html, max_bytes);
+    if !converter.read() {
+        return None;
     }
-    converter.close_to(0);
-    converter.out.end_marks();
     let mut markdown = converter.out.text;
     markdown.truncate(markdown.trim_end().len());
     (markdown.len() <= max_bytes).then_some(markdown)

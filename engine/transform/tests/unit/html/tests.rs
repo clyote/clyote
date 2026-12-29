@@ -51,6 +51,70 @@ fn links_keep_their_address() {
 }
 
 #[test]
+fn only_addresses_of_the_allowed_schemes_and_relative_ones_are_written() {
+    for href in [
+        "javascript:alert(1)",
+        "JavaScript:alert(1)",
+        "javascript&colon;alert(1)",
+        "java&Tab;script:alert(1)",
+        "java&NewLine;script:alert(1)",
+        "javascript\\:alert(1)",
+        "java&amp;#x73;cript:alert(1)",
+        "javascript&#58alert(1)",
+        "data&colon;text/html,x",
+        "data:text/html,x",
+        "vbscript\\:x",
+        "file:///etc/passwd",
+        ":x",
+    ] {
+        let markdown = to_markdown(&format!("<a href=\"{href}\">x</a>"));
+        // Either no link, or one that no renderer can read as a scheme.
+        if markdown != "x" {
+            let address = markdown.strip_prefix("[x](").expect("a link");
+            let start = address.split(['/', '?', '#']).next().unwrap_or_default();
+            assert!(
+                !start.contains([':', '\\']) && !start.contains("&colon;") && !start.contains("&#"),
+                "{href:?} gave {markdown:?}"
+            );
+        }
+    }
+    for (href, written) in [
+        (
+            "https://a.example/p?q=1&r=2#s",
+            "https://a.example/p?q=1&r=2#s",
+        ),
+        ("HTTP://a.example", "HTTP://a.example"),
+        ("mailto:a@b.example", "mailto:a@b.example"),
+        ("tel:+1-555", "tel:+1-555"),
+        ("../up/a:b", "../up/a:b"),
+        ("//host.example/x", "//host.example/x"),
+        ("page?at=10:30", "page?at=10:30"),
+        ("a&amp;lt;b", "a%26lt;b"),
+        ("a`b\\c", "a%60b%5Cc"),
+    ] {
+        check(
+            &format!("<a href=\"{href}\">x</a>"),
+            &format!("[x]({written})"),
+        );
+    }
+}
+
+#[test]
+fn a_sign_that_links_to_its_own_place_leaves_the_words_apart() {
+    for sign in ["#", "¶", "§"] {
+        check(
+            &format!("<p>One</p><p><a href=\"#x\">{sign}</a>Two</p>"),
+            "One\n\nTwo",
+        );
+        check(
+            &format!("<p>Step <a href=\"#x\">{sign}</a>two</p>"),
+            "Step two",
+        );
+        check(&format!("<a href=\"#x\">{sign}</a>Two"), "Two");
+    }
+}
+
+#[test]
 fn code_is_kept_as_written() {
     check(
         "<pre><code class=\"language-rust\">fn main() {\n\n    a(\"x &amp; y\");\n}\n</code></pre>\
@@ -71,6 +135,48 @@ fn tables_are_markdown_tables() {
          </table><p>after</p>",
         "Prices\n\n| Item | Price |\n| --- | --- |\n| A\\|B | **1** |\n| | 2 |\n\nafter",
     );
+}
+
+#[test]
+fn words_of_a_list_in_a_cell_or_a_heading_stay_apart() {
+    for items in [
+        "<li>One<br>Two</li>",
+        "<li><p>One</p><p>Two</p></li>",
+        "<li><div>One</div><div>Two</div></li>",
+        "<li>One</li><li>Two</li>",
+    ] {
+        check(
+            &format!("<table><tr><td><ul>{items}</ul></td></tr></table>"),
+            "| One Two |\n| --- |",
+        );
+    }
+    // A cell that no table holds does not end the heading it stands in.
+    check("<h2>a<td><h3>b<br>c</h3></td></h2>", "## a b c");
+    check("<h2><li>One</li></h2>", "## One");
+}
+
+#[test]
+fn what_a_browser_shows_apart_is_not_joined() {
+    check(
+        "<p><select><option>npm</option><option>yarn</option></select></p>",
+        "npm yarn",
+    );
+    check(
+        "<select><optgroup label=OS><option>Linux<option>macOS</optgroup></select>",
+        "Linux macOS",
+    );
+    check(
+        "<button>Save</button><button>Cancel</button>",
+        "Save Cancel",
+    );
+    check(
+        "<table><tr><td>a<hr>b</td></tr></table>",
+        "| a b |\n| --- |",
+    );
+    check("<search>Find</search>it", "Find\n\nit");
+    check("<listing>a\n b</listing>", "```\na\n b\n```");
+    let deep = "<div>".repeat(256);
+    check(&format!("{deep}<option>npm<option>yarn"), "npm yarn");
 }
 
 #[test]
@@ -103,6 +209,70 @@ fn what_a_reader_does_not_see_is_dropped() {
     check("<p>a</p><script>never ends", "a");
 }
 
+/// In HTML the `/` of `<script/>` says nothing: what follows is the script.
+#[test]
+fn a_self_closing_tag_ends_an_element_only_in_xml_and_in_a_drawing() {
+    for (hidden, end) in [
+        ("<div hidden>", "</div>"),
+        ("<div aria-hidden=true>", "</div>"),
+        ("<div style=display:none>", "</div>"),
+        ("<dialog>", "</dialog>"),
+        ("<template>", "</template>"),
+    ] {
+        check(
+            &format!("{hidden}<script/>{end}alert(1)</script>{end}after"),
+            "after",
+        );
+    }
+    check("<div><template/>not shown</div>shown", "shown");
+    check("<div><canvas/>not shown</div>shown", "shown");
+    check(
+        "<svg><foreignObject><script/></foreignObject></svg>alert(1)</script>\
+         </foreignObject></svg>after",
+        "after",
+    );
+    check("a<svg/> <math><mi/><script/></math>b", "a b");
+    check(
+        "<?xml version=\"1.0\"?><html><body><script src=\"a.js\"/><title/><iframe/><textarea/>\
+         <p>kept</p><div hidden=\"hidden\"/><p>also</p></body></html>",
+        "kept\n\nalso",
+    );
+}
+
+#[test]
+fn the_guide_names_every_element_that_is_dropped_and_says_the_text_is_not_escaped() {
+    let guide = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/operations/rag-web-pages.md"
+    ))
+    .expect("the guide");
+    for name in [
+        "script",
+        "style",
+        "title",
+        "noscript",
+        "noembed",
+        "noframes",
+        "iframe",
+        "textarea",
+        "xmp",
+        "plaintext",
+        "template",
+        "canvas",
+        "svg",
+    ] {
+        assert!(
+            matches!(
+                super::Kind::of(name),
+                super::Kind::Raw | super::Kind::Dropped
+            ),
+            "{name}"
+        );
+        assert!(guide.contains(&format!("`{name}`")), "{name}");
+    }
+    assert!(guide.contains("it is not escaped"));
+}
+
 #[test]
 fn quotes_breaks_and_references() {
     check(
@@ -125,6 +295,41 @@ fn broken_markup_is_read_as_far_as_it_can_be() {
     check("</", "</");
     check("<", "<");
     check("", "");
+}
+
+/// The end tags of what opened past the depth limit end that, and not what hides them.
+#[test]
+fn what_is_hidden_stays_hidden_past_the_depth_limit() {
+    for (depth, hidden) in [
+        (256, "<div hidden><div></div>LEAKED</div>"),
+        (255, "<svg><svg></svg>LEAKED</svg>"),
+        (256, "<svg><svg></svg>LEAKED</svg>"),
+        (256, "<div hidden><div><div></div></div>LEAKED</div>"),
+        (256, "<li hidden><ul><li></li></ul>LEAKED</li>"),
+        (256, "<p hidden><span><p></p></span>LEAKED</p>"),
+    ] {
+        let page = format!("{}{hidden}seen", "<div>".repeat(depth));
+        assert_eq!(to_markdown(&page), "seen", "{depth} and {hidden:?}");
+    }
+}
+
+/// Code is held until its element ends, and grows where it is written: both stop at the limit,
+/// not after it.
+#[test]
+fn the_limit_holds_while_code_is_collected_and_written() {
+    let nested = "<blockquote><ul><li>".repeat(6);
+    for page in [
+        format!("<pre>{}", "x ".repeat(20_000)),
+        format!("<code>{}", "x<br>".repeat(20_000)),
+        format!("{nested}<pre>{}</pre>", "x\n".repeat(400)),
+        format!("<pre>{}</pre>", "`".repeat(600)),
+        format!("<code>{}</code>", "`".repeat(600)),
+    ] {
+        let mut converter = super::Converter::new(&page, 1000);
+        assert!(!converter.read(), "{}", &page[..40]);
+        // At most the prefix of one line past it.
+        assert!(converter.held() <= 1100, "{} held", converter.held());
+    }
 }
 
 /// Inputs that would make a tree builder slow or make it run out of stack.
