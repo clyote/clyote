@@ -360,10 +360,10 @@ fn dispatch(cli: Cli) -> ExitCode {
         }),
         Command::Audit {
             command: AuditCommand::History(verb),
-        } => history_span(|| commands::history::audit_history(verb)),
+        } => history_span(|| commands::history::audit_verb(verb)),
         Command::Index {
             command: IndexCommand::History(verb),
-        } => history_span(|| commands::history::index_history(verb)),
+        } => history_span(|| commands::history::index_verb(verb)),
         Command::Expire {
             command: ExpireCommand::Snapshots(verb),
         } => clyote_runtime::telemetry::command("clyote.ops.iceberg", || {

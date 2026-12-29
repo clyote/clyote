@@ -142,11 +142,11 @@ fn finish_missing(json: bool, message: &str) -> ExitCode {
     ExitCode::from(EXIT_NOT_STARTED)
 }
 
-pub(crate) fn audit_history(verb: AuditVerb) -> ExitCode {
+pub(crate) fn audit_verb(verb: AuditVerb) -> ExitCode {
     audit(verb.into_args())
 }
 
-pub(crate) fn index_history(verb: IndexVerb) -> ExitCode {
+pub(crate) fn index_verb(verb: IndexVerb) -> ExitCode {
     index(verb.into_args())
 }
 
