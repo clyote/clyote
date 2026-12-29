@@ -374,6 +374,35 @@ fn create_pipeline_applies_the_guard_before_installing_bundle_files() {
     assert_eq!(lines[1]["arguments"]["source_secret"], "[REDACTED]");
 }
 
+#[test]
+fn create_stage_writes_in_folders_and_files_of_the_pipeline() {
+    let dir = scenario_dir("create-stage-files");
+    let outside = dir.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let mut session = Session::start(&dir, &["--allow-effects"], &[]);
+    let created = session.call(
+        "create_pipeline",
+        json!({"name": "pokemon", "source": "pokeapi"}),
+    );
+    assert_eq!(created["isError"], false, "{created}");
+    let sql = dir.join("work/pipelines/pokemon/sql");
+    let call = json!({"pipeline": "pipelines/pokemon/pipeline.yaml", "kind": "transform"});
+
+    std::os::unix::fs::symlink(&outside, &sql).unwrap();
+    let refused = session.call("create_stage", call.clone());
+    assert_eq!(codes(&refused), ["CLY-MCP-PATH-OUTSIDE-WORKDIR"]);
+    assert_no_child_ran(&refused);
+
+    std::fs::remove_file(&sql).unwrap();
+    std::fs::create_dir(&sql).unwrap();
+    std::os::unix::fs::symlink(outside.join("new.sql"), sql.join("pokemon.sql")).unwrap();
+    let refused = session.call("create_stage", call);
+    assert_eq!(codes(&refused), ["CLY-MCP-PATH-OUTSIDE-WORKDIR"]);
+    assert_no_child_ran(&refused);
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+    session.finish();
+}
+
 /// The command line takes `local` on `--yes`; a call that names no destination gets none, so
 /// that `run` loads nothing, and is told how to set one.
 #[test]

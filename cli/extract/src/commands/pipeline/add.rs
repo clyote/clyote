@@ -15,6 +15,7 @@ use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use serde_json::Value;
 use std::{
     ffi::OsString,
+    io::Write as _,
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -589,13 +590,7 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
         )]);
     }
     for (relative, _) in &first.files {
-        let target = directory.join(relative);
-        if target.exists() {
-            return Err(vec![Problem::refused(format!(
-                "{} exists: `create stage` writes no file over another",
-                target.display()
-            ))]);
-        }
+        free_to_create(&directory, relative).map_err(|problem| vec![problem])?;
     }
 
     // The starter files and the new Pipeline are held at their paths while they are checked.
@@ -676,6 +671,45 @@ fn add(args: &AddArgs, path: &Path) -> Result<Done, Vec<Problem>> {
     })
 }
 
+/// Whether the starter file `relative` can be created: nothing has its name, a link that leads
+/// nowhere included, and no folder between the Pipeline's folder and the file is a link.
+fn free_to_create(directory: &Path, relative: &Path) -> Result<(), Problem> {
+    let mut folder = directory.to_path_buf();
+    for component in relative.parent().into_iter().flat_map(Path::components) {
+        folder.push(component);
+        if folder
+            .symlink_metadata()
+            .is_ok_and(|metadata| metadata.file_type().is_symlink())
+        {
+            return Err(Problem::refused(format!(
+                "{} is a link: `create stage` writes into folders of the Pipeline's own",
+                folder.display()
+            )));
+        }
+    }
+    let target = directory.join(relative);
+    if target.symlink_metadata().is_ok() {
+        return Err(Problem::refused(format!(
+            "{} exists: `create stage` writes no file over another",
+            target.display()
+        )));
+    }
+    Ok(())
+}
+
+/// Creates `path` with `content`, and fails when something has the name. The file is noted for
+/// removal once it is this command's.
+fn create_anew(path: &Path, content: &str, cleanup: &mut Cleanup) -> Result<(), Vec<Problem>> {
+    let failed = |error| vec![io_problem("write", path, &error)];
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(failed)?;
+    cleanup.0.push(path.to_path_buf());
+    file.write_all(content.as_bytes()).map_err(failed)
+}
+
 /// Writes the starter files, then replaces the Pipeline with `inserted`.
 fn write(
     path: &Path,
@@ -691,8 +725,8 @@ fn write(
             .unwrap_or("pipeline.yaml"),
         std::process::id()
     ));
-    cleanup.0.push(temporary.clone());
     for (relative, content) in files {
+        free_to_create(directory, relative).map_err(|problem| vec![problem])?;
         let target = directory.join(relative);
         if let Some(parent) = target.parent() {
             if !parent.exists() {
@@ -701,12 +735,9 @@ fn write(
             std::fs::create_dir_all(parent)
                 .map_err(|error| vec![io_problem("create", parent, &error)])?;
         }
-        std::fs::write(&target, content)
-            .map_err(|error| vec![io_problem("write", &target, &error)])?;
-        cleanup.0.push(target);
+        create_anew(&target, content, &mut cleanup)?;
     }
-    std::fs::write(&temporary, inserted)
-        .map_err(|error| vec![io_problem("write", &temporary, &error)])?;
+    create_anew(&temporary, inserted, &mut cleanup)?;
     std::fs::rename(&temporary, path).map_err(|error| vec![io_problem("replace", path, &error)])?;
     // The files and the new Pipeline stay: nothing is removed from here on.
     cleanup.0.clear();

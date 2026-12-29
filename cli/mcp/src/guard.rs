@@ -589,6 +589,59 @@ fn pin_output(
     Ok(())
 }
 
+/// Pins what `create stage` writes beside the Pipeline, as the outputs of `create_pipeline` are
+/// pinned: the `sql` folder, each SQL file in it and each one the call names.
+fn stage_outputs(
+    server: &Server,
+    arguments: &Arguments<'_>,
+    pipeline: &Path,
+    argument: &str,
+    admitted: &mut Admitted,
+) -> Result<(), Refusal> {
+    let Some(folder) = pipeline.parent() else {
+        return Ok(());
+    };
+    pin_output(
+        &server.workdir,
+        folder,
+        Path::new("sql"),
+        argument,
+        admitted,
+    )?;
+    let sql = folder.join("sql");
+    let mut files = Vec::new();
+    if sql.is_dir() {
+        let unread = || {
+            Refusal::new(
+                ARGUMENT_INVALID,
+                argument,
+                "The sql directory could not be read.",
+            )
+        };
+        for entry in sql.read_dir().map_err(|_| unread())? {
+            let name = entry.map_err(|_| unread())?.file_name();
+            if Path::new(&name).extension().is_some_and(|ext| ext == "sql") {
+                files.push(PathBuf::from(name));
+            }
+        }
+    }
+    for property in ["transform_table", "transform_sql"] {
+        let texts = arguments.value(property).and_then(Value::as_array);
+        for text in texts.into_iter().flatten().filter_map(Value::as_str) {
+            // A name with a separator is no table: the command refuses it.
+            if let Some((table, _)) = text.split_once('=')
+                && !table.contains(['/', '\\'])
+            {
+                files.push(PathBuf::from(format!("{table}.sql")));
+            }
+        }
+    }
+    for file in files {
+        pin_output(&server.workdir, &sql, &file, argument, admitted)?;
+    }
+    Ok(())
+}
+
 fn bundle(
     server: &Server,
     tool: &Tool,
@@ -1327,6 +1380,7 @@ pub(crate) fn admit(
                 if tool.name == "create_stage" {
                     let inputs = arguments.value("transform_input");
                     crate::reads::check_added(server, inputs, &path, &argument)?;
+                    stage_outputs(server, arguments, &path, &argument, &mut admitted)?;
                 }
                 if asks_a_model(tool, arguments) {
                     let document =
