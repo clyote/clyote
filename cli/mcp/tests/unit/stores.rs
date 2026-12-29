@@ -587,14 +587,15 @@ fn the_sample_of_a_stage_is_given_the_google_login_for_a_source_in_cloud_storage
     }
 }
 
-/// The sample of a stage of a `view` source opens the view's `origin`: its place and its control
-/// records are judged by the list as a destination's are, and of the secrets the server may read
-/// the call is given the origin's `control_secret` alone.
+/// A `view` source whose `origin` has a `control_secret` sends it where `origin.control` says:
+/// the sample of a stage and a run are held to the list for that place alone, and of the secrets
+/// the server may read the sample is given that one. An origin without a secret is not judged.
 #[test]
-fn the_origin_a_sample_opens_is_judged_as_a_destination_is() {
+fn the_records_of_a_view_that_sign_in_are_a_place_of_the_list() {
     const SECRET: &str = "projects/p/secrets/ctl/versions/1";
+    const PLACE: &str = "cp.internal/ctl/clyote";
     let listed = [SECRET, "projects/p/secrets/other/versions/1"].join("\n");
-    let document = "source:\n  manifest: raw\ndestination:\n  manifest: local\n  config: {path: data, format: parquet}\ntransform:\n  clean:\n    inputs: [{stream: orders}]\n  more:\n    inputs: [{pipeline: clean--orders_clean, stream: orders_clean}]\n";
+    let document = "source:\n  manifest: raw\ndestination:\n  manifest: local\n  config: {path: data, format: parquet}\ntransform:\n  clean:\n    inputs: [{stream: orders}]\n";
     let project = |name: &str, origin: &str| {
         let mut project = Project::new(name, document, &[], "");
         let manifest = format!(
@@ -608,75 +609,62 @@ fn the_origin_a_sample_opens_is_judged_as_a_destination_is() {
             .push((SECRET_REFS.into(), listed.clone().into()));
         project
     };
-    let ask = |project: &mut Project, tool: &str, stage: &str, locations: &[&str]| {
+    let pipeline = |project: &Project| project.server.workdir.root().join("pipelines/orders.yaml");
+    let ask = |project: &mut Project, tool: &str, locations: &[&str]| {
         project.server.policy.locations =
             locations.iter().map(|entry| (*entry).to_owned()).collect();
-        let path = project.server.workdir.root().join("pipelines/orders.yaml");
-        let opens = Opens::of(tool, Some(stage));
-        admit(&project.server, &path, opens, "pipeline")
+        let opens = Opens::of(tool, Some("clean"));
+        admit(&project.server, &pipeline(project), opens, "pipeline")
     };
-    let refused = |answer: Result<Stores, Refusal>| {
-        let refusal = answer.expect_err("the call is refused");
+    let run = |project: &mut Project, locations: &[&str]| {
+        project.server.policy.locations =
+            locations.iter().map(|entry| (*entry).to_owned()).collect();
+        crate::guard::listed(&project.server, &pipeline(project), "pipeline")
+    };
+    let refused = |refusal: Refusal| {
         assert_eq!(refusal.code, NOT_ALLOWED);
-        refusal.message
+        assert!(
+            refusal
+                .message
+                .contains(&format!("--allow-destination-location {PLACE}")),
+            "{}",
+            refusal.message
+        );
     };
 
-    let mut controlled = project(
-        "origin-controlled",
+    let mut signed = project(
+        "origin-signed",
         &format!(
-            "{{pipeline_id: raw, bucket: raw-bucket, control: {{type: postgres, host: cp.internal, database: ctl, target_schema: clyote, user: reader}}, control_secret: \"{SECRET}\"}}"
+            "{{pipeline_id: raw, bucket: raw-bucket, control: {{type: postgres, host: cp.internal, database: ctl, target_schema: clyote, username: reader}}, control_secret: \"{SECRET}\"}}"
         ),
     );
-    let root = controlled.server.workdir.root().display().to_string();
-    // A secret needs the list, and the refusal gives the entries.
-    let message = refused(ask(&mut controlled, "sample", "clean", &[]));
-    for entry in ["gs://raw-bucket", "cp.internal/ctl/clyote"] {
-        let entry = format!("--allow-destination-location {entry}");
-        assert!(message.contains(&entry), "{message}");
-    }
-    let message = refused(ask(
-        &mut controlled,
-        "sample",
-        "clean",
-        &[&root, "gs://raw-bucket"],
-    ));
-    assert!(message.contains("cp.internal/ctl/clyote"), "{message}");
-    let stores = ask(
-        &mut controlled,
-        "sample",
-        "clean",
-        &[&root, "gs://raw-bucket", "cp.internal/ctl/clyote"],
-    )
-    .expect("every place is listed");
-    assert_eq!(stores.allowed_references(&controlled.server), [SECRET]);
-    // A call that does not open the origin is not judged by it and is not given its secret.
-    for (tool, stage) in [("query", "clean"), ("sample", "more")] {
-        let stores = ask(&mut controlled, tool, stage, &[]).expect("the origin is not opened");
-        assert!(
-            stores.allowed_references(&controlled.server).is_empty(),
-            "{tool} {stage}"
-        );
-    }
+    let root = signed.server.workdir.root().display().to_string();
+    // The secret needs the list, with or without one.
+    refused(ask(&mut signed, "sample", &[]).expect_err("no list"));
+    refused(ask(&mut signed, "sample", &[&root]).expect_err("the place is not listed"));
+    refused(run(&mut signed, &[&root]).expect_err("the place is not listed"));
+    // The bucket of the view is not asked for.
+    let stores = ask(&mut signed, "sample", &[&root, PLACE]).expect("the place is listed");
+    assert_eq!(stores.allowed_references(&signed.server), [SECRET]);
+    assert!(run(&mut signed, &[&root, PLACE]).is_ok());
+    // A run without a list is judged by none, as for a destination.
+    assert!(run(&mut signed, &[]).is_ok());
+    // A read of what was committed does not open the view.
+    let stores = ask(&mut signed, "query", &[]).expect("the origin is not opened");
+    assert!(stores.allowed_references(&signed.server).is_empty());
 
-    // Without `control`: no list is needed, and a list there is holds the place.
-    let mut bucket = project("origin-bucket", "{pipeline_id: raw, bucket: raw-bucket}");
-    let root = bucket.server.workdir.root().display().to_string();
-    assert!(ask(&mut bucket, "sample", "clean", &[]).is_ok());
-    let message = refused(ask(&mut bucket, "sample", "clean", &[&root]));
-    assert!(
-        message.contains("--allow-destination-location gs://raw-bucket"),
-        "{message}"
-    );
-    assert!(ask(&mut bucket, "sample", "clean", &[&root, "gs://raw-bucket"]).is_ok());
-
-    // Beside the project's folder, not in it.
-    let folder = std::env::temp_dir().join(format!("clyote-mcp-elsewhere-{}", std::process::id()));
-    let mut local = project(
-        "origin-folder",
-        &format!("{{pipeline_id: raw, path: '{}'}}", folder.display()),
-    );
-    let root = local.server.workdir.root().display().to_string();
-    assert!(ask(&mut local, "sample", "clean", &[]).is_ok());
-    // A folder outside the working directory is on no list.
-    refused(ask(&mut local, "sample", "clean", &[&root]));
+    // Without a secret nothing of the origin is judged.
+    for (name, origin) in [
+        ("origin-bucket", "{pipeline_id: raw, bucket: raw-bucket}"),
+        (
+            "origin-records",
+            "{pipeline_id: raw, bucket: raw-bucket, control: {type: s3, bucket: records}}",
+        ),
+    ] {
+        let mut open = project(name, origin);
+        let root = open.server.workdir.root().display().to_string();
+        let stores = ask(&mut open, "sample", &[&root]).expect(name);
+        assert_eq!(stores.aws, name == "origin-records", "{name}");
+        assert!(run(&mut open, &[&root]).is_ok(), "{name}");
+    }
 }

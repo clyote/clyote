@@ -203,17 +203,53 @@ pub(crate) fn entries_for(
         });
     }
     if !control_allowed(workdir, entries, directory, block) {
-        let fields = block.get("config").unwrap_or(block);
-        let control = fields.get(CONTROL)?;
-        let kind = control.get("type").and_then(Value::as_str)?;
-        let narrowest_last =
-            matches!(kind, "azure_blob" | "postgres") || control.get("endpoint").is_some();
-        add.extend(entry_of(
-            control_places(workdir, directory, block)??,
-            narrowest_last,
-        ));
+        add.extend(records_entry(workdir, directory, block)?);
     }
     Some(add)
+}
+
+/// Whether the list lets a call send the secret of `records`, the `control` and `control_secret`
+/// of a view: the place of its records is judged, and an address of its own. The rows of the view
+/// are not.
+pub(crate) fn records_allowed(
+    workdir: &Workdir,
+    entries: &[String],
+    directory: &Path,
+    records: &Value,
+) -> bool {
+    unlisted_address(entries, records).is_none()
+        && control_allowed(workdir, entries, directory, records)
+}
+
+/// The entry that names the place of the `control` block of `block`. `None` when it cannot be
+/// told.
+pub(crate) fn records_entry(
+    workdir: &Workdir,
+    directory: &Path,
+    block: &Value,
+) -> Option<Vec<String>> {
+    let fields = block.get("config").unwrap_or(block);
+    let control = fields.get(CONTROL)?;
+    let kind = control.get("type").and_then(Value::as_str)?;
+    let narrowest_last =
+        matches!(kind, "azure_blob" | "postgres") || control.get("endpoint").is_some();
+    Some(entry_of(
+        control_places(workdir, directory, block)??,
+        narrowest_last,
+    ))
+}
+
+/// The refusal of a call that would send the secret of a view to a place the list does not name.
+pub(crate) fn unlisted_records(argument: &str, entries: Option<Vec<String>>) -> Refusal {
+    let why = "The view this Pipeline reads signs in with a secret to where it keeps its control records, and no --allow-destination-location entry names that place.";
+    let add = match entries.filter(|entries| !entries.is_empty()) {
+        Some(entries) => format!(
+            " An operator can start the server with --allow-destination-location {}.",
+            entries.join(" --allow-destination-location ")
+        ),
+        None => " Its place cannot be told from the document, so no entry names it.".to_owned(),
+    };
+    Refusal::new(NOT_ALLOWED, argument, format!("{why}{add}"))
 }
 
 /// The block that names another place for the commit pointer, the cursors and the run records.

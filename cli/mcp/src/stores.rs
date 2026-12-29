@@ -1,8 +1,8 @@
 //! What a call of `query`, `export` or the status tools reads: the destination of the Pipeline,
-//! those of its stages, the origin of a view a sample opens, and the `control` place of each,
-//! decided from the documents once the call is admitted. From it come the environment the command
-//! is given, and the rule that a secret, or an address of a document's own, is handed only to a
-//! place the operator named.
+//! those of its stages and the `control` place of each, decided from the documents once the call
+//! is admitted; for a sample, the `control` place of a view too. From it come the environment the
+//! command is given, and the rule that a secret, or an address of a document's own, is handed only
+//! to a place the operator named.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -14,7 +14,9 @@ use serde_json::{Value, json};
 
 use crate::confine::{Refusal, Workdir};
 use crate::guard::{NOT_ALLOWED, names_a_store};
-use crate::places::{destination_kind, entries_for, read_allowed};
+use crate::places::{
+    destination_kind, entries_for, read_allowed, records_allowed, records_entry, unlisted_records,
+};
 use crate::tools::Server;
 
 /// The settings that hold the reference of a secret a store signs in with.
@@ -288,71 +290,37 @@ fn source_in_cloud_storage(path: &Path, document: &Value) -> bool {
         })
 }
 
-/// Where a `view` source reads from, when the sample of a stage opens it, as a destination block
-/// and its type: the bucket and its prefix, or the directory, of the view's `origin`, with the
-/// `control` and `control_secret` of its records. `None` for another source, and for a stage that
-/// reads the tables of another stage.
-fn opened_origin(path: &Path, document: &Value, opens: Opens<'_>) -> Option<(Value, &'static str)> {
-    let Opens::Sample(wanted) = opens else {
-        return None;
-    };
-    let reads_a_stage = Tool::ALL
-        .into_iter()
-        .flat_map(|tool| stages(document, tool))
-        .filter(|entry| entry.id == wanted)
-        .any(|entry| {
-            ["/inputs/0/pipeline", "/input/pipeline"]
-                .iter()
-                .any(|input| entry.value.pointer(input).is_some())
-        });
+/// The `control` and `control_secret` of the `view` source of the Pipeline at `path`: where its
+/// origin keeps its records, and what signs in there. `None` for another source, and for an origin
+/// without a `control` block.
+fn view_control(path: &Path, document: &Value) -> Option<Value> {
     let manifest = source_manifest(path, document).filter(|manifest| {
-        !reads_a_stage
-            && manifest.get("kind").and_then(Value::as_str)
-                == Some(clyote_core::product::document::VIEW_KIND)
+        manifest.get("kind").and_then(Value::as_str)
+            == Some(clyote_core::product::document::VIEW_KIND)
     })?;
     let origin = manifest.get("origin")?;
-    // What a destination calls `path` is, in a bucket, the prefix of the origin.
-    let (kind, place) = if origin.get("bucket").is_some() {
-        ("gcs", "prefix")
-    } else {
-        ("local", "path")
-    };
-    let block = [
-        ("bucket", "bucket"),
-        ("path", place),
-        ("control", "control"),
-        ("control_secret", "control_secret"),
-    ]
-    .into_iter()
-    .filter_map(|(name, written)| {
-        let value = origin.get(written)?;
-        (value.as_str() != Some("")).then(|| (name.to_owned(), value.clone()))
-    })
-    .collect();
-    Some((Value::Object(block), kind))
+    let block: serde_json::Map<_, _> = ["control", "control_secret"]
+        .into_iter()
+        .filter_map(|name| Some((name.to_owned(), origin.get(name)?.clone())))
+        .collect();
+    block
+        .contains_key("control")
+        .then_some(Value::Object(block))
+}
+
+/// [`view_control`] when a secret signs in there: every call that opens the view sends the secret
+/// to that place, so the list is asked about it.
+pub(crate) fn view_records(path: &Path, document: &Value) -> Option<Value> {
+    view_control(path, document).filter(|block| block.get("control_secret").is_some())
 }
 
 /// The refusal of a call whose stores the list of `--allow-destination-location` does not name:
-/// it says the entries to add. `of_origin` when one of them is where a view reads from.
-fn unlisted(
-    argument: &str,
-    secret: bool,
-    of_origin: bool,
-    entries: Option<BTreeSet<String>>,
-) -> Refusal {
-    let why = match (secret, of_origin) {
-        (true, false) => {
-            "This call reads the destination with a secret, or at an address of its own, so it runs only when --allow-destination-location names the place."
-        }
-        (true, true) => {
-            "This call reads the origin of a view, and a secret or an address of its own is involved, so it runs only when --allow-destination-location names each place."
-        }
-        (false, false) => {
-            "The destination of this Pipeline is not on a list this server was started with."
-        }
-        (false, true) => {
-            "Where the view of this Pipeline reads from is not on a list this server was started with."
-        }
+/// it says the entries to add.
+fn unlisted(argument: &str, secret: bool, entries: Option<BTreeSet<String>>) -> Refusal {
+    let why = if secret {
+        "This call reads the destination with a secret, or at an address of its own, so it runs only when --allow-destination-location names the place."
+    } else {
+        "The destination of this Pipeline is not on a list this server was started with."
     };
     let add = match entries.filter(|entries| !entries.is_empty()) {
         Some(entries) => format!(
@@ -391,17 +359,10 @@ pub(crate) fn admit(
     let source = source_references(&document);
     let mut stores = Stores::default();
     let mut endpoint = false;
-    let origin = opened_origin(path, &document, opens);
     // The kind of each block, which the list is asked about whether this call reads it or not.
     let mut written: BTreeMap<String, (&Value, String)> = BTreeMap::new();
-    let destinations = blocks(&document, opens).into_iter().map(|(block, read)| {
+    for (block, read) in blocks(&document, opens) {
         let kind = destination_kind(path, &json!({ "destination": block }));
-        (block, kind, read)
-    });
-    let origin_read = origin
-        .iter()
-        .map(|(block, kind)| (block, (*kind).to_owned(), true));
-    for (block, kind, read) in destinations.chain(origin_read) {
         written.insert(block.to_string(), (block, kind.clone()));
         if !read {
             continue;
@@ -428,8 +389,18 @@ pub(crate) fn admit(
         }
     }
     // The sample of a stage of a `files` or `view` source reads that source, as the stage does.
+    let mut records = None;
     if matches!(opens, Opens::Sample(_)) {
         stores.google |= source_in_cloud_storage(path, &document);
+        records = view_records(path, &document);
+        // The records of a view are opened with the sign-in of their store. An address of the
+        // document's own gets that sign-in only with a secret, whose place the list judges.
+        if let Some(block) = view_control(path, &document)
+            && (records.is_some() || block.pointer("/control/endpoint").is_none())
+            && let Some(kind) = block.pointer("/control/type").and_then(Value::as_str)
+        {
+            stores.kind(kind);
+        }
     }
     let secret = stores.hands_a_secret() || endpoint;
     if secret || !policy.locations.is_empty() {
@@ -450,7 +421,18 @@ pub(crate) fn admit(
             let of_origin = origin
                 .as_ref()
                 .is_some_and(|(origin, _)| refused.iter().any(|(block, _)| *block == origin));
-            return Err(unlisted(argument, secret, of_origin, entries));
+            return Err(unlisted(argument, secret, entries));
+        }
+    }
+    if let Some(records) = &records {
+        if !records_allowed(workdir, &policy.locations, directory, records) {
+            let entries = records_entry(workdir, directory, records);
+            return Err(unlisted_records(argument, entries));
+        }
+        let mut references = Vec::new();
+        secret_settings(records, &mut references);
+        for reference in references {
+            stores.take(reference);
         }
     }
     let given = secret_env(server);
