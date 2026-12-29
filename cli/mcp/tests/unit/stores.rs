@@ -164,6 +164,55 @@ fn an_entry_without_a_port_allows_the_default_port_alone() {
     assert!(allowed(Some(6432), "db.internal:6432/shop", false));
 }
 
+/// The last group of an IPv6 address is not a port: an entry writes the address in brackets, and
+/// one written without them names no server.
+#[test]
+fn an_ipv6_address_is_never_taken_for_another_with_a_port() {
+    let project = Project::new("ipv6", WAREHOUSE, &[], "");
+    let allowed = |kind: &str, host: &str, port: Option<u16>, entry: &str| {
+        let mut fields = json!({"host": host, "database": "shop", "target_schema": "public"});
+        if let Some(port) = port {
+            fields["port"] = json!(port);
+        }
+        destination_allowed(
+            &project.server.workdir,
+            &[entry.to_owned()],
+            project.server.workdir.root(),
+            kind,
+            &json!({"manifest": kind, "config": fields}),
+        )
+        .is_ok()
+    };
+    let (short, long) = ("2001:db8::1", "2001:db8::1:5432");
+    for (host, port, entry, expected) in [
+        (short, Some(5432), "[2001:db8::1]:5432/shop/public", true),
+        (short, None, "[2001:db8::1]/shop/public", true),
+        (long, None, "[2001:db8::1:5432]/shop/public", true),
+        (long, None, "[2001:db8::1]:5432/shop/public", false),
+        (short, Some(5432), "[2001:db8::1:5432]/shop/public", false),
+        (short, Some(5432), "2001:db8::1:5432/shop/public", false),
+        (long, None, "2001:db8::1:5432/shop/public", false),
+    ] {
+        assert_eq!(
+            allowed("postgres", host, port, entry),
+            expected,
+            "{host} {port:?} {entry}"
+        );
+    }
+    assert!(allowed(
+        "mysql",
+        short,
+        Some(3306),
+        "[2001:db8::1]:3306/public"
+    ));
+    assert!(!allowed(
+        "mysql",
+        "2001:db8::1:3306",
+        None,
+        "[2001:db8::1]:3306/public"
+    ));
+}
+
 /// A tool that writes says the entry to add for a PostgreSQL server that no entry names, which
 /// for a port that is not 5432 holds the port.
 #[test]

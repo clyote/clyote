@@ -101,11 +101,21 @@ pub(crate) fn destination_allowed(
 /// a port names.
 const POSTGRES_PORT: u64 = 5432;
 
+/// How an entry writes `host`: an IPv6 address in brackets, so that its last group is never read
+/// as a port.
+fn host_entry(host: &str) -> String {
+    if host.parse::<std::net::Ipv6Addr>().is_ok() {
+        format!("[{host}]")
+    } else {
+        host.to_owned()
+    }
+}
+
 /// How an entry writes the server a PostgreSQL block names: `host:port`, and `host` alone for
 /// the port [`POSTGRES_PORT`] only. `None` for a port that is not a number.
 fn postgres_hosts(host: &str, port: Option<&Value>) -> Option<Vec<String>> {
-    let alone = host.to_owned();
-    let with = |port: u64| format!("{host}:{port}");
+    let alone = host_entry(host);
+    let with = |port: u64| format!("{}:{port}", host_entry(host));
     Some(match port {
         None => vec![with(POSTGRES_PORT), alone],
         Some(port) => match port.as_u64()? {
@@ -444,7 +454,8 @@ fn location_values(
             postgres_hosts(host, fields.get("port"))?
         } else {
             let port = fields.get("port").and_then(Value::as_u64);
-            std::iter::once(host.to_owned())
+            let host = host_entry(host);
+            std::iter::once(host.clone())
                 .chain(port.map(|port| format!("{host}:{port}")))
                 .collect()
         };
