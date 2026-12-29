@@ -307,19 +307,7 @@ pub fn rewrite(
 /// none of them.
 fn todays_words(args: &[OsString], root: &Command, grammar: &Grammar) -> Option<Vec<OsString>> {
     let globals: Vec<&Arg> = root.get_arguments().collect();
-    let mut at = 1;
-    let mut words: Vec<(usize, &str)> = Vec::new();
-    while let Some(word) = args.get(at).and_then(|word| word.to_str()) {
-        if word == "--" {
-            break;
-        }
-        if word.len() > 1 && word.starts_with('-') {
-            at += 1 + consumed(word, &args[at + 1..], &globals);
-            continue;
-        }
-        words.push((at, word));
-        at += 1;
-    }
+    let words = plain_words(args, &globals);
     let mut today = args.to_vec();
     let mut changed = false;
     let help = words.first().is_some_and(|(_, word)| *word == "help");
@@ -332,20 +320,30 @@ fn todays_words(args: &[OsString], root: &Command, grammar: &Grammar) -> Option<
         }
     }
     let found = tables.into_iter().find_map(|(skip, table)| {
-        let said = words.get(skip..)?;
-        let former = table.iter().find(|former| {
-            said.len() >= former.was.len()
+        let before = words.get(usize::from(help)..skip)?;
+        let (was, is, never) = table.iter().find_map(|former| {
+            // Read again, past the values of the options of the command the words are today.
+            let mut known = globals.clone();
+            if let Some(command) = command_of(root, before, former.is) {
+                gather(command, &mut known);
+            }
+            let words = plain_words(args, &known);
+            let said = words.get(skip..)?;
+            let matches = said.len() >= former.was.len()
                 && former
                     .was
                     .iter()
                     .zip(said)
-                    .all(|(was, (_, word))| was == word)
+                    .all(|(was, (_, word))| was == word);
+            matches.then(|| {
+                // The new words were never written with the old ones: `history audit pipeline
+                // NAME` is no command of any release.
+                let after = &said[former.was.len()..];
+                let never = after.len() > 1 && Kind::of(after[0].1).is_some();
+                (said[..former.was.len()].to_vec(), former.is, never)
+            })
         })?;
-        // The new words were never written with the old ones: `history audit pipeline NAME` is
-        // no command of any release.
-        let after = &said[former.was.len()..];
-        let never = after.len() > 1 && Kind::of(after[0].1).is_some();
-        (!never).then(|| (&said[..former.was.len()], former.is))
+        (!never).then_some((was, is))
     });
     if let Some((was, is)) = found {
         let first = was[0].0;
@@ -366,7 +364,12 @@ fn todays_words(args: &[OsString], root: &Command, grammar: &Grammar) -> Option<
             break;
         }
         if word.len() > 1 && word.starts_with('-') {
-            at += 1 + consumed(word, &today[at + 1..], &globals);
+            let known: Vec<&Arg> = globals
+                .iter()
+                .copied()
+                .chain(command.get_arguments())
+                .collect();
+            at += 1 + consumed(word, &today[at + 1..], &known);
             continue;
         }
         let Some(next) = command.find_subcommand(word) else {
@@ -400,6 +403,45 @@ fn todays_words(args: &[OsString], root: &Command, grammar: &Grammar) -> Option<
     changed.then_some(today)
 }
 
+/// The words of `args` that are no option and no value of one of `known`, up to `--`, each with
+/// the index it is at.
+fn plain_words<'args>(args: &'args [OsString], known: &[&Arg]) -> Vec<(usize, &'args str)> {
+    let mut words = Vec::new();
+    let mut at = 1;
+    while let Some(word) = args.get(at).and_then(|word| word.to_str()) {
+        if word == "--" {
+            break;
+        }
+        if word.len() > 1 && word.starts_with('-') {
+            at += 1 + consumed(word, &args[at + 1..], known);
+            continue;
+        }
+        words.push((at, word));
+        at += 1;
+    }
+    words
+}
+
+/// The deepest command of `root` that `before` and then `is` name; `None` when they name none.
+fn command_of<'tree>(
+    root: &'tree Command,
+    before: &[(usize, &str)],
+    is: &[&str],
+) -> Option<&'tree Command> {
+    let mut command = None;
+    for word in before
+        .iter()
+        .map(|(_, word)| *word)
+        .chain(is.iter().copied())
+    {
+        let Some(next) = command.unwrap_or(root).find_subcommand(word) else {
+            break;
+        };
+        command = Some(next);
+    }
+    command
+}
+
 /// The kind of a name put before it, where it was not written.
 fn kind_before_name(
     args: &[OsString],
@@ -421,7 +463,14 @@ fn kind_before_name(
     gather(command, &mut known);
     let words = Words::of(args, after, &known);
     let typed = |at: usize| args[at].to_str().unwrap_or_default();
-    let first = words.positionals.first().map(|&at| typed(at));
+    // What follows `--` is a name or a value, never the kind nor a subcommand.
+    let first = words
+        .positionals
+        .first()
+        .filter(|&&at| words.before_separator(at))
+        .map(|&at| typed(at));
+    let asks_help = |word: &str| word == "--help" || word == "-h";
+    let helped = words.options.iter().any(|(_, word)| asks_help(word));
     // A subcommand that is no kind, such as `serve token-digest`.
     if first.is_some_and(|word| Kind::of(word).is_none() && command.find_subcommand(word).is_some())
     {
@@ -444,6 +493,7 @@ fn kind_before_name(
         && !was_a_word
         && !words.selects()
         && !words.has("--all")
+        && !helped
         && (words.positionals.len() == 1 || sql_next)
         && default == Kind::Pipeline
         && first.is_some_and(is_pipeline)
@@ -502,7 +552,12 @@ fn kind_before_name(
             head.push(args[at].clone());
             gone.push(at);
             // `run pipeline a b` is `run pipeline -s a b`: one place reads several names.
-            if named == "run" && found == Kind::Pipeline && names.len() > 1 && !words.selects() {
+            if named == "run"
+                && found == Kind::Pipeline
+                && names.len() > 1
+                && !words.selects()
+                && words.separator.is_none()
+            {
                 tail.push("-s".into());
                 for &at in &names {
                     tail.push(args[at].clone());
@@ -518,7 +573,7 @@ fn kind_before_name(
                 head.push(value);
                 gone.extend(from);
                 old = true;
-                if named == "sample" {
+                if named == "sample" && !words.has("--no-keep") {
                     tail.push("--no-keep".into());
                 }
             } else if named == "serve"
@@ -532,7 +587,6 @@ fn kind_before_name(
                 // `validate` alone checks everything, or the file `--pipeline` names; `remove
                 // sample --all` removes every one; and help of a command says which kinds it
                 // takes, unless it is asked beside an option of one of them.
-                let asks_help = |arg: &OsString| arg == "--help" || arg == "-h";
                 let global = |arg: &OsString| {
                     root.get_arguments().any(|known| {
                         known
@@ -540,10 +594,9 @@ fn kind_before_name(
                             .is_some_and(|long| arg.to_str() == Some(&format!("--{long}")))
                     })
                 };
-                let only_help = args[after..].iter().any(asks_help)
-                    && args[after..]
-                        .iter()
-                        .all(|arg| asks_help(arg) || global(arg));
+                let asked = |arg: &OsString| arg.to_str().is_some_and(asks_help);
+                let only_help = args[after..].iter().any(asked)
+                    && args[after..].iter().all(|arg| asked(arg) || global(arg));
                 let bare = words.positionals.is_empty()
                     && ((named == "validate"
                         && (words.has("--pipeline")
@@ -555,10 +608,14 @@ fn kind_before_name(
                 }
                 head.push(default.word().into());
                 old = true;
-                if named == "sample" {
+                if named == "sample" && !words.has("--no-keep") {
                     tail.push("--no-keep".into());
                 }
-                if named == "run" && words.positionals.len() > 1 && !words.selects() {
+                if named == "run"
+                    && words.positionals.len() > 1
+                    && !words.selects()
+                    && words.separator.is_none()
+                {
                     tail.push("-s".into());
                     for &at in &names {
                         tail.push(args[at].clone());
@@ -722,16 +779,20 @@ struct Words {
     positionals: Vec<usize>,
     /// The options, each with the index it is at.
     options: Vec<(usize, String)>,
+    /// The index of `--`, after which every word is a positional.
+    separator: Option<usize>,
 }
 
 impl Words {
     fn of(args: &[OsString], after: usize, known: &[&Arg]) -> Self {
         let mut positionals = Vec::new();
         let mut options = Vec::new();
+        let mut separator = None;
         let mut at = after;
         while at < args.len() {
             let word = args[at].to_string_lossy();
             if word == "--" {
+                separator = Some(at);
                 positionals.extend(at + 1..args.len());
                 break;
             }
@@ -746,7 +807,12 @@ impl Words {
         Self {
             positionals,
             options,
+            separator,
         }
+    }
+
+    fn before_separator(&self, at: usize) -> bool {
+        self.separator.is_none_or(|separator| at < separator)
     }
 
     /// Whether the option `name` is there, alone or with `=`.
@@ -807,10 +873,30 @@ pub fn keep(rewritten: &Rewritten, cli: &str) {
         .iter()
         .any(|word| word == "--json" || word == "--quiet" || word == "-q")
         || std::env::var_os(clyote_core::product::env::QUIET).is_some();
-    if rewritten.old && !quiet && std::io::stdout().is_terminal() && std::io::stderr().is_terminal()
+    if rewritten.old
+        && !quiet
+        && !may_hold_a_secret(&rewritten.args)
+        && std::io::stdout().is_terminal()
+        && std::io::stderr().is_terminal()
     {
         let _ = OWED.set(full_form(cli, &rewritten.args));
     }
+}
+
+/// Whether a word of `args` may be a secret, which no line repeats: an address with a user part,
+/// or what `--header` or `--source-value` gives.
+fn may_hold_a_secret(args: &[OsString]) -> bool {
+    args.iter().any(|arg| {
+        let word = arg.to_string_lossy();
+        let option = word.split('=').next().unwrap_or_default();
+        option == "--header"
+            || option == "--source-value"
+            || word.split_once("://").is_some_and(|(_, rest)| {
+                rest.split(['/', '?', '#'])
+                    .next()
+                    .is_some_and(|authority| authority.contains('@'))
+            })
+    })
 }
 
 /// The command of `args`, the program name first, as the full form says it. `sample` is taught as
