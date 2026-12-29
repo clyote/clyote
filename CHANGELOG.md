@@ -16,6 +16,7 @@ Coming from 0.1.4? Read [what you can meet](https://github.com/clyote/clyote/blo
 - `clyote check source NAME` reaches a source with no pipeline, and `clyote list samples` lists the samples kept on this machine.
 - SQL names tables as `raw.NAME`, `transformed.NAME` and `enriched.NAME`; a name alone works where one table has it. `clyote query pipeline NAME` with no SQL lists the tables with their rows, columns, step and folder, and the MCP `query` tool does the same with no `sql`.
 - `clyote export pipeline NAME.raw`, `NAME.transformed` and `NAME.enriched` export those tables, whole or one (`NAME.transformed.TABLE`). An export of `NAME` alone names the tables it left out.
+- `clyote create stage --kind transform --transform-sql TABLE=SELECT...` writes that SQL in place of the starter, and so does `transform_sql` of MCP's `create_stage`, so an agent with only the MCP can write a transform. The stage is planned before anything is written. Tables a `--transform-table` gives in the wrong order are refused with the right one.
 
 ### Changed
 

@@ -528,6 +528,7 @@ pub(super) const STAGE_OPTIONS: &[&str] = &[
     "kind",
     "transform_input",
     "transform_table",
+    "transform_sql",
     "transform_key",
     "enrich_stream",
     "enrich_input",

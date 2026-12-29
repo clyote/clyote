@@ -387,7 +387,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     Tool {
         name: "create_stage",
         title: "Add a stage to a pipeline",
-        description: "`clyote create stage`: add a `transform` or `enrich` stage to a pipeline, with starter SQL for transform. A stage reads a stream, or as `STAGE:TABLE` another stage's table. Writes files only; enrich requires `enrich_input`, `enrich_model` and `enrich_max_tokens`. With `plan`, only say what would be written.",
+        description: "`clyote create stage`: add a `transform` or `enrich` stage to a pipeline. For transform give `transform_sql`, else a starter that copies the columns is written: tables are read by the stream's name, and JSON text is read with `json_get_str(column, 'key')`. A stage reads a stream, or as `STAGE:TABLE` another stage's table. Writes files only; enrich requires `enrich_input`, `enrich_model` and `enrich_max_tokens`. With `plan`, only say what would be written.",
         class: Class::Writes("writes_files"),
         network: false,
         companion: None,
@@ -413,6 +413,11 @@ pub(crate) const TOOLS: &[Tool] = &[
                 "transform_table",
                 Kind::Texts { max: 16 },
                 "The output tables, each `TABLE=RELATION`. Default the stage's name with `_`.",
+            ),
+            optional(
+                "transform_sql",
+                Kind::Texts { max: 16 },
+                "The SQL of the output tables, each `TABLE=SELECT ...` (the first `=` splits). A table has the columns its SQL gives. Read tables by the stream's name, and JSON text with `json_get_str(column, 'key')`.",
             ),
             optional(
                 "transform_key",

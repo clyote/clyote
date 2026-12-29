@@ -940,6 +940,64 @@ fn a_stage_named_in_the_position_is_sampled_alone() {
     }
 }
 
+/// `create stage --transform-sql` writes the SQL as given in place of the starter. SQL that loses
+/// the key it would take is refused, naming `--transform-key`, and leaves the project as it was.
+#[test]
+fn a_stage_takes_its_sql_and_a_refused_one_changes_nothing() {
+    let bundle = Bundle::new("sql", "SELECT id, name FROM items", "string", "");
+    let path = bundle.dir.join("pipelines/items/pipeline.yaml");
+    let before = std::fs::read_to_string(&path).expect("read");
+    let sql = "SELECT substr(name, 1, 1) AS \"initial\", count(*) AS n\nFROM items\nWHERE name <> 'a=b'\nGROUP BY 1";
+    let given = format!("letters={sql}");
+    let create = |more: &[&str]| {
+        let mut args = vec![
+            "create",
+            "stage",
+            "letters",
+            "--kind",
+            "transform",
+            "--pipeline",
+            "pipelines/items/pipeline.yaml",
+            "--transform-sql",
+            given.as_str(),
+        ];
+        args.extend(more);
+        bundle.typed(&args)
+    };
+
+    let (code, stdout, stderr) = create(&[]);
+    assert_ne!(code, Some(0), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("--transform-key letters=COLUMN"),
+        "{stdout}{stderr}"
+    );
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), before);
+    assert!(!bundle.dir.join("pipelines/items/sql/letters.sql").exists());
+
+    let (code, stdout, stderr) = create(&["--transform-key", "letters=initial"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let written = std::fs::read_to_string(bundle.dir.join("pipelines/items/sql/letters.sql"))
+        .expect("the SQL file");
+    assert_eq!(written, format!("{sql}\n"));
+
+    let (code, result, stderr) = bundle.run("first", &[]);
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    let (code, stdout, stderr) = bundle.typed(&[
+        "query",
+        "pipeline",
+        "pipelines/items/pipeline.yaml",
+        "SELECT initial FROM letters ORDER BY initial",
+    ]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let answer: Value = serde_json::from_str(stdout.trim()).expect("one object");
+    assert_eq!(
+        answer["records"].as_array().map(Vec::len),
+        Some(2),
+        "{answer}"
+    );
+    assert_eq!(answer["records"][0]["initial"], "b", "{answer}");
+}
+
 /// With `--with-enrich` the enrich stage calls the model on the sampled rows, and no store of the
 /// Pipeline is made.
 #[test]

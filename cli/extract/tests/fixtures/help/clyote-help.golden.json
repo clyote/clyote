@@ -599,6 +599,14 @@
           "help": "The output table of an input, TABLE=RELATION. Repeatable. Default the stage's name with `_`, and `_<stream>` after it when it reads several streams"
         },
         {
+          "long": "--transform-sql",
+          "value_name": "TABLE=SELECT",
+          "value_type": "key_value",
+          "required": false,
+          "repeatable": true,
+          "help": "The SQL of an output table, TABLE=SELECT: the first `=` splits. Repeatable. It goes to `sql/TABLE.sql` in place of the starter, and the table has the columns it gives. A table named here needs no --transform-table. Tables are read by the stream's name, and JSON text with json_get_str(column, 'key')"
+        },
+        {
           "long": "--transform-key",
           "value_name": "TABLE=COLUMNS",
           "value_type": "key_value",

@@ -1693,6 +1693,29 @@ fn the_prompts_create_manifest_and_explore_data_can_be_followed() {
         "run",
         json!({"pipeline": pipeline, "plan": true, "with_enrich": true}),
     );
+
+    // The agent writes the SQL of a stage: one that loses the key is refused and writes nothing.
+    let lost = session.call(
+        "create_stage",
+        json!({"pipeline": pipeline, "kind": "transform", "name": "lost",
+            "transform_sql": ["lost=SELECT id AS other FROM items"]}),
+    );
+    assert_eq!(lost["isError"], true, "{lost}");
+    assert!(lost.to_string().contains("transform_key"), "{lost}");
+    assert!(!work.join("pipelines/shop/sql/lost.sql").exists());
+    let sql = "per_id=SELECT id, count(*) AS n\nFROM items\nWHERE 'a=b' <> 'c'\nGROUP BY id";
+    answer(
+        &mut session,
+        "create_stage",
+        json!({"pipeline": pipeline, "kind": "transform", "name": "per-id", "transform_sql": [sql]}),
+    );
+    answer(&mut session, "run", this.clone());
+    let counted = answer(
+        &mut session,
+        "query",
+        json!({"pipeline": pipeline, "sql": "SELECT n FROM per_id LIMIT 5"}),
+    );
+    assert_eq!(counted["rows_total"], rows["rows_total"], "{counted}");
     session.finish();
 }
 
@@ -3275,6 +3298,7 @@ fn every_mcp_tool_argument_set_parses_against_its_real_command() {
                 "name": "probe-enrich",
                 "transform_input": ["items", "other:items=other_items"],
                 "transform_table": ["items_clean=items"],
+                "transform_sql": ["items_clean=SELECT id FROM items"],
                 "transform_key": ["items_clean=id"],
                 "enrich_stream": "items",
                 "enrich_input": "text:name",
