@@ -2,6 +2,20 @@
 
 How to move a deployment to a newer Clyote and how to go back.
 
+## From 0.1.5 to 0.1.6
+
+Your Pipelines, documents, stored state and tables keep working, and no Pipeline starts over.
+
+**One thing to do, for an MCP server:** over MCP, a destination read with a secret (`password_secret`, `secret` or `control_secret`), or at an `s3` or `azure_blob` `endpoint` of its own, needs `--allow-destination-location`; the refusal gives the entries to add. Pass an AWS key with `--secret-env`.
+
+What you can meet:
+
+- **A call that reads over MCP is given only the variables its destinations need** ([which ones](mcp.md#what-a-call-that-reads-is-given)). Where `query` or `export` reads `s3` with a profile file, pass `AWS_SHARED_CREDENTIALS_FILE` with its path.
+- **`query` and `export` read `s3`, `azure_blob` and `postgres` destinations.** A run that wrote to one ends with the `query` line. For PostgreSQL the role that reads needs `USAGE` on the schema and `SELECT` on `clyote_control_objects` and on the tables ([what the role needs](../reference/destinations/postgres.md)).
+- **A PostgreSQL run that changes the type of a column waits** for a read of that table to end.
+- **`create source NAME --url ADDRESS` of an HTML page writes `decoder: text`** ([web pages](rag-web-pages.md)).
+- **Going back to 0.1.5**: 0.1.5 refuses a source with `decoder: text`, and SQL that calls `html_to_markdown` or `chunk_text`.
+
 ## From 0.1.4 to 0.1.5
 
 Your Pipelines, documents, stored state and tables keep working, and no Pipeline starts over. What changes is how a
