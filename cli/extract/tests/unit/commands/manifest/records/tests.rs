@@ -116,6 +116,10 @@ fn a_web_page_is_html_that_answered_well() {
         (200, Some("application/xml"), b"<items></items>"),
         (200, None, b"<items></items>"),
         (200, Some("text/html"), b""),
+        // XML whose element only starts like the tag.
+        (200, Some("application/xml"), b"<html-report></html-report>"),
+        (200, None, b"<htmlx/>"),
+        (200, None, b"<!DOCTYPE html-report><html-report/>"),
     ] {
         assert!(
             !is_web_page(status, content_type, body),
