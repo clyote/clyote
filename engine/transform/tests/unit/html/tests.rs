@@ -1,0 +1,255 @@
+//! `html_to_markdown`: what a page gives, and that no page makes it fail or take long.
+
+use proptest::prelude::*;
+
+use super::to_markdown;
+
+fn check(html: &str, markdown: &str) {
+    assert_eq!(to_markdown(html), markdown, "for {html:?}");
+}
+
+#[test]
+fn headings_paragraphs_and_emphasis() {
+    check(
+        "<h1>Title</h1><p>Hello <b>bold</b> and <i>it</i>.</p>\n<h3>Next<br>line</h3>",
+        "# Title\n\nHello **bold** and *it*.\n\n### Next line",
+    );
+    check(
+        "<p><strong> </strong>a <em></em>b <del>c</del></p>",
+        "a b ~~c~~",
+    );
+    check("plain  text\n\n  only", "plain text only");
+}
+
+#[test]
+fn lists_keep_their_items_and_their_depth() {
+    check(
+        "<ul>\n <li>one</li>\n <li>two<ul><li>deep</li></ul></li>\n</ul>\
+         <ol start=\"3\"><li><p>c</p></li><li>d</li></ol>",
+        "- one\n- two\n  - deep\n\n3. c\n4. d",
+    );
+}
+
+#[test]
+fn links_keep_their_address() {
+    check(
+        "<p>See <a href=\"https://example.com/a b\">the docs</a>, <a href='/rel?a=1&copy=2'>rel</a> \
+         <a href=\"#x\">here</a> <a href=\"java\nscript:alert(1)\">no</a> <a href=\"/e\"></a>.</p>",
+        "See [the docs](https://example.com/a%20b), [rel](/rel?a=1&copy=2) here no .",
+    );
+    check(
+        "<h2>Install <a class=\"headerlink\" href=\"#install\">¶</a></h2><p>x</p>",
+        "## Install\n\nx",
+    );
+    check(
+        "<a href=\"/c\"><h2>Card</h2><p>About it</p></a>",
+        "## [Card](/c)\n\nAbout it",
+    );
+}
+
+#[test]
+fn code_is_kept_as_written() {
+    check(
+        "<pre><code class=\"language-rust\">fn main() {\n\n    a(\"x &amp; y\");\n}\n</code></pre>\
+         <p>Use <code>a  b</code> and <code>`x`</code></p>",
+        "```rust\nfn main() {\n\n    a(\"x & y\");\n}\n```\n\nUse `a b` and `` `x` ``",
+    );
+    check(
+        "<pre><div>one</div><div><span>two</span></div></pre>",
+        "```\none\ntwo\n```",
+    );
+}
+
+#[test]
+fn tables_are_markdown_tables() {
+    check(
+        "<table><caption>Prices</caption><thead><tr><th>Item</th><th>Price</th></tr></thead>\
+         <tbody><tr><td>A|B</td><td><b>1</b></td></tr><tr><td></td><td><p>2</p></td></tr></tbody>\
+         </table><p>after</p>",
+        "Prices\n\n| Item | Price |\n| --- | --- |\n| A\\|B | **1** |\n| | 2 |\n\nafter",
+    );
+}
+
+#[test]
+fn a_table_that_lays_a_page_out_is_read_as_blocks() {
+    check(
+        "<table><tr><td><h1>T</h1><p>body</p></td><td>side</td></tr></table>",
+        "# T\n\nbody\n\nside",
+    );
+    check(
+        "<table role=\"presentation\"><tr><td>a</td><td>b</td></tr></table>",
+        "a\nb",
+    );
+}
+
+#[test]
+fn what_a_reader_does_not_see_is_dropped() {
+    check(
+        "<!doctype html><html><head><title>T</title><style>p{}</style></head><body>\
+         <script>var a = \"</p><p>no\";</SCRIPT ><!-- c --><p hidden>h</p>\
+         <p aria-hidden=\"true\">a</p><div style=\"color: red; display : NONE\">d<p>d2</p></div>\
+         <template><p>t</p></template><svg><title>s</title><text>s2</text><style/></svg>\
+         <noscript>n</noscript><dialog>x</dialog><p>seen</p></body></html>",
+        "seen",
+    );
+    check("<ul><li hidden>a<li>b</ul><p hidden>x<p>y", "- b\n\ny");
+    check(
+        "<body style=\"display:none\"><p>still read</p></body>",
+        "still read",
+    );
+    check("<p>a</p><script>never ends", "a");
+}
+
+#[test]
+fn quotes_breaks_and_references() {
+    check(
+        "<blockquote><p>one</p><p>two</p></blockquote><p>after</p>",
+        "> one\n>\n> two\n\nafter",
+    );
+    check(
+        "a<br>b<br/><br>c &nbsp; &copy &#x41;&#150; &unknown; x&amp;y 1 < 2",
+        "a\nb\n\nc © A– &unknown; x&y 1 < 2",
+    );
+}
+
+#[test]
+fn broken_markup_is_read_as_far_as_it_can_be() {
+    check(
+        "<p>a<b>b<p>c</i></div>d<a href=\"/x\">e",
+        "a**b**\n\ncd[e](/x)",
+    );
+    check("<p>a</p><div class=\"never closed>lost", "a");
+    check("</", "</");
+    check("<", "<");
+    check("", "");
+}
+
+/// Inputs that would make a tree builder slow or make it run out of stack.
+#[test]
+fn hostile_pages_cost_what_their_length_costs() {
+    let repeated = [
+        "<div>",
+        "<p>x",
+        "<span>x",
+        "<b><p>x",
+        "<ul><li>x",
+        "<blockquote>x<br>",
+        "<table><tr><td>x",
+        "<a href=/x><p>y",
+        "<pre>\n",
+        "<div hidden>x",
+        "</nothing>",
+        "<a ",
+        "<a x=\"",
+        "<!--",
+        "<script>",
+        "&#999999999999;",
+        "<",
+        "`<code>`",
+    ];
+    for part in repeated {
+        let html = part.repeat(20_000);
+        let markdown = to_markdown(&html);
+        assert!(
+            markdown.len() <= 16 * html.len() + 64,
+            "{part:?} gave {} bytes of {}",
+            markdown.len(),
+            html.len()
+        );
+    }
+    let long_address = format!(
+        "<a href=\"/{}\">{}",
+        "a".repeat(2000),
+        "<p>x".repeat(20_000)
+    );
+    assert!(to_markdown(&long_address).len() < 2 * long_address.len());
+}
+
+fn fragment() -> impl Strategy<Value = String> {
+    const PARTS: &[&str] = &[
+        "<p>",
+        "</p>",
+        "<div hidden>",
+        "</div>",
+        "<h2>",
+        "</h2>",
+        "<ul>",
+        "<ol>",
+        "<li>",
+        "</li>",
+        "</ul>",
+        "</ol>",
+        "<table>",
+        "<tr>",
+        "<td>",
+        "<th>",
+        "</td>",
+        "</tr>",
+        "</table>",
+        "<pre>",
+        "</pre>",
+        "<code>",
+        "</code>",
+        "<a href=\"/x y\">",
+        "<a href=#>",
+        "</a>",
+        "<b>",
+        "</b>",
+        "<i>",
+        "<blockquote>",
+        "</blockquote>",
+        "<br>",
+        "<hr>",
+        "<!--",
+        "-->",
+        "<script>",
+        "</script>",
+        "<svg>",
+        "</svg>",
+        "<dl>",
+        "<dt>",
+        "<dd>",
+        "<tbody>",
+        "<img alt=",
+        "<",
+        ">",
+        "</",
+        "/>",
+        "=",
+        "\"",
+        "'",
+        "&",
+        "&amp",
+        "&#",
+        "&#x80;",
+        "`",
+        "|",
+        "#",
+        " ",
+        "\n",
+        "word",
+        "¶",
+        "é",
+        "\u{a0}",
+        "\u{feff}",
+    ];
+    prop_oneof![
+        4 => proptest::sample::select(PARTS).prop_map(str::to_owned),
+        1 => any::<char>().prop_map(String::from),
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2000))]
+
+    #[test]
+    fn no_input_makes_it_fail_or_grow_without_bound(
+        parts in proptest::collection::vec(fragment(), 0..150)
+    ) {
+        let html = parts.concat();
+        let markdown = to_markdown(&html);
+        // A line of code inside lists and quotes carries their indent: the most one byte gives.
+        prop_assert!(markdown.len() <= 48 * html.len() + 64, "{html:?} gave {markdown:?}");
+        prop_assert_eq!(to_markdown(&html), markdown);
+    }
+}

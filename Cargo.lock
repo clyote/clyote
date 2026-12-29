@@ -1931,6 +1931,8 @@ dependencies = [
  "datafusion",
  "datafusion-functions-json",
  "object_store",
+ "proptest",
+ "serde_json",
  "tokio",
  "url",
 ]

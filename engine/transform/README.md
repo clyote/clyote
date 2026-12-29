@@ -86,6 +86,12 @@ because no row was read) or `Engine`.
   `Binary`: a string or binary view, or a large string, that the engine computed (`substr`, `trim`, `lower`, a CASE
   over strings) is converted before the caller sees it, inside lists and structs too, so such a column fits a
   declared `string` column without a cast.
+- `html_to_markdown(text)` gives a web page as Markdown: headings, paragraphs, lists, links with their address,
+  code, tables, quotes and emphasis; scripts, styles, comments, the title, images and hidden elements are dropped.
+  It never fails on broken HTML. `chunk_text(text, size, overlap)` gives the pieces of a text, of at most `size`
+  characters (1 to 100,000) with at most `overlap` repeated (less than `size`), as a list for `unnest`; each item
+  is the JSON text `{"index": 0, "text": "..."}`. Both give `NULL` for `NULL`. See
+  [prepare web pages for search](../../docs/operations/rag-web-pages.md).
 - The hashing functions `md5`, `sha224`, `sha256`, `sha384`, `sha512` and `digest` work (DataFusion's
   `crypto_expressions`). `md5` and `sha224` to `sha512` give lower-case hex text for `md5` and bytes for the SHA family:
   write `encode(sha256(x), 'hex')` for text. The dbt models build surrogate keys with `md5`.

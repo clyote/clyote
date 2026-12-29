@@ -30,6 +30,7 @@ use datafusion::prelude::{DataFrame, SessionConfig, SessionContext};
 use object_store::ObjectStore;
 use url::Url;
 
+use crate::text_functions::FunctionRefusal;
 use crate::{LimitKind, Relation, TableName};
 
 /// The input relations of a query, by name.
@@ -378,6 +379,9 @@ fn session(
     ctx.register_udf(datafusion::logical_expr::ScalarUDF::new_from_impl(
         crate::json_bool::StrictJsonGetBool::default(),
     ));
+    for function in crate::text_functions::all() {
+        ctx.register_udf(function);
+    }
 
     for (name, relation) in relations {
         let schema = relation.schema();
@@ -547,6 +551,9 @@ fn run_failure(error: DataFusionError) -> EngineError {
     match error.find_root() {
         DataFusionError::ResourcesExhausted(_) => EngineError::ResourcesExhausted,
         DataFusionError::Internal(message) => EngineError::Other(message.clone()),
+        DataFusionError::External(error) if error.is::<FunctionRefusal>() => {
+            EngineError::Sql(error.to_string())
+        }
         other => EngineError::Sql(format!(
             "the query failed while it ran over the input ({}); the engine's message is not shown \
              because it can quote a value",

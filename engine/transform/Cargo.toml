@@ -20,8 +20,12 @@ arrow = "=59.3.3"
 datafusion = { version = "=55.3.0", default-features = false, features = ["sql", "nested_expressions", "unicode_expressions", "datetime_expressions", "crypto_expressions"] }
 datafusion-functions-json = "=0.55.6"
 object_store = "=0.13.2"
+serde_json = { workspace = true }
 tokio = { workspace = true }
 url.workspace = true
+
+[dev-dependencies]
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 
 # `tests/memory.rs` installs a counting `#[global_allocator]`, and implementing `GlobalAlloc`
 # needs `unsafe impl`. The workspace forbids unsafe code, and a forbid cannot be relaxed per item,
