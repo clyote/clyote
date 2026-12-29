@@ -64,11 +64,7 @@ pub(super) const REPAIR: Tool = Tool {
             Kind::Boolean,
             "For an API with no window bounds: read to the present and keep only the range.",
         ),
-        optional(
-            "plan",
-            Kind::Boolean,
-            "Say what would happen, and write nothing.",
-        ),
+        optional("plan", Kind::Boolean, "Only say what would happen."),
         optional(
             "count",
             Kind::Choice(&["metadata", "data", "source"]),
