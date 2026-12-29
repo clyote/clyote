@@ -1449,6 +1449,7 @@ The commands that reach a network or a destination run inside the span, so the s
 | `clyote.list.pipelines`, `clyote.list.manifests`, `clyote.list.samples`, `clyote.list.destinations`, `clyote.list.streams`, `clyote.list.runs`, `clyote.list.repairs`, `clyote.list.config_versions` | `clyote list` of the same thing |
 | `clyote.show.pipeline`, `clyote.show.manifest`, `clyote.show.destination`, `clyote.show.state`, `clyote.show.run` | `clyote show` of the same thing |
 | `clyote.detect.pagination`, `clyote.infer.schema` | `clyote detect pagination source`, `clyote detect schema source` |
+| `clyote.sample` | `clyote run pipeline --sample`, `clyote run source --sample` |
 | `clyote.validate`, `clyote.validate.pipeline`, `clyote.validate.manifest`, `clyote.validate.project`, `clyote.check`, `clyote.status` | the command of that name |
 | `clyote.repair` | `clyote repair pipeline`, with `--plan` and `--abandon` too |
 | `clyote.reset.state` | `clyote reset state pipeline` |

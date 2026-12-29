@@ -98,7 +98,7 @@ pub(crate) struct RunVerb {
 }
 
 impl RunVerb {
-    /// Whether this is a sample, which starts no exporter.
+    /// Whether this is a sample, which is observed as one and not as a run.
     pub(crate) fn of_a_sample(&self) -> bool {
         match &self.kind {
             RunKind::Pipeline { args, .. } => args.of_a_sample(),

@@ -217,6 +217,12 @@ fn run_source_command(name: &str, args: &[&str]) -> (otlp::Receiver, std::proces
 fn the_commands_that_read_a_source_export_its_request_metrics() {
     for (name, args, operation) in [
         ("sample", &["sample"][..], "clyote.sample"),
+        // The form that is taught sends what the former one sends.
+        (
+            "run-sample",
+            &["run", "pipeline", "--sample"],
+            "clyote.sample",
+        ),
         ("check", &["check"][..], "clyote.check"),
         ("sample-all", &["sample", "--all"][..], "clyote.sample"),
     ] {
@@ -240,6 +246,20 @@ fn the_commands_that_read_a_source_export_its_request_metrics() {
             ),
             requests,
             "{name}: every request series carries the pipeline"
+        );
+        assert!(
+            receiver
+                .span_names("clyote")
+                .contains(&operation.to_owned()),
+            "{name}: {:?}",
+            receiver.span_names("clyote")
+        );
+        assert!(
+            receiver
+                .log_events()
+                .iter()
+                .any(|event| event["operation"] == operation),
+            "{name}: the finish event reached the collector"
         );
         // The command is still counted once: the observer adds series, not a second count.
         assert_eq!(

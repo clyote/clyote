@@ -65,8 +65,8 @@ Write the new form in each job before you move to 1.0.
 What to look at before you move:
 
 - **A sample is `run ... --sample`.** It keeps the rows on the machine, for 7 days
-  ([samples](../reference/cli.md#samples)); a job that only checks a source adds `--no-keep`. It sends no telemetry,
-  so an alert on the `clyote.sample` span of a job hears nothing from it; the former `clyote sample` still sends it.
+  ([samples](../reference/cli.md#samples)); a job that only checks a source adds `--no-keep`. It sends the
+  `clyote.sample` span that `clyote sample` sends, so an alert on that span goes on hearing from the job.
 - **A script that reads the lines a person reads** may find other text: the home folder is written as `~`, and a stage
   says which folder it wrote. Read `--json`, whose paths are whole.
 - **Two stages of one kind that write one table are refused** (`CLY-STAGE-TABLE-TAKEN`). Run `clyote validate` with the

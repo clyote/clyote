@@ -153,7 +153,7 @@ enum Command {
     List(ListArgs),
     /// Show a pipeline, source, destination, state or run.
     Show(ShowArgs),
-    /// Find how an API pages or what its records hold, and write it to the manifest.
+    /// Find paging or record schemas, and write them to the manifest.
     Detect(DetectArgs),
     /// Check a pipeline, a source, a project or everything, offline.
     ///
@@ -979,7 +979,14 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     // The exporters start once per process: through the wrapper for a command it observes, through
     // a downloading `create source` for itself, and only as the log export otherwise (`run` and `serve` start
     // their own providers beside it).
-    let telemetry = telemetry_of(&invoked_path(&args));
+    // A sample is told as `clyote.sample` however it was asked for: `run ... --sample` is what
+    // `sample` was, and an alert on that span hears both.
+    let telemetry = match &cli.command {
+        Command::Run(verb) if verb.of_a_sample() => {
+            telemetry_of(&["sample".to_owned(), "pipeline".to_owned()])
+        }
+        _ => telemetry_of(&invoked_path(&args)),
+    };
     let own = starts_own_telemetry(&cli.command);
     if !own && matches!(telemetry, Some(CommandTelemetry::Observed { .. })) {
         let _telemetry = clyote_runtime::cli::start_telemetry(
@@ -992,9 +999,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
             dispatch(cli)
         }));
     }
-    // A sample sends no telemetry: not even the log export is started for one.
-    let sample = matches!(&cli.command, Command::Run(verb) if verb.of_a_sample());
-    let _logs = (!own && !sample).then(|| {
+    let _logs = (!own).then(|| {
         clyote_runtime::telemetry::LogExport::from_environment(
             clyote_core::product::binary::CLI,
             env!("CARGO_PKG_VERSION"),
