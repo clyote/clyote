@@ -49,14 +49,14 @@ export CLYOTE_TEST_FLOCI_AZ=$endpoint CLYOTE_TEST_FLOCI_AZ_KEY=$account_key CLYO
 test_log=$(mktemp)
 trap 'rm -f "$test_log"; cleanup' EXIT
 {
+  cargo test --locked -p clyote-ops --features gcs,azure --test emulator_object_stores -- --ignored azure:: --nocapture
+  cargo test --locked -p clyote-transform-cli --features azure --test emulator_object_stores -- --ignored azure_emulator_query --nocapture
   cargo test --locked -p clyote-azure-blob-client --test emulator_blob -- --ignored --skip a_block_upload_refuses_to_replace_an_existing_blob --nocapture
   cargo test --locked -p clyote-azure-blob --test emulator_conformance -- --ignored --nocapture
   cargo test --locked -p clyote-extract --features azure --test object_store_emulators -- --ignored azure_proof:: --nocapture
   cargo test --locked -p clyote-extract --features azure --test emulator_repair -- --ignored azure_blob_emulator_repair --nocapture
   cargo test --locked -p clyote-extract --features azure --test object_store_emulators -- --ignored drift::azure --nocapture
   cargo test --locked -p clyote-extract --features azure --test object_store_emulators -- --ignored bucket_config::azure --nocapture
-  cargo test --locked -p clyote-ops --features gcs,azure --test emulator_object_stores -- --ignored azure:: --nocapture
-  cargo test --locked -p clyote-transform-cli --features azure --test emulator_object_stores -- --ignored azure_emulator_query --nocapture
   cargo test --locked -p clyote-transform-cli --features azure --test emulator_object_stores -- --ignored azure_emulator_stage --nocapture
   cargo test --locked -p clyote-transform-cli --features azure --test emulator_object_stores -- --ignored azure_emulator_files_source --nocapture
   cargo test --locked -p clyote-extract --features azure,files --test emulator_files_source -- --ignored azure_emulator_run --nocapture

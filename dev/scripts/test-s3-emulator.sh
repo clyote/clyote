@@ -46,15 +46,15 @@ export CLYOTE_TEST_FLOCI_AWS=1 FLOCI_AWS_ENDPOINT=$endpoint
 test_log=$(mktemp)
 trap 'rm -f "$test_log"; cleanup' EXIT
 {
+  # The export and query tests commit the rows they read back, so the test process itself signs.
+  AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test cargo test --locked -p clyote-ops --features gcs,s3 --test emulator_object_stores -- --ignored s3:: --nocapture
+  AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test cargo test --locked -p clyote-transform-cli --features s3 --test emulator_object_stores -- --ignored s3_emulator_query --nocapture
   cargo test --locked -p clyote-s3-client --test emulator_s3 -- --ignored --nocapture
   cargo test --locked -p clyote-s3 --test emulator_conformance -- --ignored --nocapture
   cargo test --locked -p clyote-extract --features s3 --test object_store_emulators -- --ignored s3_proof:: --nocapture
   cargo test --locked -p clyote-extract --features s3 --test emulator_repair -- --ignored s3_emulator_repair --nocapture
   cargo test --locked -p clyote-extract --features s3 --test object_store_emulators -- --ignored drift::s3 --nocapture
   cargo test --locked -p clyote-extract --features s3 --test object_store_emulators -- --ignored bucket_config::s3 --nocapture
-  # The export and query tests commit the rows they read back, so the test process itself signs.
-  AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test cargo test --locked -p clyote-ops --features gcs,s3 --test emulator_object_stores -- --ignored s3:: --nocapture
-  AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test cargo test --locked -p clyote-transform-cli --features s3 --test emulator_object_stores -- --ignored s3_emulator_query --nocapture
   cargo test --locked -p clyote-transform-cli --features s3 --test emulator_object_stores -- --ignored s3_emulator_stage --nocapture
   cargo test --locked -p clyote-transform-cli --features s3 --test emulator_object_stores -- --ignored s3_emulator_files_source --nocapture
   cargo test --locked -p clyote-extract --features s3,files --test emulator_files_source -- --ignored s3_emulator_run --nocapture
