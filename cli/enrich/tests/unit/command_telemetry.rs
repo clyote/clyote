@@ -37,7 +37,7 @@ fn only_run_plan_and_eval_keep_their_own_span_and_two_commands_only_print() {
     assert_eq!(
         paths_where(COMMAND_TELEMETRY, |telemetry| *telemetry
             == CommandTelemetry::Own),
-        ["eval pipeline", "plan", "run"]
+        ["evaluate pipeline", "plan", "run"]
     );
     assert_eq!(
         paths_where(COMMAND_TELEMETRY, |telemetry| *telemetry
@@ -50,12 +50,12 @@ fn only_run_plan_and_eval_keep_their_own_span_and_two_commands_only_print() {
             CommandTelemetry::Observed { .. }
         )),
         [
+            "approve taxonomy pipeline",
             "describe",
-            "ledger release",
+            "detect drift pipeline",
+            "propose taxonomy pipeline",
+            "release budget",
             "status",
-            "taxonomy approve pipeline",
-            "taxonomy drift pipeline",
-            "taxonomy propose pipeline",
             "validate"
         ]
     );
@@ -78,18 +78,18 @@ fn the_wrapper_observes_the_command_clap_selects() {
         Some(&observed_as("clyote.enrich.status", "other"))
     );
     assert_eq!(
-        selected(&["clyote-enrich", "ledger", "release", "--entry", "e1"]),
+        selected(&["clyote-enrich", "release", "budget", "--entry", "e1"]),
         Some(&observed_as("clyote.enrich.ledger.release", "other"))
     );
     assert_eq!(
-        selected(&["clyote-enrich", "taxonomy", "drift", "pipeline"]),
+        selected(&["clyote-enrich", "detect", "drift", "pipeline"]),
         Some(&observed_as("clyote.enrich.taxonomy.drift", "other"))
     );
     assert_eq!(
         selected(&[
             "clyote-enrich",
-            "taxonomy",
             "approve",
+            "taxonomy",
             "pipeline",
             "--draft",
             "d.yaml",
@@ -99,7 +99,7 @@ fn the_wrapper_observes_the_command_clap_selects() {
         Some(&observed_as("clyote.enrich.taxonomy.approve", "other"))
     );
     assert_eq!(
-        selected(&["clyote-enrich", "eval", "pipeline", "--help"]),
+        selected(&["clyote-enrich", "evaluate", "pipeline", "--help"]),
         None,
         "help output is not a command"
     );

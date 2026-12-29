@@ -1,4 +1,4 @@
-//! `clyote enrich taxonomy approve`: from an edited draft to the approved taxonomy file.
+//! `clyote enrich approve taxonomy`: from an edited draft to the approved taxonomy file.
 //!
 //! In order: the draft is read and checked (an invalid edit is refused, and so is a taxonomy that is
 //! already approved); the pipeline is checked offline and its smart classification selected; the
@@ -31,7 +31,7 @@ pub struct ApproveArgs {
     #[command(flatten)]
     pub documents: Documents,
     /// The classification the taxonomy is for, when the pipeline has several with a taxonomy file.
-    #[arg(long)]
+    #[arg(long, value_name = "NAME")]
     pub operation: Option<String>,
     /// The draft to approve, as edited. It stays where it is.
     #[arg(long, value_name = "FILE")]

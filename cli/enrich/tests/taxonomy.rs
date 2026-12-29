@@ -1,4 +1,4 @@
-//! `clyote enrich taxonomy propose` and `clyote enrich taxonomy approve` through the binary, offline. A first run
+//! `clyote enrich propose taxonomy` and `clyote enrich approve taxonomy` through the binary, offline. A first run
 //! with the standard fake Vertex fills the result cache (transcripts and summaries); the smart
 //! pipeline that reads those summaries has no taxonomy yet;
 //! a second fake answers the proposal calls, counts tokens by the characters of the text it is

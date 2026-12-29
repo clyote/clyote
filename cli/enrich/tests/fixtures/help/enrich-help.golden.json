@@ -30,7 +30,7 @@
   "commands": [
     {
       "path": [
-        "eval",
+        "evaluate",
         "pipeline"
       ],
       "about": "Run one operation of a stage over a small labelled set for two or more models, and print each model's agreement with the labels and what it cost. This calls the models and counts against the token limits; it writes no output table",
@@ -50,15 +50,6 @@
           "required": false,
           "repeatable": false,
           "help": "Its name or its file; not needed when there is only one pipeline"
-        },
-        {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
         },
         {
           "long": "--table",
@@ -108,18 +99,12 @@
           "help": "Print the report as JSON"
         }
       ],
-      "experimental": true,
-      "conflicts": [
-        [
-          "--select",
-          "name"
-        ]
-      ]
+      "experimental": true
     },
     {
       "path": [
-        "ledger",
-        "release"
+        "release",
+        "budget"
       ],
       "about": "Take back the reservations of a run that died, so they stop counting against the installation total. Tokens it really used stay counted",
       "takes_documents": [],
@@ -165,8 +150,8 @@
     },
     {
       "path": [
-        "taxonomy",
         "propose",
+        "taxonomy",
         "pipeline"
       ],
       "about": "Draft a taxonomy from a deterministic sample of the texts a smart classification reads. The draft `v<N>.draft.yaml` is written to the destination's store, create-only: a second propose for the same version changes nothing and pays nothing. Exit codes: 0 done, 2 refused before any call (invalid documents, no text to sample), 3 the model or the store failed",
@@ -188,17 +173,8 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
           "long": "--operation",
-          "value_name": "OPERATION",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -214,7 +190,7 @@
         },
         {
           "long": "--version",
-          "value_name": "VERSION",
+          "value_name": "N",
           "value_type": "integer",
           "required": false,
           "repeatable": false,
@@ -281,18 +257,12 @@
           "help": "Print the result as JSON"
         }
       ],
-      "experimental": true,
-      "conflicts": [
-        [
-          "--select",
-          "name"
-        ]
-      ]
+      "experimental": true
     },
     {
       "path": [
-        "taxonomy",
         "approve",
+        "taxonomy",
         "pipeline"
       ],
       "about": "Check an edited draft, stamp it approved and write the approved taxonomy file. With `on_version_change: reclassify` also write the backfill pipeline stub of a stage that reads a view or files source, else name the `--backfill` run. Exit codes: 0 done, 2 refused (the draft is invalid, or the file in the repository is as new or newer), 3 a file could not be written",
@@ -313,17 +283,8 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
           "long": "--operation",
-          "value_name": "OPERATION",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -361,17 +322,11 @@
           "help": "Print the result as JSON"
         }
       ],
-      "experimental": true,
-      "conflicts": [
-        [
-          "--select",
-          "name"
-        ]
-      ]
+      "experimental": true
     },
     {
       "path": [
-        "taxonomy",
+        "detect",
         "drift",
         "pipeline"
       ],
@@ -394,17 +349,8 @@
           "help": "Its name or its file; not needed when there is only one pipeline"
         },
         {
-          "long": "--select",
-          "short": "-s",
-          "value_name": "PIPELINE[.PART]",
-          "value_type": "string",
-          "required": false,
-          "repeatable": true,
-          "help": "The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream"
-        },
-        {
           "long": "--operation",
-          "value_name": "OPERATION",
+          "value_name": "NAME",
           "value_type": "string",
           "required": false,
           "repeatable": false,
@@ -462,13 +408,7 @@
           "help": "Print the result as JSON"
         }
       ],
-      "experimental": true,
-      "conflicts": [
-        [
-          "--select",
-          "name"
-        ]
-      ]
+      "experimental": true
     }
   ]
 }

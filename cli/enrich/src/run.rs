@@ -423,7 +423,7 @@ fn lock_taxonomies(
 /// Records what a committed run did, and runs the drift check of each classification that sets it.
 /// The run has committed, so a failure here is reported on stderr and changes nothing: the stats of
 /// that run are missing from the drift window, and the drift check is made by the
-/// next run or by `clyote enrich taxonomy drift`.
+/// next run or by `clyote enrich detect drift`.
 fn record_run(
     valid: &Valid,
     pipeline_id: &str,
