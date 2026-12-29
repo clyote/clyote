@@ -225,6 +225,9 @@ pub fn note_failure(component: &'static str, step: &'static str, error: &Executi
     if let ExecutionError::SourceRefused(refusal) = error.primary_error() {
         REFUSED_SOURCE.with(|refused| *refused.borrow_mut() = Some(refusal.line()));
     }
+    if let Some(line) = error.page_line() {
+        REFUSED_SOURCE.with(|refused| *refused.borrow_mut() = Some(line));
+    }
     if let Some(message) = error
         .source_http_diagnostic()
         .and_then(|diagnostic| diagnostic.source_message.as_ref())

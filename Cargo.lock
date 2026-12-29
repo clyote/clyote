@@ -1205,6 +1205,7 @@ dependencies = [
  "cbc",
  "chrono",
  "chrono-tz",
+ "encoding_rs",
  "flate2",
  "fluent-uri",
  "hex",

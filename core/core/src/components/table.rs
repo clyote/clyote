@@ -53,6 +53,7 @@ pub(crate) const SUPPORTED_COMPONENTS: &[&str] = &[
     "XmlDecode",
     "JsonlDecode",
     "IterableDecode",
+    "TextDecode",
     "CsvDecode",
     "GzipDecode",
     "ZipfileDecode",

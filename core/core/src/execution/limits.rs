@@ -310,7 +310,7 @@ impl Limits {
             || self.pages > 10_000
             || self.records > 1_000_000
             || self.response_bytes == 0
-            || self.response_bytes > 32 * 1024 * 1024
+            || self.response_bytes > MAXIMUM_RESPONSE_BYTES
             || self.total_bytes == 0
             || self.total_bytes > 16 * 1024 * 1024 * 1024
             || self.partitions == 0
@@ -339,6 +339,9 @@ pub enum Mode {
     Check,
 }
 
+/// The most bytes of one response a run can be asked to take.
+pub(super) const MAXIMUM_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
+
 /// The fields of a pipeline's `limits` block, each with the inclusive range it may take: within
 /// the bounds [`Limits::validate`] enforces (a test holds them to it), at least one record, and at
 /// least the 20 s a run needs to commit.
@@ -346,7 +349,7 @@ pub const PIPELINE_LIMIT_FIELDS: &[(&str, u64, u64)] = &[
     ("max_requests", 1, 10_000),
     ("max_pages", 1, 10_000),
     ("max_records", 1, 1_000_000),
-    ("max_response_bytes", 1, 32 * 1024 * 1024),
+    ("max_response_bytes", 1, MAXIMUM_RESPONSE_BYTES as u64),
     ("max_total_bytes", 1, 16 * 1024 * 1024 * 1024),
     ("max_partitions", 1, 10_000),
     ("max_retries", 0, MAX_RUN_RETRIES as u64),

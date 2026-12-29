@@ -156,6 +156,44 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         }
     }
 
+    /// The address of a page as a message names it: no query or fragment, and the secrets of
+    /// the run masked.
+    fn page_name(&self, url: &str) -> String {
+        let address = url.split(['?', '#']).next().unwrap_or(url);
+        self.usage
+            .secrets()
+            .written(address)
+            .map_or_else(String::new, |name| name.as_str().to_owned())
+    }
+
+    /// The failure of a response that passed the `granted` bytes of its request. A
+    /// `decoder: text` page held by the limit of one response is named, with the setting that
+    /// raises it.
+    fn past_response_grant(&self, stream: &Stream, url: &str, granted: usize) -> ExecutionError {
+        if matches!(stream.decoder, execution::decode::Decoder::Text)
+            && granted >= self.limits.response_bytes
+        {
+            ExecutionError::PageTooLarge {
+                page: self.page_name(url),
+                max_response_bytes: self.limits.response_bytes,
+            }
+        } else {
+            ExecutionError::Budget
+        }
+    }
+
+    /// Turn the body of a `decoder: text` page into UTF-8, from the charset the server names.
+    pub(super) fn text_of_page(&self, url: &str, response: &mut HttpResponse) -> Result<()> {
+        let content_type = response.headers.get("content-type").map(String::as_str);
+        response.body =
+            execution::decode::text::to_utf8(content_type, std::mem::take(&mut response.body))
+                .map_err(|charset| ExecutionError::PageNotText {
+                    page: self.page_name(url),
+                    charset,
+                })?;
+        Ok(())
+    }
+
     /// A refused token or login request is told with what the manifest says of its status, as a
     /// refused data request is; else it keeps what the source itself answered.
     fn of_refused_login(
@@ -340,7 +378,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                                 status,
                                 request_attempts,
                             ));
-                            return Err(ExecutionError::Budget);
+                            return Err(self.past_response_grant(stream, &request.url, max_bytes));
                         }
                         // No answer at all (a timeout, a reset connection) is retried
                         // as a `RequestException` is, under the same attempts and budgets.
@@ -395,7 +433,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 self.remaining()?;
                 if oversized {
                     self.note_over_grant(max_bytes);
-                    return Err(ExecutionError::Budget);
+                    return Err(self.past_response_grant(stream, &request.url, max_bytes));
                 }
                 self.report.response_bytes += response.body.len();
                 let mut resolution =
@@ -523,7 +561,13 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 match action {
                     "SUCCESS" => {
                         return Ok(match unread.take() {
-                            None => Sent::Buffered(response),
+                            None => {
+                                let mut response = response;
+                                if matches!(stream.decoder, execution::decode::Decoder::Text) {
+                                    self.text_of_page(&request.url, &mut response)?;
+                                }
+                                Sent::Buffered(response)
+                            }
                             Some(body) => Sent::Streamed(StreamedResponse {
                                 status: response.status,
                                 headers: response.headers,

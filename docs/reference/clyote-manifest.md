@@ -336,6 +336,24 @@ streams:
         format: json
 ```
 
+#### The `text` decoder
+
+`decoder: text` reads the whole response body as one record, `{"text": "<body>"}`: a web page, a
+text file, a Markdown file. The stream's `schema` names the column `text`, and `add_fields` can add
+which page it was.
+
+- The charset is the one a byte order mark says, else the `charset` of `Content-Type`, else UTF-8.
+  A `<meta>` tag in the page is not read. Bytes that are not text of that charset, or a charset that
+  is not known, fail with `CLY-EXECUTION-TEXT-ENCODING`, which names the page. No character is
+  replaced or dropped.
+- One response holds at most `limits.max_response_bytes` of the pipeline: 8 MiB without it, and at
+  most 33554432 (32 MiB). A larger page fails with `CLY-RUN-BUDGET`, which names the page and the
+  setting.
+- It cannot be the decoder inside `zipfile`.
+
+[Prepare web pages for search (RAG)](../operations/rag-web-pages.md) uses it from a source to a
+table of chunks.
+
 ### 7. Requester Cache, Selector Options, and Shared Schemas
 ```yaml
 api_version: clyote/v1

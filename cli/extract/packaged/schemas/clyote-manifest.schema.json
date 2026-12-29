@@ -1561,9 +1561,9 @@
           ]
         },
         "decoder": {
-          "description": "How the response is read. gzip and zip wrap a parser for the unpacked data.",
+          "description": "How the response is read. gzip and zip wrap a parser for the unpacked data. text gives the whole body as one record with the field text, read in the charset of Content-Type (UTF-8 without one): the way to take an HTML page, which html_to_markdown turns into Markdown in a transform.",
           "oneOf": [
-            { "enum": ["xml", "iterable", "default"] },
+            { "enum": ["xml", "iterable", "text", "default"] },
             { "$ref": "#/$defs/parser" },
             {
               "type": "object",

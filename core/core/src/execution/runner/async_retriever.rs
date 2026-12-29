@@ -856,6 +856,17 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     (response.body, response.headers)
                 }
             };
+            let body = if matches!(downloader.decoder, super::super::decode::Decoder::Text) {
+                let content_type = headers.get("content-type").map(String::as_str);
+                super::super::decode::text::to_utf8(content_type, body).map_err(|charset| {
+                    ExecutionError::PageNotText {
+                        page: "of the download".to_owned(),
+                        charset,
+                    }
+                })?
+            } else {
+                body
+            };
             let body_permit = memory.acquire_forced(body.len())?;
             let (json, tree) = downloader.decoder.decode_budgeted(
                 &body,

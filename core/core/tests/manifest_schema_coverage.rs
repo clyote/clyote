@@ -1219,6 +1219,10 @@ fn cases() -> BTreeMap<String, Value> {
             stream(json!({"decoder": "iterable"})),
         ),
         (
+            format!("{STREAM}/decoder/oneOf/0=text"),
+            stream(json!({"decoder": "text"})),
+        ),
+        (
             format!("{STREAM}/decoder/oneOf/3/properties/namespaces"),
             stream(json!({"decoder": {"type": "xml", "namespaces": "strip"}})),
         ),
