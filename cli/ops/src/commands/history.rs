@@ -1,7 +1,7 @@
-//! Operator inspection of a pipeline's pointer and archive chain (`history audit`, read-only),
-//! the repair of its run index (`history index`, a fenced pointer write) and the collection of the
-//! run index objects no pointer reaches (`history index --collect`, which asks before it deletes).
-//! With `--plan`, `history index` says what it would do and writes nothing.
+//! Operator inspection of a pipeline's pointer and archive chain (`audit history`, read-only),
+//! the repair of its run index (`index history`, a fenced pointer write) and the collection of the
+//! run index objects no pointer reaches (`index history --collect`, which asks before it deletes).
+//! With `--plan`, `index history` says what it would do and writes nothing.
 use clyote_runtime::consent;
 use clyote_runtime::exit::operator_commit_error;
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
@@ -21,27 +21,9 @@ use clyote_core::{
 
 use crate::cancellation::HistoryCancellation;
 
-#[derive(clap::Args)]
-#[command(disable_help_subcommand = true, arg_required_else_help = true)]
-pub(crate) struct HistoryArgs {
-    #[command(subcommand)]
-    command: HistoryCommand,
-}
-
-#[derive(clap::Subcommand)]
-enum HistoryCommand {
-    /// Verify the pointer and complete archive chain, without changing stored state.
-    Audit(AuditVerb),
-    /// Build the run index of the archive chain in one walk and swap the pointer to it; with
-    /// --remove, write the pointer back without the index (both refused while a run holds the
-    /// lease); with --collect, delete the objects under the pipeline's run-index/ prefix that the
-    /// pointer's index does not reach and that are older than a safety age. --plan writes nothing.
-    Index(IndexVerb),
-}
-
 clyote_runtime::of_a_pipeline! {
     /// Verify the pointer and complete archive chain, without changing stored state.
-    AuditVerb, AuditKind, HistoryAuditArgs
+    pub(crate) AuditVerb, AuditKind, HistoryAuditArgs
 }
 
 clyote_runtime::of_a_pipeline! {
@@ -49,11 +31,11 @@ clyote_runtime::of_a_pipeline! {
     /// --remove, write the pointer back without the index (both refused while a run holds the
     /// lease); with --collect, delete the objects under the pipeline's run-index/ prefix that the
     /// pointer's index does not reach and that are older than a safety age. --plan writes nothing.
-    IndexVerb, IndexKind, HistoryIndexArgs
+    pub(crate) IndexVerb, IndexKind, HistoryIndexArgs
 }
 
 #[derive(clap::Args)]
-struct HistoryIndexArgs {
+pub(crate) struct HistoryIndexArgs {
     #[command(flatten)]
     name: PipelineName,
     /// The Pipeline whose destination holds the run history.
@@ -99,7 +81,7 @@ struct HistoryIndexArgs {
 }
 
 #[derive(clap::Args)]
-struct HistoryAuditArgs {
+pub(crate) struct HistoryAuditArgs {
     #[command(flatten)]
     name: PipelineName,
     /// The Pipeline whose destination holds the run history.
@@ -160,11 +142,12 @@ fn finish_missing(json: bool, message: &str) -> ExitCode {
     ExitCode::from(EXIT_NOT_STARTED)
 }
 
-pub(crate) fn history(args: HistoryArgs) -> ExitCode {
-    match args.command {
-        HistoryCommand::Audit(verb) => audit(verb.into_args()),
-        HistoryCommand::Index(verb) => index(verb.into_args()),
-    }
+pub(crate) fn audit_history(verb: AuditVerb) -> ExitCode {
+    audit(verb.into_args())
+}
+
+pub(crate) fn index_history(verb: IndexVerb) -> ExitCode {
+    index(verb.into_args())
 }
 
 /// Open the commit control store of `loaded` through its registered destination contract.
@@ -233,7 +216,7 @@ fn refuse(json: bool, value: serde_json::Value, verb: &str) -> ExitCode {
     ExitCode::from(EXIT_NOT_STARTED)
 }
 
-/// The pipeline of `history audit` or `history index`, by position or the only one there is.
+/// The pipeline of `audit history` or `index history`, by position or the only one there is.
 fn named(
     name: &PipelineName,
     mut pipeline: Option<PathBuf>,
@@ -248,7 +231,7 @@ fn audit(args: HistoryAuditArgs) -> ExitCode {
     let pipeline = match named(
         &args.name,
         args.pipeline.clone(),
-        "ops history audit",
+        "ops audit history",
         args.json,
     ) {
         Ok(pipeline) => pipeline,
@@ -346,7 +329,7 @@ fn audit_with(
     }
 }
 
-/// What `history index` does with the pipeline.
+/// What `index history` does with the pipeline.
 enum IndexMode {
     Build,
     Remove,
@@ -382,7 +365,7 @@ fn collect_options(args: &HistoryIndexArgs) -> Result<CollectOptions, &'static s
 }
 
 fn index(args: HistoryIndexArgs) -> ExitCode {
-    const COMMAND: &str = "ops history index";
+    const COMMAND: &str = "ops index history";
     let pipeline = match named(&args.name, args.pipeline.clone(), COMMAND, args.json) {
         Ok(pipeline) => pipeline,
         Err(code) => return code,
@@ -501,7 +484,7 @@ fn index(args: HistoryIndexArgs) -> ExitCode {
     ExitCode::from(exit_code)
 }
 
-/// One line saying what a successful `history index` found and wrote.
+/// One line saying what a successful `index history` found and wrote.
 fn index_summary(report: &serde_json::Value) -> String {
     if report.get("eligible_objects").is_some() {
         return collect_summary(report);
@@ -550,7 +533,7 @@ fn index_summary(report: &serde_json::Value) -> String {
     }
 }
 
-/// One line saying what a successful `history index --collect` found and deleted.
+/// One line saying what a successful `index history --collect` found and deleted.
 fn collect_summary(report: &serde_json::Value) -> String {
     let count = |key: &str| report[key].as_u64().unwrap_or(0);
     let kept = format!(

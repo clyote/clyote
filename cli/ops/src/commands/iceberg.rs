@@ -1,4 +1,4 @@
-//! `clyote ops iceberg`: expires the old snapshot references of the Iceberg tables a destination
+//! `clyote ops expire snapshots`: expires the old snapshot references of the Iceberg tables a destination
 //! publishes. It opens the catalog and reads the credential the way `clyote run` does, through
 //! `iceberg_publication::maintain_destination`, so the maintenance commit uses the run's own catalog.
 use std::path::PathBuf;
@@ -33,7 +33,7 @@ pub(crate) struct IcebergArgs {
 pub(crate) fn iceberg(_args: IcebergArgs, json: bool) -> ExitCode {
     clyote_runtime::exit::command_not_compiled(
         clyote_core::product::binary::CLI,
-        "ops iceberg",
+        "ops expire snapshots",
         "iceberg",
         json,
     )
@@ -41,7 +41,10 @@ pub(crate) fn iceberg(_args: IcebergArgs, json: bool) -> ExitCode {
 
 #[cfg(feature = "iceberg-rest")]
 pub(crate) fn iceberg(mut args: IcebergArgs, json: bool) -> ExitCode {
-    if let Err(code) = args.name.apply(&mut args.pipeline, "ops iceberg", json) {
+    if let Err(code) = args
+        .name
+        .apply(&mut args.pipeline, "ops expire snapshots", json)
+    {
         return code;
     }
     let loaded = match super::load_pipeline(args.pipeline.as_deref()) {
@@ -51,7 +54,7 @@ pub(crate) fn iceberg(mut args: IcebergArgs, json: bool) -> ExitCode {
                 let found: Vec<serde_json::Value> = failure.0.iter().map(found).collect();
                 say(&serde_json::json!({"status": "error", "diagnostics": found}));
             }
-            eprintln!("The configuration of `ops iceberg` is invalid.");
+            eprintln!("The configuration of `ops expire snapshots` is invalid.");
             eprint!("{}", failure.stderr_text());
             return ExitCode::from(EXIT_NOT_STARTED);
         }
@@ -59,7 +62,7 @@ pub(crate) fn iceberg(mut args: IcebergArgs, json: bool) -> ExitCode {
     let mut secrets = match clyote_runtime::composition::secrets() {
         Ok(secrets) => secrets,
         Err(_) => {
-            let message = "`ops iceberg` could not open its secret store.";
+            let message = "`ops expire snapshots` could not open its secret store.";
             if json {
                 say(&serde_json::json!({"status": "error", "message": message}));
             }
@@ -77,7 +80,7 @@ pub(crate) fn iceberg(mut args: IcebergArgs, json: bool) -> ExitCode {
             loaded.pipeline_id
         );
         if let Err(exit) =
-            clyote_runtime::consent::require(args.yes, &question, "ops iceberg", json)
+            clyote_runtime::consent::require(args.yes, &question, "ops expire snapshots", json)
         {
             return exit.0;
         }

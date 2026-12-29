@@ -23,8 +23,8 @@ fn stderr(output: &Output) -> String {
 fn clyote_ops_help_text_subtree_and_refusals() {
     for path in [
         &[][..],
-        &["history"][..],
-        &["history", "audit"][..],
+        &["audit"][..],
+        &["audit", "history"][..],
         &["repartition"][..],
         &["clean"][..],
     ] {
@@ -40,7 +40,7 @@ fn clyote_ops_help_text_subtree_and_refusals() {
         assert_eq!(stdout(&via_help), stdout(&via_flag), "{path:?}");
     }
 
-    let sub = ops(&["help", "history", "--json"]);
+    let sub = ops(&["help", "audit", "--json"]);
     assert_eq!(sub.status.code(), Some(0), "{}", stderr(&sub));
     let tree: Value = serde_json::from_str(&stdout(&sub)).expect("valid JSON");
     let paths: Vec<Vec<&str>> = tree["commands"]
@@ -56,21 +56,15 @@ fn clyote_ops_help_text_subtree_and_refusals() {
                 .collect()
         })
         .collect();
-    assert_eq!(
-        paths,
-        vec![
-            vec!["history", "audit", "pipeline"],
-            vec!["history", "index", "pipeline"]
-        ]
-    );
+    assert_eq!(paths, vec![vec!["audit", "history", "pipeline"]]);
 
-    let missing_verb = ops(&["history"]);
+    let missing_verb = ops(&["audit"]);
     assert_eq!(missing_verb.status.code(), Some(64));
     let err = stderr(&missing_verb);
-    assert!(err.contains("audit") && err.contains("index"), "{err}");
+    assert!(err.contains("history"), "{err}");
     assert!(
         err.trim_end()
-            .ends_with("Run 'clyote ops help history' for its arguments."),
+            .ends_with("Run 'clyote ops help audit' for its arguments."),
         "{err}"
     );
 
@@ -86,10 +80,13 @@ fn clyote_ops_help_text_subtree_and_refusals() {
     assert_eq!(bash.status.code(), Some(0));
     let bash_out = stdout(&bash);
     for top in [
-        "attachments",
-        "flat-parts",
+        "list",
+        "copy",
+        "publish",
         "clean",
-        "history",
+        "audit",
+        "index",
+        "expire",
         "repartition",
     ] {
         assert!(

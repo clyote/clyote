@@ -1,4 +1,4 @@
-//! `clyote ops flat-parts`: finish the flat parts publication of a pipeline whose destination has
+//! `clyote ops publish files`: finish the flat parts publication of a pipeline whose destination has
 //! `layout: flat_parts`, as its next run would, without running it. With `--prune`, it also deletes
 //! published names outside each stream's current list, which only a publisher that crashed or lost
 //! to another one between two lists can leave. With `--compact`, it merges each closed day of each
@@ -108,7 +108,7 @@ fn concat_code(error: clyote_formats::ConcatError) -> &'static str {
 pub(crate) fn flat_parts(mut args: FlatPartsArgs) -> ExitCode {
     if let Err(code) = args
         .name
-        .apply(&mut args.pipeline, "ops flat-parts", args.json)
+        .apply(&mut args.pipeline, "ops publish files", args.json)
     {
         return code;
     }
@@ -226,7 +226,7 @@ fn backend(args: FlatPartsArgs) -> Result<ExitCode, Exit> {
              outside each stream's list; --compact replaces the files of a closed day with one.",
             loaded.pipeline_id
         );
-        clyote_runtime::consent::require(args.yes, &question, "ops flat-parts", args.json)?;
+        clyote_runtime::consent::require(args.yes, &question, "ops publish files", args.json)?;
     }
     let raw_path = loaded.raw_path();
     let target = FlatPartsTarget {

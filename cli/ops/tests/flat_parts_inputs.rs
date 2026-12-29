@@ -1,4 +1,4 @@
-//! `clyote ops flat-parts` input refusals, before any storage access. A pipeline that does not
+//! `clyote ops publish files` input refusals, before any storage access. A pipeline that does not
 //! load is refused with the loader's diagnostics, so the operator sees why instead of a bare
 //! `CLY-CONFIGURATION-INVALID`.
 #![cfg(feature = "gcs")]
@@ -69,7 +69,7 @@ fn a_pipeline_that_does_not_load_is_refused_with_its_diagnostics() {
         .arg(dir.pipeline())
         .arg("--json")
         .output()
-        .expect("run clyote ops flat-parts");
+        .expect("run clyote ops publish files");
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stderr.is_empty());
     let refusal: serde_json::Value =
@@ -96,7 +96,7 @@ fn assert_compaction_refused(format: &str) {
         .arg(dir.pipeline())
         .args(["--compact", "--json"])
         .output()
-        .expect("run clyote ops flat-parts");
+        .expect("run clyote ops publish files");
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stderr.is_empty());
     let refusal: serde_json::Value =

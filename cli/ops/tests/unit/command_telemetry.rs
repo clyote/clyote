@@ -42,11 +42,11 @@ fn the_commands_that_had_a_span_keep_it_and_three_are_newly_observed() {
         paths_where(COMMAND_TELEMETRY, |telemetry| *telemetry
             == CommandTelemetry::Own),
         [
+            "audit history pipeline",
             "clean pipeline",
+            "expire snapshots pipeline",
             "export",
-            "history audit pipeline",
-            "history index pipeline",
-            "iceberg pipeline",
+            "index history pipeline",
             "repartition pipeline"
         ]
     );
@@ -61,9 +61,9 @@ fn the_commands_that_had_a_span_keep_it_and_three_are_newly_observed() {
             CommandTelemetry::Observed { .. }
         )),
         [
-            "attachments inventory pipeline",
-            "attachments sync pipeline",
-            "flat-parts pipeline"
+            "copy attachments pipeline",
+            "list attachments pipeline",
+            "publish files pipeline"
         ]
     );
 }
@@ -74,8 +74,8 @@ fn the_wrapper_observes_the_command_clap_selects() {
         selected(&[
             "clyote-ops",
             "--json",
+            "list",
             "attachments",
-            "inventory",
             "pipeline",
             "--pipeline",
             "p.yaml",
@@ -93,7 +93,8 @@ fn the_wrapper_observes_the_command_clap_selects() {
     assert_eq!(
         selected(&[
             "clyote-ops",
-            "flat-parts",
+            "publish",
+            "files",
             "pipeline",
             "--pipeline",
             "p.yaml"
@@ -105,8 +106,8 @@ fn the_wrapper_observes_the_command_clap_selects() {
         &["clyote-ops", "clean", "pipeline"][..],
         &[
             "clyote-ops",
-            "history",
             "audit",
+            "history",
             "pipeline",
             "--pipeline",
             "p.yaml",

@@ -44,7 +44,7 @@ const EXPORT_MEMORY_BUDGET_BYTES: usize = 128 * 1024 * 1024;
 const PIPELINE_NOT_FOUND: &str = "pipeline_not_found";
 #[cfg(any(feature = "local", feature = "gcs"))]
 const JSONL_BATCH_SIZE: usize = 256;
-/// The rows of each stream a table shows without `--max-records`, as `sample` does: what fits a
+/// The rows of each stream a table shows without `--limit`, as `sample` does: what fits a
 /// screen.
 #[cfg(any(feature = "local", feature = "gcs"))]
 const TABLE_STREAM_RECORDS: usize = 10;
@@ -56,7 +56,7 @@ pub(crate) struct ExportArgs {
     pipeline: PathBuf,
     /// Limit the export to one committed stream: its name, `namespace/name`, or raw stream key.
     /// With `--stage`, to one table the stage writes.
-    #[arg(long, value_name = "STREAM")]
+    #[arg(long, value_name = "NAME")]
     stream: Option<String>,
     /// Export the tables a transform or enrich stage wrote, instead of the Pipeline's own streams.
     #[arg(long, value_name = "ID")]
@@ -631,11 +631,11 @@ struct StreamRows {
 }
 
 /// The line about rows: how many of how many were printed and how to get the rest, `enough`
-/// being the `--max-records` that prints them all. A table leaves columns out and cuts cells, so
+/// being the `--limit` that prints them all. A table leaves columns out and cuts cells, so
 /// it also says how to read the full records. `None` when there is nothing to add.
 #[cfg(any(feature = "local", feature = "gcs"))]
 fn left_note(printed: u64, total: u64, enough: u64, table: bool) -> Option<String> {
-    let all = format!("add --max-records {enough}, or write the files with --out DIR.");
+    let all = format!("add --limit {enough}, or write the files with --out DIR.");
     let counted = format!("Printed {printed} of {total} rows.");
     match (table, printed < total) {
         (false, true) => Some(format!("{counted} For all of them, {all}")),
