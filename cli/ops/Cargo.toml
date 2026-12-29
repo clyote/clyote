@@ -21,20 +21,23 @@ otel = ["clyote-runtime/otel"]
 otel-otlp = ["otel", "clyote-runtime/otel-otlp"]
 # The cloud secret backend for destinations whose control store needs a Secret Manager credential.
 secrets = ["clyote-runtime/secrets", "clyote-destinations/secrets"]
+# What `export` reads committed objects with. Not chosen by itself: every destination that keeps
+# its rows in objects turns it on.
+read-committed = ["dep:clyote-formats"]
 # The GCS staging collector, the GCS control store, the attachment inventory and the repartition writers.
-gcs = ["secrets", "dep:clyote-gcs", "dep:clyote-gcs-client", "dep:clyote-secret-manager", "dep:clyote-formats", "clyote-runtime/gcs", "clyote-destinations/gcs"]
+gcs = ["secrets", "read-committed", "dep:clyote-gcs", "dep:clyote-gcs-client", "dep:clyote-secret-manager", "clyote-runtime/gcs", "clyote-destinations/gcs"]
 # The local-directory destination: `gc --files` collects its orphan raw files and `history` reads its control store.
-local = ["dep:clyote-local", "dep:clyote-formats", "clyote-destinations/localfs"]
+local = ["read-committed", "dep:clyote-local", "clyote-destinations/localfs"]
 # The local DuckDB control store that `history` reads for a DuckDB pipeline.
 duckdb = ["dep:clyote-duckdb", "clyote-destinations/duckdb"]
 # `clyote ops expire snapshots pipeline`: snapshot maintenance over a REST catalog, and BigLake's with `iceberg`.
 iceberg-rest = ["clyote-runtime/iceberg-rest"]
 biglake = ["iceberg-rest", "gcs", "clyote-runtime/biglake"]
 iceberg = ["iceberg-rest", "biglake"]
-# The Amazon S3 and S3-compatible destination control store for `history`.
-s3 = ["dep:clyote-s3", "clyote-destinations/s3"]
-# The Azure Blob Storage destination control store for `history`.
-azure = ["dep:clyote-azure-blob", "clyote-destinations/azure"]
+# The Amazon S3 and S3-compatible destination control store for `history`, and `export` of it.
+s3 = ["read-committed", "dep:clyote-s3", "clyote-destinations/s3"]
+# The Azure Blob Storage destination control store for `history`, and `export` of it.
+azure = ["read-committed", "dep:clyote-azure-blob", "clyote-destinations/azure"]
 # The BigQuery destination control store (in `CLYOTE_CONTROL_BUCKET`) for `history`.
 bigquery = ["gcs", "dep:clyote-bigquery", "clyote-destinations/bigquery"]
 # The Databricks destination control store (in `CLYOTE_CONTROL_BUCKET`) for `history`.

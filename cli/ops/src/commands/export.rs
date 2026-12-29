@@ -6,47 +6,49 @@ use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 use std::fs::{self, OpenOptions};
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 use std::io::{self, BufWriter, Write as _};
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 use std::path::Path;
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 use std::time::Duration;
 
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 use clyote_core::commit::{
     CommitControlPort, CommitError, MAX_OBJECT_BYTES, MAX_OBJECT_RECORDS, ObjectRef, StreamView,
     find_stream_key, parse_pointer_object, pointer_path, read_schema_document, stream_label,
     valid_digest, valid_identity, view_objects,
 };
+#[cfg(feature = "read-committed")]
+use clyote_core::destinations::{StoreAccess, StoreRefusal, StoreRequest};
 use clyote_core::diagnostic_registry::with_hint;
-#[cfg(any(feature = "local", feature = "gcs"))]
-use clyote_core::execution::{DestinationConfig, DestinationFormat, ExecutionError};
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
+use clyote_core::execution::{DestinationConfig, DestinationFormat, ExecutionError, SecretBackend};
+#[cfg(feature = "read-committed")]
 use clyote_core::transform::{Tool, stages};
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_SUCCESS, EXIT_USAGE};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, Exit};
 use clyote_runtime::samples::{self, Record};
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 use clyote_runtime::table;
 
 /// Default maximum number of records printed in `--jsonl` mode.
 pub(crate) const DEFAULT_MAX_RECORDS: usize = 100;
 
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 const EXPORT_MEMORY_BUDGET_BYTES: usize = 128 * 1024 * 1024;
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 const PIPELINE_NOT_FOUND: &str = "pipeline_not_found";
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 const JSONL_BATCH_SIZE: usize = 256;
 /// The rows of each stream a table shows without `--limit`, as `sample` does: what fits a
 /// screen.
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 const TABLE_STREAM_RECORDS: usize = 10;
 
 #[derive(clap::Args, Clone)]
@@ -91,7 +93,7 @@ pub(crate) struct ExportArgs {
     #[arg(skip)]
     sample: Option<Record>,
     /// The tables of the stages, when the Pipeline alone was named.
-    #[cfg(any(feature = "local", feature = "gcs"))]
+    #[cfg(feature = "read-committed")]
     #[arg(skip)]
     left_out: Option<parts::LeftOut>,
 }
@@ -160,7 +162,7 @@ fn emit_error(
 
 /// The refusal of a stage that has committed nothing. The Pipeline was found, so the registry's
 /// hint about its ID and control location does not apply: the stage has to run.
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn stage_not_run(args: &ExportArgs, json: bool, pipeline: &str, stage: &str) -> Exit {
     let message = format!("Stage {stage} has not run: there is nothing to export yet.");
     let hint = format!(
@@ -188,7 +190,7 @@ fn stage_not_run(args: &ExportArgs, json: bool, pipeline: &str, stage: &str) -> 
     Exit::code(EXIT_FAILURE)
 }
 
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn fail_with_diagnostics(
     args: &ExportArgs,
     json: bool,
@@ -220,28 +222,43 @@ fn fail_with_diagnostics(
     Exit::code(EXIT_NOT_STARTED)
 }
 
-#[cfg(not(any(feature = "local", feature = "gcs")))]
+#[cfg(not(feature = "read-committed"))]
 fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
     Err(emit_error(
         args,
         json,
         EXIT_NOT_STARTED,
         "CLY-COMMAND-NOT-COMPILED",
-        Some("Export requires the local or gcs build feature."),
+        Some("Export requires the local, gcs, s3 or azure build feature."),
     ))
 }
 
-#[cfg(any(feature = "local", feature = "gcs"))]
+/// The types whose committed objects are read through the store their runtime opens. A list, so
+/// that no type that was not tried slips in.
+#[cfg(feature = "read-committed")]
 fn supported_destination_types() -> &'static [&'static str] {
     &[
         #[cfg(feature = "local")]
         clyote_local::LOCAL_DESTINATION_TYPE,
         #[cfg(feature = "gcs")]
         clyote_gcs::GCS_DESTINATION_TYPE,
+        #[cfg(feature = "s3")]
+        clyote_s3::S3_DESTINATION_TYPE,
+        #[cfg(feature = "azure")]
+        clyote_azure_blob::AZURE_BLOB_DESTINATION_TYPE,
     ]
 }
 
-#[cfg(any(feature = "local", feature = "gcs"))]
+/// The secret backend of the process, which a store asks for only when its document names a
+/// secret.
+#[cfg(feature = "read-committed")]
+fn secret_backend() -> Result<Box<dyn SecretBackend>, &'static str> {
+    clyote_runtime::composition::secrets()
+        .map(|secrets| Box::new(secrets) as Box<dyn SecretBackend>)
+        .map_err(|_| "secret_unavailable")
+}
+
+#[cfg(feature = "read-committed")]
 fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
     let given = args;
     let refused = |failure: clyote_core::ValidationFailure| {
@@ -292,34 +309,38 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
         return export_from_tables(&loaded, ids, args, json);
     }
 
-    #[cfg(feature = "local")]
-    if loaded.destination_type == clyote_local::LOCAL_DESTINATION_TYPE {
-        let destination = loaded.plan.destination().ok_or_else(|| {
-            emit_error(
-                args,
-                json,
-                EXIT_NOT_STARTED,
-                "CLY-CONFIGURATION-INVALID",
-                Some("The local destination block is incomplete."),
-            )
-        })?;
-        let root = PathBuf::from(&destination.bucket);
+    let kind = loaded.destination_type.as_str();
+    let unsupported = || unsupported_destination(args, json, kind);
+    if !supported_destination_types().contains(&kind) {
+        return Err(unsupported());
+    }
+    let destination = loaded.plan.destination().ok_or_else(|| {
+        let message = format!("The {kind} destination block is incomplete.");
+        emit_error(
+            args,
+            json,
+            EXIT_NOT_STARTED,
+            "CLY-CONFIGURATION-INVALID",
+            Some(&message),
+        )
+    })?;
+    // The directory of a local destination that never ran, which the other stores cannot tell
+    // from one that holds nothing yet.
+    let never_ran_at = |root: &Path| {
+        if let Some(stage) = &args.stage {
+            return stage_not_run(args, json, &pipeline_id, stage);
+        }
+        let message = clyote_runtime::pipeline_arg::never_ran(
+            &loaded.pipeline_id,
+            Some(&root.display().to_string()),
+            Some(&args.pipeline),
+        );
+        emit_error(args, json, EXIT_FAILURE, PIPELINE_NOT_FOUND, Some(&message))
+    };
+    let root = Path::new(&destination.bucket);
+    if kind == "local" {
         if !root.exists() {
-            if let Some(stage) = &args.stage {
-                return Err(stage_not_run(args, json, &pipeline_id, stage));
-            }
-            let message = clyote_runtime::pipeline_arg::never_ran(
-                &loaded.pipeline_id,
-                Some(&root.display().to_string()),
-                Some(&args.pipeline),
-            );
-            return Err(emit_error(
-                args,
-                json,
-                EXIT_FAILURE,
-                PIPELINE_NOT_FOUND,
-                Some(&message),
-            ));
+            return Err(never_ran_at(root));
         }
         if !root.is_dir() {
             let message = format!(
@@ -334,50 +355,29 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
                 Some(&message),
             ));
         }
-        let mut store = clyote_local::LocalObjectStore::open_existing(root).map_err(|error| {
-            emit_error(
-                args,
-                json,
-                EXIT_NOT_STARTED,
-                operator_commit_error(&error),
-                None,
-            )
-        })?;
-        let ids = (pipeline_id.as_str(), pipelines.as_slice());
-        return export_from_store(&mut store, &loaded, ids, destination, args, json);
     }
-
-    #[cfg(feature = "gcs")]
-    if loaded.destination_type == clyote_gcs::GCS_DESTINATION_TYPE {
-        let destination = loaded.plan.destination().ok_or_else(|| {
-            emit_error(
-                args,
-                json,
-                EXIT_NOT_STARTED,
-                "CLY-CONFIGURATION-INVALID",
-                Some("The GCS destination block is incomplete."),
-            )
-        })?;
-        let declared = super::declared_control(&loaded)
-            .map_err(|code| emit_error(args, json, EXIT_NOT_STARTED, code, None))?;
-        // The client a run uses, so that the export reaches the same endpoint and identity.
-        let client = clyote_runtime::composition::gcs_client()
-            .map_err(|code| emit_error(args, json, EXIT_NOT_STARTED, code, None))?;
-        let mut store = clyote_gcs::GcsObjectStore::new(destination.bucket.clone(), client)
-            .in_prefix(&destination.prefix)
-            .with_declared_control(declared);
-        let ids = (pipeline_id.as_str(), pipelines.as_slice());
-        return export_from_store(&mut store, &loaded, ids, destination, args, json);
-    }
-
-    Err(unsupported_destination(
-        args,
-        json,
-        &loaded.destination_type,
-    ))
+    let runtime = clyote_core::destinations::runtime(kind).ok_or_else(unsupported)?;
+    // Only an existing store is opened: an export creates no bucket, directory or control place.
+    let secrets = secret_backend;
+    let mut store = match runtime.open_store(StoreRequest {
+        destination_bytes: &loaded.destination_bytes,
+        bucket: &destination.bucket,
+        prefix: &destination.prefix,
+        access: StoreAccess::ExistingOnly,
+        secrets: &secrets,
+    }) {
+        Ok(Some(store)) => store,
+        Ok(None) => return Err(never_ran_at(root)),
+        Err(StoreRefusal::Unsupported) => return Err(unsupported()),
+        Err(StoreRefusal::Failed(code)) => {
+            return Err(emit_error(args, json, EXIT_NOT_STARTED, code, None));
+        }
+    };
+    let ids = (pipeline_id.as_str(), pipelines.as_slice());
+    export_from_store(&mut store, &loaded, ids, destination, args, json)
 }
 
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn unsupported_destination(args: &ExportArgs, json: bool, kind: &str) -> Exit {
     let mut supported = supported_destination_types().to_vec();
     if clyote_core::destinations::runtime("duckdb").is_some_and(|runtime| runtime.reads_tables()) {
@@ -397,7 +397,7 @@ fn unsupported_destination(args: &ExportArgs, json: bool, kind: &str) -> Exit {
 }
 
 /// The pipeline `<stage>--<table>` of each table the stage writes, or of the one `--stream` names.
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn stage_pipelines(
     block: &serde_json::Value,
     stage: &str,
@@ -431,7 +431,7 @@ fn stage_pipelines(
     Ok(wanted)
 }
 
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 struct SelectedStream {
     /// The pipeline whose pointer holds the stream.
     pipeline: String,
@@ -441,7 +441,7 @@ struct SelectedStream {
     objects: Vec<ObjectRef>,
 }
 
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn export_from_store<S: CommitControlPort>(
     store: &mut S,
     loaded: &clyote_core::ValidatedConfiguration,
@@ -579,7 +579,7 @@ fn export_from_store<S: CommitControlPort>(
 
 /// The key among `keys` that `--stream` names, by its name, `namespace/name`, raw key or, where
 /// the destination has tables, the name of its table (`aliases`: table and key).
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn requested_stream(
     args: &ExportArgs,
     json: bool,
@@ -621,7 +621,7 @@ fn requested_stream(
 }
 
 /// What an export to standard output read of one stream.
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 struct StreamRows {
     label: String,
     /// The rows a table draws; empty for JSON Lines, which are written as they are read.
@@ -633,7 +633,7 @@ struct StreamRows {
 /// The line about rows: how many of how many were printed and how to get the rest, `enough`
 /// being the `--limit` that prints them all. A table leaves columns out and cuts cells, so
 /// it also says how to read the full records. `None` when there is nothing to add.
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn left_note(printed: u64, total: u64, enough: u64, table: bool) -> Option<String> {
     let all = format!("add --limit {enough}, or write the files with --out DIR.");
     let counted = format!("Printed {printed} of {total} rows.");
@@ -649,7 +649,7 @@ fn left_note(printed: u64, total: u64, enough: u64, table: bool) -> Option<Strin
 
 /// The rows of each stream as the table `sample` prints, without the columns the writer adds.
 /// With several streams each has its name, and under its table how many of its rows that is.
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn table_lines(streams: &[StreamRows], width: usize) -> Vec<String> {
     if streams.iter().all(|stream| stream.records.is_empty()) {
         return vec!["No committed row to read.".to_owned()];
@@ -676,7 +676,7 @@ fn table_lines(streams: &[StreamRows], width: usize) -> Vec<String> {
 
 /// The note about what an export left: the counts, its text, and the streams the shared limit of
 /// JSON Lines did not reach.
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn what_was_left(streams: &[StreamRows], table: bool) -> Option<serde_json::Value> {
     let printed: u64 = streams.iter().map(|stream| stream.printed).sum();
     let total: u64 = streams.iter().map(|stream| stream.total).sum();
@@ -707,7 +707,7 @@ fn what_was_left(streams: &[StreamRows], table: bool) -> Option<serde_json::Valu
 
 /// The line a program reads about a sample, which it always gets: what was left, when something
 /// was, and the key `sample`.
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn sample_note(streams: &[StreamRows], table: bool, sample: &Record) -> serde_json::Value {
     let mut note = what_was_left(streams, table).unwrap_or_else(|| {
         let printed: u64 = streams.iter().map(|stream| stream.printed).sum();
@@ -725,7 +725,7 @@ fn sample_note(streams: &[StreamRows], table: bool, sample: &Record) -> serde_js
 
 /// Says [`what_was_left`] on standard error: standard output holds the rows alone, so a program
 /// that reads it gets nothing but rows.
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn say_what_was_left(streams: &[StreamRows], table: bool, sample: Option<&Record>, json: bool) {
     if json && let Some(sample) = sample {
         eprintln!("{}", sample_note(streams, table, sample));
@@ -742,7 +742,7 @@ fn say_what_was_left(streams: &[StreamRows], table: bool, sample: Option<&Record
 }
 
 /// Says on standard error which tables the rows are not of.
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn say_left_out(left: Option<&parts::LeftOut>, json: bool) {
     let Some(left) = left else {
         return;
@@ -761,7 +761,7 @@ fn say_left_out(left: Option<&parts::LeftOut>, json: bool) {
     }
 }
 
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn part_format(object_path: &str, default_format: DestinationFormat) -> DestinationFormat {
     if object_path.ends_with(".parquet") {
         DestinationFormat::Parquet
@@ -778,7 +778,7 @@ fn part_format(object_path: &str, default_format: DestinationFormat) -> Destinat
     }
 }
 
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn format_extension(format: DestinationFormat) -> &'static str {
     match format {
         DestinationFormat::Parquet => "parquet",
@@ -789,7 +789,7 @@ fn format_extension(format: DestinationFormat) -> &'static str {
     }
 }
 
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn safe_path_segment(segment: &str) -> bool {
     !segment.is_empty()
         && segment != "."
@@ -798,7 +798,7 @@ fn safe_path_segment(segment: &str) -> bool {
         && !segment.chars().any(char::is_control)
 }
 
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn stream_output_dir(out: &Path, stream_key: &str) -> Option<PathBuf> {
     let (namespace, name) = serde_json::from_str::<(Option<String>, String)>(stream_key).ok()?;
     if !safe_path_segment(&name) {
@@ -816,7 +816,7 @@ fn stream_output_dir(out: &Path, stream_key: &str) -> Option<PathBuf> {
 }
 
 /// Refuses an `--out` that exists and is not a directory.
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn check_output_root(out: &Path, args: &ExportArgs, json: bool) -> Result<(), Exit> {
     if let Ok(meta) = fs::symlink_metadata(out)
         && !meta.is_dir()
@@ -837,7 +837,7 @@ fn check_output_root(out: &Path, args: &ExportArgs, json: bool) -> Result<(), Ex
 }
 
 /// The folder of a stream under `--out`.
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn stream_directory(
     out: &Path,
     key: &str,
@@ -865,7 +865,7 @@ fn stream_directory(
     Ok(directory)
 }
 
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn output_exists(args: &ExportArgs, json: bool, target: &Path) -> Exit {
     let message = format!("Refusing to overwrite existing file {}.", target.display());
     emit_error(
@@ -878,7 +878,7 @@ fn output_exists(args: &ExportArgs, json: bool, target: &Path) -> Exit {
 }
 
 /// The report of `--out`: the streams, then the totals (parts, bytes, records).
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn say_exported(
     out: &Path,
     reports: &[serde_json::Value],
@@ -928,7 +928,7 @@ fn say_exported(
 }
 
 /// Check existing ancestors even when the requested directory does not exist yet.
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn check_output_directory(
     out: &Path,
     directory: &Path,
@@ -964,7 +964,7 @@ fn check_output_directory(
     Ok(())
 }
 
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn read_verified_part<S: CommitControlPort>(
     store: &mut S,
     object: &ObjectRef,
@@ -991,21 +991,21 @@ fn read_verified_part<S: CommitControlPort>(
         })
 }
 
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 struct PlannedPart<'a> {
     object: &'a ObjectRef,
     target: PathBuf,
     format: DestinationFormat,
 }
 
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 struct PlannedStream<'a> {
     stream: &'a SelectedStream,
     directory: PathBuf,
     parts: Vec<PlannedPart<'a>>,
 }
 
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn export_to_directory<S: CommitControlPort>(
     store: &mut S,
     destination: &DestinationConfig,
@@ -1167,7 +1167,7 @@ fn export_to_directory<S: CommitControlPort>(
     Ok(ExitCode::from(EXIT_SUCCESS))
 }
 
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn resolve_schema_document<S: CommitControlPort>(
     store: &mut S,
     loaded: &clyote_core::ValidatedConfiguration,
@@ -1213,7 +1213,7 @@ fn resolve_schema_document<S: CommitControlPort>(
     ))
 }
 
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn export_to_jsonl<S: CommitControlPort>(
     store: &mut S,
     loaded: &clyote_core::ValidatedConfiguration,
@@ -1359,7 +1359,7 @@ fn export_to_jsonl<S: CommitControlPort>(
 
 /// Ends an export whose reader closed the pipe before the last row. A program is still told that
 /// the rows are of a sample; standard error may be gone with the pipe, which is nothing to report.
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn reader_left(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
     if json && let Some(sample) = &args.sample {
         let note = serde_json::json!({
@@ -1373,7 +1373,7 @@ fn reader_left(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
 }
 
 /// Draws the table when one was asked for, ends the output and says what was left.
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 fn finish_rows(
     mut stdout: impl io::Write,
     streams: &[StreamRows],
@@ -1407,13 +1407,13 @@ fn finish_rows(
     Ok(ExitCode::from(EXIT_SUCCESS))
 }
 
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 mod parts;
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 mod tables;
-#[cfg(any(feature = "local", feature = "gcs"))]
+#[cfg(feature = "read-committed")]
 use tables::export_from_tables;
 
-#[cfg(all(test, any(feature = "local", feature = "gcs")))]
+#[cfg(all(test, feature = "read-committed"))]
 #[path = "../../tests/unit/commands/export/tests.rs"]
 mod tests;
