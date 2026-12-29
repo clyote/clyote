@@ -14,7 +14,8 @@ What you can meet:
 - **`query` and `export` read `s3`, `azure_blob` and `postgres` destinations.** A run that wrote to one ends with the `query` line. For PostgreSQL the role that reads needs `USAGE` on the schema and `SELECT` on `clyote_control_objects` and on the tables ([what the role needs](../reference/destinations/postgres.md)).
 - **A PostgreSQL run that changes the type of a column waits** for a read of that table to end.
 - **`create source NAME --url ADDRESS` of an HTML page writes `decoder: text`** ([web pages](rag-web-pages.md)).
-- **Going back to 0.1.5**: 0.1.5 refuses a source with `decoder: text`, and SQL that calls `html_to_markdown` or `chunk_text`.
+- **`run … --sample` shows the rows first**, then what the run did, without the lines about the files of the sample. A script reads `--json`, which is as it was.
+- **Going back to 0.1.5**: 0.1.5 refuses a source with `decoder: text`, SQL that calls `html_to_markdown` or `chunk_text`, and an `enrich` stage over a table of a `transform` stage where neither has a `schema`: write that of the `enrich` table, which `clyote show pipeline NAME.STAGE` prints.
 
 ## From 0.1.4 to 0.1.5
 

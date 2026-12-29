@@ -19,6 +19,9 @@ Coming from 0.1.5? Read [what you can meet](https://github.com/clyote/clyote/blo
 ### Changed
 
 - Over MCP, a destination read with a secret (`password_secret`, `secret` or `control_secret`), or at an `s3` or `azure_blob` `endpoint` of its own, needs `--allow-destination-location`; the refusal gives the entries to add. Pass an AWS key with `--secret-env`.
+- `run … --sample` shows the rows first, then what the run did, and says nothing of the files of the sample. `--json` is as it was.
+- An `enrich` stage over the table of a `transform` stage needs no `schema` where the SQL gives the type of its key.
+- After `create stage --transform-sql` the `Next:` line no longer asks to edit the SQL it was given.
 
 ### Fixed
 
