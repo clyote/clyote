@@ -51,6 +51,55 @@ fn links_keep_their_address() {
 }
 
 #[test]
+fn only_addresses_of_the_allowed_schemes_and_relative_ones_are_written() {
+    for href in [
+        "javascript:alert(1)",
+        "JavaScript:alert(1)",
+        "javascript&colon;alert(1)",
+        "java&Tab;script:alert(1)",
+        "java&NewLine;script:alert(1)",
+        "javascript\\:alert(1)",
+        "java&amp;#x73;cript:alert(1)",
+        "javascript&#58alert(1)",
+        "data&colon;text/html,x",
+        "data:text/html,x",
+        "vbscript\\:x",
+        "file:///etc/passwd",
+        ":x",
+    ] {
+        let markdown = to_markdown(&format!("<a href=\"{href}\">x</a>"));
+        // Either no link, or one that no renderer can read as a scheme.
+        if markdown != "x" {
+            let address = markdown.strip_prefix("[x](").expect("a link");
+            let start = address.split(['/', '?', '#']).next().unwrap_or_default();
+            assert!(
+                !start.contains([':', '\\']) && !start.contains("&colon;") && !start.contains("&#"),
+                "{href:?} gave {markdown:?}"
+            );
+        }
+    }
+    for (href, written) in [
+        (
+            "https://a.example/p?q=1&r=2#s",
+            "https://a.example/p?q=1&r=2#s",
+        ),
+        ("HTTP://a.example", "HTTP://a.example"),
+        ("mailto:a@b.example", "mailto:a@b.example"),
+        ("tel:+1-555", "tel:+1-555"),
+        ("../up/a:b", "../up/a:b"),
+        ("//host.example/x", "//host.example/x"),
+        ("page?at=10:30", "page?at=10:30"),
+        ("a&amp;lt;b", "a%26lt;b"),
+        ("a`b\\c", "a%60b%5Cc"),
+    ] {
+        check(
+            &format!("<a href=\"{href}\">x</a>"),
+            &format!("[x]({written})"),
+        );
+    }
+}
+
+#[test]
 fn a_sign_that_links_to_its_own_place_leaves_the_words_apart() {
     for sign in ["#", "¶", "§"] {
         check(

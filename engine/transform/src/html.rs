@@ -2,8 +2,8 @@
 //!
 //! What is kept: headings, paragraphs, lists, links with their address, code, tables, quotes and
 //! emphasis. What is dropped: scripts, styles, comments, the document title, form text areas,
-//! inline drawings, images and hidden elements. Text is not escaped, and an address stays as the
-//! page wrote it, relative or not.
+//! inline drawings, images and hidden elements. Text is not escaped. A link is written when its
+//! address is relative or of one of [`SCHEMES`]; a relative one stays relative.
 //!
 //! The input comes from the web, so it is read as hostile. No tree is built and nothing recurses:
 //! the elements that are open are a list of at most [`MAX_DEPTH`], lists and quotes are indented
@@ -28,6 +28,10 @@ const MAX_SHOWN_LEVELS: usize = 6;
 const MAX_MARKS: usize = 8;
 /// The longest address a link is written with. A longer one leaves its text without a link.
 const MAX_ADDRESS_BYTES: usize = 2048;
+
+/// The schemes a link is written with, besides relative addresses. A list of what is refused
+/// would have to know every way a renderer of Markdown reads a scheme.
+const SCHEMES: [&str; 4] = ["http", "https", "mailto", "tel"];
 
 /// What an element does to the text.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -448,38 +452,47 @@ fn address(attributes: &str) -> Address {
     if href.len() > MAX_ADDRESS_BYTES {
         return Address::None;
     }
-    let href = entities::decode(href, true);
+    // Judged as what will be written: a browser reads `java\nscript:` as `javascript:`.
+    let href: String = entities::decode(href, true)
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
     let href = href.trim();
     if href.starts_with('#') {
         return Address::Here;
     }
-    // A browser reads `java\nscript:` as `javascript:`.
-    let scheme: String = href
-        .chars()
-        .filter(|c| !c.is_whitespace() && !c.is_control())
-        .take(11)
-        .map(|c| c.to_ascii_lowercase())
-        .collect();
-    if href.is_empty()
-        || ["javascript:", "data:", "vbscript:"]
-            .iter()
-            .any(|refused| scheme.starts_with(refused))
-    {
+    // A `:` before the first `/`, `?` or `#` ends a scheme; without one the address is relative.
+    let start = href.split(['/', '?', '#']).next().unwrap_or_default();
+    let refused = start
+        .split_once(':')
+        .is_some_and(|(scheme, _)| !SCHEMES.iter().any(|s| scheme.eq_ignore_ascii_case(s)));
+    if href.is_empty() || refused {
         return Address::None;
     }
     let mut written = String::with_capacity(href.len());
-    for c in href.chars() {
+    for (at, c) in href.char_indices() {
         match c {
             ' ' => written.push_str("%20"),
             '(' => written.push_str("%28"),
             ')' => written.push_str("%29"),
             '<' => written.push_str("%3C"),
             '>' => written.push_str("%3E"),
-            c if c.is_control() => {}
+            // What a renderer of Markdown would read as another character, such as the `:` of a
+            // scheme: an escape, and a reference that is left after one decoding.
+            '\\' => written.push_str("%5C"),
+            '`' => written.push_str("%60"),
+            '&' if starts_reference(&href[at + 1..]) => written.push_str("%26"),
             c => written.push(c),
         }
     }
     Address::Elsewhere(written)
+}
+
+/// Whether `text`, after a `&`, is read as a character reference: `#` and a number, with or
+/// without its `;`, or a name and `;`.
+fn starts_reference(text: &str) -> bool {
+    let name = text.bytes().take_while(u8::is_ascii_alphanumeric).count();
+    text.starts_with('#') || (name > 0 && text.as_bytes().get(name) == Some(&b';'))
 }
 
 struct Converter<'a> {
