@@ -24,6 +24,9 @@ mod result_shapes;
 // Pinned runs of a Pipeline with stages, over a stand-in model.
 #[path = "pinned_stages/mod.rs"]
 mod pinned_stages;
+// `query`, `export` and `status` on a destination that needs a secret.
+#[path = "postgres_reads/mod.rs"]
+mod postgres_reads;
 // `write` on the manifest tools, up to a run over MCP alone.
 #[path = "manifest_write/mod.rs"]
 mod manifest_write;
@@ -2813,16 +2816,16 @@ fn a_companion_version_probe_rejects_output_past_the_cap() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("CLY-MCP-COMPANION-UNAVAILABLE"));
 }
 
-/// `status` of a Pipeline reads the destinations it can read without a secret. A type whose store
-/// needs one is refused before `clyote` starts, and the two forms of the tool are exclusive.
+/// `status` of a Pipeline reads the destinations of its list. A type it does not take is refused
+/// before `clyote` starts, and the two forms of the tool are exclusive.
 #[test]
-fn status_refuses_a_destination_that_needs_a_secret_to_read() {
+fn status_refuses_a_destination_type_it_does_not_read() {
     let dir = scenario_dir("status-pipeline");
     let work = dir.join("work");
     write(
         &work,
         "pipelines/pipeline.yaml",
-        "api_version: clyote/v1\nkind: pipeline\nid: fase1-bearer\nsource:\n  manifest: probe\ndestination:\n  manifest: s3\n  config:\n    bucket: offline-example\n    format: parquet\n",
+        "api_version: clyote/v1\nkind: pipeline\nid: fase1-bearer\nsource:\n  manifest: probe\ndestination:\n  manifest: iceberg\n  config:\n    bucket: offline-example\n    format: parquet\n",
     );
     write(&work, "manifests/probe/manifest.yaml", PROBE_MANIFEST);
     let mut session = Session::start(&dir, &[], &[]);

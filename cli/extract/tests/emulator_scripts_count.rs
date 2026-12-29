@@ -86,6 +86,7 @@ const SERVER_TEST_FILES: &[&str] = &[
     "cli/clyote/tests/control_postgres.rs",
     "cli/clyote/tests/query_postgres.rs",
     "cli/clyote/tests/config_postgres.rs",
+    "cli/mcp/tests/postgres_reads/mod.rs",
     "adapters/kafka/tests/broker.rs",
     "cli/extract/tests/serve_every_destination.rs",
     "cli/extract/tests/operator_control_stores.rs",
