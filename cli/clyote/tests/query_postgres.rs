@@ -52,6 +52,9 @@ fn admin() -> postgres::Client {
 
 /// Every kind of column the destination makes, nulls included.
 fn items() -> Value {
+    // A double whose shortest spelling, `1e23`, hides digits: `export --out` writes its rows from
+    // what the database gives.
+    let large: Value = serde_json::from_str("99999999999999991611392.0").expect("a number");
     json!([
         {"id": 1, "label": "bulbasaur \"one\"\ttab", "whole": 9_007_199_254_740_993_i64,
          "plain": 12.5, "price": 1234.56, "flag": true, "born": "2026-06-01",
@@ -59,7 +62,7 @@ fn items() -> Value {
          "tags": ["a", "b"], "extra": {"b": 2, "a": [1, {"c": null}]}},
         {"id": 2, "label": null, "whole": null, "plain": null, "price": null, "flag": null,
          "born": null, "wall": null, "seen_at": null, "clock": null, "tags": null, "extra": null},
-        {"id": 3, "label": "", "whole": -5, "plain": 0.25, "price": -0.01, "flag": false,
+        {"id": 3, "label": "", "whole": -5, "plain": large, "price": -0.01, "flag": false,
          "born": "1969-12-31", "wall": "1969-12-31T23:59:59", "seen_at": "2026-01-02T03:04:05+02:00",
          "clock": "00:00:00", "tags": [], "extra": {}},
     ])

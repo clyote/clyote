@@ -1,7 +1,8 @@
 //! What a call of `query`, `export` or the status tools reads: the destination of the Pipeline,
-//! those of its stages and the `control` place of each, decided from the documents once the call
-//! is admitted. From it come the environment the command is given, and the rule that a secret, or
-//! an address of a document's own, is handed only to a place the operator named.
+//! those of its stages, the origin of a view a sample opens, and the `control` place of each,
+//! decided from the documents once the call is admitted. From it come the environment the command
+//! is given, and the rule that a secret, or an address of a document's own, is handed only to a
+//! place the operator named.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -263,6 +264,13 @@ fn blocks<'a>(document: &'a Value, opens: Opens<'_>) -> Vec<(&'a Value, bool)> {
     own.into_iter().chain(staged).collect()
 }
 
+/// The manifest of the source of the Pipeline at `path`.
+fn source_manifest(path: &Path, document: &Value) -> Option<Value> {
+    clyote_core::resolve_pipeline_blocks(path, document)
+        .and_then(|blocks| blocks.source_manifest_path)
+        .and_then(|manifest| clyote_core::read_document_value(&manifest, "manifest").ok())
+}
+
 /// Whether the source of the Pipeline at `path` reads in Cloud Storage: a file or folder at a
 /// `gs://` address, or a view over a bucket.
 fn source_in_cloud_storage(path: &Path, document: &Value) -> bool {
@@ -274,22 +282,77 @@ fn source_in_cloud_storage(path: &Path, document: &Value) -> bool {
             _ => false,
         }
     }
-    let manifest = clyote_core::resolve_pipeline_blocks(path, document)
-        .and_then(|blocks| blocks.source_manifest_path)
-        .and_then(|manifest| clyote_core::read_document_value(&manifest, "manifest").ok());
     document.get("source").is_some_and(names_it)
-        || manifest.is_some_and(|manifest| {
+        || source_manifest(path, document).is_some_and(|manifest| {
             names_it(&manifest) || manifest.pointer("/origin/bucket").is_some()
         })
 }
 
-/// The refusal of a call whose stores the list of `--allow-destination-location` does not name:
-/// it says the entries to add.
-fn unlisted(argument: &str, secret: bool, entries: Option<BTreeSet<String>>) -> Refusal {
-    let why = if secret {
-        "This call reads the destination with a secret, or at an address of its own, so it runs only when --allow-destination-location names the place."
+/// Where a `view` source reads from, when the sample of a stage opens it, as a destination block
+/// and its type: the bucket and its prefix, or the directory, of the view's `origin`, with the
+/// `control` and `control_secret` of its records. `None` for another source, and for a stage that
+/// reads the tables of another stage.
+fn opened_origin(path: &Path, document: &Value, opens: Opens<'_>) -> Option<(Value, &'static str)> {
+    let Opens::Sample(wanted) = opens else {
+        return None;
+    };
+    let reads_a_stage = Tool::ALL
+        .into_iter()
+        .flat_map(|tool| stages(document, tool))
+        .filter(|entry| entry.id == wanted)
+        .any(|entry| {
+            ["/inputs/0/pipeline", "/input/pipeline"]
+                .iter()
+                .any(|input| entry.value.pointer(input).is_some())
+        });
+    let manifest = source_manifest(path, document).filter(|manifest| {
+        !reads_a_stage
+            && manifest.get("kind").and_then(Value::as_str)
+                == Some(clyote_core::product::document::VIEW_KIND)
+    })?;
+    let origin = manifest.get("origin")?;
+    // What a destination calls `path` is, in a bucket, the prefix of the origin.
+    let (kind, place) = if origin.get("bucket").is_some() {
+        ("gcs", "prefix")
     } else {
-        "The destination of this Pipeline is not on a list this server was started with."
+        ("local", "path")
+    };
+    let block = [
+        ("bucket", "bucket"),
+        ("path", place),
+        ("control", "control"),
+        ("control_secret", "control_secret"),
+    ]
+    .into_iter()
+    .filter_map(|(name, written)| {
+        let value = origin.get(written)?;
+        (value.as_str() != Some("")).then(|| (name.to_owned(), value.clone()))
+    })
+    .collect();
+    Some((Value::Object(block), kind))
+}
+
+/// The refusal of a call whose stores the list of `--allow-destination-location` does not name:
+/// it says the entries to add. `of_origin` when one of them is where a view reads from.
+fn unlisted(
+    argument: &str,
+    secret: bool,
+    of_origin: bool,
+    entries: Option<BTreeSet<String>>,
+) -> Refusal {
+    let why = match (secret, of_origin) {
+        (true, false) => {
+            "This call reads the destination with a secret, or at an address of its own, so it runs only when --allow-destination-location names the place."
+        }
+        (true, true) => {
+            "This call reads the origin of a view, and a secret or an address of its own is involved, so it runs only when --allow-destination-location names each place."
+        }
+        (false, false) => {
+            "The destination of this Pipeline is not on a list this server was started with."
+        }
+        (false, true) => {
+            "Where the view of this Pipeline reads from is not on a list this server was started with."
+        }
     };
     let add = match entries.filter(|entries| !entries.is_empty()) {
         Some(entries) => format!(
@@ -328,10 +391,17 @@ pub(crate) fn admit(
     let source = source_references(&document);
     let mut stores = Stores::default();
     let mut endpoint = false;
+    let origin = opened_origin(path, &document, opens);
     // The kind of each block, which the list is asked about whether this call reads it or not.
     let mut written: BTreeMap<String, (&Value, String)> = BTreeMap::new();
-    for (block, read) in blocks(&document, opens) {
+    let destinations = blocks(&document, opens).into_iter().map(|(block, read)| {
         let kind = destination_kind(path, &json!({ "destination": block }));
+        (block, kind, read)
+    });
+    let origin_read = origin
+        .iter()
+        .map(|(block, kind)| (block, (*kind).to_owned(), true));
+    for (block, kind, read) in destinations.chain(origin_read) {
         written.insert(block.to_string(), (block, kind.clone()));
         if !read {
             continue;
@@ -377,7 +447,10 @@ pub(crate) fn admit(
                 })
                 .collect::<Option<Vec<_>>>()
                 .map(|entries| entries.into_iter().flatten().collect());
-            return Err(unlisted(argument, secret, entries));
+            let of_origin = origin
+                .as_ref()
+                .is_some_and(|(origin, _)| refused.iter().any(|(block, _)| *block == origin));
+            return Err(unlisted(argument, secret, of_origin, entries));
         }
     }
     let given = secret_env(server);
