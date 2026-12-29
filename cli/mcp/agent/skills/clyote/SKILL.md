@@ -98,7 +98,7 @@ Read the code, the file, the key (a path such as `/streams/0/path`) and the hint
 
 ## What reaches your context
 
-`sample` with `show`, `export` and `query` put real rows, which may hold personal data, in the context of the model you run on. Ask the person before you read rows of data that may be personal, read no more than the question needs, and prefer a count or a sum to the rows.
+`sample` with `limit`, `export` and `query` put real rows, which may hold personal data, in the context of the model you run on. Ask the person before you read rows of data that may be personal, read no more than the question needs, and prefer a count or a sum to the rows.
 
 ## Ask the person first
 
