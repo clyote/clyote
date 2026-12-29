@@ -85,8 +85,8 @@ def verbs():
     sets = {"PIPELINE": ("pipeline",), "SOURCE": ("source",), "BOTH": ("pipeline", "source")}
     found = {}
     for constant, prefix in (("CLYOTE", ()), ("OPS", ("ops",)), ("ENRICH", ("enrich",))):
-        start = text.index(f"const {constant}: &[Verb]")
-        body = text[start : text.index("];", start)]
+        start = text.index("verbs:", text.index(f"const {constant}: Grammar"))
+        body = text[start : text.index("former:", start)]
         for words, kinds in re.findall(
             r"(?:verb|of_source)\(\s*&\[([^\]]*)\],\s*(&\[[^\]]*\]|\w+)", body
         ):
