@@ -1707,6 +1707,12 @@ fn a_built_in_source_kind_under_manifests_describes_and_creates() {
 /// A TLS server on loopback that answers every request with one page of two orders, and the file of
 /// its certificate.
 fn api(directory: &Path) -> (u16, PathBuf) {
+    let body = r#"{"data":[{"id":1,"status":"open"},{"id":2,"status":"paid"}]}"#;
+    serving(directory, "application/json", body)
+}
+
+/// [`api`] answering `body` as `content_type`.
+fn serving(directory: &Path, content_type: &'static str, body: &'static str) -> (u16, PathBuf) {
     use std::io::{Read, Write};
     let certificate = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
     let pem = directory.join("ca.pem");
@@ -1739,16 +1745,54 @@ fn api(directory: &Path) -> (u16, PathBuf) {
                 }
                 request.push(byte[0]);
             }
-            let body = r#"{"data":[{"id":1,"status":"open"},{"id":2,"status":"paid"}]}"#;
             let _ = write!(
                 tls,
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             );
             let _ = tls.flush();
         }
     });
     (port, pem)
+}
+
+#[test]
+fn the_address_of_a_web_page_becomes_a_pipeline_that_reads_it_whole() {
+    let workspace = Workspace::new();
+    let (port, certificate) = serving(
+        &workspace.0,
+        "text/html; charset=utf-8",
+        "<!doctype html><html><body><h1>Guide</h1><p>Read me.</p></body></html>",
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .args(["create", "pipeline", "guide", "--yes"])
+        .args(["--url", &format!("https://localhost:{port}/v1/guide")])
+        .args(["--destination", "local", "--destination-value"])
+        .arg(format!("path={}", workspace.0.join("data").display()))
+        .args(["--destination-value", "format=jsonl", "--dir"])
+        .arg(workspace.repo())
+        .env("CLYOTE_TEST_CA_CERT", &certificate)
+        .env_remove("CLYOTE_CONFIG_DIR")
+        .output()
+        .unwrap();
+    success(&output);
+    let told = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        told.contains("is an HTML page, not JSON: it is read with `decoder: text`"),
+        "{told}"
+    );
+    assert!(told.contains("1 record(s) from one page"), "{told}");
+    assert!(told.contains("Fields: text"), "{told}");
+    assert!(
+        !told.contains("Read me"),
+        "the page was shown unasked: {told}"
+    );
+    let manifest =
+        std::fs::read_to_string(workspace.repo().join("manifests/guide/manifest.yaml")).unwrap();
+    assert!(manifest.contains("decoder: text"), "{manifest}");
+    success(&validate(
+        &workspace.repo().join("pipelines/guide/pipeline.yaml"),
+    ));
 }
 
 #[test]
