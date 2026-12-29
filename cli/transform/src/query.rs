@@ -530,25 +530,49 @@ fn alias_of(loaded: &ValidatedConfiguration, key: &str, name: &str) -> Option<St
         .filter(|alias| alias != name)
 }
 
+/// The types whose committed objects a query reads through the store their runtime opens. A list,
+/// so that no type that was not tried slips in.
+const OBJECT_STORES: [&str; 4] = ["local", "gcs", "s3", "azure_blob"];
+
+/// Every type a query reads, as its refusal names them: those of [`OBJECT_STORES`], and those
+/// whose runtime reads tables.
+fn readable_types() -> String {
+    let mut names: Vec<&str> = OBJECT_STORES.to_vec();
+    names.extend(
+        clyote_core::destinations::registered_runtime_types()
+            .into_iter()
+            .filter(|kind| {
+                clyote_core::destinations::runtime(kind)
+                    .is_some_and(|runtime| runtime.reads_tables())
+            }),
+    );
+    let names: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
+    match names.split_last() {
+        Some((last, before)) => format!("{} or {last}", before.join(", ")),
+        None => String::new(),
+    }
+}
+
 /// The store of the destination of `loaded`, read only. `None` when it holds nothing yet.
 fn store_of(loaded: &ValidatedConfiguration) -> Result<Option<DestinationStore>, Refusal> {
     let unsupported = || {
         Refusal::before(
             "CLY-STAGE-DESTINATION-UNSUPPORTED",
             format!(
-                "A query reads a `local`, `gcs` or `duckdb` destination, not `{}`.",
+                "A query reads a {} destination, not `{}`.",
+                readable_types(),
                 loaded.destination_type
             ),
         )
     };
-    if !matches!(loaded.destination_type.as_str(), "local" | "gcs") {
+    if !OBJECT_STORES.contains(&loaded.destination_type.as_str()) {
         return Err(unsupported());
     }
     let destination = loaded.plan.destination().ok_or_else(unsupported)?;
     let runtime =
         clyote_core::destinations::runtime(&loaded.destination_type).ok_or_else(unsupported)?;
-    // Read with the ambient credentials of the store, as a stage reads its input. The only secret
-    // is the one of a control location.
+    // Read with the ambient credentials of the store, as a stage reads its input. The only secrets
+    // are those the destination block names, which the runtime resolves.
     let secrets = crate::command::secret_backend;
     match runtime.open_store(StoreRequest {
         destination_bytes: &loaded.destination_bytes,

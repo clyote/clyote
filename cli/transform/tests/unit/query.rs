@@ -421,3 +421,64 @@ fn two_stages_that_write_one_name_are_said_to() {
     let message = refused(&tables, "transformed", "totals");
     assert!(message.contains("Two stages write it"), "{message}");
 }
+
+/// What a command wrote, for the tests that need no database source.
+#[derive(Default)]
+struct Out(String);
+
+impl clyote_runtime::result::Console for Out {
+    fn out(&mut self, line: &str) {
+        self.0.push_str(line);
+        self.0.push('\n');
+    }
+
+    fn err(&mut self, _: &str) {}
+
+    fn err_raw(&mut self, _: &str) {}
+}
+
+#[test]
+fn a_destination_a_query_does_not_read_is_refused_with_every_type_it_reads() {
+    let dir = std::env::temp_dir().join(format!("clyote-query-unread-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let folder = dir.join("pipelines/orders");
+    std::fs::create_dir_all(&folder).expect("a directory");
+    std::fs::create_dir_all(dir.join("manifests/orders-api")).expect("a directory");
+    std::fs::write(
+        dir.join("manifests/orders-api/manifest.yaml"),
+        "api_version: clyote/v1\nkind: manifest\nid: orders-api\nversion: 0.1.0\nbase_url: https://api.example.test/\nauth:\n  type: none\nstreams:\n  - name: orders\n    path: orders\n    method: GET\n    records_path: [items]\n    schema:\n      type: object\n      properties:\n        id: {type: integer}\n",
+    )
+    .expect("a manifest");
+    let pipeline = folder.join("pipeline.yaml");
+    std::fs::write(
+        &pipeline,
+        "api_version: clyote/v1\nkind: pipeline\nid: orders\nsource:\n  manifest: orders-api\ndestination:\n  manifest: devnull\nstreams:\n  - name: orders\n    sync_mode: full_refresh\noutput:\n  write_mode: overwrite\n",
+    )
+    .expect("a Pipeline");
+
+    let mut written = Out::default();
+    let code = super::execute(
+        &super::QueryArgs {
+            pipeline: Some(pipeline),
+            sql: Some("SELECT * FROM orders".to_owned()),
+            json: true,
+            ..super::QueryArgs::default()
+        },
+        &mut written,
+    );
+
+    assert_eq!(code, 2, "{}", written.0);
+    assert!(
+        written.0.contains("CLY-STAGE-DESTINATION-UNSUPPORTED"),
+        "{}",
+        written.0
+    );
+    // A build with DuckDB reads its tables too, and says so.
+    let named = if clyote_core::destinations::runtime("duckdb").is_some() {
+        "A query reads a `local`, `gcs`, `s3`, `azure_blob` or `duckdb` destination, not `devnull`."
+    } else {
+        "A query reads a `local`, `gcs`, `s3` or `azure_blob` destination, not `devnull`."
+    };
+    assert!(written.0.contains(named), "{}", written.0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
