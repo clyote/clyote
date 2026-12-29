@@ -52,13 +52,15 @@ trap 'rm -f "$test_log"; cleanup' EXIT
   cargo test --locked -p clyote-extract --features s3 --test emulator_repair -- --ignored s3_emulator_repair --nocapture
   cargo test --locked -p clyote-extract --features s3 --test object_store_emulators -- --ignored drift::s3 --nocapture
   cargo test --locked -p clyote-extract --features s3 --test object_store_emulators -- --ignored bucket_config::s3 --nocapture
-  cargo test --locked -p clyote-ops --features gcs,s3 --test emulator_object_stores -- --ignored s3:: --nocapture
+  # The export and query tests commit the rows they read back, so the test process itself signs.
+  AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test cargo test --locked -p clyote-ops --features gcs,s3 --test emulator_object_stores -- --ignored s3:: --nocapture
+  AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test cargo test --locked -p clyote-transform-cli --features s3 --test emulator_object_stores -- --ignored s3_emulator_query --nocapture
   cargo test --locked -p clyote-transform-cli --features s3 --test emulator_object_stores -- --ignored s3_emulator_stage --nocapture
   cargo test --locked -p clyote-transform-cli --features s3 --test emulator_object_stores -- --ignored s3_emulator_files_source --nocapture
   cargo test --locked -p clyote-extract --features s3,files --test emulator_files_source -- --ignored s3_emulator_run --nocapture
   cargo test --locked -p clyote-enrich-cli --features s3 --test emulator_object_stores -- --ignored s3_emulator_stage --nocapture
 } 2>&1 | tee "$test_log"
 # A test that finds no emulator returns early and counts as passed: a skip, or a run of no test, fails the script.
-# The floor is counted by reading the `#[ignore]` attributes the commands above select: 4 client, 2 conformance, 6 repair attributes (the proof cells are more) and one each for the proof, drift, the bucket configuration and publication proofs, ops, the two stage tests, the token ledger of `enrich` and the two files-source tests (`s3_emulator_files_source_reads_a_prefix`, `s3_emulator_run_reads_a_files_prefix`).
+# The floor is counted by reading the `#[ignore]` attributes the commands above select: 4 client, 2 conformance, 6 repair attributes (the proof cells are more) and one each for the proof, drift, the bucket configuration and publication proofs, ops, the two export and the two query tests, the two stage tests, the token ledger of `enrich` and the two files-source tests (`s3_emulator_files_source_reads_a_prefix`, `s3_emulator_run_reads_a_files_prefix`).
 # A filter that stops matching drops the count under it and fails the script.
-dev/scripts/count-executed-tests.sh 'Amazon S3 emulator' "$test_log" 22+
+dev/scripts/count-executed-tests.sh 'Amazon S3 emulator' "$test_log" 26+

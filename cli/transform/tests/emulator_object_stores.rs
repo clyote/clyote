@@ -2,6 +2,9 @@
 //! `floci` S3, and `floci-az`): each stage reads a local origin and writes its output table as
 //! Parquet objects under the stage's own pipeline in the emulator bucket or container.
 
+#[cfg(any(feature = "s3", feature = "azure"))]
+#[path = "support/committed.rs"]
+mod committed;
 #[path = "support/local_origin.rs"]
 mod local_origin;
 
@@ -593,5 +596,425 @@ fn azure_emulator_files_source_reads_a_prefix() {
         ),
         &[(KEY_ENV, &key)],
         &put,
+    );
+}
+
+/// `query` over what was loaded into an emulator's bucket or container.
+#[cfg(any(feature = "s3", feature = "azure"))]
+mod query_reads {
+    use super::*;
+    use crate::committed::{commit_rows, orders, projected, write_orders};
+
+    /// A directory of its own for one test.
+    pub(super) fn bundle(name: &str) -> PathBuf {
+        let bundle = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+            "transform-query-{name}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&bundle);
+        std::fs::create_dir_all(&bundle).expect("create the test directory");
+        bundle
+    }
+
+    /// `clyote-transform query` over `pipeline`: its exit code, its JSON and all it wrote.
+    pub(super) fn query(
+        pipeline: &Path,
+        sql: &str,
+        environment: &[(&str, &str)],
+    ) -> (Option<i32>, Value, String) {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-transform"));
+        command
+            .args(["query", "--json", "--sql", sql, "--pipeline"])
+            .arg(pipeline)
+            .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
+            .env_remove("CLYOTE_GCS_LOOPBACK_ENDPOINT")
+            .env_remove("AWS_ACCESS_KEY_ID")
+            .env_remove("AWS_SECRET_ACCESS_KEY")
+            .env_remove("AWS_SESSION_TOKEN")
+            .envs(environment.iter().copied())
+            .current_dir(pipeline.parent().expect("a directory"))
+            .stdin(Stdio::null());
+        let output = output_within(&mut command);
+        let result = serde_json::from_slice(&output.stdout).unwrap_or(Value::Null);
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        (output.status.code(), result, said)
+    }
+
+    const ORDERS_SQL: &str = "SELECT id, label FROM raw.orders ORDER BY id";
+
+    /// Commits the orders where `destination` says, under the prefix in `output`, and reads them
+    /// back: every row, in more than one object.
+    pub(super) fn assert_the_loaded_rows_are_queried(
+        name: &str,
+        destination: &str,
+        output: &str,
+        environment: &[(&str, &str)],
+        secret: Option<&str>,
+    ) {
+        let bundle = bundle(name);
+        let pipeline = write_orders(&bundle, destination, output);
+        commit_rows(&pipeline, name, &orders(), secret);
+
+        let (code, result, said) = query(&pipeline, ORDERS_SQL, environment);
+
+        assert_eq!(code, Some(0), "{name}: {said}");
+        let records = result["records"].as_array().expect("records");
+        assert_eq!(projected(records), projected(&orders()), "{name}: {result}");
+        let (code, result, said) = query(
+            &pipeline,
+            "SELECT count(*) AS n FROM raw.orders",
+            environment,
+        );
+        assert_eq!(code, Some(0), "{name}: {said}");
+        assert_eq!(result["records"], json!([{"n": 5}]), "{name}");
+        let _ = std::fs::remove_dir_all(&bundle);
+    }
+
+    /// A query of a destination that holds nothing is told that nothing was committed.
+    pub(super) fn assert_an_empty_destination_has_no_rows(
+        name: &str,
+        destination: &str,
+        environment: &[(&str, &str)],
+    ) {
+        let bundle = bundle(name);
+        let pipeline = write_orders(&bundle, destination, "");
+
+        let (code, _, said) = query(&pipeline, ORDERS_SQL, environment);
+
+        assert_eq!(code, Some(2), "{name}: {said}");
+        assert!(said.contains("CLY-QUERY-TABLE-NOT-COMMITTED"), "{said}");
+        assert!(said.contains("has no committed rows"), "{said}");
+        let _ = std::fs::remove_dir_all(&bundle);
+    }
+
+    /// A query whose credentials cannot be used is refused, and says none of them.
+    pub(super) fn assert_bad_credentials_are_refused_unsaid(
+        name: &str,
+        destination: &str,
+        environment: &[(&str, &str)],
+        marker: &str,
+    ) {
+        let bundle = bundle(name);
+        let pipeline = write_orders(&bundle, destination, "");
+
+        let (code, result, said) = query(&pipeline, ORDERS_SQL, environment);
+
+        assert!(matches!(code, Some(2 | 3)), "{name}: {code:?} {said}");
+        assert!(result.get("records").is_none(), "{said}");
+        assert!(!said.contains("has no committed rows"), "{said}");
+        assert!(!said.contains(marker), "{said}");
+        let _ = std::fs::remove_dir_all(&bundle);
+    }
+
+    /// The table a stage wrote, under `transformed`.
+    pub(super) fn assert_the_stage_table_is_queried(
+        name: &str,
+        destination: &str,
+        environment: &[(&str, &str)],
+    ) {
+        let bundle = bundle(name).join("pipelines");
+        std::fs::create_dir_all(&bundle).expect("create the pipelines directory");
+        let origin = bundle.join("origin");
+        local_origin::publish(
+            &bundle.join("origin-documents"),
+            &origin,
+            "origin-1",
+            vec![
+                json!({"reading_id": "a", "value": 1}),
+                json!({"reading_id": "b", "value": 2}),
+            ],
+        );
+        let pipeline = local_origin::write_stage(&bundle, &origin, "reading-stage", destination);
+        let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-transform"));
+        command
+            .args([
+                "run",
+                "--json",
+                "--idempotency-key",
+                "query-1",
+                "--pipeline",
+            ])
+            .arg(&pipeline)
+            .env_remove("CLYOTE_PIPELINE_CONFIG_SHA256")
+            .env_remove("CLYOTE_GCS_LOOPBACK_ENDPOINT")
+            .envs(environment.iter().copied())
+            .current_dir(&bundle)
+            .stdin(Stdio::null());
+        let output = output_within(&mut command);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+
+        let (code, result, said) = query(
+            &pipeline,
+            "SELECT reading_id, doubled FROM transformed.reading_totals ORDER BY reading_id",
+            environment,
+        );
+
+        assert_eq!(code, Some(0), "{name}: {said}");
+        assert_eq!(
+            result["records"],
+            json!([{"reading_id": "a", "doubled": 2}, {"reading_id": "b", "doubled": 4}]),
+            "{name}"
+        );
+        let _ = std::fs::remove_dir_all(&bundle);
+    }
+}
+
+/// A new bucket of the floci AWS emulator.
+#[cfg(feature = "s3")]
+fn s3_bucket(endpoint: &str, label: &str) -> String {
+    let authority = endpoint.trim_start_matches("http://").trim_end_matches('/');
+    let bucket = format!(
+        "{label}-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+    let create = http_request(
+        endpoint,
+        &format!(
+            "PUT /{bucket} HTTP/1.1\r\nHost: {authority}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        ),
+    );
+    assert!(create.starts_with("HTTP/1.1 200"), "{create}");
+    bucket
+}
+
+#[cfg(feature = "s3")]
+fn s3_keys(endpoint: &str, bucket: &str) -> Vec<String> {
+    let authority = endpoint.trim_start_matches("http://").trim_end_matches('/');
+    let listed = http_request(
+        endpoint,
+        &format!(
+            "GET /{bucket}?list-type=2 HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\n\r\n"
+        ),
+    );
+    assert!(listed.starts_with("HTTP/1.1 200"), "{listed}");
+    xml_tag_values(response_body(&listed), "Key")
+}
+
+/// The keys an emulator takes: `dev/scripts/test-s3-emulator.sh` gives the test process the same
+/// ones, with which it commits the rows.
+#[cfg(feature = "s3")]
+const S3_KEYS: [(&str, &str); 2] = [
+    ("AWS_ACCESS_KEY_ID", "test"),
+    ("AWS_SECRET_ACCESS_KEY", "test"),
+];
+
+#[cfg(feature = "s3")]
+fn s3_endpoint() -> Option<String> {
+    (std::env::var("CLYOTE_TEST_FLOCI_AWS").ok().as_deref() == Some("1")).then(|| {
+        std::env::var("FLOCI_AWS_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:4566".to_owned())
+    })
+}
+
+#[cfg(feature = "s3")]
+fn s3_destination(endpoint: &str, bucket: &str, more: &str) -> String {
+    format!(
+        "destination:\n  manifest: s3\n  config:\n    bucket: {bucket}\n    region: us-east-1\n    endpoint: {endpoint}\n    allow_insecure_loopback: true\n    format: parquet\n{more}"
+    )
+}
+
+#[cfg(feature = "s3")]
+#[test]
+#[ignore = "needs the floci AWS emulator (CLYOTE_TEST_FLOCI_AWS=1)"]
+fn s3_emulator_query_reads_what_was_loaded() {
+    let Some(endpoint) = s3_endpoint() else {
+        return;
+    };
+    // Under a prefix.
+    let data = s3_bucket(&endpoint, "query-s3");
+    query_reads::assert_the_loaded_rows_are_queried(
+        "s3-prefix",
+        &s3_destination(&endpoint, &data, ""),
+        "  prefix: lake/\n",
+        &S3_KEYS,
+        None,
+    );
+    assert!(
+        s3_keys(&endpoint, &data)
+            .iter()
+            .all(|key| key.starts_with("lake/")),
+        "{:?}",
+        s3_keys(&endpoint, &data)
+    );
+    // With the control records in another bucket.
+    let data = s3_bucket(&endpoint, "query-s3-data");
+    let records = s3_bucket(&endpoint, "query-s3-records");
+    let control = format!(
+        "    control:\n      type: s3\n      bucket: {records}\n      region: us-east-1\n      endpoint: {endpoint}\n      allow_insecure_loopback: true\n"
+    );
+    query_reads::assert_the_loaded_rows_are_queried(
+        "s3-control",
+        &s3_destination(&endpoint, &data, &control),
+        "",
+        &S3_KEYS,
+        None,
+    );
+    assert!(!s3_keys(&endpoint, &records).is_empty());
+    // The table of a stage.
+    let data = s3_bucket(&endpoint, "query-s3-stage");
+    query_reads::assert_the_stage_table_is_queried(
+        "s3-stage",
+        &s3_destination(&endpoint, &data, ""),
+        &S3_KEYS,
+    );
+}
+
+#[cfg(feature = "s3")]
+#[test]
+#[ignore = "needs the floci AWS emulator (CLYOTE_TEST_FLOCI_AWS=1)"]
+fn s3_emulator_query_of_nothing_or_without_keys_is_refused() {
+    let Some(endpoint) = s3_endpoint() else {
+        return;
+    };
+    let data = s3_bucket(&endpoint, "query-s3-empty");
+    let destination = s3_destination(&endpoint, &data, "");
+    query_reads::assert_an_empty_destination_has_no_rows("s3-empty", &destination, &S3_KEYS);
+    assert!(s3_keys(&endpoint, &data).is_empty(), "a query wrote");
+    // The emulator takes any key, so what is refused is a key that cannot sign: half of a pair.
+    query_reads::assert_bad_credentials_are_refused_unsaid(
+        "s3-no-key",
+        &destination,
+        &[
+            ("AWS_ACCESS_KEY_ID", "AKIAUNSAIDMARKER"),
+            ("AWS_SHARED_CREDENTIALS_FILE", "/nonexistent/credentials"),
+            ("AWS_CONFIG_FILE", "/nonexistent/config"),
+        ],
+        "AKIAUNSAIDMARKER",
+    );
+}
+
+/// A new container of the floci-az emulator.
+#[cfg(feature = "azure")]
+fn azure_container(endpoint: &str, label: &str) -> String {
+    let authority = endpoint.trim_start_matches("http://").trim_end_matches('/');
+    let container = format!(
+        "{label}-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+    let create = http_request(
+        endpoint,
+        &format!(
+            "PUT /devacct/{container}?restype=container HTTP/1.1\r\nHost: {authority}\r\nx-ms-version: 2021-08-06\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        ),
+    );
+    assert!(create.starts_with("HTTP/1.1 201"), "{create}");
+    container
+}
+
+#[cfg(feature = "azure")]
+fn azure_blobs(endpoint: &str, container: &str) -> Vec<String> {
+    let authority = endpoint.trim_start_matches("http://").trim_end_matches('/');
+    let listed = http_request(
+        endpoint,
+        &format!(
+            "GET /devacct/{container}?restype=container&comp=list HTTP/1.1\r\nHost: {authority}\r\nx-ms-version: 2021-08-06\r\nConnection: close\r\n\r\n"
+        ),
+    );
+    assert!(listed.starts_with("HTTP/1.1 200"), "{listed}");
+    xml_tag_values(response_body(&listed), "Name")
+}
+
+#[cfg(feature = "azure")]
+const AZURE_KEY_ENV: &str = "CLYOTE_TEST_FLOCI_AZ_KEY";
+
+#[cfg(feature = "azure")]
+fn azure_key() -> String {
+    std::env::var(AZURE_KEY_ENV)
+        .unwrap_or_else(|_| "cnVubmVsLWVtdWxhdG9yLXRlc3Qta2V5LTAwMDA=".to_owned())
+}
+
+#[cfg(feature = "azure")]
+fn azure_destination(endpoint: &str, container: &str, more: &str, secrets: &str) -> String {
+    format!(
+        "destination:\n  manifest: azure_blob\n  config:\n    account: devacct\n    container: {container}\n    endpoint: {endpoint}\n    allow_insecure_loopback: true\n    auth: shared_key\n    format: parquet\n{more}  secrets:\n    secret: env:{AZURE_KEY_ENV}\n{secrets}"
+    )
+}
+
+#[cfg(feature = "azure")]
+#[test]
+#[ignore = "needs the floci-az emulator (CLYOTE_TEST_FLOCI_AZ)"]
+fn azure_emulator_query_reads_what_was_loaded() {
+    let Ok(endpoint) = std::env::var("CLYOTE_TEST_FLOCI_AZ") else {
+        return;
+    };
+    let key = azure_key();
+    let environment = [(AZURE_KEY_ENV, key.as_str())];
+    // Under a prefix.
+    let data = azure_container(&endpoint, "query-az");
+    query_reads::assert_the_loaded_rows_are_queried(
+        "az-prefix",
+        &azure_destination(&endpoint, &data, "", ""),
+        "  prefix: lake/\n",
+        &environment,
+        Some(&key),
+    );
+    assert!(
+        azure_blobs(&endpoint, &data)
+            .iter()
+            .all(|blob| blob.starts_with("lake/")),
+        "{:?}",
+        azure_blobs(&endpoint, &data)
+    );
+    // With the control records in another container.
+    let data = azure_container(&endpoint, "query-az-data");
+    let records = azure_container(&endpoint, "query-az-records");
+    let control = format!(
+        "    control:\n      type: azure_blob\n      account: devacct\n      container: {records}\n      endpoint: {endpoint}\n      allow_insecure_loopback: true\n      auth: shared_key\n"
+    );
+    query_reads::assert_the_loaded_rows_are_queried(
+        "az-control",
+        &azure_destination(
+            &endpoint,
+            &data,
+            &control,
+            &format!("    control_secret: env:{AZURE_KEY_ENV}\n"),
+        ),
+        "",
+        &environment,
+        Some(&key),
+    );
+    assert!(!azure_blobs(&endpoint, &records).is_empty());
+    // The table of a stage.
+    let data = azure_container(&endpoint, "query-az-stage");
+    query_reads::assert_the_stage_table_is_queried(
+        "az-stage",
+        &azure_destination(&endpoint, &data, "", ""),
+        &environment,
+    );
+}
+
+#[cfg(feature = "azure")]
+#[test]
+#[ignore = "needs the floci-az emulator (CLYOTE_TEST_FLOCI_AZ)"]
+fn azure_emulator_query_of_nothing_or_with_a_bad_key_is_refused() {
+    let Ok(endpoint) = std::env::var("CLYOTE_TEST_FLOCI_AZ") else {
+        return;
+    };
+    let key = azure_key();
+    let data = azure_container(&endpoint, "query-az-empty");
+    let destination = azure_destination(&endpoint, &data, "", "");
+    query_reads::assert_an_empty_destination_has_no_rows(
+        "az-empty",
+        &destination,
+        &[(AZURE_KEY_ENV, key.as_str())],
+    );
+    assert!(azure_blobs(&endpoint, &data).is_empty(), "a query wrote");
+    // The emulator takes any account key, so what is refused is one that is no key at all.
+    query_reads::assert_bad_credentials_are_refused_unsaid(
+        "az-bad-key",
+        &destination,
+        &[(AZURE_KEY_ENV, "unsaid marker, not base64!")],
+        "unsaid marker",
     );
 }
