@@ -16,6 +16,8 @@ use std::process::{Command, Stdio};
 
 use fake_gcs::FakeGcs;
 use serde_json::Value;
+#[cfg(all(unix, feature = "postgres-destination", feature = "mcp"))]
+use serde_json::json;
 use source::{MockSource, Phase};
 
 const BINARY: &str = env!("CARGO_BIN_EXE_clyote");
@@ -314,6 +316,12 @@ fn a_command_that_reads_creates_nothing_in_a_postgres_control_place() {
         "--json",
     ]);
     bundle.ok(&["status", PIPELINE, "--json"]);
+    // The table of the stage, which the first run wrote over a view it signed in for.
+    let stage = format!("{PIPELINE}.names-stage");
+    let staged = bundle.ok(&["export", &stage, "--jsonl", "--max-records", "1000"]);
+    assert!(staged.contains("item-001"), "{staged}");
+    #[cfg(all(unix, feature = "mcp"))]
+    reads_over_mcp(&bundle, &format!("127.0.0.1:{port}/clyote_test/{schema}"));
     assert!(!made(&mut server), "a command that reads made a view");
 
     // A run writes, so it makes the view again.
@@ -323,6 +331,87 @@ fn a_command_that_reads_creates_nothing_in_a_postgres_control_place() {
     server
         .batch_execute(&format!("DROP SCHEMA \"{schema}\" CASCADE"))
         .expect("drop the schema of the test");
+}
+
+/// `query`, `export` and `status` over MCP, with the records in the place of the list entry
+/// `records`. The server starts the binary through a script that gives it the fake Cloud Storage,
+/// which the server itself passes on to no command.
+#[cfg(all(unix, feature = "postgres-destination", feature = "mcp"))]
+fn reads_over_mcp(bundle: &Bundle, records: &str) {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let script = bundle.dir.join("home/clyote-fake-gcs");
+    let endpoint = bundle.gcs.endpoint();
+    bundle.write(
+        "home/clyote-fake-gcs",
+        &format!(
+            "#!/bin/sh\nCLYOTE_GCS_LOOPBACK_ENDPOINT='{endpoint}' NO_GCE_CHECK=true GCE_METADATA_HOST=127.0.0.1:9 exec '{BINARY}' \"$@\"\n"
+        ),
+    );
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    let data = format!("gs://{DATA}");
+    let mut command = Command::new(BINARY);
+    command
+        .args(["mcp", "--workdir"])
+        .arg(&bundle.dir)
+        .args(["--secret-env", "CLYOTE_TEST_PG_PASSWORD"])
+        .args(["--allow-destination-location", &data])
+        .args(["--allow-destination-location", records])
+        .env_clear();
+    for name in ["PATH", "TMPDIR", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"] {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
+    }
+    let mut server = command
+        .env("HOME", bundle.dir.join("home"))
+        .env(clyote_core::product::env::BIN, &script)
+        .env("CLYOTE_TEST_PG_PASSWORD", password())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the server starts");
+    let mut input = server.stdin.take().expect("its input");
+    let mut lines = BufReader::new(server.stdout.take().expect("its output")).lines();
+    let mut next = 0_u64;
+    let mut ask = |method: &str, params: Value| -> Value {
+        next += 1;
+        let request = json!({"jsonrpc": "2.0", "id": next, "method": method, "params": params});
+        writeln!(input, "{request}").expect("a request");
+        loop {
+            let line = lines.next().expect("an answer").expect("a line");
+            let message: Value = serde_json::from_str(&line).expect("JSON");
+            if message["id"] == next {
+                return message;
+            }
+        }
+    };
+    ask(
+        "initialize",
+        json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "control-elsewhere", "version": "0"}
+        }),
+    );
+    for (tool, arguments) in [
+        (
+            "query",
+            json!({"pipeline": PIPELINE, "sql": "SELECT count(*) AS n FROM item_names"}),
+        ),
+        ("export", json!({"pipeline": PIPELINE})),
+        (
+            "export",
+            json!({"pipeline": PIPELINE, "stage": "names-stage"}),
+        ),
+        ("status", json!({"pipeline": PIPELINE})),
+    ] {
+        let answer = ask("tools/call", json!({"name": tool, "arguments": arguments}));
+        assert_eq!(answer["result"]["isError"], false, "{tool}: {answer}");
+    }
+    drop(input);
+    assert!(server.wait().expect("the server ends").success());
 }
 
 fn walk(bundle: &Bundle) {
