@@ -1025,6 +1025,17 @@ mod tests {
                 refusal.message
             );
         }
+        // Over a file of its own, a sample opens no destination: there is no place to judge.
+        std::fs::write(root.join("rows.parquet"), "").unwrap();
+        let tool = TOOLS.iter().find(|tool| tool.name == "sample").unwrap();
+        let given =
+            json!({"pipeline": "pipelines/orders.yaml", "stage": "clean", "input": "rows.parquet"});
+        let given = given.as_object().unwrap();
+        let arguments =
+            Arguments::checked(tool, given).unwrap_or_else(|refusal| panic!("{}", refusal.message));
+        let admitted = guard::admit(&server, tool, &arguments, tool.class_for(given))
+            .unwrap_or_else(|refusal| panic!("{}", refusal.message));
+        assert_eq!(admitted.stores, crate::stores::Stores::default());
         std::fs::remove_dir_all(&root).unwrap();
     }
 

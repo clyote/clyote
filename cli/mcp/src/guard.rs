@@ -1289,12 +1289,15 @@ pub(crate) fn admit(
                         .map_err(|refusal| no_stage(&path, arguments, refusal))?;
                 }
                 // Before the list is asked: a call that reads says which entry to add. `status` and
-                // `sample` of a stage open its destination as `export` of it does.
+                // `sample` of a stage open its destination as `export` of it does, but a sample
+                // over the file of `input` opens none.
                 let stage = arguments.text("stage");
                 if uses
                     .iter()
                     .any(|usage| matches!(usage, Use::Rows | Use::Status))
-                    || (stage.is_some() && matches!(tool.name, "status" | "sample"))
+                    || (stage.is_some()
+                        && matches!(tool.name, "status" | "sample")
+                        && arguments.text("input").is_none())
                 {
                     let opens = crate::stores::Opens::of(tool.name, stage);
                     admitted.stores = crate::stores::admit(server, &path, opens, &argument)?;
