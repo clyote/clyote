@@ -246,6 +246,10 @@ fn the_full_form_of_a_sample_is_a_run() {
         said("clyote sample pipeline orders --all"),
         "clyote run pipeline orders --all-records --sample"
     );
+    assert_eq!(
+        said("clyote sample pipeline orders --no-keep"),
+        "clyote run pipeline orders --sample --no-keep"
+    );
     // The samples that are removed are the noun.
     assert_eq!(
         said("clyote remove sample pipeline orders"),

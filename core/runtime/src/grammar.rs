@@ -832,9 +832,10 @@ fn full_form(cli: &str, args: &[OsString]) -> String {
                 "--all-records".clone_into(word);
             }
         }
+        // Before `--no-keep`, which the old form added and which is said of the sample.
         let end = words
             .iter()
-            .position(|word| word == "--")
+            .position(|word| word == "--" || word == "--no-keep")
             .unwrap_or(words.len());
         words.insert(end, "--sample".to_owned());
     }
@@ -878,7 +879,7 @@ pub fn said_in_full(code: ExitCode) -> ExitCode {
 }
 
 /// Hands this process over to `command`. When the full form is owed, it is run and waited for
-/// instead, and the line is said after it succeeds.
+/// instead, so that [`said_in_full`] can say the line after it.
 pub fn hand_over(mut command: std::process::Command) -> ExitCode {
     if OWED.get().is_none() {
         return crate::companion::forward::become_command(command);
@@ -889,9 +890,7 @@ pub fn hand_over(mut command: std::process::Command) -> ExitCode {
                 .code()
                 .and_then(|code| u8::try_from(code).ok())
                 .unwrap_or(crate::exit::EXIT_FAILURE);
-            if code == EXIT_SUCCESS {
-                say_full_form();
-            }
+            // The caller's `said_in_full` says the line: once, after the command.
             ExitCode::from(code)
         }
         // The same refusal as a hand-over that fails.
