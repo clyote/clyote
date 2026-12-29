@@ -40,6 +40,7 @@ Coming from 0.1.4? Read [what you can meet](https://github.com/clyote/clyote/blo
 
 ### Fixed
 
+- An `s3` sign-in by the role of the machine or of a Kubernetes service account ended the program with a panic while it read the answer. It is read now.
 - The documentation and the Pipeline schema say where the tables of `extract` and of the stages lie, with and without `raw_path` or `path`.
 - A sample finished a moment before is no longer refused as replaced while another process of the same command still holds its lock.
 - A `local` destination keeps the content type and SHA-256 of a landed file, so a `reused` file is still read by an `enrich` stage. A file an earlier release landed is downloaded once more for its type. A row that fails with `input_missing` names the column that has no value.
