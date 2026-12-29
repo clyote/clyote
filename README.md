@@ -42,6 +42,7 @@ Clyote is a command-line tool, written in Rust, that loads data from APIs, datab
 
 - **Made for AI agents.** Through its [MCP server](#use-it-from-an-ai-agent) an agent writes the source, writes the pipeline and answers your questions about the data, from a sample first and from the loaded tables later. It is read-only until you say otherwise. Experimental.
 - **Extract, transform and enrich in one pipeline.** Rows land as they came. SQL and models (experimental) write new tables beside them.
+- **Web pages, ready for search (RAG).** Read a page whole, turn its HTML into Markdown and split it into chunks, in the same SQL as your other tables: [how to](https://github.com/clyote/clyote/blob/main/docs/operations/rag-web-pages.md). Experimental.
 - **Databases too, or only their changes.** Whole tables, new rows, or every insert, update and delete by [change capture](https://github.com/clyote/clyote/blob/main/docs/reference/change-capture.md) (experimental).
 - **The integration is a file.** Keep it in Git; a change to it is a pull request.
 - **One executable, nothing to host.** No server and no database of its own. State and run history live in storage you own.

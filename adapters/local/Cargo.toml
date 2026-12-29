@@ -9,8 +9,8 @@ autotests = false
 description = "A local directory as the object store of Clyote."
 
 [dependencies]
-clyote-core = { path = "../../core/core", version = "=0.1.5" }
-clyote-object-store = { path = "../../core/object-store", version = "=0.1.5" }
+clyote-core = { path = "../../core/core", version = "=0.1.6" }
+clyote-object-store = { path = "../../core/object-store", version = "=0.1.6" }
 sha2.workspace = true
 hex.workspace = true
 chrono.workspace = true
