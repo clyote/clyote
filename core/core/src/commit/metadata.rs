@@ -231,7 +231,7 @@ pub fn reserve_record_metadata(
             ))
         })
         .collect::<Result<BTreeMap<_, _>, CommitError>>()?;
-    let candidate = Allocation {
+    let mut candidate = Allocation {
         version: 1,
         pipeline_id: pipeline_id.to_owned(),
         run_id: run_id.to_owned(),
@@ -243,34 +243,54 @@ pub fn reserve_record_metadata(
         streams,
     };
     let record_path = allocation_path(pipeline_id, run_id);
-    let allocation = if let Some(record) = store.read(&record_path, timeout)? {
+    // The pointer is written first and the allocation record after it. A record that exists
+    // therefore proves that the pointer held this run's reservation, so a pointer that now
+    // holds another run's was replaced. A run that dies between the two writes has published
+    // nothing (contexts are returned only after both), and its retry writes what is missing.
+    let (allocation, unrecorded) = if let Some(record) = store.read(&record_path, timeout)? {
         // A different invocation may have replaced this run's checkpoint ordinal.
         // Its immutable allocation predates those checkpoints, so resuming it would
-        // reuse raw IDs. Refuse rather than guess an extraction position.
+        // reuse raw IDs. Refuse rather than guess an extraction position. A release up
+        // to 0.1.5 wrote the record first, and could leave one with no reservation.
         if candidate.streams.keys().any(|stream| {
             pointer
                 .metadata_generations
                 .get(stream)
                 .is_some_and(|state| state.reservation.run_id != run_id)
         }) {
-            return Err(CommitError::InvalidPreparedOutput);
+            let error = CommitError::InvalidPreparedOutput;
+            crate::sources::failure::note_refused_line(format!(
+                "{}: the run of this --idempotency-key can no longer be resumed. Run again with \
+                 a new --idempotency-key, or with none.",
+                error.code()
+            ));
+            return Err(error);
         }
-        decode_allocation(record, &candidate)?
+        (decode_allocation(record, &candidate)?, None)
     } else {
+        // A reservation of this run already in the pointer is the one the record states: an
+        // earlier attempt ended between the two writes. Its generation is the candidate's, as
+        // nothing was published since (a run that changed its sync mode takes the new one, or
+        // the record would contradict itself). Its ordinal and load time are read below.
+        for (stream, reservation) in &mut candidate.streams {
+            if let Some(held) = pointer
+                .metadata_generations
+                .get(stream)
+                .map(|state| &state.reservation)
+                .filter(|held| {
+                    held.run_id == run_id && held.generation_id == reservation.generation_id
+                })
+            {
+                reservation.extracted_at = held.extracted_at;
+                reservation.loaded_at = held.loaded_at.or(reservation.loaded_at);
+            }
+        }
         let bytes =
             serde_json::to_vec(&candidate).map_err(|_| CommitError::InvalidPreparedOutput)?;
         if bytes.len() > MAX_POINTER_BYTES {
             return Err(CommitError::PointerTooLarge);
         }
-        match store.create_immutable(&record_path, bytes, timeout) {
-            Ok(_) => candidate.clone(),
-            Err(_) => {
-                let record = store
-                    .read(&record_path, timeout)?
-                    .ok_or(CommitError::StoreFailure)?;
-                decode_allocation(record, &candidate)?
-            }
-        }
+        (candidate.clone(), Some(bytes))
     };
     for (stream, reservation) in &allocation.streams {
         let mut reservation = reservation.clone();
@@ -319,6 +339,17 @@ pub fn reserve_record_metadata(
             observed.generation
         }
     };
+    if let Some(bytes) = unrecorded
+        && store
+            .create_immutable(&record_path, bytes, timeout)
+            .is_err()
+    {
+        // The answer of a write that happened can be lost.
+        let record = store
+            .read(&record_path, timeout)?
+            .ok_or(CommitError::StoreFailure)?;
+        decode_allocation(record, &candidate)?;
+    }
     let contexts = allocation
         .streams
         .into_iter()

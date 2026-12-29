@@ -92,8 +92,9 @@ fn terminals(
 /// Inspect exact allocation paths for caller-supplied invocation IDs and report observed
 /// reachability using one pointer snapshot and its complete verified archive chain.
 ///
-/// Allocations are retained indefinitely: immutable creation can precede a failed pointer
-/// CAS, reservations can be superseded, and terminal/retry identity has no configured TTL.
+/// Allocations are retained indefinitely: reservations can be superseded, a release up to
+/// 0.1.5 could create one before a pointer CAS that failed, and terminal/retry identity has no
+/// configured TTL.
 /// An allocation with no observed reference is still retained. This function performs only
 /// reads; it neither fences concurrent writers nor produces deletion candidates.
 ///

@@ -37,6 +37,7 @@ Coming from 0.1.5? Read [what you can meet](https://github.com/clyote/clyote/blo
 - An `s3` sign-in by the role of the machine or of a Kubernetes service account ended the program with a panic while it read the answer. It is read now.
 - A double whose shortest spelling hides digits of a whole number, such as `1e23`, was refused by a destination as a value that does not fit its column when it came from a DuckDB `DOUBLE`, from a file, or from a MySQL, SQL Server, PostgreSQL CDC or BigQuery CDC column. It is written now.
 - `transform` and `enrich` stages of a Pipeline whose control records are in PostgreSQL with a `control_secret`, and views with an `origin.control_secret`, were refused with `CLY-INLINE-SECRET`, in 0.1.0 to 0.1.5.
+- A run killed while it recorded its first rows could leave its `--idempotency-key` refused on every retry (`CLY-COMMIT-INVALID-PREPARED-OUTPUT`), on a stream loaded before (0.1.0 to 0.1.5). No data was lost, and a run with another key, or with none, worked. The same key now runs again.
 
 ## [0.1.5] - 2026-12-29
 
