@@ -836,7 +836,13 @@ fn clyote_reading(
     status: bool,
     argv: Vec<OsString>,
 ) -> Result<Captured, Stop> {
-    let command = command_for_read(server, &server.clyote, &admitted.stores, status);
+    let mut command = command_for_read(server, &server.clyote, &admitted.stores, status);
+    // `query` and `export` read the Pipeline that was checked, or the one the operator pinned.
+    let pin = clyote_core::product::env::PIPELINE_CONFIG_SHA256;
+    let operator = server.environment.iter().any(|(name, _)| name == pin);
+    if let Some(digest) = admitted.pipeline_digest().filter(|_| !status && !operator) {
+        command.env(pin, digest);
+    }
     spawn_clyote(server, id, admitted, command, argv)
 }
 

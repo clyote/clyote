@@ -52,6 +52,31 @@ pub fn configured_pipeline_digest() -> Option<String> {
     std::env::var(clyote_core::product::env::PIPELINE_CONFIG_SHA256).ok()
 }
 
+/// The message of a command that only reads and was given another document than the pinned one,
+/// with the code `CLY-RUN-PIPELINE-CONFIG-MISMATCH`.
+pub const PINNED_PIPELINE_REFUSED: &str = "The Pipeline document is not the one CLYOTE_PIPELINE_CONFIG_SHA256 names, so nothing was read.";
+
+/// For a command that reads the Pipeline at `path` more than once: with a digest pinned, the bytes
+/// that match it are the ones every later read gets, until the returned value is dropped. `Err`
+/// for other bytes. A file that cannot be read is left to the loader, which says so.
+pub fn hold_pinned_pipeline(
+    path: &std::path::Path,
+) -> Result<Option<clyote_core::candidate::Held>, &'static str> {
+    let (Some(pin), Ok(bytes)) = (
+        configured_pipeline_digest(),
+        clyote_core::candidate::read(path),
+    ) else {
+        return Ok(None);
+    };
+    if !pipeline_digest_matches(&clyote_core::digest::sha256_hex(&bytes), Some(&pin)) {
+        return Err(PINNED_PIPELINE_REFUSED);
+    }
+    Ok(Some(clyote_core::candidate::hold([(
+        path.to_path_buf(),
+        bytes,
+    )])))
+}
+
 /// Whether the Pipeline document's digest matches the pinned one, or no pin is set.
 pub fn pipeline_digest_matches(actual: &str, expected: Option<&str>) -> bool {
     expected.is_none_or(|expected| {

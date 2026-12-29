@@ -413,6 +413,13 @@ pub fn execute(args: &QueryArgs, console: &mut dyn Console) -> u8 {
         Ok(sql) => sql,
         Err(refusal) => return refuse(console, args.json, refusal),
     };
+    let _pinned = match clyote_runtime::invocation::hold_pinned_pipeline(path) {
+        Ok(held) => held,
+        Err(message) => {
+            let refusal = Refusal::before("CLY-RUN-PIPELINE-CONFIG-MISMATCH", message.to_owned());
+            return refuse(console, args.json, refusal);
+        }
+    };
     let loaded = match load::load_pipeline(Some(path), register) {
         Ok(loaded) => loaded,
         Err(failure) => return not_loaded(console, args.json, failure),

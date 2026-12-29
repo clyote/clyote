@@ -215,18 +215,57 @@ struct Pinned {
 
 impl Pinned {
     fn take(path: PathBuf) -> Self {
-        let digest = digest_of(&path);
+        Self::read(path).0
+    }
+
+    /// The pin of `path`, and the bytes it is of.
+    fn read(path: PathBuf) -> (Self, Option<Vec<u8>>) {
+        let bytes = bytes_of(&path);
+        let digest = bytes.as_deref().map(clyote_core::digest::sha256_hex);
         let resolved = Workdir::resolve(&path);
-        Self {
-            path,
-            digest,
-            resolved,
-        }
+        (
+            Self {
+                path,
+                digest,
+                resolved,
+            },
+            bytes,
+        )
     }
 }
 
-/// The SHA-256 of a file of at most 16 MiB, or `None` for a file that cannot be read.
-fn digest_of(path: &Path) -> Option<String> {
+/// Pins the Pipeline at `path`, the `settings.yaml` of its folder, there or not, and the manifest
+/// it names, and holds what was pinned: until the returned value is dropped every check reads
+/// exactly those bytes. A file that changes, or appears, is noticed by [`Admitted::verify`].
+fn pin_documents(
+    workdir: &Workdir,
+    path: &Path,
+) -> (Vec<Pinned>, [clyote_core::candidate::Held; 2]) {
+    let mut pins = Vec::new();
+    let mut pin = |file: PathBuf| {
+        let (pinned, bytes) = Pinned::read(file.clone());
+        pins.push(pinned);
+        bytes.map(|bytes| (file, bytes))
+    };
+    // The Pipeline first: it says which manifest is read.
+    let own = clyote_core::candidate::hold(pin(path.to_path_buf()));
+    let settings = clyote_core::settings::file_of(path).filter(|file| {
+        file.parent().is_some_and(|folder| {
+            folder.starts_with(workdir.root()) || crate::location::holds(folder)
+        })
+    });
+    let mut others: Vec<_> = settings.clone().and_then(&mut pin).into_iter().collect();
+    for linked in workdir.bundle_documents(path) {
+        if settings.as_ref() != Some(&linked) {
+            others.extend(pin(linked));
+        }
+    }
+    let others = clyote_core::candidate::hold(others);
+    (pins, [own, others])
+}
+
+/// The bytes of a file of at most 16 MiB, or `None` for a file that cannot be read.
+fn bytes_of(path: &Path) -> Option<Vec<u8>> {
     use std::io::Read;
     if !path.is_file() {
         return None;
@@ -235,7 +274,13 @@ fn digest_of(path: &Path) -> Option<String> {
     std::fs::File::open(path)
         .and_then(|file| file.take(16 * 1024 * 1024).read_to_end(&mut bytes))
         .ok()?;
-    Some(clyote_core::digest::sha256_hex(&bytes))
+    Some(bytes)
+}
+
+fn digest_of(path: &Path) -> Option<String> {
+    bytes_of(path)
+        .as_deref()
+        .map(clyote_core::digest::sha256_hex)
 }
 
 /// What the guard let through: the paths of the call as they were resolved, once.
@@ -283,6 +328,14 @@ impl Admitted {
             .first()
             .map(|(path, _)| path.as_path())
             .unwrap_or_else(|| Path::new(""))
+    }
+
+    /// The digest of the Pipeline of the call as it was pinned before the checks.
+    pub(crate) fn pipeline_digest(&self) -> Option<&str> {
+        self.pins
+            .iter()
+            .find(|pinned| pinned.path == self.pipeline())
+            .and_then(|pinned| pinned.digest.as_deref())
     }
 
     /// The path argument `name`, resolved.
@@ -1306,6 +1359,8 @@ pub(crate) fn admit(
                 // Before the document is read: a Pipeline that is not on the list is answered
                 // the same, whatever it holds.
                 on_pipeline_list(server, &path, &argument)?;
+                // Pinned before anything of them is checked: see `pin_documents`.
+                let (pins, _held) = pin_documents(&server.workdir, &path);
                 let uses = uses(tool, arguments, usage);
                 for usage in &uses {
                     server
@@ -1341,10 +1396,7 @@ pub(crate) fn admit(
                 if tool.name != "create_stage" {
                     known_stage(&path, arguments, uses.contains(&Use::Rows))?;
                 }
-                admitted.pins.push(Pinned::take(path.clone()));
-                for linked in server.workdir.bundle_documents(&path) {
-                    admitted.pins.push(Pinned::take(linked));
-                }
+                admitted.pins.extend(pins);
                 admitted.paths.push((property.name, path.clone()));
                 for usage in uses {
                     admitted.pipelines.push((path.clone(), usage));
@@ -1917,6 +1969,42 @@ mod tests {
         }
         admitted.pipelines.push((path, Use::Write));
         admitted
+    }
+
+    #[test]
+    fn the_checks_read_the_documents_as_they_were_pinned() {
+        let (dir, workdir) = sandbox("held");
+        let work = dir.join("work");
+        std::fs::create_dir_all(work.join("pipelines")).unwrap();
+        std::fs::write(work.join("pipelines/c.yaml"), "kind: pipeline\nid: c\n").unwrap();
+        let path = workdir.file("pipelines/c.yaml", "/pipeline").unwrap();
+        let id = || clyote_core::read_document_value(&path, "pipeline").unwrap()["id"].clone();
+        let (pins, held) = pin_documents(&workdir, &path);
+        std::fs::write(&path, "kind: pipeline\nid: other\n").unwrap();
+        assert_eq!(id(), "c", "a check reads what was pinned");
+        drop(held);
+        assert_eq!(id(), "other");
+        let mut admitted = Admitted::none();
+        admitted.pins = pins;
+        assert!(admitted.verify(&workdir).is_err());
+    }
+
+    #[test]
+    fn the_pins_of_a_pipeline_cover_the_settings_of_its_folder() {
+        let (dir, workdir) = sandbox("appears");
+        let work = dir.join("work");
+        std::fs::create_dir_all(work.join("pipelines")).unwrap();
+        std::fs::write(work.join("pipelines/c.yaml"), "kind: pipeline\nid: c\n").unwrap();
+        let path = workdir.file("pipelines/c.yaml", "/pipeline").unwrap();
+        let mut admitted = Admitted::none();
+        admitted.pins = pin_documents(&workdir, &path).0;
+        assert!(admitted.verify(&workdir).is_ok());
+        std::fs::write(
+            work.join("settings.yaml"),
+            "api_version: clyote/v1\nkind: settings\n",
+        )
+        .unwrap();
+        assert!(admitted.verify(&workdir).is_err());
     }
 
     #[test]
