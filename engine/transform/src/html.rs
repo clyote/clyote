@@ -147,12 +147,23 @@ struct Frame<'a> {
     hides: bool,
     /// It opened inside a hidden element or inside code, so it did nothing.
     silent: bool,
-    /// An item: the columns its lines are indented by. A link to a place of the page: where the
-    /// output was when it opened.
+    /// An item: the columns its lines are indented by.
     mark: usize,
+    /// A link to a place of the page: where the output was when it opened.
+    before: Option<Place>,
     /// A list: the number of its next item, and the items it has had.
     number: i64,
     items: usize,
+}
+
+/// Where the output is: what is written, and what waits to be written before the next word.
+#[derive(Clone, Copy)]
+struct Place {
+    length: usize,
+    newlines: u8,
+    space: bool,
+    in_line: bool,
+    line_quotes: usize,
 }
 
 /// An emphasis or a link that is open: its two ends in Markdown, and the element it is of.
@@ -205,6 +216,26 @@ struct Output {
 }
 
 impl Output {
+    fn place(&self) -> Place {
+        Place {
+            length: self.text.len(),
+            newlines: self.newlines,
+            space: self.space,
+            in_line: self.in_line,
+            line_quotes: self.line_quotes,
+        }
+    }
+
+    /// Takes back what was written after `place`. The break or the space that stood before it
+    /// stands before what comes next.
+    fn return_to(&mut self, place: Place) {
+        self.text.truncate(place.length);
+        self.newlines = self.newlines.max(place.newlines);
+        self.space |= place.space;
+        self.in_line = place.in_line;
+        self.line_quotes = place.line_quotes;
+    }
+
     /// Everything is on one line: in a heading and in a table cell.
     fn flat(&self) -> bool {
         self.headings > 0 || self.in_cell
@@ -517,6 +548,7 @@ impl<'a> Converter<'a> {
             hides,
             silent,
             mark: 0,
+            before: None,
             number: 1,
             items: 0,
         };
@@ -611,7 +643,7 @@ impl<'a> Converter<'a> {
                     opening: "[",
                     closing: format!("]({address})"),
                 }),
-                Address::Here => frame.mark = self.out.text.len(),
+                Address::Here => frame.before = Some(self.out.place()),
                 Address::None => {}
             },
             Kind::Table => {
@@ -848,12 +880,12 @@ impl<'a> Converter<'a> {
             Kind::Link => {
                 self.out.end_marks_of(index);
                 // The sign that documentation puts after a heading to link to it.
-                if frame.mark > 0
-                    && let Some(added) = self.out.text.get(frame.mark..)
+                if let Some(before) = frame.before
+                    && let Some(added) = self.out.text.get(before.length..)
                     && added.len() <= 8
                     && matches!(added.trim(), "¶" | "#" | "§")
                 {
-                    self.out.text.truncate(frame.mark);
+                    self.out.return_to(before);
                 }
             }
             Kind::Table => {

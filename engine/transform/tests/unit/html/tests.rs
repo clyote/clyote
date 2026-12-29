@@ -51,6 +51,21 @@ fn links_keep_their_address() {
 }
 
 #[test]
+fn a_sign_that_links_to_its_own_place_leaves_the_words_apart() {
+    for sign in ["#", "¶", "§"] {
+        check(
+            &format!("<p>One</p><p><a href=\"#x\">{sign}</a>Two</p>"),
+            "One\n\nTwo",
+        );
+        check(
+            &format!("<p>Step <a href=\"#x\">{sign}</a>two</p>"),
+            "Step two",
+        );
+        check(&format!("<a href=\"#x\">{sign}</a>Two"), "Two");
+    }
+}
+
+#[test]
 fn code_is_kept_as_written() {
     check(
         "<pre><code class=\"language-rust\">fn main() {\n\n    a(\"x &amp; y\");\n}\n</code></pre>\
