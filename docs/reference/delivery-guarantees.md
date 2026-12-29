@@ -1046,7 +1046,7 @@ call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), nami
   after `lease_deadline`; the next run starts from the state that the commit
   pointer holds.
 - **`clyote status pipeline` reads every compiled destination a pipeline names.** `clyote status pipeline`,
-  `clyote reset state pipeline`, `clyote serve pipeline`, and `clyote ops history` open the
+  `clyote reset state pipeline`, `clyote serve pipeline`, `clyote ops audit history pipeline` and `clyote ops index history pipeline` open the
   destination's commit control store through the destination contract for every adapter compiled
   into the binary (`local`, `duckdb`, `gcs`, `s3`, `azure_blob`, `bigquery`, `databricks`,
   `postgres`, `mysql`, `mssql`, `snowflake`, and `redshift`).
