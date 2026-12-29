@@ -122,6 +122,7 @@ fn manifest_file(name: &str, dir: &Path) -> Result<PathBuf, String> {
 /// `detect` completes a manifest of the project. A published source is none, and declares `what`
 /// itself: that is said in place of a file that is not there.
 pub(crate) fn refuse_published(args: &SubjectArgs, what: &str) -> Result<(), String> {
+    use clyote_core::product::command::CLI;
     use clyote_runtime::source_names::Known;
     let Some(name) = args.name.as_deref() else {
         return Ok(());
@@ -142,7 +143,7 @@ pub(crate) fn refuse_published(args: &SubjectArgs, what: &str) -> Result<(), Str
         return Ok(());
     }
     Err(not_found(format!(
-        "`{name}` is a published source, which declares its {what} already: there is nothing to detect. To change it, edit a copy: `clyote create source NAME --from {name}`."
+        "`{name}` is a published source, which declares its {what} already: there is nothing to detect. To change it, edit a copy: `{CLI} create source NAME --from {name}`."
     )))
 }
 
