@@ -78,7 +78,12 @@ pub(crate) struct ExportArgs {
     jsonl: bool,
     /// The most records `--jsonl` prints (default: 100). In a terminal's table, the most of each
     /// stream (default: 10).
-    #[arg(long, value_name = "N", conflicts_with = "out")]
+    #[arg(
+        long = "limit",
+        alias = "max-records",
+        value_name = "N",
+        conflicts_with = "out"
+    )]
     max_records: Option<NonZeroUsize>,
     /// Print the records as a table. `export` asks for it at a terminal.
     #[arg(long, hide = true, conflicts_with_all = ["jsonl", "out"])]
