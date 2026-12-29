@@ -15,6 +15,7 @@ use clyote_core::execution::{
     CursorColumn, ExecutionError, ExecutionOutcome, Mode, NullReason, RowNulls, SyncMode,
     check_cursor_column, check_cursor_nulls, parse_cursor_time,
 };
+use clyote_core::mapping::value_forms::number_of_double;
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
 use clyote_core::sources::row_filter;
 use clyote_core::sources::{
@@ -1308,12 +1309,8 @@ fn mysql_value_to_json(value: &MysqlValue, col: &mysql_async::Column) -> Value {
             }
         }
         MysqlValue::UInt(n) => json!(*n),
-        MysqlValue::Float(f) => {
-            serde_json::Number::from_f64(f64::from(*f)).map_or(Value::Null, Value::Number)
-        }
-        MysqlValue::Double(f) => {
-            serde_json::Number::from_f64(*f).map_or(Value::Null, Value::Number)
-        }
+        MysqlValue::Float(f) => number_of_double(f64::from(*f)).map_or(Value::Null, Value::Number),
+        MysqlValue::Double(f) => number_of_double(*f).map_or(Value::Null, Value::Number),
         MysqlValue::Bytes(bytes) => {
             use mysql_async::consts::{ColumnFlags, ColumnType};
             match col.column_type() {

@@ -2,6 +2,7 @@
 
 use base64::Engine;
 use chrono::{Duration as ChronoDuration, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime};
+use clyote_core::mapping::value_forms::number_of_double;
 use serde_json::{Map, Value, json};
 use tiberius::{ColumnData, ColumnType, Row};
 
@@ -49,10 +50,10 @@ pub(super) fn column_data_to_json(cell: ColumnData<'_>) -> Value {
         ColumnData::I32(v) => v.map_or(Value::Null, |n| json!(n)),
         ColumnData::I64(v) => v.map_or(Value::Null, |n| json!(n)),
         ColumnData::F32(v) => v
-            .and_then(|f| serde_json::Number::from_f64(f64::from(f)))
+            .and_then(|f| number_of_double(f64::from(f)))
             .map_or(Value::Null, Value::Number),
         ColumnData::F64(v) => v
-            .and_then(serde_json::Number::from_f64)
+            .and_then(number_of_double)
             .map_or(Value::Null, Value::Number),
         ColumnData::Bit(v) => v.map_or(Value::Null, Value::Bool),
         ColumnData::String(v) => v.map_or(Value::Null, |s| Value::String(s.into_owned())),

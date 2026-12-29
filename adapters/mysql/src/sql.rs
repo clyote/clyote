@@ -1,5 +1,6 @@
 use chrono::{DateTime, NaiveDateTime, Utc};
 use clyote_core::commit::CommitError;
+use clyote_core::mapping::value_forms::number_of_double;
 use mysql_async::Value as Parameter;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -181,15 +182,21 @@ fn validate_json_numbers(value: &Value) -> Result<(), CommitError> {
         Value::Object(values) => values.values().try_for_each(validate_json_numbers),
         Value::Number(number) if number.as_i64().is_none() && number.as_u64().is_none() => {
             let exact = decimal(value, 65, 65)?;
-            let rounded = number
-                .as_f64()
-                .and_then(serde_json::Number::from_f64)
-                .ok_or(INVALID)?;
-            if decimal(&Value::Number(rounded), 65, 65)? == exact {
-                Ok(())
-            } else {
-                Err(INVALID)
+            // A double is spelled its shortest way, or with every digit of its whole number
+            // where that way hides them: either one is the number a JSON column keeps.
+            let double = number.as_f64().ok_or(INVALID)?;
+            for spelled in [
+                serde_json::Number::from_f64(double),
+                number_of_double(double),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                if decimal(&Value::Number(spelled), 65, 65)? == exact {
+                    return Ok(());
+                }
             }
+            Err(INVALID)
         }
         _ => Ok(()),
     }
@@ -569,3 +576,7 @@ pub fn repair_count_by_day(
         count_bound(kind, end)?
     ))
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/sql_tests.rs"]
+mod tests;

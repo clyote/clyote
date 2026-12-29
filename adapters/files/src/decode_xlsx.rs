@@ -27,6 +27,7 @@ use crate::decode_tabular::{
 };
 use crate::format::FormatOptions;
 use clyote_core::execution::NullReason;
+use clyote_core::mapping::value_forms::number_of_double;
 
 /// Upper bound on total decompressed XML bytes read from one `.xlsx` workbook.
 const MAX_XML_UNPACK_MULTIPLIER: usize = 8;
@@ -783,7 +784,7 @@ impl Worksheet {
             if num.fract() == 0.0 && num >= i64::MIN as f64 && num < i64::MAX as f64 {
                 return Value::Number((num as i64).into());
             }
-            if let Some(n) = serde_json::Number::from_f64(num) {
+            if let Some(n) = number_of_double(num) {
                 return Value::Number(n);
             }
         }

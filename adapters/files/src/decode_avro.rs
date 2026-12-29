@@ -12,6 +12,7 @@ use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
 use base64::Engine as _;
 use clyote_core::execution::NullReason;
+use clyote_core::mapping::value_forms::number_of_double;
 use serde_json::{Map, Value};
 
 use crate::columns::Declared;
@@ -158,11 +159,9 @@ fn avro_to_json(
         (AvroValue::Int(i), _) => Value::Number(i64::from(i).into()),
         (AvroValue::Long(l), _) => Value::Number(l.into()),
         (AvroValue::Float(f), _) => {
-            serde_json::Number::from_f64(f64::from(f)).map_or(Value::Null, Value::Number)
+            number_of_double(f64::from(f)).map_or(Value::Null, Value::Number)
         }
-        (AvroValue::Double(d), _) => {
-            serde_json::Number::from_f64(d).map_or(Value::Null, Value::Number)
-        }
+        (AvroValue::Double(d), _) => number_of_double(d).map_or(Value::Null, Value::Number),
         (AvroValue::Bytes(b) | AvroValue::Fixed(_, b), _) => {
             Value::String(base64::engine::general_purpose::STANDARD.encode(b))
         }

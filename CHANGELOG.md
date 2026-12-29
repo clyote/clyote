@@ -35,7 +35,7 @@ Coming from 0.1.5? Read [what you can meet](https://github.com/clyote/clyote/blo
 - With an `s3` destination, `data/` could lack the files of later runs, or keep an earlier list with `overwrite`, because a later commit could be taken for an older one (0.1.4 and 0.1.5; earlier releases with `layout: flat_parts`). No row was lost, and `query` and `export` answered right. The next run, with new rows or with none, writes what `data/` lacks.
 - Over MCP, `query` answered a table that was never committed with a command that named the file of the Pipeline. It now names the `run` call, with the Pipeline as the call named it.
 - An `s3` sign-in by the role of the machine or of a Kubernetes service account ended the program with a panic while it read the answer. It is read now.
-- A DuckDB `DOUBLE` whose shortest spelling hides digits of a whole number, such as `1e23`, was refused as a value that does not fit its column. It is read now.
+- A double whose shortest spelling hides digits of a whole number, such as `1e23`, was refused by a destination as a value that does not fit its column when it came from a DuckDB `DOUBLE`, from a file, or from a MySQL, SQL Server, PostgreSQL CDC or BigQuery CDC column. It is written now.
 - `transform` and `enrich` stages of a Pipeline whose control records are in PostgreSQL with a `control_secret`, and views with an `origin.control_secret`, were refused with `CLY-INLINE-SECRET`, in 0.1.0 to 0.1.5.
 
 ## [0.1.5] - 2026-12-29

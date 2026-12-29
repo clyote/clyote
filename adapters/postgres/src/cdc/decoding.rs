@@ -1,6 +1,7 @@
 //! The text of the `test_decoding` output: the table prefix of a change, its commit position and
 //! time, and the column values it lists.
 
+use clyote_core::mapping::value_forms::number_of_double;
 use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
 use serde_json::{Map, Value, json};
 
@@ -250,7 +251,7 @@ fn convert_decoded_value(col_type: &str, raw: &str, quoted: bool) -> Value {
         "real" | "double precision" => raw
             .parse::<f64>()
             .ok()
-            .and_then(serde_json::Number::from_f64)
+            .and_then(number_of_double)
             .map_or_else(|| Value::String(raw.to_owned()), Value::Number),
         // Kept as the server wrote it: a float would round it. `NaN` and `Infinity` are not
         // numbers of JSON and stay text, as in a table read.
