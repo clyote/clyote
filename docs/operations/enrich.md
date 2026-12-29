@@ -65,7 +65,7 @@ enrich:
 ```
 
 `clyote run pipeline` leaves enrich stages out unless it is given `--with-enrich`, because they call a model: see
-[`clyote run pipeline` runs the stages](transform.md#clyote-run-runs-the-stages). `clyote serve pipeline` runs an enrich stage of a
+[`clyote run pipeline` runs the stages](transform.md#clyote-run-pipeline-runs-the-stages). `clyote serve pipeline` runs an enrich stage of a
 served Pipeline after each commit only when the stage says `serve: true`.
 
 The stage reads the committed view of its Pipeline (its own `id`, destination store, `output.prefix` and format), so

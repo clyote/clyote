@@ -578,7 +578,7 @@ at zero for future timestamps. Initial snapshots have no position-lag sample.
   follow-ups. `clyote.serve.runs` counts completed hosted runs by terminal outcome.
   `clyote.serve.requests` counts every request a service of one pipeline answered, by the closed
   outcome of its status and code; nothing a request carried is a label. See
-  [the serve relay](#clyote-serve-the-child-the-relay-and-the-events-of-the-service).
+  [the serve relay](#clyote-serve-pipeline-the-child-the-relay-and-the-events-of-the-service).
 - The `clyote.maintenance.*` instruments come from the maintenance tick of `clyote serve pipeline`, not from a run;
   see [automatic maintenance](automatic-maintenance.md).
 - `clyote.maintenance.collector.failures` counts a collector that failed, once per pass, by the closed
@@ -1027,7 +1027,7 @@ tokens of a failed run (`sink_storage`, `sink_deadline`, ...): it names what sto
 - Every field of the event is a top-level key of the stderr JSON line, with the name it has here.
   `clyote serve pipeline` in single-pipeline mode relays `clyote_file_retry` and the fields `stage`,
   `storage_class`, `attempt`, `max_attempts` and `worker_errors` of its child (see
-  [the serve relay](#clyote-serve-the-child-the-relay-and-the-events-of-the-service)); hosted mode,
+  [the serve relay](#clyote-serve-pipeline-the-child-the-relay-and-the-events-of-the-service)); hosted mode,
   which runs in process, writes them itself.
 
 Reading the log directly:
@@ -1310,7 +1310,7 @@ publication, see [Object-store destination failures](#object-store-destination-f
   token or error text is an event field or a label; `component` and `step` are literals of the
   destination's code and `reason` is the closed list above.
 - `clyote serve pipeline` in single-pipeline mode relays both events (see
-  [the serve relay](#clyote-serve-the-child-the-relay-and-the-events-of-the-service)); a field of
+  [the serve relay](#clyote-serve-pipeline-the-child-the-relay-and-the-events-of-the-service)); a field of
   another shape, or a step that is not a safe token, is dropped and the event stays.
 
 ```sh
@@ -1649,7 +1649,7 @@ back.
 the log export, and has the `component`, `step` and `reason` fields. The `route` is one of two fixed labels, never
 the request's own path or query, and no header or body is logged. Every field is a top-level key of
 the stderr JSON line, with the name it has here. The three events are on the
-[serve relay](#clyote-serve-the-child-the-relay-and-the-events-of-the-service) list. `clyote serve pipeline`
+[serve relay](#clyote-serve-pipeline-the-child-the-relay-and-the-events-of-the-service) list. `clyote serve pipeline`
 starts `clyote run pipeline`, which writes none of them, so the entry is for a child that does; the
 relay keeps `pipeline_id`, `component`, `step` and `reason` of them and drops `method`, `route` and
 `suppressed`.

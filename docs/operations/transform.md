@@ -7,7 +7,7 @@ any Parquet under a storage prefix, written by anything, so a transform stage ru
 [`view` source](../reference/sources/view.md), the committed view of a Clyote pipeline, with the commit
 guarantees that come with it. The default build of `clyote` holds the transform stage;
 the extract and load code has no dependency on `clyote-transform` or DataFusion in any build: `clyote run pipeline` runs the `transform` stages of a Pipeline as
-child processes (see [`clyote run pipeline` runs the stages](#clyote-run-runs-the-stages)), and so does a serve
+child processes (see [`clyote run pipeline` runs the stages](#clyote-run-pipeline-runs-the-stages)), and so does a serve
 project (see [transform stages in a serve project](#transform-stages-in-a-serve-project)).
 
 The `clyote-transform-cli` package (`cli/transform`) holds the stage: `clyote run pipeline`, `clyote validate`, `clyote run pipeline PIPELINE.STAGE --sample` and
@@ -531,7 +531,7 @@ the command exits `2` with `CLY-COMPANION-NOT-FOUND`, names the places it search
 A serve project (`clyote serve project`, see
 [several pipelines in one service](cloud-run-scheduling.md#several-pipelines-in-one-service)) may list a
 Pipeline document with a `transform` stage (the Pipeline holds its own source and destination blocks). A Pipeline that
-extracts runs its stages after each commit, with the rules of [`clyote run pipeline`](#clyote-run-runs-the-stages). The rest of
+extracts runs its stages after each commit, with the rules of [`clyote run pipeline`](#clyote-run-pipeline-runs-the-stages). The rest of
 this section is about an entry that only transforms: each run of it is a child of the serve process:
 the transform executable found as above (by default the same executable as `serve`), with the document, the run's invocation
 key and `--json`. The stage takes the run's lease and commits as it does from the command line, and its exit code is the

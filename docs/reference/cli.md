@@ -72,9 +72,9 @@ output and exit codes; at a terminal one dim line after the result gives the ful
 | `clyote serve pipeline` | Who starts the runs depends on the form. `serve pipeline NAME` answers requests and starts no run on a timer: a scheduler or an orchestrator outside calls `POST /run`, and with `interval_seconds` a request with the header `x-cloudscheduler: true` repeats runs within its schedule period. `serve project FILE` keeps the `schedule` (in its `schedule_time_zone`) or `interval_seconds` of each pipeline the file lists and starts the runs itself ([schedules and time zones](../operations/cloud-run-scheduling.md#schedules-and-time-zones)). `serve pipeline NAME --rules FILE` runs a `transform` stage when an upstream pipeline commits. `--bind`, `--port` and `--max-active-runs` may come from `serve` of [`settings.yaml`](../operations/deployment-contract.md#shared-settings-settingsyaml). | the destination |
 | `clyote publish config [--to LOCATION] [--dir DIR] [--version N] [--plan] [--yes]` | Publishes the project as one new version, after validating every document; `--version N` makes an older version current again ([Publish a version](../operations/clyote-config-outside-image.md#publish-a-version), experimental). It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing, also not a published manifest the project lacks: it names the version a publication would download. The last line of a publication is the command that runs it. With `--json`, `version` is the number published and `compared_with` the number of the version compared with. | the config location |
 | `clyote status pipeline [name]` | The last run of a pipeline. | nothing |
-| `clyote export pipeline [name] --jsonl\|--out DIR` | Committed records, printed or written to files ([below](#clyote-export)); with `--sample`, those of a [sample](#samples). | `--out` |
+| `clyote export pipeline [name] --jsonl\|--out DIR` | Committed records, printed or written to files ([below](#clyote-export-pipeline)); with `--sample`, those of a [sample](#samples). | `--out` |
 | `clyote export source <id> --sample --jsonl\|--out DIR` | The rows of the [sample](#samples) of a source. | `--out` |
-| `clyote query pipeline NAME ["SELECT ..."]` | One SELECT over the committed tables, or with no SQL their list ([below](#clyote-query), experimental); with `--sample`, over a [sample](#samples). | nothing |
+| `clyote query pipeline NAME ["SELECT ..."]` | One SELECT over the committed tables, or with no SQL their list ([below](#clyote-query-pipeline), experimental); with `--sample`, over a [sample](#samples). | nothing |
 | `clyote query source <id> --sample "SELECT ..."` | The same over the [sample](#samples) of a source. | nothing |
 | `clyote repair pipeline <pipeline>.<stream> --from A --to B` | Extracts a past period again; `--plan` says what it would do, `--abandon ID` ends one repair. | the destination |
 | `clyote reset state pipeline <pipeline>.<stream>` | Releases the committed state of one stream. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. `clyote reset state pipeline <pipeline> --start-over` starts the whole Pipeline over after its control records moved or were lost. | the state |
@@ -1024,7 +1024,7 @@ said, and a run that did not succeed keeps its whole ID and its key.
 
 A Pipeline with stages runs its `transform` stages after the extraction, and its `enrich` stages with
 `--with-enrich`. `clyote run pipeline orders.extract`, `orders.transform` or `orders.enrich` runs one of the three alone. See
-[`clyote run pipeline` runs the stages](../operations/transform.md#clyote-run-runs-the-stages). The run record is the JSON
+[`clyote run pipeline` runs the stages](../operations/transform.md#clyote-run-pipeline-runs-the-stages). The run record is the JSON
 record of the run, written in the destination's control area at
 `[<prefix>/]_clyote/control/runs/<pipeline>/<run>.json`.
 

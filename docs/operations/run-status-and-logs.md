@@ -487,7 +487,7 @@ lifecycle events of such a run carry up to four more fields beside `component`, 
 
 None of the four is present on a run that failed for another reason. `clyote serve pipeline` in
 single-pipeline mode forwards `storage_class`, `worker_errors` and the `clyote_file_retry` event of
-its `run` child to its own log (see [the serve relay](observability.md#clyote-serve-the-child-the-relay-and-the-events-of-the-service)),
+its `run` child to its own log (see [the serve relay](observability.md#clyote-serve-pipeline-the-child-the-relay-and-the-events-of-the-service)),
 and the child's own OTLP export carries them too. In hosted multi-pipeline mode, which runs in
 process, they are in the service log.
 

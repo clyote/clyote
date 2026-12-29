@@ -200,7 +200,7 @@ cargo build --release --locked -p clyote --no-default-features --features local
 ./target/release/clyote run pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml
 ```
 
-Step 5 prints `Run <id>: succeeded` and `Committed DuckDB table: clyote_issues`. GitHub answers 60 requests an hour without a token, and this load takes 8. A second run reads only what changed and keeps one row for each issue. The table `clyote_issues` has the typed columns of the stream, such as `number`, `state` and `title`, the whole record as JSON in `_clyote_record_json`, and the control columns of the [output contract](../reference/output-contract.md). A released `clyote` counts the rows with [`clyote query pipeline`](../reference/cli.md#clyote-query), and the build of step 1 does too once `transform` is added to its `--features`:
+Step 5 prints `Run <id>: succeeded` and `Committed DuckDB table: clyote_issues`. GitHub answers 60 requests an hour without a token, and this load takes 8. A second run reads only what changed and keeps one row for each issue. The table `clyote_issues` has the typed columns of the stream, such as `number`, `state` and `title`, the whole record as JSON in `_clyote_record_json`, and the control columns of the [output contract](../reference/output-contract.md). A released `clyote` counts the rows with [`clyote query pipeline`](../reference/cli.md#clyote-query-pipeline), and the build of step 1 does too once `transform` is added to its `--features`:
 
 ```sh
 clyote query pipeline target/quickstart/pipelines/github-issues-duckdb/pipeline.yaml "SELECT count(*) AS n FROM raw.issues"

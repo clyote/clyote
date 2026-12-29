@@ -49,7 +49,7 @@ clyote query pipeline pokemon "select * from raw.pokemon limit 10"
 clyote export pipeline pokemon --jsonl --limit 5
 ```
 
-[`query`](../cli.md#clyote-query) and [`export`](../cli.md#clyote-export) open the file read only and read what the
+[`query`](../cli.md#clyote-query-pipeline) and [`export`](../cli.md#clyote-export-pipeline) open the file read only and read what the
 Pipeline committed, under the limits they have for a `local` destination. A table is named by its stream (`pokemon`) or
 by its name in the database (`clyote_pokemon`). DuckDB opens a file for one writer at a time: while another program
 holds it, the command says so. `NaN` and infinity, which JSON cannot hold, are read as null. A `transform` stage of a Pipeline that extracts does not write to `duckdb`; use a `local`
