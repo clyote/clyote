@@ -240,6 +240,40 @@ fn a_self_closing_tag_ends_an_element_only_in_xml_and_in_a_drawing() {
 }
 
 #[test]
+fn the_guide_names_every_element_that_is_dropped_and_says_the_text_is_not_escaped() {
+    let guide = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/operations/rag-web-pages.md"
+    ))
+    .expect("the guide");
+    for name in [
+        "script",
+        "style",
+        "title",
+        "noscript",
+        "noembed",
+        "noframes",
+        "iframe",
+        "textarea",
+        "xmp",
+        "plaintext",
+        "template",
+        "canvas",
+        "svg",
+    ] {
+        assert!(
+            matches!(
+                super::Kind::of(name),
+                super::Kind::Raw | super::Kind::Dropped
+            ),
+            "{name}"
+        );
+        assert!(guide.contains(&format!("`{name}`")), "{name}");
+    }
+    assert!(guide.contains("it is not escaped"));
+}
+
+#[test]
 fn quotes_breaks_and_references() {
     check(
         "<blockquote><p>one</p><p>two</p></blockquote><p>after</p>",

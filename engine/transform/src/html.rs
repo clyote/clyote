@@ -1,9 +1,10 @@
 //! A web page as Markdown, for `html_to_markdown`.
 //!
 //! What is kept: headings, paragraphs, lists, links with their address, code, tables, quotes and
-//! emphasis. What is dropped: scripts, styles, comments, the document title, form text areas,
-//! inline drawings, images and hidden elements. Text is not escaped. A link is written when its
-//! address is relative or of one of [`SCHEMES`]; a relative one stays relative.
+//! emphasis. What is dropped: comments, hidden elements, and the elements [`Kind::of`] reads as
+//! `Raw`, `Dropped` or `Void`. Text is not escaped: the result is as little to be trusted as the
+//! page. A link is written when its address is relative or of one of [`SCHEMES`]; a relative one
+//! stays relative.
 //!
 //! The input comes from the web, so it is read as hostile. No tree is built and nothing recurses:
 //! the elements that are open are a list of at most [`MAX_DEPTH`], lists and quotes are indented
