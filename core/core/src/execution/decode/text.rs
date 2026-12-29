@@ -149,12 +149,17 @@ fn attribute<'a>(head: &'a [u8], at: &mut usize) -> Option<(&'a [u8], &'a [u8])>
 }
 
 /// The charset inside the `content` of `http-equiv="content-type"`.
-fn charset_of_content(content: &[u8]) -> Option<&[u8]> {
-    let at = content
-        .windows(7)
-        .position(|word| word.eq_ignore_ascii_case(b"charset"))?;
-    let value = content[at + 7..].trim_ascii_start().strip_prefix(b"=")?;
-    let value = value.trim_ascii_start();
+fn charset_of_content(mut content: &[u8]) -> Option<&[u8]> {
+    let value = loop {
+        let at = content
+            .windows(7)
+            .position(|word| word.eq_ignore_ascii_case(b"charset"))?;
+        content = content[at + 7..].trim_ascii_start();
+        // The word can stand in another value, with nothing assigned to it.
+        if let Some(value) = content.strip_prefix(b"=") {
+            break value.trim_ascii_start();
+        }
+    };
     let value = value
         .strip_prefix(b"\"")
         .or(value.strip_prefix(b"'"))

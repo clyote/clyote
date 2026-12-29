@@ -66,6 +66,7 @@ fn a_meta_tag_names_the_charset_when_the_content_type_does_not() {
         &b"<meta charset=iso-8859-1>caf\xe9"[..],
         b"<!doctype html><html><head>\n<META CharSet = \"windows-1252\"/>caf\xe9",
         b"<meta http-equiv=Content-Type content='text/html; charset=latin1'>caf\xe9",
+        b"<meta http-equiv=Content-Type content='text/html; profile=charset; charset=windows-1252'>caf\xe9",
         b"<meta content=\"text/html;charset=latin1\" http-equiv=\"content-type\">caf\xe9",
         b"<a title=\"<meta charset=utf-8>\"><!-- <meta charset=utf-8> --><meta charset=latin1>caf\xe9",
         b"<meta charset=no-such><meta charset=latin1>caf\xe9",
