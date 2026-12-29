@@ -317,7 +317,7 @@ connection is read only: nothing is created, changed or commented.
 * **Numbers.** A `number` without a precision is read as a double, as from `local`. Declare `format: decimal` with
   `x-clyote-precision` and `x-clyote-scale` to keep every digit. A whole number past 2^53 that a double cannot hold is
   read as the nearest double, and `query` and `export` say so on standard error, naming the column and how many values;
-  `query --json` and the MCP answers list it in `warnings`. To read such a column exactly, declare it as above and alter
+  `query pipeline --json` and the MCP answers list it in `warnings`. To read such a column exactly, declare it as above and alter
   the column of a table already loaded to that `numeric(precision,scale)`.
 * **A run during a read.** A run can add and replace rows while a table is read, and the read does not see them. A run
   that changes the columns of the table (a new column, another type for one, or one that may now be empty) waits for

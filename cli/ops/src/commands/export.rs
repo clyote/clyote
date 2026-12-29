@@ -275,7 +275,7 @@ fn run_export(args: &ExportArgs, json: bool) -> Result<ExitCode, Exit> {
     let _pinned =
         clyote_runtime::invocation::hold_pinned_pipeline(&args.pipeline).map_err(|message| {
             let code = "CLY-RUN-PIPELINE-CONFIG-MISMATCH";
-            emit_error(given, json, EXIT_NOT_STARTED, code, Some(message))
+            emit_error(given, json, EXIT_NOT_STARTED, code, Some(&message))
         })?;
     let loaded = super::load_pipeline(Some(&args.pipeline)).map_err(refused)?;
     let document = clyote_core::read_document_value(&args.pipeline, "pipeline").map_err(refused)?;

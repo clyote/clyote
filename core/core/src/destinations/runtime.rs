@@ -420,8 +420,9 @@ impl RoundedIntegers {
             column,
             values,
         } = self;
+        use crate::product::header::{DECIMAL_PRECISION, DECIMAL_SCALE};
         format!(
-            "{values} whole number(s) of the column {column} of {table} are past 2^53 and were read as the nearest double, which is another number. To read them exactly, declare `format: decimal` with `x-clyote-precision` and `x-clyote-scale`, and alter the column of a table already loaded to that `numeric(precision,scale)`."
+            "{values} whole number(s) of the column {column} of {table} are past 2^53 and were read as the nearest double, which is another number. To read them exactly, declare `format: decimal` with `{DECIMAL_PRECISION}` and `{DECIMAL_SCALE}`, and alter the column of a table already loaded to that `numeric(precision,scale)`."
         )
     }
 }

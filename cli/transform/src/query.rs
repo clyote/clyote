@@ -429,7 +429,7 @@ pub fn execute(args: &QueryArgs, console: &mut dyn Console) -> u8 {
     let _pinned = match clyote_runtime::invocation::hold_pinned_pipeline(path) {
         Ok(held) => held,
         Err(message) => {
-            let refusal = Refusal::before("CLY-RUN-PIPELINE-CONFIG-MISMATCH", message.to_owned());
+            let refusal = Refusal::before("CLY-RUN-PIPELINE-CONFIG-MISMATCH", message);
             return refuse(console, args.json, refusal);
         }
     };
