@@ -6,7 +6,10 @@ How to move a deployment to a newer Clyote and how to go back.
 
 Your Pipelines, documents, stored state and tables keep working, and no Pipeline starts over.
 
-**One thing to do, for an MCP server:** over MCP, a destination read with a secret (`password_secret`, `secret` or `control_secret`), or at an `s3` or `azure_blob` `endpoint` of its own, needs `--allow-destination-location`; the refusal gives the entries to add. Pass an AWS key with `--secret-env`.
+**Two things to do, for an MCP server:**
+
+- Over MCP, a destination read with a secret (`password_secret`, `secret` or `control_secret`), or at an `s3` or `azure_blob` `endpoint` of its own, needs `--allow-destination-location`; the refusal gives the entries to add. Pass an AWS key with `--secret-env`.
+- **An entry without a port names PostgreSQL port 5432 alone.** Where a `control` place or a destination is PostgreSQL on another port, and an entry without a port allowed it (`host/database` for control records, `host/schema` for a destination), the call is now refused. Write the port: `host:port/database` or `host:port/database/schema` for control records, `host:port/database/schema` for a destination. The refusal prints the entry. An entry for port 5432 keeps working, with the port written or not.
 
 What you can meet:
 
