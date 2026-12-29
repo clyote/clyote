@@ -142,5 +142,25 @@ fn a_store_opened_only_to_read_makes_no_control_table() {
             .is_err()
     );
     drop((first, second));
+
+    // A reader beside a store that writes takes its connection, and still writes nothing.
+    let mut writer = open(StoreAccess::Create).unwrap().expect("a store");
+    let mut reader = open(StoreAccess::ReadOnly).unwrap().expect("a store");
+    assert!(reader.read("runs/one", timeout).unwrap().is_some());
+    assert!(
+        reader
+            .create_immutable("runs/two", vec![2], timeout)
+            .is_err()
+    );
+    assert!(
+        reader
+            .compare_and_swap("runs/two", None, vec![2], timeout)
+            .is_err()
+    );
+    assert!(writer.read("runs/two", timeout).unwrap().is_none());
+    writer
+        .create_immutable("runs/two", vec![2], timeout)
+        .unwrap();
+    drop((writer, reader));
     let _ = std::fs::remove_dir_all(&root);
 }
