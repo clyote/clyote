@@ -191,6 +191,15 @@ fn read(
         name: name.to_owned(),
         ..Found::default()
     };
+    // Why a page was not read, as the step and the report say it.
+    let not_read = |why: String| {
+        let why = match (unset, clyote_core::diagnostic_registry::lookup(&why)) {
+            (Some(said), _) if why == "CLY-EXECUTION-SECRET" => said.to_owned(),
+            (_, Some(entry)) => format!("{why}: {}", entry.summary),
+            (_, None) => why,
+        };
+        format!("Stream {name} was not read: {why}")
+    };
     step(&format!("Reading one page of stream {name}"));
     let page = match probe::read_page(&scratch.pipeline, name) {
         Ok(page) => Some(page),
@@ -207,18 +216,15 @@ fn read(
             step(&format!(
                 "The response of stream {name} is an HTML page, not JSON: it is read with `decoder: text`, one record with the column `text`."
             ));
+            // Read again as a run reads it: a page that is no text of its charset, or too large,
+            // is said here. Nothing else is looked for in a page.
+            if let Err(Unread { why, .. }) = probe::read_page(&scratch.pipeline, name) {
+                failed(&mut found.problems, not_read(why));
+            }
             None
         }
         Err(Unread { why, .. }) => {
-            let why = match (unset, clyote_core::diagnostic_registry::lookup(&why)) {
-                (Some(said), _) if why == "CLY-EXECUTION-SECRET" => said.to_owned(),
-                (_, Some(entry)) => format!("{why}: {}", entry.summary),
-                (_, None) => why,
-            };
-            failed(
-                &mut found.problems,
-                format!("Stream {name} was not read: {why}"),
-            );
+            failed(&mut found.problems, not_read(why));
             None
         }
     };
