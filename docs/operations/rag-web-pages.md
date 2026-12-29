@@ -236,5 +236,7 @@ charset of its `<meta>` tag, looked for in its first 1024 bytes as a browser doe
 - **Pages that need JavaScript.** The page is read as the server sends it; what a browser would add
   is not there.
 - **Following links.** The pages are the ones listed.
+- **A page as the download of a job.** `decoder: text` reads a stream's own pages. The download of
+  a [`job`](../reference/clyote-manifest.md#4-asynchronous-jobs) stream takes `json`, `jsonl`, `csv` or `xml`.
 - **Embeddings and vector databases.** The result is a table of text; computing embeddings and
   loading them elsewhere is yours to do.

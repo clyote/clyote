@@ -45,7 +45,7 @@ mod list;
 mod names;
 use names::chosen;
 
-/// The rows printed when `--show` does not say. Every row is still read and counted.
+/// The rows printed when `--limit` does not say. Every row is still read and counted.
 const SHOWN_ROWS: usize = 50;
 /// The most bytes of a `--file`.
 const MAX_SQL_BYTES: u64 = 1 << 20;
@@ -73,7 +73,7 @@ pub struct QueryArgs {
     #[arg(long, value_name = "FILE")]
     pub file: Option<PathBuf>,
     /// The most rows to print [default 50]. Every row is still read and counted.
-    #[arg(long, value_name = "N")]
+    #[arg(long = "limit", alias = "show", value_name = "N")]
     pub show: Option<usize>,
     /// Print the result, or the failure, as JSON.
     #[arg(long)]
@@ -794,7 +794,7 @@ fn found(
     Ok(result?)
 }
 
-/// Runs `sql` over `relations`, counting every row and keeping the first `--show`.
+/// Runs `sql` over `relations`, counting every row and keeping the first `--limit`.
 fn run(
     args: &QueryArgs,
     path: &Path,

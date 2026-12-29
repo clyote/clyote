@@ -89,7 +89,7 @@ writes or a stream that is not the output's table with `CLY-STAGE-INPUT-ELSEWHER
 test `an_output_of_a_stage_is_an_input_by_its_output_id` in `core/core/tests/unit/transform/stage/tests.rs` covers it.
 The tests in `cli/clyote/tests/stages.rs` run `clyote run pipeline --with-enrich` over such a Pipeline with a fake model.
 
-`clyote run pipeline --with-enrich`, `clyote validate pipeline`, `clyote run pipeline --plan` and the `clyote enrich taxonomy` commands take one stage as `PIPELINE.STAGE`, needed where the
+`clyote run pipeline --with-enrich`, `clyote validate pipeline`, `clyote run pipeline --plan`, `clyote enrich propose taxonomy pipeline`, `approve taxonomy pipeline` and `detect drift pipeline` take one stage as `PIPELINE.STAGE`, needed where the
 Pipeline holds more than one `clyote enrich` stage (`CLY-STAGE-REQUIRED`) and refused when it names none
 (`CLY-STAGE-NOT-FOUND`). `clyote create stage --pipeline FILE --kind enrich` adds a stage from flags: the stream,
 what the model reads (`--enrich-input text:COLUMN`, `file` or `files:CONTENT_TYPE_PREFIX`), the taxonomy or the default

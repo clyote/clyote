@@ -944,8 +944,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     if let Some(code) = commands::first_use::not_a_command(&rewritten.args) {
         return code;
     }
-    let serves = rewritten.args.iter().any(|word| word == "serve");
-    if !serves {
+    if !is_serve(&rewritten.args) {
         grammar::keep(&rewritten, clyote_core::product::command::CLI);
     }
     let mut args = rewritten.args;
@@ -979,14 +978,7 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     // The exporters start once per process: through the wrapper for a command it observes, through
     // a downloading `create source` for itself, and only as the log export otherwise (`run` and `serve` start
     // their own providers beside it).
-    // A sample is told as `clyote.sample` however it was asked for: `run ... --sample` is what
-    // `sample` was, and an alert on that span hears both.
-    let telemetry = match &cli.command {
-        Command::Run(verb) if verb.of_a_sample() => {
-            telemetry_of(&["sample".to_owned(), "pipeline".to_owned()])
-        }
-        _ => telemetry_of(&invoked_path(&args)),
-    };
+    let telemetry = telemetry_of(&invoked_path(&args));
     let own = starts_own_telemetry(&cli.command);
     if !own && matches!(telemetry, Some(CommandTelemetry::Observed { .. })) {
         let _telemetry = clyote_runtime::cli::start_telemetry(
@@ -999,7 +991,9 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
             dispatch(cli)
         }));
     }
-    let _logs = (!own).then(|| {
+    // A sample sends no telemetry: not even the log export is started for one.
+    let sample = matches!(&cli.command, Command::Run(verb) if verb.of_a_sample());
+    let _logs = (!own && !sample).then(|| {
         clyote_runtime::telemetry::LogExport::from_environment(
             clyote_core::product::binary::CLI,
             env!("CARGO_PKG_VERSION"),
@@ -1008,6 +1002,19 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
     // Said before the log export above ends.
     let _dotenv = clyote_runtime::dotenv_note::SaidAtEnd;
     grammar::said_in_full(dispatch(cli))
+}
+
+/// Whether the command of `args`, the program name first, is `serve`: a Pipeline of that name is
+/// only a word of another command.
+fn is_serve(args: &[OsString]) -> bool {
+    let words: Vec<String> = args
+        .iter()
+        .skip(1)
+        .map(|word| word.to_string_lossy().into_owned())
+        .collect();
+    commands::kinds::past_options(&words)
+        .first()
+        .is_some_and(|command| command == "serve")
 }
 
 /// Which options of `serve` the words gave: clap fills the others with their defaults, which

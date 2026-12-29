@@ -2,7 +2,7 @@ use std::ffi::OsString;
 
 use clap::{Arg, ArgAction, Command};
 
-use super::{CLYOTE, full_form, rewrite, written};
+use super::{CLYOTE, full_form, may_hold_a_secret, rewrite, written};
 
 /// A tree of the shape of the program's: enough of it to read options by their arity.
 fn tree() -> Command {
@@ -46,7 +46,11 @@ fn tree() -> Command {
         .subcommand(
             verb("detect", &[])
                 .subcommand(verb("pagination", &["source"]))
-                .subcommand(verb("schema", &["source"]).arg(value("pages"))),
+                .subcommand(
+                    verb("schema", &["source"])
+                        .arg(value("pages"))
+                        .arg(value("stream")),
+                ),
         )
         .subcommand(verb("list", &[]).subcommand(Command::new("updates")))
         .subcommand(Command::new("help").arg(Arg::new("command").num_args(0..)))
@@ -246,6 +250,10 @@ fn the_full_form_of_a_sample_is_a_run() {
         said("clyote sample pipeline orders --all"),
         "clyote run pipeline orders --all-records --sample"
     );
+    assert_eq!(
+        said("clyote sample pipeline orders --no-keep"),
+        "clyote run pipeline orders --sample --no-keep"
+    );
     // The samples that are removed are the noun.
     assert_eq!(
         said("clyote remove sample pipeline orders"),
@@ -286,4 +294,71 @@ fn an_option_that_had_another_name_is_read_as_todays() {
     );
     // On a command where the name never changed, it stays.
     new("clyote status pipeline orders --show 3");
+}
+
+#[test]
+fn the_value_of_a_subcommands_option_is_no_word_of_a_former_command() {
+    old(
+        "clyote infer schema --stream source github",
+        "clyote detect schema source --stream source github",
+    );
+    old(
+        "clyote infer --stream source schema github",
+        "clyote detect schema source --stream source github",
+    );
+}
+
+#[test]
+fn a_word_after_the_separator_is_no_kind() {
+    old(
+        "clyote status -- source",
+        "clyote status pipeline -- source",
+    );
+    old("clyote run -- source", "clyote run pipeline -- source");
+}
+
+#[test]
+fn a_kind_is_the_kind_beside_help() {
+    let written = |line: &str| of(line, &["source"]);
+    for line in ["clyote run source --help", "clyote run source -h"] {
+        assert_eq!(written(line), Ok((line.to_owned(), false)), "{line}");
+    }
+}
+
+#[test]
+fn a_sample_is_said_not_to_be_kept_once() {
+    old(
+        "clyote sample orders --no-keep",
+        "clyote sample pipeline orders --no-keep",
+    );
+    old(
+        "clyote sample --source pokeapi --no-keep",
+        "clyote sample source pokeapi --no-keep",
+    );
+}
+
+#[test]
+fn a_line_that_may_hold_a_secret_is_not_said_again() {
+    for line in [
+        "clyote create source x --from https://me:key@example.test/openapi.yaml",
+        "clyote create source x --from=https://me@example.test",
+        "clyote create source x --header Authorization=abc",
+        "clyote sample source x --source-value=token=abc",
+    ] {
+        assert!(may_hold_a_secret(&words(line)), "{line}");
+    }
+    for line in [
+        "clyote create source x --from https://example.test/a@b",
+        "clyote run pipeline orders",
+    ] {
+        assert!(!may_hold_a_secret(&words(line)), "{line}");
+    }
+}
+
+#[test]
+fn a_former_sample_that_names_its_pipeline_by_option_is_of_a_pipeline() {
+    old(
+        "clyote sample --pages 1 --pipeline p.yaml",
+        "clyote sample pipeline --pages 1 --pipeline p.yaml --no-keep",
+    );
 }

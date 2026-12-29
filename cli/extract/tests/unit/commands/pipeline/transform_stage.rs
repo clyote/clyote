@@ -240,3 +240,71 @@ fn the_default_table_has_the_name_of_its_stage() {
     assert_eq!(named("2026-report", false), None);
     assert_eq!(named(&"a".repeat(MAX_TABLE_NAME + 1), false), None);
 }
+
+fn keyed_orders() -> StreamInfo {
+    StreamInfo {
+        name: "orders".to_owned(),
+        schema: Some(json!({
+            "type": "object",
+            "properties": {"id": {"type": "integer"}, "country": {"type": "string"}},
+        })),
+        primary_key: vec![vec!["id".to_owned()]],
+    }
+}
+
+/// The SQL given for a table is written as given, whatever `=`, quotes and new lines it holds, and
+/// the table takes no schema even where a starter would declare one.
+#[test]
+fn the_sql_given_is_the_file_of_a_table_that_needs_no_other_option() {
+    let sql = "SELECT country, count(*) AS n\nFROM orders\nWHERE \"country\" <> 'a=b'\nGROUP BY 1";
+    let flags = Flags {
+        sql: vec![format!("countries={sql}")],
+        keys: vec!["countries=country".to_owned()],
+        ..declaring()
+    };
+    let built = build("shop", &[keyed_orders()], &["orders".to_owned()], &flags)
+        .unwrap_or_else(|problem| panic!("{}", problem.message));
+    assert_eq!(
+        built.fields[1].1,
+        json!({"countries": {"sql": "sql/countries.sql", "primary_key": ["country"]}})
+    );
+    assert_eq!(built.files.len(), 1);
+    assert_eq!(built.files[0].1, format!("{sql}\n"));
+}
+
+#[test]
+fn a_table_made_of_several_inputs_takes_its_key_by_name() {
+    let mut users = keyed_orders();
+    users.name = "users".to_owned();
+    let flags = Flags {
+        sql: vec!["joined=SELECT * FROM orders JOIN users USING (id)".to_owned()],
+        ..Flags::default()
+    };
+    let selected = ["orders".to_owned(), "users".to_owned()];
+    let refused = build("shop", &[keyed_orders(), users], &selected, &flags)
+        .err()
+        .expect("no key to take");
+    assert!(
+        refused.message.contains("--transform-key joined=COLUMN"),
+        "{}",
+        refused.message
+    );
+}
+
+#[test]
+fn a_table_and_its_input_in_the_wrong_order_are_said_in_the_right_one() {
+    let flags = Flags {
+        tables: vec!["orders=countries".to_owned()],
+        ..Flags::default()
+    };
+    let refused = build("shop", &[keyed_orders()], &["orders".to_owned()], &flags)
+        .err()
+        .expect("the order is wrong");
+    assert!(
+        refused
+            .message
+            .ends_with("write --transform-table countries=orders"),
+        "{}",
+        refused.message
+    );
+}

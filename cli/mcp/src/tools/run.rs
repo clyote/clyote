@@ -45,9 +45,6 @@ pub(super) fn run(
     Ok(reply)
 }
 
-/// `clyote enrich propose taxonomy`, which calls a paid model and so follows [`run`]: without the
-/// typed confirmation the call is the plan and no model is asked; with it, the operator must have
-/// approved the Pipeline's digest, and the command is pinned to those bytes.
 /// The words of the `clyote run` that answers a call. A source is admitted only with `sample`, and
 /// this says `--sample` for it in any case: without it `run source` would make a pipeline, which
 /// is the person's or `create_pipeline`'s to do.
@@ -96,6 +93,9 @@ fn run_words(
     argv
 }
 
+/// `clyote enrich propose taxonomy`, which calls a paid model and so follows [`run`]: without the
+/// typed confirmation the call is the plan and no model is asked; with it, the operator must have
+/// approved the Pipeline's digest, and the command is pinned to those bytes.
 pub(super) fn taxonomy_propose(
     server: &Server,
     arguments: &Arguments<'_>,

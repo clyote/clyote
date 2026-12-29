@@ -266,7 +266,7 @@ pub(super) fn create_pipeline(
 ) -> Result<Reply, Stop> {
     // The command reads an address or a document given as `--source`, with the secrets named
     // beside it: here the address is the agent's to write, so only an id is taken.
-    if arguments.text("source").is_some_and(guard::names_a_place) {
+    if arguments.text("source").is_some_and(names_a_document) {
         return Err(Stop::Refused(Refusal::new(
             ARGUMENT_INVALID,
             &pointer("source"),
@@ -528,6 +528,7 @@ pub(super) const STAGE_OPTIONS: &[&str] = &[
     "kind",
     "transform_input",
     "transform_table",
+    "transform_sql",
     "transform_key",
     "enrich_stream",
     "enrich_input",

@@ -5,13 +5,14 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use clyote_core::official::PREFIX;
 use clyote_core::product::command::CLI;
 use clyote_runtime::pipeline_arg::{Places, Refused, shell_word};
 use serde_json::Value;
 
 use super::manifest::openapi;
-use super::pipeline::create::{SourceRequest, of_run_source};
-use super::samples::source::{SourceValues, check_address, name_of};
+use super::pipeline::create::{SourceRequest, of_run_source, with_namespace};
+use super::samples::source::{SourceValues, check_address, name_of, version_of};
 use super::source;
 
 /// What `run source` runs, and what it says around the run.
@@ -93,6 +94,23 @@ fn other(
     if source_of(pipeline).is_none_or(|read| read != id && read != name_of(asked)) {
         return Some("reads something else".to_owned());
     }
+    // Another version, or the project's own manifest where the published one is asked, can be
+    // another API. A plain id means either, as it did when `run source` made the Pipeline.
+    let manifest = block(pipeline, "source")
+        .and_then(|source| source.get("manifest"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let wanted = match version_of(asked) {
+        Some(version) => {
+            Some(format!("{PREFIX}{id}@{version}")).filter(|reference| reference != manifest)
+        }
+        None => {
+            (asked.starts_with(PREFIX) && !manifest.starts_with(PREFIX)).then(|| asked.to_owned())
+        }
+    };
+    if let Some(wanted) = wanted {
+        return Some(format!("reads {manifest}, not {wanted}"));
+    }
     let destination = block(pipeline, "destination")
         .and_then(|destination| destination.get("manifest"))
         .and_then(Value::as_str);
@@ -122,15 +140,33 @@ fn other(
             written.contains(reference)
         })
     });
-    let (read, _) = streams_of(pipeline);
+    let read = block(pipeline, "streams")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     let same_streams = streams.is_empty()
         || (streams.len() == read.len()
-            && streams.iter().all(|stream| {
-                read.iter()
-                    .any(|name| stream.split(':').next() == Some(name))
+            && streams.iter().all(|request| {
+                let request = with_namespace(id, request);
+                read.iter().any(|stream| asks_for(&request, stream))
             }));
     (!same_values || !same_secrets || !same_streams)
         .then(|| "was made with other values or streams, which are not written over".to_owned())
+}
+
+/// Whether `request`, a `NAME` or `NAMESPACE/NAME`, then `:MODE` where one is said, asks for the
+/// stream a Pipeline holds as `stream`.
+fn asks_for(request: &str, stream: &Value) -> bool {
+    let (name, mode) = match request.rsplit_once(':') {
+        Some((name, mode @ ("full_refresh" | "incremental"))) => (name, Some(mode)),
+        _ => (request, None),
+    };
+    let held = |key: &str| stream.get(key).and_then(Value::as_str);
+    let in_namespace = name.split_once('/').is_some_and(|(namespace, bare)| {
+        held("namespace") == Some(namespace) && held("name") == Some(bare)
+    });
+    (in_namespace || held("name") == Some(name))
+        && mode.is_none_or(|mode| held("sync_mode").unwrap_or("full_refresh") == mode)
 }
 
 /// The command that makes a Pipeline of its own for what was asked, under another name.
@@ -276,3 +312,7 @@ fn reading_line(streams: &[String]) -> String {
         _ => format!("Reading {} streams: {}", streams.len(), streams.join(", ")),
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/commands/run_source/tests.rs"]
+mod tests;

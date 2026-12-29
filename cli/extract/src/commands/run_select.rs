@@ -173,7 +173,12 @@ fn refuse_streams(one: &Chosen, sample: bool) -> Result<(), String> {
 
 /// The refusal of `raw`, `transformed` or `enriched`: SQL names tables by these, and `run` takes
 /// the step that writes them.
-fn tables_for_step(pipeline: &str, document: &Value, word: &str, sample: bool) -> Option<String> {
+pub(super) fn tables_for_step(
+    pipeline: &str,
+    document: &Value,
+    word: &str,
+    sample: bool,
+) -> Option<String> {
     let tables = word.split('.').next()?;
     let (step, tool) = match tables {
         "raw" => ("extract", None),

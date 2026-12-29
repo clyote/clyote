@@ -277,9 +277,9 @@ secrets of its source and of its destination; with `--json` these are the `confi
 reference itself is never printed.
 
 With an OpenTelemetry endpoint set, every command above except `help`, `completions`, `explain` and the four of the other surfaces (each of those reports for itself) is one span
-`clyote.<command path>` (`clyote.sample`, `clyote.show.state`), one `clyote.commands` count with its `operation`,
+`clyote.<command path>` (`clyote.check`, `clyote.show.state`), one `clyote.commands` count with its `operation`,
 `outcome` and, for a failure, `code`, and one `clyote_command_finished` event; `run`, `serve` and the download of a published manifest
-keep their own, and `export` reports as `clyote ops`. `run --sample`, `check` and `list streams` also export the `clyote.http.*` request metrics of the requests they send to a source. See [observability](../operations/observability.md#clyote-commands). Without an endpoint nothing starts.
+keep their own, and `export` reports as `clyote ops`. `check` and `list streams` also export the `clyote.http.*` request metrics of the requests they send to a source. A sample written `run ... --sample` sends no telemetry; the former `sample` command still sends the `clyote.sample` span. See [observability](../operations/observability.md#clyote-commands). Without an endpoint nothing starts.
 
 ## Where create writes
 
@@ -712,9 +712,10 @@ The same look also tells you once a day, after another command, when something n
     when nothing was read.
   - A response that is an HTML page, not JSON, is a web page to read whole: the stream is written
     with [`decoder: text`](clyote-manifest.md#the-text-decoder) and the column `text`, and standard
-    error says so. `looked_at` then has `"decoder": "text"` for the stream. `create pipeline
-    --source URL` of one stream and `detect schema` write the same. With `--offline`, and over the
-    MCP server, whose `create_source` sends nothing, `detect schema` is what finds it.
+    error says so. `looked_at` then has `"decoder": "text"` for the stream. `create pipeline NAME
+    --source ADDRESS` of one stream and `detect schema source NAME` write the same. With
+    `--offline`, and over the MCP server, whose `create_source` sends nothing, `detect schema source
+    NAME` is what finds it.
   - `--offline` contacts no API and writes only what the flags or the document say. It is not taken
     with the address of a document, which would have to be fetched.
 - `clyote detect schema source NAME` reads a bounded sample from the API of a manifest, infers each stream's
@@ -774,6 +775,9 @@ another Pipeline of the project, with `=AS` to name the relation, and reads ever
 without it. Its default table takes the stage's name, with `_` for `-` (`<stage>_<stream>` for each stream when it reads several), and gets `_2`, `_3` when the file already writes that name; `--transform-table TABLE=RELATION` gives another. An enrich stage reads one stream, or one `STAGE:TABLE`, and names its table the same way.
 A transform stage gets `output.write_mode: overwrite`, and the command says that its tables are
 replaced in each run, when [that is accepted](../operations/transform.md#replacing-the-tables-of-a-stage).
+`--transform-sql TABLE=SELECT...`, once for each output table, writes that SQL to `sql/<table>.sql` in place of the
+starter, which copies the columns; a table it names needs no `--transform-table` when the stage has one input, and
+the key of a table that gets one is a column of its result (`--transform-key TABLE=COLUMN`).
 A stage of a Pipeline that extracts needs a `local` or `gcs` destination: for another one the command
 says so before it reads any option of the stage.
 
@@ -795,7 +799,8 @@ clyote remove sample pipeline orders
 ```
 
 `--no-keep`, `--limit`, `--pages`, `--all-records`, `--state`, `--record`, `--replay` and `--input`
-go with `--sample`: without it they are refused. `--stream` names the streams of a source; of a Pipeline, one
+go with `--sample`: without it they are refused. With `--json`, `--limit N` adds the first `N` rows, of all
+streams together, as `shown_records`. `--stream` names the streams of a source; of a Pipeline, one
 stream is written `PIPELINE.STREAM`. `run pipeline --sample` runs the Pipeline as it is written,
 with its transform stages and `protect`, except:
 
@@ -809,9 +814,8 @@ with its transform stages and `protect`, except:
   of a parent stream that give a child its partitions are read apart, as many pages again, and a child of a parent
   that was not read to its end is not complete.
 - A streaming or webhook source gives one bounded batch, and no port is opened.
-- `notify` sends nothing. The telemetry is that of the command, the `clyote.sample` span, count and events, and none
-  of a run's. Each log event has `sample: true`, so an alert on the runs of the Pipeline can leave it out. A refresh
-  token that changes at each use is written back, as in any run.
+- `notify` sends nothing, and no telemetry is sent. Each log event has `sample: true`, so an alert on the runs of
+  the Pipeline can leave it out. A refresh token that changes at each use is written back, as in any run.
 - [`quality`](quality-checks.md) checks are evaluated and reported, and never stop a sample.
 - `enrich` stages run only with `--with-enrich`, which spends real money. The rows paid for in a sample are paid
   for again by the run.

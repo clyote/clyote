@@ -7,16 +7,22 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Added
+
+- Web pages for search and retrieval (RAG), experimental: a stream with `decoder: text` reads a page whole, and the SQL of a stage and of `query pipeline` has `html_to_markdown(text)` and `chunk_text(text, size, overlap)`. `create source NAME --url ADDRESS` of an HTML page writes `decoder: text`. A page is read in the charset of `Content-Type`, else of its `<meta>` tag; SQL that calls either function reads its tables a few rows at a time. See [Prepare web pages for search](docs/operations/rag-web-pages.md).
+
+## [0.1.5] - 2026-12-29
+
 Coming from 0.1.4? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-014-to-015) first.
 
 ### Added
 
-- Web pages for search and retrieval (RAG), experimental: a stream with `decoder: text` reads a page whole, and the SQL of a stage and of `query` has `html_to_markdown(text)` and `chunk_text(text, size, overlap)`. `create source NAME --url ADDRESS` of an HTML page writes `decoder: text`. A page is read in the charset of `Content-Type`, else of its `<meta>` tag; SQL that calls either function reads its tables a few rows at a time. See [Prepare web pages for search](docs/operations/rag-web-pages.md).
 - `clyote run source NAME` loads a source into this machine: it makes the pipeline of that name when there is none, writing to `local`, and runs it.
 - A sample is `clyote run source NAME --sample` or `clyote run pipeline NAME --sample`: it shows rows and keeps them on this machine, says until when and the command that deletes them, and prints the `clyote query` line. `--no-keep` keeps nothing, and `--limit`, `--all-records`, `--record`, `--replay`, `--state` and `--input` go with `--sample` too. The MCP `sample` tool keeps nothing.
 - `clyote check source NAME` reaches a source with no pipeline, and `clyote list samples` lists the samples kept on this machine.
 - SQL names tables as `raw.NAME`, `transformed.NAME` and `enriched.NAME`; a name alone works where one table has it. `clyote query pipeline NAME` with no SQL lists the tables with their rows, columns, step and folder, and the MCP `query` tool does the same with no `sql`.
 - `clyote export pipeline NAME.raw`, `NAME.transformed` and `NAME.enriched` export those tables, whole or one (`NAME.transformed.TABLE`). An export of `NAME` alone names the tables it left out.
+- `clyote create stage --kind transform --transform-sql TABLE=SELECT...` writes that SQL in place of the starter, and so does `transform_sql` of MCP's `create_stage`, so an agent with only the MCP can write a transform. The stage is planned before anything is written. Tables a `--transform-table` gives in the wrong order are refused with the right one.
 
 ### Changed
 

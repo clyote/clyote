@@ -229,6 +229,9 @@ fn insert_removed_flag_note(rendered: &str, note: &str) -> String {
 }
 
 fn inspect_argv(root: &clap::Command, args: &[OsString]) -> (Vec<String>, bool) {
+    // `sample` of `clyote` is hidden and still taken: the help of its words is that of `run`,
+    // which is what is taught for it.
+    let of_clyote = root.get_name() == clyote_core::product::binary::CLI;
     let mut current = root;
     let mut path = Vec::new();
     let mut saw_json = false;
@@ -270,10 +273,11 @@ fn inspect_argv(root: &clap::Command, args: &[OsString]) -> (Vec<String>, bool) 
             }
             continue;
         }
+        let sample_next = of_clyote && path.is_empty();
         if matching_subcommands
             && let Some(sub) = current
                 .get_subcommands()
-                .filter(|sub| !sub.is_hide_set())
+                .filter(|sub| !sub.is_hide_set() || (sample_next && sub.get_name() == "sample"))
                 .find(|sub| sub.get_name() == token || sub.get_all_aliases().any(|a| a == token))
         {
             path.push(sub.get_name().to_owned());
@@ -282,6 +286,10 @@ fn inspect_argv(root: &clap::Command, args: &[OsString]) -> (Vec<String>, bool) 
             matching_subcommands = false;
         }
         i += 1;
+    }
+
+    if of_clyote && path.first().is_some_and(|word| word == "sample") {
+        "run".clone_into(&mut path[0]);
     }
 
     (path, saw_json)

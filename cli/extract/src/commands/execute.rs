@@ -182,7 +182,7 @@ pub(crate) struct SampleArgs {
     pub(crate) yes: bool,
     /// Show this many of the first rows of each stream. Records can hold personal data.
     #[arg(long = "limit", value_name = "N")]
-    show: Option<usize>,
+    pub(crate) show: Option<usize>,
     /// Keep no rows: only show them.
     #[arg(long)]
     pub(crate) no_keep: bool,
@@ -514,7 +514,8 @@ fn write_recording<H: HttpPort>(
         .args
         .pipeline
         .as_deref()
-        .map(std::fs::read)
+        // A source read with no Pipeline has its document held, not written.
+        .map(clyote_core::candidate::read)
         .transpose()
         .map_err(|_| {
             ExecutionFailure::Recording(Failure {

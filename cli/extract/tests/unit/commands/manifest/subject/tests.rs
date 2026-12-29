@@ -124,6 +124,25 @@ fn a_missing_secret_names_its_flag_and_a_missing_manifest_its_file() {
     assert!(message.contains("manifest.yaml"), "{message}");
 }
 
+#[test]
+fn a_published_source_is_not_said_to_be_a_missing_file() {
+    let bundle = Bundle::new();
+    let message = refuse_published(&bundle.args("pokeapi"), "schema")
+        .err()
+        .unwrap();
+    assert!(message.contains("CLY-MANIFEST-NOT-FOUND"), "{message}");
+    assert!(
+        message.contains("`pokeapi` is a published source, which declares its schema already"),
+        "{message}"
+    );
+    assert!(
+        message.contains("`clyote create source NAME --from pokeapi`"),
+        "{message}"
+    );
+    // A manifest of the project is read, whatever its name.
+    assert_eq!(refuse_published(&bundle.args("orders"), "schema"), Ok(()));
+}
+
 // A Pipeline with an API source is read only in a build that has it.
 #[cfg(feature = "http")]
 #[test]

@@ -56,7 +56,7 @@ clyote run pipeline shop
 
 ## Transform and enrich, in the same pipeline
 
-`clyote create stage STAGE --pipeline NAME --kind transform` (or `enrich`) writes the block. With `--stream STAGE:TABLE` it reads the table another stage writes, as `stage` and `table` in its input.
+`clyote create stage STAGE --pipeline NAME --kind transform` (or `enrich`) writes the block. Give the SQL of a transform with `--transform-sql TABLE=SELECT...` (`transform_sql` in `create_stage`), else the file copies the columns. With `--stream STAGE:TABLE` it reads the table another stage writes, as `stage` and `table` in its input.
 
 ```yaml
 transform:

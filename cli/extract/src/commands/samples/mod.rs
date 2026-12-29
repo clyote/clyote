@@ -11,7 +11,7 @@ pub(crate) mod source;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 
 use chrono::{TimeDelta, Utc};
 use clyote_core::candidate;
@@ -22,15 +22,13 @@ use clyote_core::transform::Tool;
 use clyote_runtime::cancellation::SignalCancellation;
 use clyote_runtime::companion::{self, CLYOTE_OPS};
 use clyote_runtime::config_location;
-use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_RUN_FAILED, EXIT_SUCCESS};
+use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_RUN_CANCELLED, EXIT_RUN_FAILED, EXIT_SUCCESS};
 use clyote_runtime::result::{self, Console, Process};
 use clyote_runtime::samples::{
     self as area, Key, PipelineFile, Place, Record, Refusal, Remembered, StreamCount,
 };
-use clyote_runtime::{suggest, table_names, view};
+use clyote_runtime::{suggest, table, table_names, view};
 use serde_json::Value;
-
-use clyote_runtime::pipeline_arg::Part;
 
 use super::run::{RunArgs, RunHost};
 use super::telemetry::Telemetry;
@@ -155,25 +153,6 @@ struct Kept {
     read_at: String,
     until: String,
     expired: bool,
-}
-
-/// Why the rows of the Pipeline at `path` cannot be kept, when they cannot: `sample` then shows
-/// them and keeps none, which is a line and no failure.
-pub(super) fn cannot_keep(path: &Path) -> Option<String> {
-    let path = super::config_dir::resolve_pipeline(path);
-    let document = candidate::read(&path)
-        .ok()
-        .and_then(|bytes| clyote_core::parse_config_yaml(&bytes).ok())?;
-    if in_place(&document, &path, &path).is_some() {
-        return Some(
-            "The rows are not kept: the stages of this Pipeline read its source whole.".to_owned(),
-        );
-    }
-    let tried = of_pipeline(&path).and_then(|(place, key)| area::begin(&place, &key));
-    // What was made to try goes as it is dropped.
-    tried
-        .err()
-        .map(|refusal| format!("The rows are not kept: {}", refusal.message))
 }
 
 /// The place and the key of the sample of the Pipeline at `path`: a file, or the bucket address
@@ -416,7 +395,6 @@ pub(super) fn run(mut args: RunArgs, telemetry: &Telemetry) -> u8 {
     }
     let a_file_that_stays =
         args.shown_pipeline.is_none() && config_location::stamp_of(&path).is_none();
-    let transforms = !clyote_core::transform::stages(&derived.document, Tool::Transform).is_empty();
     let making = Making {
         writing,
         place,
@@ -430,7 +408,6 @@ pub(super) fn run(mut args: RunArgs, telemetry: &Telemetry) -> u8 {
         ),
         untouched: "The destination of the Pipeline was not written to.",
         held_at,
-        transforms,
     };
     take(args, telemetry, making)
 }
@@ -451,8 +428,6 @@ struct Making {
     untouched: &'static str,
     /// Where the Pipeline of the sample is read.
     held_at: PathBuf,
-    /// Whether transform stages run over the rows.
-    transforms: bool,
 }
 
 /// Runs the Pipeline of `args` into the sample and, only when all of it succeeds, finishes it.
@@ -467,12 +442,13 @@ fn take(mut args: RunArgs, telemetry: &Telemetry, making: Making) -> u8 {
         named,
         untouched,
         held_at,
-        transforms,
     } = making;
     let json = args.json;
     let store = writing.store();
     let folder = writing.folder().to_path_buf();
     args.sample_folder = Some(folder.clone());
+    // `--limit` as it was written: a program is given that many rows in `shown_records`.
+    let asked = args.trial.show;
     // `sample` says how many rows to show; `run --sample` shows them too, but for the form
     // written before the kind was part of the command, which prints what it printed.
     let look = args
@@ -480,11 +456,6 @@ fn take(mut args: RunArgs, telemetry: &Telemetry, making: Making) -> u8 {
         .take()
         .or(args.trial.show)
         .or_else(|| (!clyote_runtime::grammar::was_old()).then_some(SHOWN_ROWS));
-    // Who looks sees the rows before any stage, so that a stage that fails hides none of them.
-    let stages_after = look.is_some() && !json && transforms;
-    if stages_after {
-        args.parts = vec![Part::Extract];
-    }
     let host = RunHost {
         cancellation: &SignalCancellation,
         telemetry,
@@ -500,16 +471,27 @@ fn take(mut args: RunArgs, telemetry: &Telemetry, making: Making) -> u8 {
         held: json,
         lines: Vec::new(),
     };
+    // One run for a person and for a program: the extraction and every stage, in their order.
     let code = super::run::execute(&args, &mut answer, &host);
+    let cut = clyote_core::run_progress::take_cut();
+    let noted = take_noted();
+    // Who looks sees what was read also where a stage then failed on it.
+    if let Some(rows) = look
+        && !json
+        && !noted.is_empty()
+        && code != EXIT_RUN_CANCELLED
+        && let Err(message) = show_rows(&held_at, &folder, rows)
+    {
+        eprintln!("{message}");
+    }
+    // Only a whole sample is kept.
     if code != EXIT_SUCCESS {
-        answer.print(None);
+        answer.print(Vec::new());
         if !json {
             eprintln!("The sample was not kept. A sample made before stays as it was.");
         }
         return code;
     }
-    let cut = clyote_core::run_progress::take_cut();
-    let noted = take_noted();
     let pages = args.pages.unwrap_or(1);
     let record = Record {
         read_at: Utc::now(),
@@ -527,35 +509,34 @@ fn take(mut args: RunArgs, telemetry: &Telemetry, making: Making) -> u8 {
         source,
         ..Record::default()
     };
-    let mut stage_code = EXIT_SUCCESS;
-    if let Some(rows) = look
-        && !json
-    {
-        if let Err(message) = show_rows(&held_at, &folder, rows) {
-            eprintln!("{message}");
+    let records = asked.filter(|_| json).and_then(|most| {
+        match shown_records(&held_at, &folder, &noted, most) {
+            Ok(records) => Some(records),
+            Err(message) => {
+                eprintln!("{message}");
+                None
+            }
         }
-        if stages_after {
-            args.parts = vec![Part::Tool(Tool::Transform)];
-            stage_code = super::run::execute(&args, &mut answer, &host);
-        }
-    }
+    });
     let line = record.line();
     let said = record.to_json();
     let left_out = record.left_out.clone();
-    let table = noted.first().and_then(|first| {
+    let first_table = noted.first().and_then(|first| {
         let keys = noted.iter().map(|stream| stream.key.as_str());
         table_names::raw(&first.key, keys, None)
     });
     let until = record.read_at + TimeDelta::days(i64::from(place.keep_days));
     let incremental = noted.iter().any(|stream| stream.incremental);
     if let Err(refusal) = writing.finish(record) {
-        answer.print(None);
+        answer.print(Vec::new());
         refusal.say(json);
         return EXIT_RUN_FAILED;
     }
     area::sweep(&place);
     if json {
-        answer.print(Some(said));
+        let mut added = vec![("sample", said)];
+        added.extend(records.map(|records| ("shown_records", Value::Array(records))));
+        answer.print(added);
         return EXIT_SUCCESS;
     }
     Process.out(&line);
@@ -580,24 +561,22 @@ fn take(mut args: RunArgs, telemetry: &Telemetry, making: Making) -> u8 {
             until.format("%Y-%m-%d")
         )),
     }
-    if let Some(table) = table {
-        let next = suggest::rows_of(&named, &table);
+    if let Some(table) = first_table {
+        let next = suggest::rows_of(&format!("{named} --sample"), &table);
         if view::steps_on_stdout() {
             Process.out(&view::next_block(&next));
         } else {
             Process.out(&format!("Next: {next}"));
         }
     }
-    stage_code
+    EXIT_SUCCESS
 }
 
-/// The first `most` rows of each stream of the sample being made in `folder`, as `export` prints
-/// them at a terminal.
-fn show_rows(pipeline: &Path, folder: &Path, most: usize) -> Result<(), String> {
-    let unseen = |why: String| format!("The rows are not shown: {why}");
+/// `export` over the sample being made in `folder`: what reads its rows back.
+fn rows_of(pipeline: &Path, folder: &Path) -> Result<Command, String> {
     let located = companion::installed(&CLYOTE_OPS)
         .and_then(|located| companion::verify(&CLYOTE_OPS, &located).map(|_| located))
-        .map_err(|message| unseen(message.trim_end().to_owned()))?;
+        .map_err(|message| unseen(message.trim_end()))?;
     let mut command = located.command();
     command
         .arg("export")
@@ -605,15 +584,78 @@ fn show_rows(pipeline: &Path, folder: &Path, most: usize) -> Result<(), String> 
         .arg(pipeline)
         .arg(area::OPTION)
         .arg(folder)
-        .arg("--table")
-        .arg(format!("--max-records={most}"))
         // A sample sends no telemetry.
         .env("OTEL_SDK_DISABLED", "true");
+    Ok(command)
+}
+
+fn unseen(why: &str) -> String {
+    format!("The rows are not shown: {why}")
+}
+
+/// The first `most` rows of each stream of the sample being made in `folder`, as `export` prints
+/// them at a terminal.
+fn show_rows(pipeline: &Path, folder: &Path, most: usize) -> Result<(), String> {
+    let mut command = rows_of(pipeline, folder)?;
+    command.arg("--table").arg(format!("--max-records={most}"));
     match command.status() {
         Ok(status) if status.success() => Ok(()),
-        Ok(_) => Err(unseen("they could not be read back.".to_owned())),
-        Err(error) => Err(unseen(format!("{error}."))),
+        Ok(_) => Err(unseen("they could not be read back.")),
+        Err(error) => Err(unseen(&format!("{error}."))),
     }
+}
+
+/// The first `most` rows of the sample being made in `folder`, of all its streams together, each
+/// as `shown_records` of rows that are only shown gives it: the stream and the source's record.
+fn shown_records(
+    pipeline: &Path,
+    folder: &Path,
+    streams: &[Read],
+    most: usize,
+) -> Result<Vec<Value>, String> {
+    let mut shown = Vec::new();
+    for stream in streams.iter().filter(|stream| stream.rows > 0) {
+        let left = most.saturating_sub(shown.len());
+        if left == 0 {
+            break;
+        }
+        let mut command = rows_of(pipeline, folder)?;
+        command
+            .arg(format!("--stream={}", stream.key))
+            .arg("--jsonl")
+            .arg(format!("--max-records={left}"));
+        let output = command
+            .output()
+            .map_err(|error| unseen(&format!("{error}.")))?;
+        if !output.status.success() {
+            return Err(unseen("they could not be read back."));
+        }
+        for line in String::from_utf8_lossy(&output.stdout).lines() {
+            let row: Value =
+                serde_json::from_str(line).map_err(|_| unseen("a row could not be read back."))?;
+            shown.push(serde_json::json!({
+                "stream": stream.key,
+                "record": source_record(&row),
+            }));
+        }
+    }
+    Ok(shown)
+}
+
+/// A committed row without the columns the writer adds, as a table shows it.
+fn source_record(row: &Value) -> Value {
+    let row = table::unpacked(row);
+    let Some(object) = row.as_object() else {
+        return row.into_owned();
+    };
+    let mut columns: Vec<String> = object.keys().cloned().collect();
+    table::leave_out_control_columns(&mut columns);
+    Value::Object(
+        columns
+            .into_iter()
+            .filter_map(|column| object.get(&column).map(|value| (column, value.clone())))
+            .collect(),
+    )
 }
 
 /// The refusal of a Pipeline whose stages read a `view` or `files` source whole.
@@ -682,14 +724,18 @@ impl Console for Answer {
 }
 
 impl Answer {
-    /// Prints what was held, with `sample` in the last line, the object of the run.
-    fn print(&mut self, sample: Option<Value>) {
+    /// Prints what was held, with the keys of `added` in the last line, the object of the run.
+    fn print(&mut self, added: Vec<(&str, Value)>) {
         let mut lines = std::mem::take(&mut self.lines);
-        if let Some(sample) = sample
+        if !added.is_empty()
             && let Some(last) = lines.last_mut()
             && let Ok(Value::Object(mut object)) = serde_json::from_str(last)
         {
-            object.insert("sample".to_owned(), sample);
+            object.extend(
+                added
+                    .into_iter()
+                    .map(|(key, value)| (key.to_owned(), value)),
+            );
             *last = Value::Object(object).to_string();
         }
         for line in lines {

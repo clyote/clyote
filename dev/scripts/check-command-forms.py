@@ -73,8 +73,9 @@ RENAMED = {
 }
 # Option names that no command teaches any more.
 FORMER_OPTIONS = re.compile(r"(?<![\w-])(--(?:from-openapi|max-rows|max-pages|show|select|dotenv|mode))(?![\w-])")
-# Lines of other programs that have an option of the same name.
-OTHER_PROGRAMS = re.compile(r"\b(?:dbt|redpanda|runnel)\b")
+# Lines of other programs that have an option of the same name, and the `init` that a dated design
+# note quotes as it was.
+OTHER_PROGRAMS = re.compile(r"\b(?:dbt|redpanda)\b|\binit --mode\b")
 # `manifest` as the kind word of a command; the word in front of a sentence is not one.
 NOUNS = ("create", "list", "show", "remove", "validate", "help")
 

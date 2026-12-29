@@ -1766,7 +1766,7 @@ fn the_address_of_a_web_page_becomes_a_pipeline_that_reads_it_whole() {
     );
     let output = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
         .args(["create", "pipeline", "guide", "--yes"])
-        .args(["--url", &format!("https://localhost:{port}/v1/guide")])
+        .args(["--source", &format!("https://localhost:{port}/v1/guide")])
         .args(["--destination", "local", "--destination-value"])
         .arg(format!("path={}", workspace.0.join("data").display()))
         .args(["--destination-value", "format=jsonl", "--dir"])

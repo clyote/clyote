@@ -61,6 +61,7 @@ pub(crate) fn run_keeping(
         ));
     }
 
+    super::subject::refuse_published(&args.subject, "paging")?;
     let super::subject::Subject {
         manifest: source,
         pipeline: selected,
