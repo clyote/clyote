@@ -35,10 +35,15 @@ fn control_table(connection: &Connection) -> Result<bool, Error> {
     }
 }
 
+/// The connections of a process by database file, each while a store of it is alive.
+type Held =
+    Mutex<std::collections::BTreeMap<std::path::PathBuf, std::sync::Weak<Mutex<Connection>>>>;
+
 /// The connection this process holds for each database file, while a store of it is alive.
-static OPEN: Mutex<
-    std::collections::BTreeMap<std::path::PathBuf, std::sync::Weak<Mutex<Connection>>>,
-> = Mutex::new(std::collections::BTreeMap::new());
+static OPEN: Held = Mutex::new(std::collections::BTreeMap::new());
+
+/// As [`OPEN`], for the connections that only read.
+static READING: Held = Mutex::new(std::collections::BTreeMap::new());
 
 impl DuckDbControlStore {
     pub fn open(path: impl AsRef<std::path::Path>) -> Result<Self, Error> {
@@ -98,6 +103,43 @@ impl DuckDbControlStore {
             connection: Arc::new(Mutex::new(connection)),
             repair_fault: Default::default(),
         })
+    }
+
+    /// [`Self::open_existing_read_only`] for a command that keeps more than one store of a file:
+    /// over the connection this process already holds for it, if any, so that one file is not
+    /// opened twice.
+    pub fn open_shared_to_read(path: impl AsRef<std::path::Path>) -> Result<Option<Self>, Error> {
+        let path = path.as_ref();
+        let key = std::path::absolute(path).map_err(|_| Error::InvalidQuery)?;
+        for connections in [&OPEN, &READING] {
+            let connection = connections
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&key)
+                .and_then(std::sync::Weak::upgrade);
+            if let Some(connection) = connection {
+                let durable_schema = {
+                    let held = connection.lock().map_err(|_| Error::InvalidQuery)?;
+                    if !control_table(&held)? {
+                        return Ok(None);
+                    }
+                    durable_schema(&held)?
+                };
+                return Ok(Some(Self {
+                    connection,
+                    durable_schema,
+                    repair_fault: Default::default(),
+                }));
+            }
+        }
+        let Some(store) = Self::open_existing_read_only(path)? else {
+            return Ok(None);
+        };
+        READING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(key, Arc::downgrade(&store.connection));
+        Ok(Some(store))
     }
 
     /// Open an existing database for reading only when it already holds `clyote_control_objects`.

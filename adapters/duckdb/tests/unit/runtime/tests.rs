@@ -84,3 +84,63 @@ fn a_committed_table_is_named_as_a_query_takes_it() {
         assert_eq!(rows, 0, "{said}");
     }
 }
+
+#[test]
+fn a_store_opened_only_to_read_makes_no_control_table() {
+    use clyote_core::commit::CommitControlPort;
+    let root = std::env::temp_dir().join(format!("clyote-duckdb-to-read-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("shop.duckdb");
+    duckdb::Connection::open(&path)
+        .unwrap()
+        .execute_batch("CREATE TABLE kept (id BIGINT)")
+        .unwrap();
+    let document =
+        serde_json::to_vec(&json!({"type": "duckdb", "path": path.to_str().unwrap()})).unwrap();
+    let open = |access| {
+        let secrets = || -> Result<Box<dyn clyote_core::execution::SecretBackend>, &'static str> {
+            Err("secrets_unused")
+        };
+        DuckDbRuntime.open_store(StoreRequest {
+            destination_bytes: &document,
+            bucket: "",
+            prefix: "",
+            access,
+            secrets: &secrets,
+        })
+    };
+    let tables = || -> i64 {
+        duckdb::Connection::open(&path)
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM information_schema.tables \
+                 WHERE table_name = 'clyote_control_objects'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let timeout = std::time::Duration::from_secs(5);
+
+    assert!(open(StoreAccess::ReadOnly).unwrap().is_none());
+    assert_eq!(tables(), 0);
+
+    open(StoreAccess::Create)
+        .unwrap()
+        .expect("a store")
+        .create_immutable("runs/one", vec![1], timeout)
+        .unwrap();
+    // Two readers of one command share a connection, and neither writes.
+    let mut first = open(StoreAccess::ReadOnly).unwrap().expect("a store");
+    let mut second = open(StoreAccess::ReadOnly).unwrap().expect("a store");
+    assert!(first.read("runs/one", timeout).unwrap().is_some());
+    assert!(second.read("runs/one", timeout).unwrap().is_some());
+    assert!(
+        first
+            .create_immutable("runs/two", vec![2], timeout)
+            .is_err()
+    );
+    drop((first, second));
+    let _ = std::fs::remove_dir_all(&root);
+}

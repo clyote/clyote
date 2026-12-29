@@ -48,8 +48,19 @@ impl DestinationRuntime for DuckDbRuntime {
         if request.access != StoreAccess::Create && !path.is_file() {
             return Ok(None);
         }
-        let store = crate::DuckDbControlStore::open_shared(path, &resources)
-            .map_err(|_| StoreRefusal::Failed("storage_failed"))?;
+        let failed = |_: duckdb::Error| StoreRefusal::Failed("storage_failed");
+        let store = if request.access == StoreAccess::ReadOnly {
+            // A command that only reads makes no control table: a database without one holds
+            // nothing yet.
+            let Some(store) =
+                crate::DuckDbControlStore::open_shared_to_read(path).map_err(failed)?
+            else {
+                return Ok(None);
+            };
+            store
+        } else {
+            crate::DuckDbControlStore::open_shared(path, &resources).map_err(failed)?
+        };
         Ok(Some(DestinationStore::control_only(store)))
     }
 
