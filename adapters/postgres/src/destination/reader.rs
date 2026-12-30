@@ -27,6 +27,7 @@ use postgres::types::ToSql;
 use postgres::{CancelToken, Client, Row};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
+use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -291,6 +292,7 @@ impl Reader {
         let client = Arc::new(Mutex::new(client));
         let store = DestinationStore::control_only(ReadOnlyControl {
             client: Arc::clone(&client),
+            cancel: cancel.clone(),
             objects: qualified(&config.target_schema, CONTROL_TABLE),
         });
         Ok(Some(Self {
@@ -647,17 +649,35 @@ impl CommittedTables for Reader {
 /// write is refused.
 struct ReadOnlyControl {
     client: Shared,
+    cancel: (CancelToken, SslMode),
     objects: String,
+}
+
+/// Runs `work`, and has the server stop the statement of `cancel` when it takes over `timeout`.
+fn within<T>(cancel: &(CancelToken, SslMode), timeout: Duration, work: impl FnOnce() -> T) -> T {
+    let (over, heard) = channel::<()>();
+    let (token, ssl_mode) = cancel.clone();
+    // Not joined: a server that is no longer reached would hold the caller up.
+    std::thread::spawn(move || {
+        if heard.recv_timeout(timeout) == Err(RecvTimeoutError::Timeout) {
+            crate::connect::cancel_statement(&token, ssl_mode);
+        }
+    });
+    let done = work();
+    drop(over);
+    done
 }
 
 impl CommitControlPort for ReadOnlyControl {
     fn read(
         &mut self,
         path: &str,
-        _timeout: Duration,
+        timeout: Duration,
     ) -> Result<Option<VersionedObject>, CommitError> {
         let mut client = self.client.lock().map_err(|_| CommitError::StoreFailure)?;
-        read_object(&mut *client, &self.objects, path)
+        within(&self.cancel, timeout, || {
+            read_object(&mut *client, &self.objects, path)
+        })
     }
 
     fn create_immutable(

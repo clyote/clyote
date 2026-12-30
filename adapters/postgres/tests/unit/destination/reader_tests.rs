@@ -620,6 +620,25 @@ fn a_page_whose_bytes_are_full_asks_the_server_for_no_more_rows() {
 
 #[test]
 #[ignore = "requires a disposable loopback PostgreSQL"]
+fn a_control_record_is_given_up_when_its_time_is_over() {
+    let world = World::new("held");
+    let mut reader = world.open();
+    let mut holder = admin();
+    holder
+        .batch_execute(&format!(
+            "BEGIN; LOCK TABLE {} IN ACCESS EXCLUSIVE MODE",
+            world.name("clyote_control_objects")
+        ))
+        .expect("the control table is held");
+    let started = Instant::now();
+    let read = reader.control().read("pointer", Duration::from_secs(1));
+    assert!(read.is_err(), "{read:?}");
+    // Well before the 120 seconds that the server itself waits for a lock.
+    assert!(started.elapsed() < Duration::from_secs(30));
+}
+
+#[test]
+#[ignore = "requires a disposable loopback PostgreSQL"]
 fn the_statement_a_reader_waits_for_is_cancelled_from_another_thread() {
     let world = World::new("cancel");
     let reader = world.open();
