@@ -654,6 +654,12 @@ tree and its temporary files count. It needs Docker with cgroup v2 and a kernel 
 The Rust [`clyote-ci memory`](../../dev/tools/clyote-ci/README.md) command then judges the evidence, which `run` keeps
 under `target/memory-gate/evidence-<limit>`. `clyote-ci memory-report` renders each release's numbers from that evidence; see [release numbers](release-numbers.md).
 
+A workload has a time limit: 120 s, and 420 s for `gate_cli_run_gcs` (`GATE_WORKLOAD_SECONDS` sets one
+for all). One that is still running then is stopped and fails by name, and the run goes on with the
+others. `<workload>-<pages>.hang` in the evidence says what it looked like: its processes and threads
+(state, processor time, `wchan`, kernel stack), the cgroup's memory and pressure files, its open files
+and sockets and the end of the kernel log.
+
 A workload passes only if all of these hold, **with no exemption for any workload**:
 
 - the container's `memory.peak` stays under the margin: 350 MiB at 512 MiB and 700 MiB at

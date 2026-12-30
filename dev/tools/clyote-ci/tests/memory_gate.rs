@@ -341,3 +341,21 @@ fn workload_table_matches_every_ignored_rust_workload_without_exemptions() {
         assert!(workloads(table).is_err());
     }
 }
+#[test]
+fn a_stopped_workload_fails_by_name_without_being_called_oom_killed() {
+    let f = Fixture::new(512);
+    f.change(
+        "gate_json_items_page",
+        40,
+        "docker",
+        "exit_code=0 oom_killed=false",
+        "exit_code=timeout oom_killed=unknown timed_out_after_s=120",
+    );
+    let r = f.verify(&[]);
+    code(&r, 1);
+    contains(
+        &r,
+        "no result within 120 s, so it was stopped; see gate_json_items_page-40.hang",
+    );
+    assert!(!String::from_utf8_lossy(&r.stdout).contains("OOM-killed"));
+}

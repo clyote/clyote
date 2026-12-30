@@ -22,6 +22,30 @@ fn error_object(code: &str) -> Value {
     json!({"code": code, "hint": "See the diagnostics registry.", "run_id": "fake-run"})
 }
 
+/// `uname` and `docker` for the memory gate. The container of the workload named by `FAKE_HANG` does
+/// not end: this process stands for it, and `docker top` reports it.
+fn memory_gate(name: &str, args: &[String]) {
+    if name == "uname" {
+        println!("{}", env::var("FAKE_SYSTEM").unwrap());
+        return;
+    }
+    let pid_file = format!("{}.pid", env::var("FAKE_CALLS").unwrap());
+    match args[0].as_str() {
+        "run" if args.last() == env::var("FAKE_HANG").ok().as_ref() => {
+            fs::write(&pid_file, process::id().to_string()).unwrap();
+            println!("running 1 test");
+            thread::sleep(Duration::from_secs(120));
+        }
+        "top" => println!(
+            "PID PPID STAT WCHAN COMMAND\n{} 1 S - workloads",
+            fs::read_to_string(pid_file).unwrap()
+        ),
+        "inspect" if args[2] == "{{.State.OOMKilled}}" => println!("false"),
+        "inspect" => println!("exit_code=0 oom_killed=false"),
+        _ => (),
+    }
+}
+
 fn main() {
     let argv: Vec<_> = env::args().collect();
     let name = Path::new(&argv[0]).file_name().unwrap().to_str().unwrap();
@@ -123,6 +147,10 @@ fn main() {
                 }
             }
         }
+        return;
+    }
+    if env::var("FAKE_KIND").as_deref() == Ok("memory") {
+        memory_gate(name, args);
         return;
     }
     if matches!(env::var("FAKE_KIND").as_deref(), Ok("postgres" | "mysql")) {

@@ -29,6 +29,14 @@
 # recorded. clyote-ci memory judges that evidence against the margin and exits
 # nonzero on any failure; `run` returns its status.
 #
+# A workload has a time limit (`time_limit` below). One that is still running when it passes is
+# stopped and fails by name, and the run goes on with the others. Before its container is removed,
+# NAME-PAGES.hang in the evidence says what it looked like: `docker top`, each thread's state,
+# name, `wchan` and kernel stack (twice, to tell waiting from spinning), the cgroup's memory and
+# pressure files and the open sockets, all read from the host. The output so far is its log. What
+# only root can read is read with `sudo -n` where the runner allows it. GATE_WORKLOAD_SECONDS sets
+# one limit for every workload.
+#
 # Evidence goes to EVIDENCE_DIR (default target/memory-gate/evidence-LIMIT_MIB). Needs a GitHub-managed Linux runner with Docker
 # and cgroup v2 (a kernel with `memory.peak`, 5.19 or later), Rust, and the toolchain and
 # runtime images named below (GATE_TOOLCHAIN_IMAGE, GATE_RUNTIME_IMAGE). Their defaults are the
@@ -51,6 +59,10 @@ workloads_table=dev/scripts/memory-gate-workloads.tsv
 base_pages=${GATE_PAGES:-40}
 [[ $base_pages =~ ^[1-9][0-9]*$ ]] || {
   echo "memory-cgroup-gate: GATE_PAGES must be a positive whole number, not '$base_pages'" >&2
+  exit 2
+}
+[[ ${GATE_WORKLOAD_SECONDS:-1} =~ ^[1-9][0-9]*$ ]] || {
+  echo "memory-cgroup-gate: GATE_WORKLOAD_SECONDS must be a positive whole number, not '$GATE_WORKLOAD_SECONDS'" >&2
   exit 2
 }
 
@@ -154,19 +166,126 @@ container=
 # An interrupted run must not leave its container, and so its memory, behind.
 trap '[[ -z $container ]] || docker rm -f "$container" >/dev/null 2>&1' EXIT
 
+# Seconds one workload may take before the gate calls it hung. In a good run each takes under 10 s,
+# except `gate_cli_run_gcs`, which takes about 130 s.
+time_limit() {
+  local seconds=120
+  [[ $1 != gate_cli_run_gcs ]] || seconds=420
+  echo "${GATE_WORKLOAD_SECONDS:-$seconds}"
+}
+
+# What record_hang reads with. Every read is bounded and may fail: a stuck workload, or a host that
+# is short of memory, must not stop the evidence or the gate.
+as_root=()
+
+# The content of a file, or that it could not be read.
+peek() {
+  timeout 10 ${as_root[@]+"${as_root[@]}"} cat "$1" 2>/dev/null || echo unreadable
+}
+
+# A titled section holding what a command printed, or that it failed.
+section() {
+  echo
+  echo "== $1"
+  shift
+  timeout 30 "$@" 2>&1 || echo "failed with status $?"
+}
+
+# Each thread of the processes given: state, processor time used, name, wchan and kernel stack.
+hang_threads() {
+  local pid task stat
+  for pid in "$@"; do
+    echo "process $pid: $(peek "/proc/$pid/cmdline" | tr '\0' ' ')"
+    for task in /proc/"$pid"/task/[0-9]*; do
+      [[ -d $task ]] || continue
+      # The fields after the name in parentheses: state first, then user and system ticks.
+      stat=$(peek "$task/stat" | sed 's/^.*) //' | awk '{ print "state=" $1 " cpu_ticks=" $12 + $13 }')
+      echo "thread ${task##*/} $stat name=$(peek "$task/comm") wchan=$(peek "$task/wchan")"
+      echo "  stack:"
+      peek "$task/stack" | sed 's/^/    /'
+    done
+  done
+}
+
+# Written while the hung workload still runs.
+record_hang() {
+  local container=$1 out=$2 seconds=$3 top pid cgroup file pids=()
+  as_root=()
+  ! timeout 10 sudo -n true >/dev/null 2>&1 || as_root=(sudo -n)
+  {
+    echo "no result within $seconds s; the output so far is in the log beside this file"
+    top=$(timeout 30 docker top "$container" -eo pid,ppid,stat,wchan:32,comm 2>&1) || true
+    printf '\n== docker top\n%s\n' "$top"
+    for pid in $(awk 'NR > 1 && $1 ~ /^[0-9]+$/ { print $1 }' <<<"$top"); do pids+=("$pid"); done
+    section "docker state" docker inspect -f '{{json .State}}' "$container"
+    if ((${#pids[@]} == 0)); then
+      pid=$(timeout 30 docker inspect -f '{{.State.Pid}}' "$container" 2>/dev/null) || pid=
+      [[ $pid =~ ^[1-9][0-9]*$ ]] && pids=("$pid")
+    fi
+    if ((${#pids[@]} > 0)); then
+      cgroup=$(peek "/proc/${pids[0]}/cgroup" | sed -n 's/^0:://p')
+      printf '\n== cgroup %s\n' "${cgroup:-unknown}"
+      for file in memory.max memory.current memory.peak memory.events memory.stat memory.pressure \
+        cpu.stat cpu.pressure io.pressure pids.current; do
+        echo "$file:"
+        [[ -z $cgroup ]] || peek "/sys/fs/cgroup$cgroup/$file" | sed 's/^/  /'
+      done
+      printf '\n== threads\n'
+      hang_threads "${pids[@]}"
+      # A second look: processor time that moved means it is working or spinning, not waiting.
+      sleep 5
+      printf '\n== threads 5 s later\n'
+      hang_threads "${pids[@]}"
+      for pid in "${pids[@]}"; do
+        section "open files of process $pid" ${as_root[@]+"${as_root[@]}"} ls -l "/proc/$pid/fd"
+      done
+      section "sockets" ${as_root[@]+"${as_root[@]}"} nsenter -t "${pids[0]}" -n ss -tuanpoe
+      for file in tcp tcp6; do
+        printf '\n== /proc/net/%s\n' "$file"
+        peek "/proc/${pids[0]}/net/$file"
+      done
+    fi
+    section "host memory" head -5 /proc/meminfo
+    printf '\n== kernel log\n'
+    timeout 30 ${as_root[@]+"${as_root[@]}"} dmesg 2>&1 | tail -60 || true
+  } >"$out" 2>&1 || true
+}
+
 run_workload() {
   local limit=$1 workload=$2 pages=$3 evidence=$4
-  local stem="$evidence/$workload-$pages"
+  local stem="$evidence/$workload-$pages" seconds client deadline oom hung=
+  seconds=$(time_limit "$workload")
   container="memory-gate-$$-$workload-$pages"
   docker run --name "$container" --memory "${limit}m" --memory-swap "${limit}m" --cpus 1 \
     --pids-limit 512 --tmpfs /tmp -v "$repo/$binary:/gate/workloads:ro" \
     -v "$repo/$clyote:/gate/clyote:ro" -e GATE_CLYOTE=/gate/clyote \
     -e GATE_PAGES="$pages" -e GATE_LIMIT_MIB="$limit" "$runtime_image" bash -c "$inner" _ "$workload" \
-    >"$stem.log" 2>&1 || true
-  # A container that never started has no record: the verifier then fails that workload.
-  docker inspect -f 'exit_code={{.State.ExitCode}} oom_killed={{.State.OOMKilled}}' \
-    "$container" >"$stem.docker" 2>/dev/null || echo "exit_code=none oom_killed=unknown" >"$stem.docker"
-  docker rm -f "$container" >/dev/null 2>&1 || true
+    >"$stem.log" 2>&1 &
+  client=$!
+  deadline=$((SECONDS + seconds))
+  while kill -0 "$client" 2>/dev/null; do
+    if ((SECONDS >= deadline)); then
+      hung=1
+      break
+    fi
+    sleep 0.2
+  done
+  if [[ -n $hung ]]; then
+    echo "memory-cgroup-gate: $workload at $pages pages gave no result within $seconds s; writing $stem.hang" >&2
+    record_hang "$container" "$stem.hang" "$seconds"
+    oom=$(timeout 30 docker inspect -f '{{.State.OOMKilled}}' "$container" 2>/dev/null) || oom=
+    echo "exit_code=timeout oom_killed=${oom:-unknown} timed_out_after_s=$seconds" >"$stem.docker"
+    timeout 60 docker rm -f "$container" >/dev/null 2>&1 || true
+    # The client ends with its container; one that does not is not waited for.
+    kill -KILL "$client" 2>/dev/null || true
+    wait "$client" 2>/dev/null || true
+  else
+    wait "$client" || true
+    # A container that never started has no record: the verifier then fails that workload.
+    docker inspect -f 'exit_code={{.State.ExitCode}} oom_killed={{.State.OOMKilled}}' \
+      "$container" >"$stem.docker" 2>/dev/null || echo "exit_code=none oom_killed=unknown" >"$stem.docker"
+    docker rm -f "$container" >/dev/null 2>&1 || true
+  fi
   container=
   echo "ran $workload at $pages pages: $(cat "$stem.docker")"
 }
@@ -181,7 +300,7 @@ run() {
   local evidence=${2:-$target/evidence-$limit} workload ci_bin
   ci_bin=$(dev/scripts/clyote-ci.sh --print-path)
   mkdir -p "$evidence"
-  rm -f "$evidence"/*.log "$evidence"/*.docker "$evidence/summary.json"
+  rm -f "$evidence"/*.log "$evidence"/*.docker "$evidence"/*.hang "$evidence/summary.json"
   for workload in "${scaled[@]}"; do
     run_workload "$limit" "$workload" "$base_pages" "$evidence"
     run_workload "$limit" "$workload" $((base_pages * 4)) "$evidence"
