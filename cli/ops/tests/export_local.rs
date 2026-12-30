@@ -841,6 +841,69 @@ fn store_with_no_commit_reports_documented_condition() {
 }
 
 #[test]
+fn a_local_path_that_is_not_a_directory_is_said_to_be_one() {
+    let fixture = Fixture::new("not-a-directory", DestinationFormat::Parquet, &["alpha"]);
+    fs::write(fixture.store_dir(), b"a file").unwrap();
+
+    let output = fixture.export(&["--jsonl"]);
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(output.stdout.is_empty());
+    assert!(stderr.contains("storage_failed"), "{stderr}");
+    assert!(
+        stderr.contains(&format!(
+            "Local destination path {} is not a directory.",
+            fixture.store_dir().display()
+        )),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn a_destination_export_does_not_read_is_refused_with_every_type_it_reads() {
+    let fixture = Fixture::new("unread", DestinationFormat::Parquet, &["alpha"]);
+    fixture.write(
+        "pipelines/pipeline.yaml",
+        &format!(
+            "api_version: clyote/v1\nkind: pipeline\nid: {PIPELINE_ID}\nsource:\n  manifest: sample-source\ndestination:\n  manifest: devnull\nstreams:\n  - name: alpha\n    sync_mode: full_refresh\noutput:\n  write_mode: overwrite\n"
+        ),
+    );
+
+    let output = fixture.export(&["--jsonl"]);
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(output.stdout.is_empty());
+    assert!(
+        stderr.contains("CLY-DESTINATION-OPERATION-UNSUPPORTED"),
+        "{stderr}"
+    );
+    // Every type of this build, in one list.
+    let mut types = vec!["local"];
+    if cfg!(feature = "gcs") {
+        types.push("gcs");
+    }
+    if cfg!(feature = "s3") {
+        types.push("s3");
+    }
+    if cfg!(feature = "azure") {
+        types.push("azure_blob");
+    }
+    // Then those with tables, in the order they were registered.
+    clyote_destinations::register().expect("destination registration");
+    types.extend(
+        clyote_core::destinations::registered_runtime_types()
+            .into_iter()
+            .filter(|kind| matches!(*kind, "duckdb" | "postgres")),
+    );
+    assert!(
+        stderr.contains(&format!("(supported types: {})", types.join(", "))),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn existing_output_file_is_not_overwritten() {
     let fixture = Fixture::new("no-overwrite", DestinationFormat::Parquet, &["alpha"]);
     fixture.commit(

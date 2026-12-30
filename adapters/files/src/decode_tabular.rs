@@ -25,7 +25,7 @@ use arrow::datatypes::{
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use clyote_core::execution::{NullReason, Replaced, RowNulls};
-use clyote_core::mapping::value_forms::{NumberColumn, NumberColumns};
+use clyote_core::mapping::value_forms::{NumberColumn, NumberColumns, number_of_double};
 use serde_json::{Map, Value};
 
 use crate::columns::{ColumnType, Declared};
@@ -801,7 +801,7 @@ fn scalar_cell(raw: &str) -> Option<Value> {
     }
     if let Ok(f) = trimmed.parse::<f64>()
         && f.is_finite()
-        && let Some(num) = serde_json::Number::from_f64(f)
+        && let Some(num) = number_of_double(f)
     {
         return Some(Value::Number(num));
     }
@@ -907,7 +907,7 @@ fn array_cell_to_json(
         DataType::Float64 => array
             .as_any()
             .downcast_ref::<Float64Array>()
-            .and_then(|a| serde_json::Number::from_f64(a.value(row)))
+            .and_then(|a| number_of_double(a.value(row)))
             .map_or(Value::Null, Value::Number),
         DataType::Int8
         | DataType::Int16

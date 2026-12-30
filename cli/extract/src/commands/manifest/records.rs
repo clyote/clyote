@@ -125,6 +125,44 @@ pub(crate) fn set_records_path(stream: &mut Value, field: &str) {
     stream["records_path"] = json!(path);
 }
 
+/// Whether a response is a web page and not the JSON a stream reads by default: it answered 2xx,
+/// its text starts with `<`, and `Content-Type` says HTML or the text starts as a document.
+pub(crate) fn is_web_page(status: u16, content_type: Option<&str>, body: &[u8]) -> bool {
+    let start = body
+        .strip_prefix(b"\xef\xbb\xbf")
+        .unwrap_or(body)
+        .trim_ascii_start();
+    // The name of the tag ends where it says: `<html-report>` is not `<html>`.
+    let opens = |tag: &[u8]| {
+        start
+            .split_at_checked(tag.len())
+            .is_some_and(|(head, rest)| {
+                head.eq_ignore_ascii_case(tag)
+                    && rest.first().is_none_or(|byte| {
+                        byte.is_ascii_whitespace() || matches!(byte, b'>' | b'/')
+                    })
+            })
+    };
+    let named = content_type.is_some_and(|value| {
+        let kind = value.split(';').next().unwrap_or_default().trim();
+        kind.eq_ignore_ascii_case("text/html") || kind.eq_ignore_ascii_case("application/xhtml+xml")
+    });
+    (200..300).contains(&status)
+        && start.starts_with(b"<")
+        && (named || opens(b"<!doctype html") || opens(b"<html"))
+}
+
+/// Have `stream` read each response whole, as one record with the column `text`: what a web page
+/// is.
+pub(crate) fn set_text_decoder(stream: &mut Value) {
+    stream["decoder"] = json!("text");
+}
+
+/// The schema of a stream with `decoder: text`.
+pub(crate) fn text_schema() -> Value {
+    json!({"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]})
+}
+
 /// For a stream that does not say where its records are: find them in its first response, `body`,
 /// write `records_path` into the manifest and say so. `None` when there is nothing to say: the
 /// stream says it, or the response is the records.
@@ -164,11 +202,21 @@ pub(crate) fn complete_records_path(
 pub(crate) struct FirstBody<H> {
     inner: H,
     body: Option<Vec<u8>>,
+    web_page: bool,
 }
 
 impl<H> FirstBody<H> {
     pub(crate) fn new(inner: H) -> Self {
-        Self { inner, body: None }
+        Self {
+            inner,
+            body: None,
+            web_page: false,
+        }
+    }
+
+    /// Whether that body is a web page: see [`is_web_page`].
+    pub(crate) fn web_page(&self) -> bool {
+        self.web_page
     }
 
     /// That body, when it is JSON.
@@ -190,6 +238,11 @@ impl<H: HttpPort> HttpPort for FirstBody<H> {
     ) -> Result<HttpResponse, ExecutionError> {
         let response = self.inner.send(request, max_bytes, timeout)?;
         if request.method == HttpMethod::Get && self.body.is_none() {
+            self.web_page = is_web_page(
+                response.status,
+                response.headers.get("content-type").map(String::as_str),
+                &response.body,
+            );
             self.body = Some(response.body.clone());
         }
         Ok(response)

@@ -10,7 +10,7 @@ fn stream(label: &str, ids: &[u64], total: u64) -> StreamRows {
             .map(|id| serde_json::json!({"_clyote_raw_id": "x", "id": id}))
             .collect(),
         printed: ids.len() as u64,
-        total,
+        total: Some(total),
     }
 }
 
@@ -25,16 +25,16 @@ fn a_table_of_exported_rows_has_no_control_column_and_says_how_to_read_them_whol
     );
 
     assert_eq!(
-        left_note(10, 826, 826, true).unwrap(),
+        left_note(10, Some(826), 826, true).unwrap(),
         "Printed 10 of 826 rows. For the full records, use --jsonl; for all of them, add --limit 826, or write the files with --out DIR."
     );
     assert_eq!(
-        left_note(5, 5, 5, true).unwrap(),
+        left_note(5, Some(5), 5, true).unwrap(),
         "Printed 5 of 5 rows. For the full records, use --jsonl."
     );
-    assert_eq!(left_note(5, 5, 5, false), None);
+    assert_eq!(left_note(5, Some(5), 5, false), None);
     assert_eq!(
-        left_note(1, 5, 5, false).unwrap(),
+        left_note(1, Some(5), 5, false).unwrap(),
         "Printed 1 of 5 rows. For all of them, add --limit 5, or write the files with --out DIR."
     );
 }
@@ -108,4 +108,32 @@ fn a_program_always_gets_the_line_of_a_sample() {
     let cut = sample_note(&[stream("items", &[7], 5)], false, &sample);
     assert_eq!(cut["severity"], "WARNING");
     assert_eq!(cut["sample"], sample.to_json());
+}
+
+#[test]
+fn rows_that_were_not_counted_are_said_to_be_more_and_have_no_total() {
+    let mut streams = [stream("orders", &[1, 2], 0), stream("users", &[], 0)];
+    for stream in &mut streams {
+        stream.total = None;
+    }
+    assert_eq!(
+        what_was_left(&streams, false).unwrap(),
+        serde_json::json!({
+            "severity": "WARNING",
+            "printed": 2,
+            "total": null,
+            "not_reached": ["users"],
+            "message": "Printed 2 rows, and there are more. For all of them, write the files with --out DIR, or give a larger --limit. Not reached: users.",
+        })
+    );
+    // One stream that was read to its end does not give the others a total.
+    streams[1].total = Some(0);
+    let note = what_was_left(&streams, false).unwrap();
+    assert!(note["total"].is_null(), "{note}");
+    assert!(note.get("not_reached").is_none(), "{note}");
+    assert_eq!(
+        table_lines(&streams, 80).last().map(String::as_str),
+        Some("No committed row.")
+    );
+    assert!(table_lines(&streams, 80).contains(&"2 rows, and there are more.".to_owned()));
 }

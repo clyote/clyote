@@ -95,3 +95,35 @@ fn a_page_is_compared_with_where_a_document_puts_the_records() {
         Shown::Several(vec!["closed".to_owned(), "open".to_owned()])
     );
 }
+
+#[test]
+fn a_web_page_is_html_that_answered_well() {
+    let page = b"\xef\xbb\xbf\n <!DOCTYPE html><html></html>";
+    assert!(is_web_page(200, None, page));
+    assert!(is_web_page(200, None, b"<HTML lang=\"en\">"));
+    // A fragment is one when the server names HTML.
+    assert!(is_web_page(
+        200,
+        Some("Text/HTML; charset=utf-8"),
+        b"<div>a</div>"
+    ));
+    assert!(is_web_page(200, Some("application/xhtml+xml"), b"<p/>"));
+    for (status, content_type, body) in [
+        // An error page says the request failed, not what the address holds.
+        (404, Some("text/html"), &b"<html></html>"[..]),
+        // JSON some servers name HTML is JSON.
+        (200, Some("text/html"), b"{\"data\": []}"),
+        (200, Some("application/xml"), b"<items></items>"),
+        (200, None, b"<items></items>"),
+        (200, Some("text/html"), b""),
+        // XML whose element only starts like the tag.
+        (200, Some("application/xml"), b"<html-report></html-report>"),
+        (200, None, b"<htmlx/>"),
+        (200, None, b"<!DOCTYPE html-report><html-report/>"),
+    ] {
+        assert!(
+            !is_web_page(status, content_type, body),
+            "{status} {content_type:?}"
+        );
+    }
+}

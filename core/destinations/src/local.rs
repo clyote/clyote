@@ -117,8 +117,10 @@ impl DestinationRuntime for LocalRuntime {
         let store = match request.access {
             StoreAccess::Create => LocalObjectStore::new(root.clone()),
             // Planning creates nothing: a directory that does not exist holds nothing yet.
-            StoreAccess::ExistingOnly if !root.is_dir() => return Ok(None),
-            StoreAccess::ExistingOnly => LocalObjectStore::open_existing(root.clone()),
+            StoreAccess::ExistingOnly | StoreAccess::ReadOnly if !root.is_dir() => return Ok(None),
+            StoreAccess::ExistingOnly | StoreAccess::ReadOnly => {
+                LocalObjectStore::open_existing(root.clone())
+            }
         }
         .map_err(|_| {
             StoreRefusal::Failed(noted_code(COMPONENT, step::OPEN_CLIENT, "storage_failed"))

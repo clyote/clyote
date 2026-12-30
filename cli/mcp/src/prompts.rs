@@ -1,4 +1,4 @@
-//! The prompts: `create_manifest`, one message that tells the agent how to write a manifest
+//! The prompts: `create_source`, one message that tells the agent how to write a manifest
 //! from documentation of an API; `diagnose_run`, how to triage a failed run from what it printed;
 //! `draft_transform`, how to draft a `transform` stage for a declared schema; and `explore_data`,
 //! how to explore what a Pipeline committed.
@@ -7,7 +7,7 @@
 //! the manifest of its source, held to what a tool is held to. The server reads no documentation and
 //! fetches no URL. A prompt argument is untrusted text: a
 //! documentation path must stay inside the working directory (the same confinement every tool
-//! path meets), and a documentation entry meets the rules `create_manifest` applies to the same
+//! path meets), and a documentation entry meets the rules the tool `create_source` applies to the same
 //! text (`clyote_core::authoring`), so that the tool takes what the prompt repeats. Every value is written into the
 //! message as a JSON string, so that a line break or a quote in it cannot end the quotation and
 //! read as an instruction.
@@ -28,7 +28,9 @@ pub(crate) const MANIFEST_REFERENCE_URI: &str =
 pub(crate) const GUIDE_URI: &str =
     clyote_core::resource_uri!("docs/operations/create-a-manifest.md");
 
-const PROMPT: &str = "create_manifest";
+const PROMPT: &str = "create_source";
+/// The name the prompt had before: still answered, and not listed.
+const FORMER_PROMPT: &str = "create_manifest";
 const DIAGNOSE: &str = "diagnose_run";
 const DRAFT: &str = "draft_transform";
 const EXPLORE: &str = "explore_data";
@@ -40,7 +42,7 @@ const MAX_FREE_BYTES: usize = 2000;
 pub(crate) fn list() -> Value {
     json!({
         "prompts": [
-            create_manifest_listed(),
+            create_source_listed(),
             diagnose_listed(),
             draft_listed(),
             explore_listed(),
@@ -123,10 +125,10 @@ fn explore_listed() -> Value {
     })
 }
 
-fn create_manifest_listed() -> Value {
+fn create_source_listed() -> Value {
     json!({
         "name": PROMPT,
-        "title": "Create a manifest",
+        "title": "Create a source",
         "description": "Write a Clyote manifest for an HTTP API from its documentation, then a Pipeline that reads it, checked step by step. The server reads and fetches nothing; you read the documentation.",
         "arguments": [
             {
@@ -191,6 +193,7 @@ pub(crate) fn get(
     name: &str,
     arguments: Option<&Value>,
 ) -> Result<Value, Refused> {
+    let name = if name == FORMER_PROMPT { PROMPT } else { name };
     let known: &[&str] = match name {
         PROMPT => &["name", "documentation", "notes"],
         DIAGNOSE => &["code", "exit_code", "run_id", "pointer"],
@@ -220,11 +223,11 @@ pub(crate) fn get(
         DIAGNOSE => diagnose_run(&text),
         DRAFT => draft_transform(&text),
         EXPLORE => explore_data(workdir, &text),
-        _ => create_manifest(workdir, &text),
+        _ => create_source(workdir, &text),
     }
 }
 
-fn create_manifest<'a>(
+fn create_source<'a>(
     workdir: &Workdir,
     text: &impl Fn(&str) -> Option<&'a str>,
 ) -> Result<Value, Refused> {
@@ -729,6 +732,16 @@ mod tests {
             );
         }
         assert!(get(&workdir, "no_such_prompt", None).is_err());
+    }
+
+    #[test]
+    fn the_former_name_of_a_prompt_is_answered_and_not_listed() {
+        let arguments = json!({"name": "orders-api"});
+        assert_eq!(
+            get(&workdir(), FORMER_PROMPT, Some(&arguments)).unwrap(),
+            get(&workdir(), PROMPT, Some(&arguments)).unwrap()
+        );
+        assert!(!list().to_string().contains(FORMER_PROMPT));
     }
 
     #[test]

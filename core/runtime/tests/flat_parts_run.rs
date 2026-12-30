@@ -1917,3 +1917,172 @@ fn a_refused_part_commits_nothing_whether_written_in_turn_or_at_once() {
         }
     }
 }
+
+/// The object that holds the record of the stream's publication.
+fn publication_record(bucket: &Bucket) -> (String, Value) {
+    let objects = bucket.objects.lock().unwrap();
+    objects
+        .0
+        .iter()
+        .find_map(|(path, object)| {
+            let record: Value = serde_json::from_slice(&object.bytes).ok()?;
+            record.get("pointer_generation")?;
+            Some((path.clone(), record))
+        })
+        .expect("a publication record")
+}
+
+/// A record and a `data/` as an S3 bucket could be left with: the record's number is higher than
+/// that of any pointer to come, and two committed runs have no file.
+fn two_runs_missing_from_data(
+    bucket: &Bucket,
+    loaded: &clyote_core::ValidatedConfiguration,
+) -> clyote_core::commit::RunManifest {
+    let rows = |id: u32| vec![(200, json!({"items": [{"id": id}]}))];
+    let first = run(bucket, loaded, "run-1", 0, rows(1)).unwrap();
+    assert_eq!(publish(bucket, loaded, &first).published, 1);
+    run(bucket, loaded, "run-2", 1, rows(2)).unwrap();
+    let third = run(bucket, loaded, "run-3", 2, rows(3)).unwrap();
+    let (path, mut record) = publication_record(bucket);
+    record["pointer_generation"] = json!(u64::MAX);
+    bucket.insert(&path, serde_json::to_vec(&record).unwrap());
+    assert_eq!(bucket.under(PUBLISHED).len(), 1);
+    third
+}
+
+#[test]
+fn the_next_run_with_rows_writes_what_data_lacks() {
+    let loaded = loaded();
+    let bucket = Bucket::default();
+    two_runs_missing_from_data(&bucket, &loaded);
+    let fourth = run(
+        &bucket,
+        &loaded,
+        "run-4",
+        3,
+        vec![(200, json!({"items": [{"id": 4}]}))],
+    )
+    .unwrap();
+    let after = publish(&bucket, &loaded, &fourth);
+    assert_eq!(after.published, 1);
+    assert!(
+        after.pending_events.is_empty(),
+        "{:?}",
+        after.pending_events
+    );
+    assert_eq!(bucket.under(PUBLISHED).len(), 4);
+}
+
+#[test]
+fn a_run_that_finds_nothing_new_writes_what_data_lacks() {
+    let loaded = loaded();
+    let bucket = Bucket::default();
+    let mut idle = two_runs_missing_from_data(&bucket, &loaded);
+    idle.run_id = "run-4".to_owned();
+    idle.idle = Some(clyote_core::commit::IdleRun {
+        newest_committed_run: Some("run-3".to_owned()),
+        ..Default::default()
+    });
+    let after = publish(&bucket, &loaded, &idle);
+    assert_eq!(after.published, 1);
+    assert!(
+        after.pending_events.is_empty(),
+        "{:?}",
+        after.pending_events
+    );
+    assert_eq!(bucket.under(PUBLISHED).len(), 3);
+}
+
+/// A bucket in which something happens between a publisher's read of the pointer and its read of
+/// the record.
+struct Meanwhile {
+    bucket: Bucket,
+    record: String,
+    then: Option<Box<dyn FnOnce() + Send>>,
+}
+
+impl CommitControlPort for Meanwhile {
+    fn read(
+        &mut self,
+        path: &str,
+        timeout: Duration,
+    ) -> Result<Option<VersionedObject>, CommitError> {
+        if path == self.record
+            && let Some(then) = self.then.take()
+        {
+            then();
+        }
+        self.bucket.read(path, timeout)
+    }
+
+    fn create_immutable(
+        &mut self,
+        path: &str,
+        bytes: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<u64, CommitError> {
+        self.bucket.create_immutable(path, bytes, timeout)
+    }
+
+    fn compare_and_swap(
+        &mut self,
+        path: &str,
+        expected: Option<u64>,
+        bytes: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<CasResult, CommitError> {
+        self.bucket.compare_and_swap(path, expected, bytes, timeout)
+    }
+
+    fn verify_output(&mut self, object: &ObjectRef, timeout: Duration) -> Result<(), CommitError> {
+        self.bucket.verify_output(object, timeout)
+    }
+
+    fn read_output(
+        &mut self,
+        object: &ObjectRef,
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> Result<Vec<u8>, CommitError> {
+        self.bucket.read_output(object, max_bytes, timeout)
+    }
+}
+
+#[test]
+fn a_publisher_whose_pointer_was_replaced_follows_the_one_in_store() {
+    let loaded = loaded();
+    let bucket = Bucket::default();
+    let rows = |id: u32| vec![(200, json!({"items": [{"id": id}]}))];
+    let first = run(&bucket, &loaded, "run-1", 0, rows(1)).unwrap();
+    publish(&bucket, &loaded, &first);
+    let second = run(&bucket, &loaded, "run-2", 1, rows(2)).unwrap();
+    let (record, _) = publication_record(&bucket);
+    let then = {
+        let bucket = bucket.clone();
+        // A port is `Send`, so the run made here loads the same documents itself.
+        Box::new(move || {
+            let loaded = self::loaded();
+            let third = run(&bucket, &loaded, "run-3", 2, rows(3)).unwrap();
+            assert_eq!(publish(&bucket, &loaded, &third).published, 1);
+        })
+    };
+    let mut control = Meanwhile {
+        bucket: bucket.clone(),
+        record,
+        then: Some(then),
+    };
+    let after = clyote_runtime::flat_parts::publish_after_run_with(
+        &mut control,
+        &mut bucket.clone(),
+        &loaded,
+        &second,
+        &second.run_id,
+    );
+    assert!(control.then.is_none(), "the record was read");
+    assert!(
+        after.pending_events.is_empty(),
+        "{:?}",
+        after.pending_events
+    );
+    assert_eq!(bucket.under(PUBLISHED).len(), 3);
+}

@@ -192,12 +192,17 @@ impl DestinationRuntime for RedshiftRuntime {
             .ok_or(invalid)?;
         let config = RedshiftDestinationConfig::parse(&document).map_err(|_| invalid)?;
         let db = session(&config, &self.connector).map_err(StoreRefusal::Failed)?;
-        let store = match request.access {
+        let opened = match request.access {
             StoreAccess::Create => Control::open(db).map(Some),
-            StoreAccess::ExistingOnly => Control::open_existing(db),
+            StoreAccess::ExistingOnly | StoreAccess::ReadOnly => Control::open_existing(db),
         }
         .map_err(|_| StoreRefusal::Failed("destination_control_unavailable"))?;
-        Ok(store.map(DestinationStore::control_only))
+        Ok(opened.map(|control| match request.access {
+            StoreAccess::ReadOnly => DestinationStore::control_to_read(control),
+            StoreAccess::Create | StoreAccess::ExistingOnly => {
+                DestinationStore::control_only(control)
+            }
+        }))
     }
 
     /// A repair commits each window in one batch of the target schema, with the repair's progress

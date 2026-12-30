@@ -487,8 +487,8 @@ impl DestinationRuntime for LocalControl {
         let root = PathBuf::from(request.bucket);
         let store = match request.access {
             StoreAccess::Create => clyote_local::LocalObjectStore::new(root.clone()),
-            StoreAccess::ExistingOnly if !root.is_dir() => return Ok(None),
-            StoreAccess::ExistingOnly => {
+            StoreAccess::ExistingOnly | StoreAccess::ReadOnly if !root.is_dir() => return Ok(None),
+            StoreAccess::ExistingOnly | StoreAccess::ReadOnly => {
                 clyote_local::LocalObjectStore::open_existing(root.clone())
             }
         }

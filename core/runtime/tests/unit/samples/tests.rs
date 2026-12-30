@@ -77,6 +77,15 @@ fn in_use(scratch: &Scratch) -> Option<Found> {
     current(&scratch.place(), &scratch.key()).unwrap()
 }
 
+/// What a run writes into a sample is known by the mark of the area above it.
+#[test]
+fn a_path_below_an_area_is_in_it() {
+    let scratch = Scratch::new();
+    let folder = finished(&scratch, 1);
+    assert!(in_area(&folder.join("data/orders")));
+    assert!(!in_area(&scratch.0.join("data/orders")));
+}
+
 #[test]
 fn a_sample_of_an_earlier_release_is_still_read() {
     let scratch = Scratch::new();

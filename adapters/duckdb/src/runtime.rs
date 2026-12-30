@@ -6,8 +6,8 @@ use clyote_core::ValidatedConfiguration;
 use clyote_core::commit::{RunFailure, RunManifest, TerminalStatus};
 use clyote_core::destinations::{
     CommittedTables, DestinationRuntime, DestinationStore, DynCancellation, DynClock, DynHttp,
-    DynSecrets, Prepared, RunInvocation, RunOutputs, RunResult, StoreAccess, StoreRefusal,
-    StoreRequest,
+    DynSecrets, Prepared, RunInvocation, RunOutputs, RunResult, SecretSource, StoreAccess,
+    StoreRefusal, StoreRequest,
 };
 use serde_json::{Value, json};
 
@@ -45,11 +45,18 @@ impl DestinationRuntime for DuckDbRuntime {
             .and_then(|object| crate::Resources::parse(object).ok())
             .ok_or(invalid)?;
         let path = std::path::Path::new(path.as_ref());
-        if request.access == StoreAccess::ExistingOnly && !path.is_file() {
+        if request.access != StoreAccess::Create && !path.is_file() {
             return Ok(None);
         }
-        let store = crate::DuckDbControlStore::open_shared(path, &resources)
-            .map_err(|_| StoreRefusal::Failed("storage_failed"))?;
+        let failed = |_: duckdb::Error| StoreRefusal::Failed("storage_failed");
+        if request.access == StoreAccess::ReadOnly {
+            // A command that only reads makes no control table: a database without one holds
+            // nothing yet. The connection may be one that writes, held by another store of this
+            // process, so the writes are refused here too.
+            let store = crate::DuckDbControlStore::open_shared_to_read(path).map_err(failed)?;
+            return Ok(store.map(DestinationStore::control_to_read));
+        }
+        let store = crate::DuckDbControlStore::open_shared(path, &resources).map_err(failed)?;
         Ok(Some(DestinationStore::control_only(store)))
     }
 
@@ -61,9 +68,18 @@ impl DestinationRuntime for DuckDbRuntime {
         true
     }
 
+    fn is_database_file(&self) -> bool {
+        true
+    }
+
+    fn tables_place(&self, loaded: &ValidatedConfiguration) -> Option<String> {
+        crate::destination_config(loaded).map(|config| config.path.clone())
+    }
+
     fn open_tables(
         &self,
         loaded: &ValidatedConfiguration,
+        _secrets: SecretSource<'_>,
     ) -> Result<Option<Box<dyn CommittedTables>>, String> {
         let config = crate::destination_config(loaded)
             .ok_or("The DuckDB destination block is incomplete.")?;

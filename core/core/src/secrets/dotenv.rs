@@ -306,7 +306,7 @@ pub fn hint_for(references: &[&str]) -> String {
     let several = references.len() > 1;
     let mut said: Vec<(&str, String)> = Vec::new();
     for reference in references {
-        let name = reference.strip_prefix("env:").unwrap_or(reference);
+        let name = super::named_variable(reference).unwrap_or(reference);
         let text = hint_of(name, several);
         if !said.iter().any(|(_, each)| *each == text) {
             said.push((name, text));

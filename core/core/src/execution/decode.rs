@@ -22,6 +22,7 @@ mod protobuf_tests;
 #[cfg(test)]
 #[path = "../../tests/unit/execution/decode/selection_tests.rs"]
 mod selection_tests;
+pub(in crate::execution) mod text;
 mod xml;
 #[cfg(test)]
 #[path = "../../tests/unit/execution/decode/xml_tests.rs"]
@@ -37,6 +38,9 @@ pub(super) enum Decoder {
     JsonItems(Vec<String>),
     Xml(XmlNamespaces),
     Iterable,
+    /// The whole body as one record, `{"text": "<body>"}`. The body is UTF-8 by then: see
+    /// [`text::to_utf8`].
+    Text,
     Csv {
         delimiter: u8,
         null_columns: Vec<String>,
@@ -58,7 +62,7 @@ impl Decoder {
         match self {
             Self::JsonLines | Self::JsonItems(_) | Self::Iterable | Self::Csv { .. } => true,
             Self::Gzip(inner) | Self::Zip(inner) => inner.streaming(),
-            Self::Json | Self::Xml(_) | Self::Protobuf { .. } => false,
+            Self::Json | Self::Xml(_) | Self::Protobuf { .. } | Self::Text => false,
         }
     }
 
@@ -69,7 +73,7 @@ impl Decoder {
         match self {
             Self::JsonLines | Self::JsonItems(_) | Self::Iterable | Self::Csv { .. } => true,
             Self::Gzip(inner) => inner.incremental(),
-            Self::Json | Self::Xml(_) | Self::Protobuf { .. } | Self::Zip(_) => false,
+            Self::Json | Self::Xml(_) | Self::Protobuf { .. } | Self::Text | Self::Zip(_) => false,
         }
     }
 
@@ -83,6 +87,37 @@ impl Decoder {
             Self::Gzip(inner) => inner.selects(),
             _ => false,
         }
+    }
+
+    /// Whether the body is read as one text, gzipped or not.
+    pub(super) fn reads_text(&self) -> bool {
+        match self {
+            Self::Text => true,
+            Self::Gzip(inner) => inner.reads_text(),
+            _ => false,
+        }
+    }
+
+    /// The body of a [`reads_text`](Self::reads_text) decoder with its gzip undone, as
+    /// [`decode`](Self::decode) undoes it, so that its charset can be read. `None` when what the
+    /// layers of gzip hold passes `max_bytes`, all of them counted.
+    pub(super) fn unzipped_text(&self, body: Vec<u8>, max_bytes: usize) -> Result<Option<Vec<u8>>> {
+        let Self::Gzip(inner) = self else {
+            return Ok(Some(body));
+        };
+        if !body.starts_with(&[0x1f, 0x8b]) {
+            return inner.unzipped_text(body, max_bytes);
+        }
+        let mut decoded = Vec::new();
+        flate2::read::MultiGzDecoder::new(body.as_slice())
+            .take(max_bytes.saturating_add(1) as u64)
+            .read_to_end(&mut decoded)
+            .map_err(|_| ExecutionError::Response)?;
+        if decoded.len() > max_bytes {
+            return Ok(None);
+        }
+        let left = max_bytes - decoded.len();
+        inner.unzipped_text(decoded, left)
     }
 
     pub(super) fn decode(
@@ -209,6 +244,15 @@ impl Decoder {
                     records.push(record);
                 }
                 Ok(Value::Array(records))
+            }
+            Self::Text => {
+                if max_records == 0 {
+                    return Err(ExecutionError::Budget);
+                }
+                let text = std::str::from_utf8(body).map_err(|_| ExecutionError::Response)?;
+                let record = serde_json::json!({"text": text});
+                guard.charge_value(&record)?;
+                Ok(record)
             }
             Self::Csv {
                 delimiter,
@@ -460,7 +504,9 @@ impl Decoder {
                 )
                 .map_err(items_error)
             }
-            Self::Xml(_) | Self::Protobuf { .. } | Self::Zip(_) => Err(ExecutionError::Unsupported),
+            Self::Xml(_) | Self::Protobuf { .. } | Self::Text | Self::Zip(_) => {
+                Err(ExecutionError::Unsupported)
+            }
         }
     }
 }
@@ -739,6 +785,10 @@ pub(super) fn json_decoder(v: &Value) -> Result<Decoder> {
             fields_of(decoder, "IterableDecode")?;
             Ok(Decoder::Iterable)
         }
+        "TextDecode" => {
+            fields_of(decoder, "TextDecode")?;
+            Ok(Decoder::Text)
+        }
         "ProtobufDecoder" => {
             fields_of(decoder, "ProtobufDecoder")?;
             // The loader has replaced `descriptor_file` with `descriptor`, the file's bytes in
@@ -827,7 +877,7 @@ pub(super) fn json_decoder(v: &Value) -> Result<Decoder> {
             fields_of(decoder, "ZipfileDecode")?;
             let inner = json_decoder(decoder)?;
             if matches!(inner, Decoder::Zip(_))
-                || matches!(inner, Decoder::Xml(_) | Decoder::Iterable)
+                || matches!(inner, Decoder::Xml(_) | Decoder::Iterable | Decoder::Text)
             {
                 return Err(ExecutionError::Unsupported);
             }

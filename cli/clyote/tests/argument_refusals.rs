@@ -177,3 +177,32 @@ fn a_serve_project_that_is_no_serve_project_says_why() {
         "{text}"
     );
 }
+
+#[cfg(feature = "transform")]
+#[test]
+fn query_and_export_under_a_pipeline_pin() {
+    let dir = bundle("pinned");
+    let pipeline = "pipelines/shop/pipeline.yaml";
+    for args in [
+        &["query", pipeline, "SELECT 1", "--json"][..],
+        &["export", pipeline, "--jsonl", "--max-records", "1"][..],
+    ] {
+        let output = Command::new(BINARY)
+            .args(args)
+            .current_dir(&dir)
+            .stdin(Stdio::null())
+            .env("CLYOTE_PIPELINE_CONFIG_SHA256", "0".repeat(64))
+            .output()
+            .expect("the command runs");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(output.status.code(), Some(2), "{args:?}\n{text}");
+        assert!(
+            text.contains("CLY-RUN-PIPELINE-CONFIG-MISMATCH"),
+            "{args:?}\n{text}"
+        );
+    }
+}

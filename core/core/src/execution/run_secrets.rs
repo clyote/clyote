@@ -179,6 +179,16 @@ impl RunSecrets {
         self.masked(text, None)
     }
 
+    /// The address of a page, with the secrets of the run masked. `None` in a run that may not
+    /// quote a response: a value that no mask finds, a short field of a secret or a protected
+    /// field, may be part of the address.
+    pub(super) fn address(&self, url: &str) -> Option<SourceMessage> {
+        if !self.quotes() {
+            return None;
+        }
+        self.masked(url, None)
+    }
+
     /// `text` on one line and short, with the secrets of the run masked, and what the
     /// authentication of `request` sent.
     fn masked(&self, text: &str, request: Option<&HttpRequest>) -> Option<SourceMessage> {

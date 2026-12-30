@@ -47,12 +47,20 @@ const COMPANION_SOURCES: [&str; 3] = ["view", "files", "derived"];
 /// a host the document names, and no tool here reaches one.
 const COMPANION_DESTINATIONS: [&str; 2] = ["gcs", "local"];
 /// The destination types `export` and `query` read.
-const EXPORT_DESTINATIONS: [&str; 3] = ["duckdb", "gcs", "local"];
-/// The destination types `status`, `list_runs`, `show_state` and `show_run` read. Their command
-/// gets no secret value and only the Google Cloud credential settings, so a store that needs more
-/// (`s3`, `azure_blob` and the database destinations) is left to `clyote` itself, and so is the
-/// `control` location of a `kafka`, `pubsub` or `sheets` destination.
-const STATUS_DESTINATIONS: [&str; 4] = ["gcs", "bigquery", "duckdb", "local"];
+const ROWS_DESTINATIONS: [&str; 6] = ["duckdb", "gcs", "local", "s3", "azure_blob", "postgres"];
+/// The destination types `status`, `list_runs`, `show_state` and `show_run` read. Their command,
+/// as that of `export` and `query`, is given what the stores of the call need (see
+/// [`crate::stores`]). The `control` location of a `kafka`, `pubsub` or `sheets` destination is
+/// left to `clyote` itself, as are the other database destinations.
+const STATUS_DESTINATIONS: [&str; 7] = [
+    "gcs",
+    "bigquery",
+    "duckdb",
+    "local",
+    "s3",
+    "azure_blob",
+    "postgres",
+];
 
 /// What a tool does with the pipeline it was given.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -68,6 +76,10 @@ pub(crate) enum Use {
     /// Reads the commit pointer of a run: the destination is one of [`STATUS_DESTINATIONS`], a
     /// local one is confined as it is for a run, and no source is read.
     Status,
+    /// Reads committed rows, as `query` and `export` do: the destination is one of
+    /// [`ROWS_DESTINATIONS`], a local one is confined as it is for a run, and no source is read.
+    /// The files that stages of the document name are read as a companion reads them.
+    Rows,
     /// Runs `clyote-transform` or `clyote enrich`: reads a source of a type they read here, writes to a destination of a
     /// type they write here, and reads the local files the document names.
     Companion,
@@ -116,7 +128,7 @@ pub(crate) fn other_source(path: &Path) -> Option<(String, bool)> {
 /// Whether `export` reads every destination of the Pipeline at `path`. `true` for a file that
 /// cannot be read.
 pub(crate) fn export_reads(path: &Path) -> bool {
-    !names_a_destination_outside(path, &EXPORT_DESTINATIONS)
+    !names_a_destination_outside(path, &ROWS_DESTINATIONS)
 }
 
 /// Whether `status` refuses a destination of the Pipeline at `path`: one of a type that is not in
@@ -288,6 +300,28 @@ impl Workdir {
         &self.root
     }
 
+    /// The `settings.yaml` a command reads for `pipeline`, when its folder is in the working
+    /// directory, leads to no file outside it: a link is followed by the command.
+    fn settings_inside(&self, pipeline: &Path, argument: &str) -> Result<(), Refusal> {
+        let Some(file) = clyote_core::settings::file_of(pipeline).filter(|file| {
+            file.parent().is_some_and(|folder| {
+                folder.starts_with(&self.root) || crate::location::holds(folder)
+            }) && file.symlink_metadata().is_ok()
+        }) else {
+            return Ok(());
+        };
+        file.to_str()
+            .and_then(|text| self.inside(&self.root, text, argument).ok())
+            .map(|_| ())
+            .ok_or_else(|| {
+                Refusal::new(
+                    PATH_OUTSIDE,
+                    argument,
+                    "The settings.yaml beside this Pipeline leads to a file the server does not open: it must be inside the working directory it was started with.",
+                )
+            })
+    }
+
     /// The documents a Pipeline reads besides itself, resolved: the manifest its `source` block
     /// names by id, and the `settings.yaml` of its folder. Only a file inside the working
     /// directory is listed. The guard keeps these to notice a document that changes between its
@@ -306,6 +340,18 @@ impl Workdir {
                     .filter(|path| path.is_file())
             })
             .collect()
+    }
+
+    /// The manifest that the `source` block of a Pipeline names, by the name a command opens it
+    /// with: a link keeps its own. `None` where [`Self::bundle_documents`] lists none.
+    pub(crate) fn manifest_name(&self, pipeline: &Path) -> Option<PathBuf> {
+        let document = clyote_core::read_document_value(pipeline, "pipeline").ok()?;
+        let file =
+            clyote_core::resolve_pipeline_blocks(pipeline, &document)?.source_manifest_path?;
+        let file = self.root.join(file);
+        self.inside(&self.root, file.to_str()?, "")
+            .is_ok_and(|path| path.is_file())
+            .then_some(file)
     }
 
     /// `text`, read from `base` when it is relative, as a path inside the working directory.
@@ -433,6 +479,7 @@ impl Workdir {
         argument: &str,
         usage: Use,
     ) -> Result<(), Refusal> {
+        self.settings_inside(pipeline, argument)?;
         let document = match clyote_core::read_document_value(pipeline, "pipeline") {
             Ok(document) => document,
             // A companion reads the document itself, so a document this check cannot read is refused.
@@ -446,9 +493,10 @@ impl Workdir {
         // what a stage reads is judged for them too.
         let staged = matches!(
             usage,
-            Use::Validate | Use::Write | Use::Status | Use::Sample
+            Use::Validate | Use::Write | Use::Status | Use::Sample | Use::Rows
         ) && holds_stages(&document);
-        let companion = matches!(usage, Use::Companion | Use::Sample);
+        let companion =
+            matches!(usage, Use::Companion | Use::Sample) || (usage == Use::Rows && staged);
         if usage == Use::Companion || staged {
             let mut read = document.clone();
             // A sample writes into its own folder, to which `samples::open` holds the document,
@@ -574,6 +622,7 @@ impl Workdir {
         let allowed: Option<&[&str]> = match usage {
             Use::Companion => Some(&COMPANION_DESTINATIONS),
             Use::Status => Some(&STATUS_DESTINATIONS),
+            Use::Rows => Some(&ROWS_DESTINATIONS),
             Use::Validate | Use::Read | Use::Write | Use::Destination | Use::Sample => None,
         };
         if let Some(types) = allowed
@@ -590,7 +639,7 @@ impl Workdir {
         }
         if !matches!(
             usage,
-            Use::Write | Use::Companion | Use::Destination | Use::Status
+            Use::Write | Use::Companion | Use::Destination | Use::Status | Use::Rows
         ) {
             return Ok(());
         }
@@ -1408,13 +1457,9 @@ mod tests {
     }
 
     #[test]
-    fn status_takes_the_destinations_it_can_read_without_a_secret() {
+    fn status_takes_the_destinations_the_server_reads() {
         let (dir, workdir) = sandbox("status-types");
-        for destination in [
-            "  manifest: iceberg\n",
-            "  manifest: postgres\n",
-            "  manifest: s3\n  config:\n    bucket: b\n",
-        ] {
+        for destination in ["  manifest: iceberg\n", "  manifest: clickhouse\n"] {
             let path = bundle(&dir, "", "", API, destination);
             assert_eq!(
                 code(workdir.pipeline(&path, "/c", Use::Status)),
@@ -1427,11 +1472,45 @@ mod tests {
             "  manifest: gcs\n  config:\n    bucket: b\n",
             "  manifest: bigquery\n",
             "  manifest: duckdb\n  config:\n    path: data.duckdb\n",
+            "  manifest: s3\n  config:\n    bucket: b\n",
+            "  manifest: azure_blob\n",
+            "  manifest: postgres\n",
         ] {
             let path = bundle(&dir, "", "", API, destination);
             assert_eq!(
                 workdir.pipeline(&path, "/c", Use::Status),
                 Ok(()),
+                "{destination}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_read_of_rows_takes_stages_and_the_destinations_export_reads() {
+        let (dir, workdir) = sandbox("rows-types");
+        let stage = "transform:\n  clean:\n    reads: [items]\n";
+        for destination in [
+            LOCAL,
+            "  manifest: gcs\n  config:\n    bucket: b\n",
+            "  manifest: duckdb\n  config:\n    path: data.duckdb\n",
+            "  manifest: s3\n  config:\n    bucket: b\n",
+            "  manifest: azure_blob\n",
+            "  manifest: postgres\n",
+        ] {
+            for stages in ["", stage] {
+                let path = bundle(&dir, stages, "", API, destination);
+                assert_eq!(
+                    workdir.pipeline(&path, "/c", Use::Rows),
+                    Ok(()),
+                    "{destination}{stages}"
+                );
+            }
+        }
+        for destination in ["  manifest: bigquery\n", "  manifest: clickhouse\n"] {
+            let path = bundle(&dir, "", "", API, destination);
+            assert_eq!(
+                code(workdir.pipeline(&path, "/c", Use::Rows)),
+                DESTINATION_TYPE_REFUSED,
                 "{destination}"
             );
         }

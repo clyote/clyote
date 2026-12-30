@@ -102,7 +102,7 @@ impl ProcessStores {
             &loaded.destination_bytes,
             bucket,
             prefix,
-            StoreAccess::ExistingOnly,
+            StoreAccess::ReadOnly,
         )
     }
 

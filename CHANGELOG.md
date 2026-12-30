@@ -7,6 +7,39 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-30
+
+Coming from 0.1.5? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-015-to-016) first.
+
+### Added
+
+- `clyote query pipeline` and `clyote export pipeline` read an `s3` and an `azure_blob` destination, with the credentials and the `control` place a run uses. A run that wrote to one ends with the `query` line, as with `local`.
+- `clyote query pipeline` and `clyote export pipeline` read a `postgres` destination, over a read-only connection and one snapshot. The role needs `USAGE` on the schema and `SELECT` on `clyote_control_objects` and on the tables. The SQL never reaches the server, so whole tables are transferred; a `number` without a precision is read as a double. A run that changes the columns of a table (a new column, another type, one that may now be empty) waits for a read of it to end, for as long as the run has time left (`limits.deadline_seconds`, 600 by default), and then fails. A run that wrote there ends with the `query` line.
+- The MCP `query`, `export`, `status`, `list_runs`, `show_run` and `show_state` tools read an `s3`, an `azure_blob` and a `postgres` destination, and `query` and `export` read a `duckdb` Pipeline with stages. Their command is given only what the destinations of the call need ([what that is](docs/operations/mcp.md#what-a-call-that-reads-is-given)).
+- Web pages for search and retrieval (RAG), experimental: a stream with `decoder: text` reads a page whole, and the SQL of a stage and of `query pipeline` has `html_to_markdown(text)` and `chunk_text(text, size, overlap)`. `create source NAME --url ADDRESS` of an HTML page writes `decoder: text`. A page is read in the charset of `Content-Type`, else of its `<meta>` tag; SQL that calls either function reads its tables a few rows at a time. See [Prepare web pages for search](docs/operations/rag-web-pages.md).
+
+### Changed
+
+- Over MCP, a destination read with a secret (`password_secret`, `secret` or `control_secret`), or at an `s3` or `azure_blob` `endpoint` of its own, needs `--allow-destination-location`; the refusal gives the entries to add. Pass an AWS key with `--secret-env`.
+- Over MCP, an `--allow-destination-location` entry without a port names PostgreSQL port 5432 alone, for `run` and the other tools that write as for the calls that read. A destination or a `control` place on another port that such an entry allowed is refused: write the port in the entry, as `host:port/schema` or `host:port/database/schema` for a destination, `host:port/database` or `host:port/database/schema` for control records. The refusal prints the entry.
+- Over MCP, an `--allow-destination-location` entry writes an IPv6 address in brackets, as `[2001:db8::1]:5432/shop/public`. Without them the last group could be read as a port, so such an entry no longer names a server.
+- `query` and `export` hold to `CLYOTE_PIPELINE_CONFIG_SHA256`, as `run` does: where it is set, a Pipeline whose file has another digest is refused (`CLY-RUN-PIPELINE-CONFIG-MISMATCH`).
+- `run … --sample` shows the rows first, then what the run did, and says nothing of the files of the sample. `--json` is as it was.
+- An `enrich` stage over the table of a `transform` stage needs no `schema` where the SQL gives the type of its key.
+- After `create stage --transform-sql` the `Next:` line no longer asks to edit the SQL it was given.
+- The MCP prompt `create_manifest` is now `create_source`, as the tool is. The former name is still answered and no longer listed.
+
+### Fixed
+
+- An `enrich` stage that was cancelled, reached its deadline or lost its lease while a call waited to be retried still sent that call. No call is made after any of the three.
+- An `enrich` stage with several calls at once ended `limit_reached` far below its token limit, because each call reserves the most it may cost. A call now waits for the calls in flight to give back what they did not use, and the run ends only when it does not fit with none in flight.
+- With an `s3` destination, `data/` could lack the files of later runs, or keep an earlier list with `overwrite`, because a later commit could be taken for an older one (0.1.4 and 0.1.5; earlier releases with `layout: flat_parts`). No row was lost, and `query` and `export` answered right. The next run, with new rows or with none, writes what `data/` lacks.
+- Over MCP, `query` answered a table that was never committed with a command that named the file of the Pipeline. It now names the `run` call, with the Pipeline as the call named it.
+- An `s3` sign-in by the role of the machine or of a Kubernetes service account ended the program with a panic while it read the answer. It is read now.
+- A double whose shortest spelling hides digits of a whole number, such as `1e23`, was refused by a destination as a value that does not fit its column when it came from a DuckDB `DOUBLE`, from a file, or from a MySQL, SQL Server, PostgreSQL CDC or BigQuery CDC column. It is written now, with the digits the double holds, so a field that `protect` hashes gets another hash for such a value ([which values](docs/operations/upgrading.md#from-015-to-016)).
+- `transform` and `enrich` stages of a Pipeline whose control records are in PostgreSQL with a `control_secret`, and views with an `origin.control_secret`, were refused with `CLY-INLINE-SECRET`, in 0.1.0 to 0.1.5.
+- A run killed while it recorded its first rows could leave its `--idempotency-key` refused on every retry (`CLY-COMMIT-INVALID-PREPARED-OUTPUT`), on a stream loaded before (0.1.0 to 0.1.5). No data was lost, and a run with another key, or with none, worked. The same key now runs again.
+
 ## [0.1.5] - 2026-12-29
 
 Coming from 0.1.4? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-014-to-015) first.

@@ -97,9 +97,10 @@ fn output_pipeline_id(stage_id: &str, table: &str) -> String {
     format!("{stage_id}{OUTPUT_ID_JOINER}{table}")
 }
 
-/// The schema of an output table, its key columns typed from the input when that is known.
+/// The schema of an output table, its key columns typed as `validate` and `run` type them: from
+/// the input, or else from the SQL that makes it.
 fn schema_of(valid: &Valid, output: &clyote_enrich::OutputSpec) -> Option<Value> {
-    crate::types::described_schema(&valid.block, output, valid.inputs.as_ref())
+    crate::types::described_schema(&valid.block, output, valid.typed_from.as_ref())
         .map(|(schema, _)| schema)
 }
 

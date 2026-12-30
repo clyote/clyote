@@ -26,14 +26,20 @@ pub const RESERVED_VARIABLES: [&str; 4] = [
 /// Whether `text` is `env:NAME` or `env:NAME@1` with a `NAME` that holds a serve token. The
 /// comparison ignores ASCII case, because Windows treats variable names that way.
 pub fn names_reserved_variable(text: &str) -> bool {
-    let name = text
-        .strip_prefix(PREFIX)
-        .map(|rest| rest.strip_suffix(RESOLVED_SUFFIX).unwrap_or(rest));
-    name.is_some_and(|name| {
+    named_variable(text).is_some_and(|name| {
         RESERVED_VARIABLES
             .iter()
             .any(|reserved| reserved.eq_ignore_ascii_case(name))
     })
+}
+
+/// What `reference` names after `env:`, without the `@1` of its resolved form: `env:NAME` and
+/// `env:NAME@1` name one variable. It is not checked to be a well-formed name. `None` for a
+/// reference of another kind. Whatever compares variable names compares this.
+#[must_use]
+pub fn named_variable(reference: &str) -> Option<&str> {
+    let name = reference.strip_prefix(PREFIX)?;
+    Some(name.strip_suffix(RESOLVED_SUFFIX).unwrap_or(name))
 }
 
 /// The variable name in `env:NAME`, or `None` when the name is not well-formed:

@@ -29,15 +29,19 @@ use crate::confine::{
 #[cfg(test)]
 use crate::places::within;
 use crate::places::{
-    destination_allowed, destination_kind, locations_allowed, unlisted_destination,
+    destination_allowed, destination_kind, locations_allowed, postgres_entry, records_allowed,
+    records_entry, unlisted_destination, unlisted_records,
 };
+use crate::stores::Stores;
 use crate::tools::{Arguments, Kind, Server, Tool, WRITE, pointer};
 
 mod alone;
 mod outputs;
+mod pins;
 pub(crate) use alone::ID_ONLY;
 use alone::{manifest_alone, sample_asked, sample_place, source_alone};
 use outputs::{pin_output, stage_outputs};
+use pins::{Pinned, digest_of, pin_documents};
 
 pub(crate) const NOT_ALLOWED: &str = "CLY-MCP-NOT-ALLOWED";
 pub(crate) const CONFIRM_REQUIRED: &str = "CLY-MCP-CONFIRM-REQUIRED";
@@ -205,38 +209,6 @@ impl Policy {
     }
 }
 
-/// A file a call named, and what it held when the guard let the call through.
-struct Pinned {
-    path: PathBuf,
-    digest: Option<String>,
-    resolved: Option<PathBuf>,
-}
-
-impl Pinned {
-    fn take(path: PathBuf) -> Self {
-        let digest = digest_of(&path);
-        let resolved = Workdir::resolve(&path);
-        Self {
-            path,
-            digest,
-            resolved,
-        }
-    }
-}
-
-/// The SHA-256 of a file of at most 16 MiB, or `None` for a file that cannot be read.
-fn digest_of(path: &Path) -> Option<String> {
-    use std::io::Read;
-    if !path.is_file() {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|file| file.take(16 * 1024 * 1024).read_to_end(&mut bytes))
-        .ok()?;
-    Some(clyote_core::digest::sha256_hex(&bytes))
-}
-
 /// What the guard let through: the paths of the call as they were resolved, once.
 pub(crate) struct Admitted {
     pipelines: Vec<(PathBuf, Use)>,
@@ -244,6 +216,8 @@ pub(crate) struct Admitted {
     /// The other Pipelines a call named, resolved.
     kept: Vec<PathBuf>,
     pins: Vec<Pinned>,
+    /// What a call that reads what was committed opens; none for any other call.
+    pub(crate) stores: Stores,
 }
 
 impl Admitted {
@@ -254,6 +228,7 @@ impl Admitted {
             paths: Vec::new(),
             kept: Vec::new(),
             pins: Vec::new(),
+            stores: Stores::default(),
         }
     }
 
@@ -269,6 +244,7 @@ impl Admitted {
             paths,
             kept,
             pins: Vec::new(),
+            stores: Stores::default(),
         }
     }
 
@@ -278,6 +254,14 @@ impl Admitted {
             .first()
             .map(|(path, _)| path.as_path())
             .unwrap_or_else(|| Path::new(""))
+    }
+
+    /// The digest of the Pipeline of the call as it was pinned before the checks.
+    pub(crate) fn pipeline_digest(&self) -> Option<&str> {
+        self.pins
+            .iter()
+            .find(|pinned| pinned.path == self.pipeline())
+            .and_then(|pinned| pinned.digest.as_deref())
     }
 
     /// The path argument `name`, resolved.
@@ -396,25 +380,37 @@ pub(crate) fn listed(server: &Server, path: &Path, argument: &str) -> Result<(),
             .into_iter()
             .map(|block| serde_json::json!({ "destination": block }));
         for holder in std::iter::once(document.clone()).chain(named) {
-            let unlisted = |setting| {
+            let unlisted = |setting, entry| {
                 unlisted_destination(
                     argument,
                     setting,
                     "The destination of this Pipeline is not on a list this server was started with.",
+                    entry,
                 )
             };
             let block = holder
                 .get("destination")
                 .filter(|block| block.is_object())
-                .ok_or_else(|| unlisted(None))?;
-            destination_allowed(
-                &server.workdir,
-                &policy.locations,
-                path.parent().unwrap_or(server.workdir.root()),
-                &destination_kind(path, &holder),
-                block,
-            )
-            .map_err(unlisted)?;
+                .ok_or_else(|| unlisted(None, None))?;
+            let directory = path.parent().unwrap_or(server.workdir.root());
+            let kind = destination_kind(path, &holder);
+            let workdir = &server.workdir;
+            destination_allowed(workdir, &policy.locations, directory, &kind, block).map_err(
+                |setting| {
+                    let entry = postgres_entry(workdir, directory, &kind, block, setting);
+                    unlisted(setting, entry)
+                },
+            )?;
+        }
+        // A view that signs in to its records sends that secret where its manifest says. The
+        // view a stage builds over the Pipeline's own rows is the destination judged above.
+        if let Some(records) = crate::stores::view_records(path, &document) {
+            let directory = path.parent().unwrap_or(server.workdir.root());
+            clyote_runtime::composition::register_secret_syntaxes();
+            if !records_allowed(&server.workdir, &policy.locations, directory, &records) {
+                let entries = records_entry(&server.workdir, directory, &records);
+                return Err(unlisted_records(argument, entries));
+            }
         }
     }
     Ok(())
@@ -932,20 +928,20 @@ fn create_paths(
                     "The settings.yaml beside this Pipeline could not be read.",
                 )
             })?;
-        destination_allowed(
-            workdir,
-            &server.policy.locations,
-            target.parent().unwrap_or(dir),
-            &destination_kind(&target, &holder),
-            &holder["destination"],
-        )
-        .map_err(|setting| {
-            unlisted_destination(
-                at,
-                setting,
-                "The new destination must name an explicit location on the allow-list.",
-            )
-        })?;
+        let directory = target.parent().unwrap_or(dir);
+        let kind = destination_kind(&target, &holder);
+        let block = &holder["destination"];
+        destination_allowed(workdir, &server.policy.locations, directory, &kind, block).map_err(
+            |setting| {
+                let entry = postgres_entry(workdir, directory, &kind, block, setting);
+                unlisted_destination(
+                    at,
+                    setting,
+                    "The new destination must name an explicit location on the allow-list.",
+                    entry,
+                )
+            },
+        )?;
     }
     Ok(())
 }
@@ -982,7 +978,9 @@ fn serve_project(
                 "The serve project must name a regular Pipeline file.",
             ));
         }
+        on_pipeline_list(server, &resolved, at)?;
         let written = parent.join(text);
+        let (pins, _held) = pin_documents(workdir, &written);
         // Clyote loads each entry using the path as written, so relative links use that parent.
         // A Pipeline with a stage is served by a companion: a transform or an enrich stage.
         let usage =
@@ -996,13 +994,7 @@ fn serve_project(
         workdir.pipeline(&written, at, usage)?;
         allowed(server, &resolved, at)?;
         crate::reads::check(server, &written, at)?;
-        admitted.pins.push(Pinned::take(written.clone()));
-        admitted.pins.extend(
-            workdir
-                .bundle_documents(&written)
-                .into_iter()
-                .map(Pinned::take),
-        );
+        admitted.pins.extend(pins);
         admitted.pipelines.push((written, usage));
     }
     Ok(())
@@ -1038,15 +1030,14 @@ fn other_pipelines(
         };
         not_the_audit_log(server, &file, &argument)?;
         let path = server.workdir.file(&file, &argument)?;
+        on_pipeline_list(server, &path, &argument)?;
+        let (pins, _held) = pin_documents(&server.workdir, &path);
         for usage in uses(tool, arguments, Use::Destination) {
             server.workdir.pipeline(&path, &argument, usage)?;
             admitted.pipelines.push((path.clone(), usage));
         }
         allowed(server, &path, &argument)?;
-        admitted.pins.push(Pinned::take(path.clone()));
-        for linked in server.workdir.bundle_documents(&path) {
-            admitted.pins.push(Pinned::take(linked));
-        }
+        admitted.pins.extend(pins);
         admitted.kept.push(path);
     }
     Ok(())
@@ -1114,7 +1105,8 @@ fn uses(tool: &Tool, arguments: &Arguments<'_>, usage: Use) -> Vec<Use> {
             vec![Use::Sample]
         };
     }
-    if arguments.text("stage").is_some() {
+    // `export` of a stage only reads what was committed.
+    if arguments.text("stage").is_some() && usage != Use::Rows {
         vec![Use::Companion]
     } else if spends
         // The cache of model answers is read and written by `clyote enrich`.
@@ -1143,8 +1135,9 @@ fn asks_a_model(tool: &Tool, arguments: &Arguments<'_>) -> bool {
     }
 }
 
-/// A `stage` that a Pipeline with stages does not have is refused, naming the ones it has.
-fn known_stage(pipeline: &Path, arguments: &Arguments<'_>) -> Result<(), Refusal> {
+/// A `stage` that a Pipeline with stages does not have is refused, naming the ones it has. With
+/// `needs_one`, a Pipeline without stages refuses it too.
+fn known_stage(pipeline: &Path, arguments: &Arguments<'_>, needs_one: bool) -> Result<(), Refusal> {
     let Some(wanted) = arguments.text("stage") else {
         return Ok(());
     };
@@ -1156,6 +1149,14 @@ fn known_stage(pipeline: &Path, arguments: &Arguments<'_>) -> Result<(), Refusal
         .flat_map(|tool| clyote_core::transform::stages(&document, tool))
         .map(|entry| entry.id)
         .collect();
+    if ids.is_empty() && needs_one {
+        return Err(Refusal::new(
+            ARGUMENT_INVALID,
+            &pointer("stage"),
+            "The Pipeline has no such stage: it holds no stage.",
+        )
+        .with_hint("Call without `stage`, or add one with `create_stage`."));
+    }
     if ids.is_empty() || ids.contains(&wanted) {
         return Ok(());
     }
@@ -1286,21 +1287,34 @@ pub(crate) fn admit(
                 // Again on the file a name stands for.
                 not_the_audit_log(server, &file, &argument)?;
                 let path = server.workdir.file(&file, &argument)?;
-                let mut uses = uses(tool, arguments, usage);
-                // `query` loads each stage whose table its SQL names, as `export` with `stage`
-                // loads one, so a Pipeline with stages is judged as that call is.
-                // A sample is asked from its own folder: see `Use::Sample`.
-                if tool.name == "query"
-                    && arguments.value("sample") != Some(&Value::Bool(true))
-                    && server.workdir.has_stages(&path)
-                {
-                    uses.push(Use::Companion);
-                }
+                // Before the document is read: a Pipeline that is not on the list is answered
+                // the same, whatever it holds.
+                on_pipeline_list(server, &path, &argument)?;
+                // Pinned before anything of them is checked: see `pin_documents`.
+                let (pins, _held) = pin_documents(&server.workdir, &path);
+                let uses = uses(tool, arguments, usage);
                 for usage in &uses {
                     server
                         .workdir
                         .pipeline(&path, &argument, *usage)
                         .map_err(|refusal| no_stage(&path, arguments, refusal))?;
+                }
+                // Before the list is asked: a call that reads says which entry to add. `status` and
+                // `sample` of a stage open its destination as `export` of it does, but a sample
+                // over the file of `input` opens none.
+                let stage = arguments.text("stage");
+                if uses
+                    .iter()
+                    .any(|usage| matches!(usage, Use::Rows | Use::Status))
+                    || (stage.is_some()
+                        && matches!(tool.name, "status" | "sample")
+                        && arguments.text("input").is_none())
+                {
+                    let opens = crate::stores::Opens::of(tool.name, stage);
+                    admitted.stores = crate::stores::admit(server, &path, opens, &argument)?;
+                    if tool.name == "status" {
+                        admitted.stores.add_ledger(server, &path, stage);
+                    }
                 }
                 allowed(server, &path, &argument)?;
                 if tool.name == "create_stage" {
@@ -1320,12 +1334,9 @@ pub(crate) fn admit(
                     crate::companion::check_enrich(&document, &argument)?;
                 }
                 if tool.name != "create_stage" {
-                    known_stage(&path, arguments)?;
+                    known_stage(&path, arguments, uses.contains(&Use::Rows))?;
                 }
-                admitted.pins.push(Pinned::take(path.clone()));
-                for linked in server.workdir.bundle_documents(&path) {
-                    admitted.pins.push(Pinned::take(linked));
-                }
+                admitted.pins.extend(pins);
                 admitted.paths.push((property.name, path.clone()));
                 for usage in uses {
                     admitted.pipelines.push((path.clone(), usage));
@@ -1690,22 +1701,24 @@ mod tests {
         };
         let named = block(Some("clyote"));
         for (entry, allowed) in [
-            ("db/production", true),
-            ("db/production/clyote", true),
             ("db:6432/production", true),
+            ("db:6432/production/clyote", true),
             // A database of that name is not the schema, and no other database is.
-            ("db/clyote", false),
-            ("db/sandbox", false),
-            ("db/production/other", false),
+            ("db:6432/clyote", false),
+            ("db:6432/sandbox", false),
+            ("db:6432/production/other", false),
             ("db:5433/production", false),
+            // Without a port an entry names 5432.
+            ("db/production", false),
+            ("db/production/clyote", false),
         ] {
             assert_eq!(allows(entry, &named), allowed, "{entry}");
         }
         // A block that names no schema takes the one of control records.
         let unnamed = block(None);
-        assert!(allows("db/production", &unnamed));
-        assert!(allows("db/production/clyote", &unnamed));
-        assert!(!allows("db/production/public", &unnamed));
+        assert!(allows("db:6432/production", &unnamed));
+        assert!(allows("db:6432/production/clyote", &unnamed));
+        assert!(!allows("db:6432/production/public", &unnamed));
     }
 
     #[test]
@@ -1901,6 +1914,42 @@ mod tests {
     }
 
     #[test]
+    fn the_checks_read_the_documents_as_they_were_pinned() {
+        let (dir, workdir) = sandbox("held");
+        let work = dir.join("work");
+        std::fs::create_dir_all(work.join("pipelines")).unwrap();
+        std::fs::write(work.join("pipelines/c.yaml"), "kind: pipeline\nid: c\n").unwrap();
+        let path = workdir.file("pipelines/c.yaml", "/pipeline").unwrap();
+        let id = || clyote_core::read_document_value(&path, "pipeline").unwrap()["id"].clone();
+        let (pins, held) = pin_documents(&workdir, &path);
+        std::fs::write(&path, "kind: pipeline\nid: other\n").unwrap();
+        assert_eq!(id(), "c", "a check reads what was pinned");
+        drop(held);
+        assert_eq!(id(), "other");
+        let mut admitted = Admitted::none();
+        admitted.pins = pins;
+        assert!(admitted.verify(&workdir).is_err());
+    }
+
+    #[test]
+    fn the_pins_of_a_pipeline_cover_the_settings_of_its_folder() {
+        let (dir, workdir) = sandbox("appears");
+        let work = dir.join("work");
+        std::fs::create_dir_all(work.join("pipelines")).unwrap();
+        std::fs::write(work.join("pipelines/c.yaml"), "kind: pipeline\nid: c\n").unwrap();
+        let path = workdir.file("pipelines/c.yaml", "/pipeline").unwrap();
+        let mut admitted = Admitted::none();
+        admitted.pins = pin_documents(&workdir, &path).0;
+        assert!(admitted.verify(&workdir).is_ok());
+        std::fs::write(
+            work.join("settings.yaml"),
+            "api_version: clyote/v1\nkind: settings\n",
+        )
+        .unwrap();
+        assert!(admitted.verify(&workdir).is_err());
+    }
+
+    #[test]
     fn a_pipeline_that_is_unchanged_passes_the_check_before_the_child_starts() {
         let (dir, workdir) = sandbox("same");
         let admitted = admitted_pipeline(&dir, &workdir);
@@ -1973,5 +2022,54 @@ mod tests {
             admitted.verify(&workdir).unwrap_err().code,
             DOCUMENT_CHANGED
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_manifest_link_led_to_another_file_of_the_project_refuses_the_call() {
+        let (dir, workdir) = sandbox("led-elsewhere");
+        let work = dir.join("work");
+        let path = admitted_pipeline(&dir, &workdir).pipelines[0].0.clone();
+        let link = work.join("manifests/s/manifest.yaml");
+        std::fs::rename(&link, work.join("first.yaml")).unwrap();
+        std::fs::write(
+            work.join("second.yaml"),
+            MANIFEST.replace("version: 1.0.0", "version: 2.0.0"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(work.join("first.yaml"), &link).unwrap();
+        let mut admitted = Admitted::none();
+        admitted.pins = pin_documents(&workdir, &path).0;
+        assert!(admitted.verify(&workdir).is_ok());
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(work.join("second.yaml"), &link).unwrap();
+        assert_eq!(
+            admitted.verify(&workdir).unwrap_err().code,
+            DOCUMENT_CHANGED
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_settings_of_a_folder_are_held_as_its_pipeline_is() {
+        let (dir, workdir) = sandbox("settings-link");
+        let work = dir.join("work");
+        std::fs::create_dir_all(work.join("pipelines")).unwrap();
+        std::fs::write(work.join("pipelines/c.yaml"), "kind: pipeline\nid: c\n").unwrap();
+        let path = workdir.file("pipelines/c.yaml", "/pipeline").unwrap();
+        let text = "api_version: clyote/v1\nkind: settings\n";
+        std::fs::write(work.join("settings.yaml"), text).unwrap();
+        assert!(workdir.pipeline(&path, "/pipeline", Use::Rows).is_ok());
+        std::fs::remove_file(work.join("settings.yaml")).unwrap();
+        std::fs::write(dir.join("outside/settings.yaml"), text).unwrap();
+        std::os::unix::fs::symlink(
+            dir.join("outside/settings.yaml"),
+            work.join("settings.yaml"),
+        )
+        .unwrap();
+        for usage in [Use::Rows, Use::Status, Use::Write, Use::Validate] {
+            let refused = workdir.pipeline(&path, "/pipeline", usage).unwrap_err();
+            assert_eq!(refused.code, crate::confine::PATH_OUTSIDE);
+        }
     }
 }

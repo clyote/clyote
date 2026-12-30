@@ -801,6 +801,18 @@ pub struct StageInput {
     pub format_schema: Option<Value>,
 }
 
+/// Gives the schema of the table of a `transform` stage that declares none, from the Pipeline's
+/// file, the stage and the table; `None` when only a run can know it.
+pub type TablePlanner = fn(&Path, &str, &str) -> Option<Value>;
+
+static TABLE_PLANNER: std::sync::OnceLock<TablePlanner> = std::sync::OnceLock::new();
+
+/// The SQL engine is the transform tool's, so the executable that holds it and the enrich tool
+/// gives it here; without it, an `enrich` stage needs the `schema` of the table it reads.
+pub fn register_table_planner(planner: TablePlanner) {
+    let _ = TABLE_PLANNER.set(planner);
+}
+
 /// The inputs of the stage `id` of `tool` in the Pipeline at `path`, each with the columns the
 /// same document gives it: a stream of the extraction from its manifest and output schema, and an
 /// output of another stage from that stage's declared schema. Offline; empty for a Pipeline that
@@ -865,6 +877,26 @@ fn stage_output_schema(pipeline: &Value, named: &str) -> Option<Value> {
             "/outputs/{}/schema",
             crate::documents::pointer_segment(table)
         ))?;
+    written_as(schema)
+}
+
+/// The schema of the rows of the output `named`, `<stage>--<table>`, of a `transform` stage of the
+/// Pipeline at `path`, from the columns its SQL gives. Kept apart from [`stage_inputs`], which
+/// holds what the document declares: what a Pipeline is checked against does not change with it.
+#[must_use]
+pub fn planned_table_schema(path: &Path, named: &str) -> Option<Value> {
+    let PipelineFile {
+        value: pipeline, ..
+    } = read_file(path).ok()?;
+    let (stage, table) = named.rsplit_once("--")?;
+    crate::transform::stages(&pipeline, crate::transform::Tool::Transform)
+        .into_iter()
+        .find(|entry| entry.id == stage)?;
+    written_as(&TABLE_PLANNER.get()?(path, stage, table)?)
+}
+
+/// The schema of the rows a table with the schema `schema` is written with.
+fn written_as(schema: &Value) -> Option<Value> {
     crate::mapping::Mapper::compile_with_metadata(schema, "parquet")
         .ok()
         .map(|mapper| mapper.format_schema().clone())

@@ -209,6 +209,7 @@ pub fn declared_control_for_store(
     let access = match access {
         StoreAccess::Create => ControlAccess::CreateOrWrite,
         StoreAccess::ExistingOnly => ControlAccess::ReadWrite,
+        StoreAccess::ReadOnly => ControlAccess::ReadOnly,
     };
     open(destination_type, destination, &mut backend, access)
 }

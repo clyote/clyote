@@ -12,7 +12,7 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 
 use crate::ValidatedConfiguration;
-use crate::commit::{RunFailure, RunManifest};
+use crate::commit::{ExternalTableRef, RunFailure, RunManifest};
 use crate::execution::{
     CancellationPort, Clock, ExecutionError, HttpPort, HttpRequest, HttpResponse,
     HttpStreamResponse, HttpTransportOptions, Limits, SecretBackend, SecretValue, SecretWritePort,
@@ -207,7 +207,7 @@ pub trait DestinationRuntime: Send + Sync {
 
     /// Opens the store of this destination for a tool that reads and writes beside a run: its
     /// control records under the destination prefix's hidden root, or its data objects by their
-    /// full names. `Ok(None)` when [`StoreAccess::ExistingOnly`] finds nothing yet.
+    /// full names. `Ok(None)` when an access other than [`StoreAccess::Create`] finds nothing yet.
     ///
     /// # Errors
     /// [`StoreRefusal::Unsupported`] when the destination has no such store (the default).
@@ -336,16 +336,31 @@ pub trait DestinationRuntime: Send + Sync {
         false
     }
 
+    /// Whether the destination is a database file on this machine, which is looked at without
+    /// signing in anywhere. A server that keeps tables is not one.
+    fn is_database_file(&self) -> bool {
+        false
+    }
+
     /// Opens the committed tables of the destination for reading only, for `query` and `export`:
-    /// nothing is created, claimed or written. `Ok(None)` when nothing was ever written.
+    /// nothing is created, claimed or written. `Ok(None)` when nothing was ever written. `secrets`
+    /// resolves the references the destination block names, for a destination that signs in.
     ///
     /// # Errors
     /// A sentence that names the database and says why it could not be opened.
     fn open_tables(
         &self,
         _loaded: &ValidatedConfiguration,
+        _secrets: SecretSource<'_>,
     ) -> Result<Option<Box<dyn CommittedTables>>, String> {
         Err("This destination type has no tables that can be read here.".to_owned())
+    }
+
+    /// What two Pipelines or stages must share to be read over one connection: every setting that
+    /// says which database is reached and who reads it. `None` when it cannot be told, and then
+    /// nothing is shared.
+    fn tables_place(&self, _loaded: &ValidatedConfiguration) -> Option<String> {
+        None
     }
 
     /// Why the destination that `destination` names cannot be used now, in one or two sentences
@@ -368,31 +383,109 @@ pub trait DestinationRuntime: Send + Sync {
     }
 }
 
+/// A table the commit pointer of a pipeline names.
+#[derive(Clone, Copy, Debug)]
+pub struct CommittedTable<'a> {
+    /// The pipeline that wrote the table, `<stage>--<table>` for a stage.
+    pub pipeline_id: &'a str,
+    /// Where its committed rows are.
+    pub target: &'a ExternalTableRef,
+}
+
+/// The whole numbers of one column that a read gave as the nearest double, which is another number.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RoundedIntegers {
+    /// The table as a person reads it.
+    pub table: String,
+    pub column: String,
+    pub values: u64,
+}
+
+impl RoundedIntegers {
+    /// The line of standard error a program reads.
+    #[must_use]
+    pub fn event(&self) -> Value {
+        serde_json::json!({
+            "severity": "WARNING",
+            "message": self.message(),
+            "rounded": {"table": self.table, "column": self.column, "values": self.values},
+        })
+    }
+
+    /// What a person and a program are told.
+    #[must_use]
+    pub fn message(&self) -> String {
+        let Self {
+            table,
+            column,
+            values,
+        } = self;
+        use crate::product::header::{DECIMAL_PRECISION, DECIMAL_SCALE};
+        format!(
+            "{values} whole number(s) of the column {column} of {table} are past 2^53 and were read as the nearest double, which is another number. To read them exactly, declare `format: decimal` with `{DECIMAL_PRECISION}` and `{DECIMAL_SCALE}`, and alter the column of a table already loaded to that `numeric(precision,scale)`."
+        )
+    }
+}
+
+/// Stops, from another thread, the statement that a reading of database tables waits for.
+pub type CancelReading = Box<dyn FnOnce() + Send>;
+
 /// The rows of one destination that keeps them in tables of a database, open for reading only.
 pub trait CommittedTables: Send {
     /// The control records of the database: the commit pointer of each pipeline.
     fn control(&mut self) -> &mut super::DestinationStore;
+
+    /// What stops the statement the reading waits for, for a command that stops waiting for it.
+    /// `None` where a page is soon read, and so is waited for.
+    fn canceller(&self) -> Option<CancelReading> {
+        None
+    }
 
     /// The columns of `table` as a JSON Schema object, the record's JSON column left out: it is
     /// in every row. `None` when the database has no such table.
     ///
     /// # Errors
     /// A sentence with no value of a row.
-    fn schema(&mut self, table: &str) -> Result<Option<Value>, String>;
+    fn schema(&mut self, table: CommittedTable<'_>) -> Result<Option<Value>, String>;
 
     /// The rows `table` holds.
     ///
     /// # Errors
     /// A sentence with no value of a row.
-    fn rows(&mut self, table: &str) -> Result<u64, String>;
+    fn rows(&mut self, table: CommittedTable<'_>) -> Result<u64, String>;
 
-    /// Some rows of `table` as JSON objects, from `from` (`None` at the start), and where the
-    /// next call starts; `None` there when no row is left. A page may be empty before the end.
+    /// Starts to read the rows of `table`, and gives the scan an id of its own: the same table
+    /// may be scanned more than once at a time.
     ///
     /// # Errors
     /// A sentence with no value of a row.
-    fn page(&mut self, table: &str, from: Option<i64>)
-    -> Result<(Vec<Value>, Option<i64>), String>;
+    fn scan(&mut self, table: CommittedTable<'_>) -> Result<u64, String>;
+
+    /// Some more rows of the scan as JSON objects; `None` when no row is left. A page may be
+    /// empty before the end.
+    ///
+    /// # Errors
+    /// A sentence with no value of a row.
+    fn page(&mut self, scan: u64) -> Result<Option<Vec<Value>>, String>;
+
+    /// Ends the scan, which may have rows left.
+    fn close(&mut self, scan: u64);
+
+    /// Whether [`Self::rows`] answers without reading the table through. A reader that shows
+    /// only the first rows of a table does not ask one that would.
+    fn counts_cheaply(&self) -> bool {
+        true
+    }
+
+    /// Ends what the reading holds on the database, such as its transaction and the locks of
+    /// its tables. Nothing is read after it.
+    fn release(&mut self) {}
+
+    /// The columns in which the pages read so far changed a whole number, none for a destination
+    /// that reads every number as it holds it (the default).
+    fn rounded(&self) -> Vec<RoundedIntegers> {
+        Vec::new()
+    }
 }
 
 /// What a check of a destination found, when it refused nothing.

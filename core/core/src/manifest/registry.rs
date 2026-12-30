@@ -450,7 +450,7 @@ pub(crate) fn component_fields(
         // Decoders, extractors, and the async job family: the compiler
         // accepts exactly these fields (`execution/decode.rs`,
         // `compile_properties.rs`, `compile_async.rs`).
-        Some("JsonlDecode" | "IterableDecode") => Some(&[]),
+        Some("JsonlDecode" | "IterableDecode" | "TextDecode") => Some(&[]),
         Some("XmlDecode") => Some(&["namespaces"]),
         Some("JsonItemsDecode") => Some(&["items_path"]),
         // Clyote's own: a response body that is one protobuf message. `descriptor_file` is the

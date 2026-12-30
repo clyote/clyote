@@ -85,6 +85,16 @@ fn env_handles_is_the_whole_env_namespace() {
     assert!(!EnvSecrets::handles("projects-like-text"));
 }
 
+#[test]
+fn a_reference_and_its_resolved_form_name_one_variable() {
+    for reference in ["env:PGPASS", "env:PGPASS@1"] {
+        assert_eq!(named_variable(reference), Some("PGPASS"), "{reference}");
+    }
+    // Only the `@1` that a run records is taken off.
+    assert_eq!(named_variable("env:PGPASS@2"), Some("PGPASS@2"));
+    assert_eq!(named_variable("awssm:orders"), None);
+}
+
 /// The reserved names refuse at the syntax, whether or not the variable is set.
 #[test]
 fn serve_token_variables_are_never_accepted_as_an_env_reference() {

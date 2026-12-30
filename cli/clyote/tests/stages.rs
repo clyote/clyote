@@ -990,6 +990,7 @@ fn a_stage_takes_its_sql_and_a_refused_one_changes_nothing() {
 
     let (code, stdout, stderr) = create(&["--transform-key", "letters=initial"]);
     assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(!stdout.contains("Next: edit "), "{stdout}");
     let written = std::fs::read_to_string(bundle.dir.join("pipelines/items/sql/letters.sql"))
         .expect("the SQL file");
     assert_eq!(written, format!("{sql}\n"));
@@ -1051,6 +1052,94 @@ fn a_sample_a_person_types_runs_the_enrich_stage_too() {
     assert_eq!(code, Some(0), "{stdout}{stderr}");
     assert!(stdout.contains("bulbasaur"), "{stdout}{stderr}");
     assert_eq!(generate_calls(&bundle.model), 2, "{stdout}{stderr}");
+}
+
+/// A person who samples reads the rows first, and no line names the sample's own files.
+#[test]
+fn a_sample_a_person_reads_begins_with_the_rows() {
+    let bundle = Bundle::new("sample-first", "SELECT id, name FROM items", "string", "");
+    let (code, stdout, stderr) = bundle.typed(&[
+        "run",
+        "pipeline",
+        "pipelines/items/pipeline.yaml",
+        "--sample",
+        "--log-format",
+        "human",
+    ]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let said = format!("{stdout}{stderr}");
+    assert!(
+        !said.contains("files added") && !said.contains("Destination:"),
+        "{said}"
+    );
+    let rows = stdout.find("bulbasaur").expect("the rows");
+    let ending = stdout.find("Finished in ").expect("the end of the run");
+    assert!(rows < ending, "{stdout}");
+}
+
+/// The pin names the Pipeline file as the person wrote it. A sample reads a Pipeline derived from
+/// it, and its rows are asked for under the same pin.
+#[test]
+fn a_sample_is_asked_under_the_pin_of_the_file() {
+    let bundle = Bundle::new("sample-pin", "SELECT id, name FROM items", "string", "");
+    let pipeline = "pipelines/items/pipeline.yaml";
+    let written = std::fs::read(bundle.dir.join(pipeline)).expect("the Pipeline");
+    let right = clyote_core::digest::sha256_hex(&written);
+    let pinned = |digest: &str, args: &[&str]| {
+        let output = bundle
+            .command(args)
+            .env("CLYOTE_PIPELINE_CONFIG_SHA256", digest)
+            .output()
+            .expect("the binary starts");
+        let said = [output.stdout, output.stderr].concat();
+        (
+            output.status.code(),
+            String::from_utf8_lossy(&said).into_owned(),
+        )
+    };
+    let (code, said) = pinned(
+        &right,
+        &[
+            "run",
+            "pipeline",
+            pipeline,
+            "--sample",
+            "--log-format",
+            "human",
+        ],
+    );
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("bulbasaur"), "{said}");
+    assert!(!said.contains("The rows are not shown"), "{said}");
+    for args in [
+        &[
+            "query",
+            "pipeline",
+            pipeline,
+            "--sample",
+            "SELECT name FROM raw.items",
+        ][..],
+        &[
+            "export",
+            "pipeline",
+            pipeline,
+            "--sample",
+            "--jsonl",
+            "--max-records",
+            "1",
+        ][..],
+    ] {
+        let (code, said) = pinned(&right, args);
+        assert_eq!(code, Some(0), "{args:?}\n{said}");
+        assert!(said.contains("bulbasaur"), "{args:?}\n{said}");
+        let (code, said) = pinned(&"0".repeat(64), args);
+        assert_eq!(code, Some(2), "{args:?}\n{said}");
+        assert!(
+            said.contains("CLY-RUN-PIPELINE-CONFIG-MISMATCH"),
+            "{args:?}\n{said}"
+        );
+        assert!(!said.contains("bulbasaur"), "{args:?}\n{said}");
+    }
 }
 
 /// `--limit` gives a program the rows of the sample that is kept, as `sample --json` gave those it
@@ -1703,6 +1792,90 @@ fn the_chat_completions_stage_that_create_writes_passes_its_own_check() {
     let (code, stdout, stderr) = bundle.clyote(&["validate"]);
     assert_eq!(code, Some(0), "{stdout} {stderr}");
     assert!(bundle.source.seen().is_empty());
+}
+
+/// The key of a table of a `transform` stage that declares no schema has the type its SQL gives,
+/// so an `enrich` stage over it asks for no `schema`.
+#[test]
+fn an_enrich_stage_reads_a_table_whose_columns_only_its_sql_says() {
+    let bundle = Bundle::new("planned-key", "SELECT id, name FROM items", "string", "");
+    let (code, stdout, stderr) = bundle.clyote(&[
+        "create",
+        "stage",
+        "letters",
+        "--kind",
+        "transform",
+        "--transform-sql",
+        "letters=SELECT id, name FROM items",
+    ]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+
+    let (code, stdout, stderr) = bundle.clyote(&[
+        "create",
+        "stage",
+        "letter-notes",
+        "--kind",
+        "enrich",
+        "--stream",
+        "letters:letters",
+        "--enrich-input",
+        "text:name",
+        "--enrich-provider",
+        "chat_completions",
+        "--enrich-endpoint",
+        "http://127.0.0.1:8000/v1",
+        "--enrich-model",
+        "local-model",
+        "--enrich-max-tokens",
+        "1000",
+    ]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    let (code, stdout, stderr) = bundle.clyote(&["validate"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
+    let (code, shown, stderr) = bundle.typed(&[
+        "show",
+        "pipeline",
+        "pipelines/items/pipeline.yaml",
+        "--stage",
+        "letter-notes",
+        "--json",
+    ]);
+    assert_eq!(code, Some(0), "{shown} {stderr}");
+    let shown: Value = serde_json::from_str(shown.trim()).expect("one object");
+    let key = &shown["stages"][0]["outputs"][0]["schema"]["properties"]["id"];
+    assert_eq!(key["type"], "integer", "{shown}");
+    assert!(bundle.source.seen().is_empty());
+}
+
+/// A stage that declares its table is judged by that, also where the table it reads declares no
+/// schema and its SQL gives another type: a Pipeline that ran goes on running.
+#[test]
+fn a_declared_enrich_table_is_not_judged_by_the_sql_of_what_it_reads() {
+    let schema = "
+        schema:
+          type: object
+          required: [id, kind_taxonomy_version, _clyote_enrich_status]
+          properties:
+            id: {type: integer}
+            kind: {type: [string, \"null\"]}
+            kind_taxonomy_version: {type: [string, \"null\"]}
+            _clyote_enrich_status: {type: string}";
+    let sql = "SELECT CAST(id AS VARCHAR) AS id, name FROM items";
+    let bundle = Bundle::new("declared-over-sql", sql, "string", schema);
+    let path = bundle.dir.join("pipelines/items/pipeline.yaml");
+    let pipeline = std::fs::read_to_string(&path).expect("the pipeline");
+    // The table of the `transform` stage is left to its SQL.
+    let declared = "        schema:
+          type: object
+          required: [id, name]
+          properties:
+            id: {type: integer}
+            name: {type: string}
+";
+    assert!(pipeline.contains(declared), "{pipeline}");
+    std::fs::write(&path, pipeline.replace(declared, "")).expect("write");
+    let (code, stdout, stderr) = bundle.clyote(&["validate"]);
+    assert_eq!(code, Some(0), "{stdout} {stderr}");
 }
 
 #[test]

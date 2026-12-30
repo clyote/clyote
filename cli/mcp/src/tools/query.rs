@@ -7,9 +7,7 @@ use std::ffi::{OsStr, OsString};
 use clyote_runtime::table::leave_out_control_columns;
 use serde_json::{Map, Value};
 
-use super::{
-    Admitted, Arguments, ChildEnvironment, Reply, Server, Stop, clyote_with, command_report, words,
-};
+use super::{Admitted, Arguments, Reply, Server, Stop, clyote_reading, command_report, words};
 
 /// The rows asked of the command when the call names no number.
 const DEFAULT_ROWS: u64 = 50;
@@ -25,7 +23,7 @@ pub(super) fn query(
     let sql = arguments.text("sql");
     let argv = command(arguments, admitted.pipeline().as_os_str(), sql);
     // Only committed tables are read, so the command gets no credential of a source.
-    let captured = clyote_with(server, id, admitted, ChildEnvironment::Companion, argv)?;
+    let captured = clyote_reading(server, id, admitted, false, argv)?;
     let mut reply = command_report(captured);
     shape(
         &mut reply,
@@ -69,6 +67,7 @@ fn shape(reply: &mut Reply, sql: &str, max_bytes: u64) {
     let Some(body) = reply.body.as_object_mut() else {
         return;
     };
+    super::lift_warnings(body);
     if body
         .get("output")
         .is_some_and(|output| output["tables"].is_array())

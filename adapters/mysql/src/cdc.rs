@@ -23,6 +23,7 @@ use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{
     DiscoveredStream, ExecutionError, ExecutionOutcome, RowNulls, SourceRefusal, SyncMode,
 };
+use clyote_core::mapping::value_forms::number_of_double;
 use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
 use clyote_core::postgres_contract::valid_identifier;
 use clyote_core::sources::columns::refuse_missing;
@@ -1297,11 +1298,9 @@ fn binlog_value_to_json(bv: BinlogValue<'_>, col_type: &str) -> Result<Value, &'
             }
             MysqlValue::UInt(n) => json!(n),
             MysqlValue::Float(f) => {
-                serde_json::Number::from_f64(f64::from(f)).map_or(Value::Null, Value::Number)
+                number_of_double(f64::from(f)).map_or(Value::Null, Value::Number)
             }
-            MysqlValue::Double(f) => {
-                serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number)
-            }
+            MysqlValue::Double(f) => number_of_double(f).map_or(Value::Null, Value::Number),
             MysqlValue::Bytes(bytes) => {
                 if lower.starts_with("decimal") || lower.starts_with("numeric") {
                     exact_decimal(&bytes)

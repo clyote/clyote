@@ -54,6 +54,7 @@ pub(super) fn lower_decoder(
             "csv" => Ok(Some(json!({"type": "CsvDecode"}))),
             "xml" => Ok(Some(json!({"type": "XmlDecode"}))),
             "iterable" => Ok(Some(json!({"type": "IterableDecode"}))),
+            "text" => Ok(Some(json!({"type": "TextDecode"}))),
             _ => Err(invalid(path, "Unknown decoder type.")),
         };
     }

@@ -26,6 +26,21 @@ pub(crate) struct Connector {
 
 impl Connector {
     pub(crate) fn new(config: &DestinationConfig, password: &str) -> Self {
+        Self::with_settings(config, password, "")
+    }
+
+    /// The same connection for a reader, which the server lets write nothing, refuses to show
+    /// part of a table that a row policy hides, and resolves no name by a schema of its own. A
+    /// server or a pooler that does not take these settings refuses the connection.
+    pub(crate) fn reading(config: &DestinationConfig, password: &str) -> Self {
+        Self::with_settings(
+            config,
+            password,
+            " -c default_transaction_read_only=on -c row_security=off -c search_path=pg_catalog",
+        )
+    }
+
+    fn with_settings(config: &DestinationConfig, password: &str, more: &str) -> Self {
         let mut options = Config::new();
         options
             .host(&config.host)
@@ -39,7 +54,7 @@ impl Connector {
         // UTC makes a `timestamptz` read back in one zone; the timeouts bound every statement and
         // every wait for a lock, so a stuck peer cannot hold a run past its lease.
         options.options(&format!(
-            "-c statement_timeout={timeout_ms}ms -c lock_timeout={timeout_ms}ms -c TimeZone=UTC -c client_min_messages=warning"
+            "-c statement_timeout={timeout_ms}ms -c lock_timeout={timeout_ms}ms -c TimeZone=UTC -c client_min_messages=warning{more}"
         ));
         Self {
             options,
@@ -49,13 +64,16 @@ impl Connector {
 
     pub(super) fn connect(&self) -> Result<Client, ()> {
         let mut options = self.options.clone();
-        let mode = if self.tls {
+        crate::connect::connect_client(&mut options, self.ssl_mode(), None).map_err(|_| ())
+    }
+
+    pub(super) fn ssl_mode(&self) -> SslMode {
+        if self.tls {
             // The rustls connector validates the chain and the host name; `Require` forces TLS.
             SslMode::Require
         } else {
             SslMode::Disable
-        };
-        crate::connect::connect_client(&mut options, mode, None).map_err(|_| ())
+        }
     }
 }
 
@@ -302,8 +320,23 @@ impl PgControlStore {
         config: &DestinationConfig,
         password: &str,
     ) -> Result<Option<Self>, OpenError> {
-        let mut session =
-            Session::open(Connector::new(config, password)).map_err(|_| OpenError::Connect)?;
+        Self::existing(config, Connector::new(config, password))
+    }
+
+    /// [`Self::open_existing`] for a command that only reads: the server lets the session, and
+    /// every session that replaces it, write nothing. See [`Connector::reading`].
+    pub fn open_to_read(
+        config: &DestinationConfig,
+        password: &str,
+    ) -> Result<Option<Self>, OpenError> {
+        Self::existing(config, Connector::reading(config, password))
+    }
+
+    fn existing(
+        config: &DestinationConfig,
+        connector: Connector,
+    ) -> Result<Option<Self>, OpenError> {
+        let mut session = Session::open(connector).map_err(|_| OpenError::Connect)?;
         let objects = qualified(&config.target_schema, CONTROL_TABLE);
         let client = session.client().map_err(|_| OpenError::Connect)?;
         let exists: bool = client

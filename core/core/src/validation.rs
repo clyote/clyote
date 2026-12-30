@@ -397,6 +397,13 @@ fn scan_inline_secrets(
                     && child
                         .as_str()
                         .is_some_and(crate::secrets::reference_is_valid);
+                // A `view` source names the secret of its origin's control records as the origin's
+                // destination does, and a stage builds such a document itself.
+                let origin_reference = source
+                    && child_path == "/origin/control_secret"
+                    && child
+                        .as_str()
+                        .is_some_and(crate::secrets::reference_is_valid);
                 // The one other field that takes a reference under a secret's name: the key of a
                 // stage's model endpoint, which `clyote enrich` reads itself. Only what a
                 // registered syntax parses passes, so a literal key is still refused.
@@ -412,6 +419,7 @@ fn scan_inline_secrets(
                         .is_some_and(crate::secrets::reference_is_valid);
                 let inline_secret = if secret_key(key)
                     && !destination_reference
+                    && !origin_reference
                     && !model_key_reference
                     && !protect_key_reference
                     && !token_metadata

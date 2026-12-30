@@ -42,6 +42,7 @@ Clyote is a command-line tool, written in Rust, that loads data from APIs, datab
 
 - **Made for AI agents.** Through its [MCP server](#use-it-from-an-ai-agent) an agent writes the source, writes the pipeline and answers your questions about the data, from a sample first and from the loaded tables later. It is read-only until you say otherwise. Experimental.
 - **Extract, transform and enrich in one pipeline.** Rows land as they came. SQL and models (experimental) write new tables beside them.
+- **Web pages, ready for search (RAG).** Read a page whole, turn its HTML into Markdown and split it into chunks, in the same SQL as your other tables: [how to](https://github.com/clyote/clyote/blob/main/docs/operations/rag-web-pages.md). Experimental.
 - **Databases too, or only their changes.** Whole tables, new rows, or every insert, update and delete by [change capture](https://github.com/clyote/clyote/blob/main/docs/reference/change-capture.md) (experimental).
 - **The integration is a file.** Keep it in Git; a change to it is a pull request.
 - **One executable, nothing to host.** No server and no database of its own. State and run history live in storage you own.
@@ -218,7 +219,7 @@ Then ask in your own words, one step after the other:
 | Load it | "Load all of them." | Runs the pipeline with `run` |
 | Ask the data | "How many orders do we have in each status?" | Runs SQL with `query` over the loaded tables |
 
-The [server](https://github.com/clyote/clyote/blob/main/docs/operations/mcp.md) only reads until you start it with `--allow-effects`: it drafts and plans, reads samples and answers from what is loaded, and saving through its tools and loading need the option. `query` reads what was loaded into a local folder, Cloud Storage or a DuckDB file, and, with `sample`, a kept sample. The rows it returns go to your agent's model, so mind personal data. Experimental.
+The [server](https://github.com/clyote/clyote/blob/main/docs/operations/mcp.md) only reads until you start it with `--allow-effects`: it drafts and plans, reads samples and answers from what is loaded, and saving through its tools and loading need the option. `query` reads what was loaded into a local folder, Cloud Storage, S3, Azure Blob Storage, a DuckDB file or PostgreSQL, and, with `sample`, a kept sample. The rows it returns go to your agent's model, so mind personal data. Experimental.
 
 ## What is supported
 

@@ -21,20 +21,23 @@ otel = ["clyote-runtime/otel"]
 otel-otlp = ["otel", "clyote-runtime/otel-otlp"]
 # The cloud secret backend for destinations whose control store needs a Secret Manager credential.
 secrets = ["clyote-runtime/secrets", "clyote-destinations/secrets"]
+# What `export` reads committed rows with. Not chosen by itself: every destination it reads turns
+# it on.
+read-committed = ["dep:clyote-formats"]
 # The GCS staging collector, the GCS control store, the attachment inventory and the repartition writers.
-gcs = ["secrets", "dep:clyote-gcs", "dep:clyote-gcs-client", "dep:clyote-secret-manager", "dep:clyote-formats", "clyote-runtime/gcs", "clyote-destinations/gcs"]
+gcs = ["secrets", "read-committed", "dep:clyote-gcs", "dep:clyote-gcs-client", "dep:clyote-secret-manager", "clyote-runtime/gcs", "clyote-destinations/gcs"]
 # The local-directory destination: `gc --files` collects its orphan raw files and `history` reads its control store.
-local = ["dep:clyote-local", "dep:clyote-formats", "clyote-destinations/localfs"]
+local = ["read-committed", "dep:clyote-local", "clyote-destinations/localfs"]
 # The local DuckDB control store that `history` reads for a DuckDB pipeline.
-duckdb = ["dep:clyote-duckdb", "clyote-destinations/duckdb"]
+duckdb = ["read-committed", "dep:clyote-duckdb", "clyote-destinations/duckdb"]
 # `clyote ops expire snapshots pipeline`: snapshot maintenance over a REST catalog, and BigLake's with `iceberg`.
 iceberg-rest = ["clyote-runtime/iceberg-rest"]
 biglake = ["iceberg-rest", "gcs", "clyote-runtime/biglake"]
 iceberg = ["iceberg-rest", "biglake"]
-# The Amazon S3 and S3-compatible destination control store for `history`.
-s3 = ["dep:clyote-s3", "clyote-destinations/s3"]
-# The Azure Blob Storage destination control store for `history`.
-azure = ["dep:clyote-azure-blob", "clyote-destinations/azure"]
+# The Amazon S3 and S3-compatible destination control store for `history`, and `export` of it.
+s3 = ["read-committed", "dep:clyote-s3", "clyote-destinations/s3"]
+# The Azure Blob Storage destination control store for `history`, and `export` of it.
+azure = ["read-committed", "dep:clyote-azure-blob", "clyote-destinations/azure"]
 # The BigQuery destination control store (in `CLYOTE_CONTROL_BUCKET`) for `history`.
 bigquery = ["gcs", "dep:clyote-bigquery", "clyote-destinations/bigquery"]
 # The Databricks destination control store (in `CLYOTE_CONTROL_BUCKET`) for `history`.
@@ -42,7 +45,7 @@ databricks = ["gcs", "dep:clyote-databricks", "clyote-destinations/databricks"]
 # The `postgres` source, so that a Pipeline that reads PostgreSQL loads.
 postgres = ["clyote-destinations/postgres"]
 # The PostgreSQL destination control store for `history`.
-postgres-destination = ["dep:clyote-postgres", "clyote-postgres/destination", "clyote-destinations/postgres-destination"]
+postgres-destination = ["read-committed", "dep:clyote-postgres", "clyote-postgres/destination", "clyote-destinations/postgres-destination"]
 # The MySQL destination control store for `history`.
 mysql = ["dep:clyote-mysql", "clyote-destinations/mysql"]
 # The SQL Server destination control store for `history`.
@@ -63,25 +66,25 @@ kafka = ["clyote-destinations/kafka"]
 http = ["dep:clyote-http"]
 
 [dependencies]
-clyote-runtime = { path = "../../core/runtime", version = "=0.1.5", default-features = false }
-clyote-core = { path = "../../core/core", version = "=0.1.5" }
+clyote-runtime = { path = "../../core/runtime", version = "=0.1.6", default-features = false }
+clyote-core = { path = "../../core/core", version = "=0.1.6" }
 # `view` and `files`: a Pipeline that reads another pipeline's rows or local files loads.
-clyote-destinations = { path = "../../core/destinations", version = "=0.1.5", default-features = false, features = ["view", "files"] }
-clyote-iceberg = { path = "../../adapters/iceberg", version = "=0.1.5", default-features = false }
-clyote-gcs = { path = "../../providers/gcp/gcs", version = "=0.1.5", default-features = false, optional = true }
-clyote-gcs-client = { path = "../../providers/gcp/gcs-client", version = "=0.1.5", optional = true }
-clyote-secret-manager = { path = "../../providers/gcp/secret-manager", version = "=0.1.5", optional = true }
-clyote-formats = { path = "../../core/formats", version = "=0.1.5", optional = true }
-clyote-local = { path = "../../adapters/local", version = "=0.1.5", optional = true }
-clyote-duckdb = { path = "../../adapters/duckdb", version = "=0.1.5", optional = true }
-clyote-s3 = { path = "../../providers/aws/s3", version = "=0.1.5", optional = true }
-clyote-azure-blob = { path = "../../providers/azure/blob", version = "=0.1.5", optional = true }
-clyote-bigquery = { path = "../../providers/gcp/bigquery", version = "=0.1.5", optional = true }
-clyote-databricks = { path = "../../adapters/databricks", version = "=0.1.5", optional = true }
-clyote-postgres = { path = "../../adapters/postgres", version = "=0.1.5", optional = true }
-clyote-mysql = { path = "../../adapters/mysql", version = "=0.1.5", optional = true }
-clyote-mssql = { path = "../../adapters/mssql", version = "=0.1.5", optional = true }
-clyote-http = { path = "../../core/http", version = "=0.1.5", optional = true }
+clyote-destinations = { path = "../../core/destinations", version = "=0.1.6", default-features = false, features = ["view", "files"] }
+clyote-iceberg = { path = "../../adapters/iceberg", version = "=0.1.6", default-features = false }
+clyote-gcs = { path = "../../providers/gcp/gcs", version = "=0.1.6", default-features = false, optional = true }
+clyote-gcs-client = { path = "../../providers/gcp/gcs-client", version = "=0.1.6", optional = true }
+clyote-secret-manager = { path = "../../providers/gcp/secret-manager", version = "=0.1.6", optional = true }
+clyote-formats = { path = "../../core/formats", version = "=0.1.6", optional = true }
+clyote-local = { path = "../../adapters/local", version = "=0.1.6", optional = true }
+clyote-duckdb = { path = "../../adapters/duckdb", version = "=0.1.6", optional = true }
+clyote-s3 = { path = "../../providers/aws/s3", version = "=0.1.6", optional = true }
+clyote-azure-blob = { path = "../../providers/azure/blob", version = "=0.1.6", optional = true }
+clyote-bigquery = { path = "../../providers/gcp/bigquery", version = "=0.1.6", optional = true }
+clyote-databricks = { path = "../../adapters/databricks", version = "=0.1.6", optional = true }
+clyote-postgres = { path = "../../adapters/postgres", version = "=0.1.6", optional = true }
+clyote-mysql = { path = "../../adapters/mysql", version = "=0.1.6", optional = true }
+clyote-mssql = { path = "../../adapters/mssql", version = "=0.1.6", optional = true }
+clyote-http = { path = "../../core/http", version = "=0.1.6", optional = true }
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true

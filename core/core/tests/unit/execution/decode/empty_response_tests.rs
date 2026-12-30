@@ -71,3 +71,26 @@ fn empty_json_after_gzip_expansion_uses_the_same_contract() {
         json!({})
     );
 }
+
+#[test]
+fn a_gzipped_page_is_held_to_what_all_its_layers_hold() {
+    let gzip = |body: &[u8]| {
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+        encoder.write_all(body).unwrap();
+        encoder.finish().unwrap()
+    };
+    let page = vec![b'a'; 990];
+    let once = gzip(&page);
+    let twice = gzip(&once);
+    let one = Decoder::Gzip(Box::new(Decoder::Text));
+    let two = Decoder::Gzip(Box::new(one.clone()));
+    assert_eq!(
+        one.unzipped_text(once.clone(), 1000).unwrap(),
+        Some(page.clone())
+    );
+    // The page fits, and the layer that held it does not fit beside it.
+    assert!(once.len() > 10);
+    assert_eq!(two.unzipped_text(twice.clone(), 1000).unwrap(), None);
+    let whole = page.len() + once.len();
+    assert_eq!(two.unzipped_text(twice, whole).unwrap(), Some(page));
+}

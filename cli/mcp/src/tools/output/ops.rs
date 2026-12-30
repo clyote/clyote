@@ -6,7 +6,7 @@
 use serde_json::{Value, json};
 
 use super::repair::{flag, instant, note, nullable_counter, nullable_text, props, text};
-use super::{Success, any_of, counter, document, keys, object};
+use super::{Success, any_of, counter, document, keys, object, warned};
 
 /// The tools this file describes: the unit tests of `output.rs` hold it to the catalog.
 #[cfg(test)]
@@ -175,10 +175,7 @@ fn flat_parts() -> Value {
         props([
             (
                 "status",
-                note(
-                    text(),
-                    "`published`, `already_published`, `stale` or `pending`.",
-                ),
+                note(text(), "`published`, `already_published` or `pending`."),
             ),
             ("copied", counter()),
             ("reused", counter()),
@@ -438,13 +435,15 @@ pub(super) fn success(name: &str) -> Option<Success> {
             vec![
                 ("records", export()),
                 ("rows_total", counter()),
+                ("more_rows", json!({"type": "boolean"})),
+                ("warnings", warned()),
                 ("sample", super::runtime::sampled()),
                 (
                     "not_reached",
                     json!({"type": "array", "items": {"type": "string"}}),
                 ),
             ],
-            &["records", "rows_total"],
+            &["records"],
         ),
         "ops_publish_files" => document(flat_parts()),
         "ops_clean" => document(any_of([gc(), super::enrich::cache_prune()])),

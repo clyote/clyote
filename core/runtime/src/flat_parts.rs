@@ -20,7 +20,7 @@ use clyote_object_store::flat_parts::{
     flat_parts_pending, place_in_data_folder, publish_flat_parts, published_prefix,
     published_table,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::budget::AfterRunBudget;
@@ -492,7 +492,6 @@ fn folder_line(publication: &StreamPublication, folder: &str) -> Option<String> 
             "table {folder}: files added {copied}, removed {retired}"
         )),
         Ok(FlatPartsOutcome::AlreadyPublished) => None,
-        Ok(FlatPartsOutcome::Stale) => Some(format!("table {folder}: a newer publication owns it")),
         // No later run gets past a file that is in the way: say what does.
         Err(reason) if *reason == NAME_TAKEN => Some(format!(
             "table {folder}: not up to date ({reason}): {IN_THE_WAY}"
@@ -517,6 +516,10 @@ fn say_folder(publication: &StreamPublication, folder: &str) {
         "WARNING"
     };
     if crate::view::for_people() {
+        // The files of a sample are its own: a person reads its rows.
+        if publication.outcome.is_ok() && crate::samples::in_area(Path::new(folder)) {
+            return;
+        }
         let shown = clyote_core::home::shown(std::path::Path::new(folder));
         if crate::log::enabled(severity)
             && let Some(line) = folder_line(publication, &shown)
@@ -853,12 +856,7 @@ fn publish_view(
                 pending_events: publications
                     .iter()
                     .filter_map(|publication| {
-                        let reason = match &publication.outcome {
-                            Err(reason) => *reason,
-                            // A newer publisher may have reserved the names but still be copying.
-                            Ok(FlatPartsOutcome::Stale) => "superseded_publication",
-                            _ => return None,
-                        };
+                        let reason = publication.outcome.as_ref().err()?;
                         Some(pending_event(run_id, Some(&publication.stream), reason))
                     })
                     .collect(),

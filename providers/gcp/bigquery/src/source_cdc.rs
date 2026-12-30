@@ -7,6 +7,7 @@ use clyote_core::commit::{CursorStateKind, SourceSyncMode};
 use clyote_core::execution::{
     DiscoveredStream, ExecutionError, ExecutionOutcome, HttpMethod, SyncMode,
 };
+use clyote_core::mapping::value_forms::number_of_double;
 use clyote_core::output_contract::{CDC_CURSOR_COLUMN, CDC_DELETED_AT_COLUMN, CDC_OP_COLUMN};
 use clyote_core::postgres_contract::valid_identifier;
 use clyote_core::sources::{
@@ -680,7 +681,7 @@ fn decode_bq_cell(value: &Value, field: &Value) -> Result<Value, ExecutionError>
         "FLOAT" | "FLOAT64" => value
             .as_f64()
             .or_else(|| value.as_str().and_then(|s| s.parse::<f64>().ok()))
-            .and_then(serde_json::Number::from_f64)
+            .and_then(number_of_double)
             .map_or_else(|| value.clone(), Value::Number),
         // The number keeps the digits of the text: a double holds about 16 of them.
         "NUMERIC" | "BIGNUMERIC" => value

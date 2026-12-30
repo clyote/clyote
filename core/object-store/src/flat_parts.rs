@@ -307,8 +307,8 @@ pub struct FlatPartsState {
     pub schema_version: u32,
     pub pipeline_id: String,
     pub stream: String,
-    /// The pointer generation the record was written from. A publisher holding an older pointer
-    /// stops: a newer one already published.
+    /// The generation of the pointer the record was written from: which object that was, and
+    /// nothing of how new it is.
     pub pointer_generation: u64,
     /// The run that committed that pointer's newest entry.
     pub run_id: Option<String>,
@@ -766,8 +766,6 @@ pub enum FlatPartsOutcome {
     },
     /// Nothing was left to do.
     AlreadyPublished,
-    /// Another publisher already published a newer pointer; this one wrote nothing.
-    Stale,
 }
 
 /// One stream's outcome. An error names the reason class only.
@@ -792,15 +790,7 @@ where
     C: CommitControlPort + ?Sized,
     D: PublishedObjectPort + ?Sized,
 {
-    let stored = control
-        .read(&pointer_path(target.pipeline_id), timeout)?
-        .ok_or(CommitError::InvalidPointer)?;
-    let pointer = parse_pointer_object(&stored)?;
-    let committed = Committed {
-        pointer: &pointer,
-        generation: stored.generation,
-        run_id: pointer.history.last().map(|run| run.run_id.clone()),
-    };
+    let committed = read_committed(control, target.pipeline_id, timeout)?;
     // Looked up at most once, and only when a stream has no record.
     let mut unrecorded = None;
     Ok(target
@@ -832,10 +822,27 @@ where
         .collect())
 }
 
-struct Committed<'a> {
-    pointer: &'a CommitPointer,
+struct Committed {
+    pointer: CommitPointer,
     generation: u64,
     run_id: Option<String>,
+}
+
+/// The pointer in store now.
+fn read_committed<C: CommitControlPort + ?Sized>(
+    control: &mut C,
+    pipeline_id: &str,
+    timeout: Duration,
+) -> Result<Committed, CommitError> {
+    let stored = control
+        .read(&pointer_path(pipeline_id), timeout)?
+        .ok_or(CommitError::InvalidPointer)?;
+    let pointer = parse_pointer_object(&stored)?;
+    Ok(Committed {
+        generation: stored.generation,
+        run_id: pointer.history.last().map(|run| run.run_id.clone()),
+        pointer,
+    })
 }
 
 /// A stream's record and its generation, or an empty record when none was written yet.
@@ -949,7 +956,7 @@ fn publish_stream<C, D>(
     data: &mut D,
     target: FlatPartsTarget<'_>,
     stream: &FlatStream,
-    committed: &Committed<'_>,
+    committed: &Committed,
     unrecorded: &mut Option<Area>,
     written_to: &mut Option<String>,
     timeout: Duration,
@@ -960,9 +967,18 @@ where
 {
     let path = state_path(target.pipeline_id, &stream.dir);
     let (mut state, mut expected) = read_state(control, target.pipeline_id, stream, timeout)?;
-    if state.pointer_generation > committed.generation {
-        return Ok(FlatPartsOutcome::Stale);
-    }
+    // A generation says which object is in store, never which is newer: on S3 it is a digest of
+    // the ETag. A record written from another pointer than this publisher's may be from a later
+    // one, so the pointer is read again, after the record: what is in store then is at least as
+    // new as what any record was written from, and the compare-and-swap on the record refuses a
+    // write in between.
+    let read_again;
+    let committed = if expected.is_some() && state.pointer_generation != committed.generation {
+        read_again = read_committed(control, target.pipeline_id, timeout)?;
+        &read_again
+    } else {
+        committed
+    };
     if expected.is_none() {
         let area = if stream.home.is_some() {
             // A stage's table that nothing published lies under `data/`, wherever the rest is.
@@ -1211,7 +1227,7 @@ where
                 let (key, label) = label_of(
                     control,
                     target.pipeline_id,
-                    committed.pointer,
+                    &committed.pointer,
                     &next.labels,
                     None,
                     timeout,
@@ -1246,7 +1262,7 @@ where
                 let (key, label) = label_of(
                     control,
                     target.pipeline_id,
-                    committed.pointer,
+                    &committed.pointer,
                     &next.labels,
                     Some(&object.path),
                     timeout,

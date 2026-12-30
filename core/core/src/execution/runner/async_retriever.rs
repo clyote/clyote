@@ -107,6 +107,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         &mut self,
         async_plan: &'p super::super::plan::JobReaderPlan,
         stream_index: usize,
+        decoder: &super::super::decode::Decoder,
         partition: &Map<String, Value>,
         interval: &Map<String, Value>,
         state: &Map<String, Value>,
@@ -119,6 +120,10 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
             .map(str::to_owned)
             .ok_or(ExecutionError::SourceJobControl)?;
         let now = self.now;
+        // A page that is downloaded whole is turned into UTF-8 while its headers are here. The
+        // decoder is that of the stream being read: the two streams of a `StateSwitchStream`
+        // may each have their own.
+        let text_download = decoder.reads_text().then(|| decoder.clone());
         let failed_retry_wait = if let Some(key) = &async_plan.failed_retry_wait_config_key {
             let value = self.config.get(key).ok_or(ExecutionError::Configuration)?;
             let seconds = value
@@ -607,7 +612,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                     let mut request = downloader.request(&context, &PageState::default(), None)?;
                     let auth_refresh_at =
                         authorize_aux(&async_plan.download, clock.now(), &context, &mut request)?;
-                    bounded_send(
+                    let response = bounded_send(
                         #[cfg(feature = "otel")]
                         metric_stream,
                         observation,
@@ -627,8 +632,21 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                         download_limit,
                         timeout,
                         auth_refresh_at,
-                    )?
-                    .body
+                    )?;
+                    if let Some(decoder) = &text_download {
+                        let body = decoder
+                            .unzipped_text(response.body, download_limit)?
+                            .ok_or(ExecutionError::Budget)?;
+                        let content_type = response.headers.get("content-type").map(String::as_str);
+                        super::super::decode::text::to_utf8(content_type, body).map_err(
+                            |charset| ExecutionError::PageNotText {
+                                page: "of the download".to_owned(),
+                                charset,
+                            },
+                        )?
+                    } else {
+                        response.body
+                    }
                 };
                 if let Some(requester) = &async_plan.delete_requester {
                     let mut delete_config = config.clone();

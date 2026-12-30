@@ -2,6 +2,30 @@
 
 How to move a deployment to a newer Clyote and how to go back.
 
+## From 0.1.5 to 0.1.6
+
+Your Pipelines, documents, stored state and tables keep working, and no Pipeline starts over.
+
+**Two things to do, for an MCP server:**
+
+- Over MCP, a destination read with a secret (`password_secret`, `secret` or `control_secret`), or at an `s3` or `azure_blob` `endpoint` of its own, needs `--allow-destination-location`; the refusal gives the entries to add. Pass an AWS key with `--secret-env`.
+- **An entry without a port names PostgreSQL port 5432 alone.** Where a destination or a `control` place is PostgreSQL on another port, and an entry without a port allowed it (`host/schema` for a destination, `host/database` for control records), the call is now refused, `run` and the other tools that write included. Write the port: `host:port/schema` or `host:port/database/schema` for a destination, `host:port/database` or `host:port/database/schema` for control records. The refusal prints the entry. An entry for port 5432 keeps working, with the port written or not. An IPv6 address is written in brackets, with a port or without: `[2001:db8::1]:5432/shop/public`.
+
+What you can meet:
+
+- **`data/` of an `s3` destination may be behind.** In 0.1.4 and 0.1.5 (earlier releases with `layout: flat_parts`) a later run could leave its files out of `data/`, or with `overwrite` leave an earlier list there, and only warn (`superseded_publication`). No row was lost: `query` and `export` answered right. The next run, with new rows or with none, writes what `data/` lacks. That warning is no longer written.
+- **A key that every retry refuses** (`CLY-COMMIT-INVALID-PREPARED-OUTPUT`), left by a run of 0.1.0 to 0.1.5 that was killed while it recorded its first rows, stays refused: run with a new `--idempotency-key`, or with none. The killed run published nothing.
+- **`query` and `export` hold to `CLYOTE_PIPELINE_CONFIG_SHA256`**, as `run` does. Where the variable is set for one Pipeline and another is queried or exported, the command is refused (`CLY-RUN-PIPELINE-CONFIG-MISMATCH`): run it without the variable, or set it to the digest of that file. An MCP server started with the variable in its environment now refuses `query` and `export` of every other Pipeline: take the variable out of the server's environment, or serve the pinned Pipeline with a server of its own (`--allow-pipeline`).
+- **An `enrich` run may spend up to its token limit.** A stage with several calls at once no longer ends `limit_reached` far below it, so one run can cost more than before, within `budget.max_tokens` and the limit of the installation.
+- **A call that reads over MCP is given only the variables its destinations need** ([which ones](mcp.md#what-a-call-that-reads-is-given)). Where `query` or `export` reads `s3` with a profile file, pass `AWS_SHARED_CREDENTIALS_FILE` with its path.
+- **`query` and `export` read `s3`, `azure_blob` and `postgres` destinations.** A run that wrote to one ends with the `query` line. For PostgreSQL the role that reads needs `USAGE` on the schema and `SELECT` on `clyote_control_objects` and on the tables ([what the role needs](../reference/destinations/postgres.md)).
+- **A PostgreSQL run that changes the columns of a table waits** for a read of that table to end (a new column, another type, or one that may now be empty), for as long as the run has time left (`limits.deadline_seconds`, 600 by default), and then fails. `statement_timeout_seconds` does not shorten that wait.
+- **The hash of a very large double changes once.** A whole number above 2^53 that came as a double and whose shortest spelling hides digits, such as `1e23`, is now read as the digits the double holds (`99999999999999991611392`), from DuckDB, files, MySQL, SQL Server, PostgreSQL CDC and BigQuery CDC. Where `protect` hashes such a field, a row read again gets another hash than the one 0.1.5 wrote: to join the two, load the stream again whole. Every other value keeps its hash.
+- **`create source NAME --url ADDRESS` of an HTML page writes `decoder: text`** ([web pages](rag-web-pages.md)).
+- **The MCP prompt `create_manifest` is `create_source`** now, as the tool is. The former name is still answered; in Claude Code the slash command is `/mcp__clyote__create_source`.
+- **`run … --sample` shows the rows first**, then what the run did, without the lines about the files of the sample. A script reads `--json`, which is as it was.
+- **Going back to 0.1.5**: 0.1.5 refuses a source with `decoder: text`, SQL that calls `html_to_markdown` or `chunk_text`, and an `enrich` stage over a table of a `transform` stage where neither has a `schema`: write that of the `enrich` table, which `clyote show pipeline NAME.STAGE` prints.
+
 ## From 0.1.4 to 0.1.5
 
 Your Pipelines, documents, stored state and tables keep working, and no Pipeline starts over. What changes is how a

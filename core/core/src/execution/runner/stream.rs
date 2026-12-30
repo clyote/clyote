@@ -156,6 +156,60 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
         }
     }
 
+    /// The address of a page as a message names it: no query or fragment, and the secrets of
+    /// the run masked. Only the stream is named where a mask could miss a value.
+    fn page_name(&self, url: &str) -> String {
+        let address = url.split(['?', '#']).next().unwrap_or(url);
+        self.usage.secrets().address(address).map_or_else(
+            || "of the stream".to_owned(),
+            |name| name.as_str().to_owned(),
+        )
+    }
+
+    /// The failure of a response that passed the `granted` bytes of its request. A
+    /// `decoder: text` page held by the limit of one response is named, with the setting that
+    /// raises it.
+    fn past_response_grant(&self, stream: &Stream, url: &str, granted: usize) -> ExecutionError {
+        if stream.decoder.reads_text() && granted >= self.limits.response_bytes {
+            ExecutionError::PageTooLarge {
+                page: self.page_name(url),
+                max_response_bytes: self.limits.response_bytes,
+            }
+        } else {
+            ExecutionError::Budget
+        }
+    }
+
+    /// Turn the body of a `decoder: text` page, gzipped or not, into UTF-8, from the charset the
+    /// server names.
+    pub(super) fn text_of_page(
+        &self,
+        stream: &Stream,
+        url: &str,
+        response: &mut HttpResponse,
+    ) -> Result<()> {
+        let body = std::mem::take(&mut response.body);
+        let Some(body) = stream
+            .decoder
+            .unzipped_text(body, self.limits.response_bytes)?
+        else {
+            self.usage.note_oversized_response();
+            return Err(ExecutionError::PageTooLarge {
+                page: self.page_name(url),
+                max_response_bytes: self.limits.response_bytes,
+            });
+        };
+        let content_type = response.headers.get("content-type").map(String::as_str);
+        response.body =
+            execution::decode::text::to_utf8(content_type, body).map_err(|charset| {
+                ExecutionError::PageNotText {
+                    page: self.page_name(url),
+                    charset,
+                }
+            })?;
+        Ok(())
+    }
+
     /// A refused token or login request is told with what the manifest says of its status, as a
     /// refused data request is; else it keeps what the source itself answered.
     fn of_refused_login(
@@ -340,7 +394,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                                 status,
                                 request_attempts,
                             ));
-                            return Err(ExecutionError::Budget);
+                            return Err(self.past_response_grant(stream, &request.url, max_bytes));
                         }
                         // No answer at all (a timeout, a reset connection) is retried
                         // as a `RequestException` is, under the same attempts and budgets.
@@ -395,7 +449,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 self.remaining()?;
                 if oversized {
                     self.note_over_grant(max_bytes);
-                    return Err(ExecutionError::Budget);
+                    return Err(self.past_response_grant(stream, &request.url, max_bytes));
                 }
                 self.report.response_bytes += response.body.len();
                 let mut resolution =
@@ -523,7 +577,13 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
                 match action {
                     "SUCCESS" => {
                         return Ok(match unread.take() {
-                            None => Sent::Buffered(response),
+                            None => {
+                                let mut response = response;
+                                if stream.decoder.reads_text() {
+                                    self.text_of_page(stream, &request.url, &mut response)?;
+                                }
+                                Sent::Buffered(response)
+                            }
                             Some(body) => Sent::Streamed(StreamedResponse {
                                 status: response.status,
                                 headers: response.headers,

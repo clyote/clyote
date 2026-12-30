@@ -6,11 +6,18 @@
 //!   `CLY-DESTINATION-OPERATION-UNSUPPORTED`; `history audit` succeeds.
 //! - Azure Blob Storage (`floci-az`): `clean` and `repartition --plan` are refused with
 //!   `CLY-DESTINATION-OPERATION-UNSUPPORTED`; `history audit` succeeds.
+//! - On both, `export` gives the committed rows, and is refused where there are none or the
+//!   credentials cannot be used.
 //!
 //! Every test is `#[ignore]`d by default and returns early unless its emulator environment variable
 //! is set.
 
 #![cfg_attr(not(feature = "gcs"), allow(dead_code, unused_imports))]
+/// Commits rows as a run does, for the exports that read them back.
+#[cfg(all(feature = "gcs", any(feature = "s3", feature = "azure")))]
+#[path = "../../transform/tests/support/committed.rs"]
+mod committed;
+
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -112,6 +119,119 @@ fn run_ops(dir: &Path, args: &[&str], envs: &[(&str, &str)]) -> (Output, Value) 
     let output = output_within(&mut cmd);
     let json = serde_json::from_slice(&output.stdout).unwrap_or(Value::Null);
     (output, json)
+}
+
+/// The names under an HTTP listing's `<tag>` elements.
+#[cfg(all(feature = "gcs", any(feature = "s3", feature = "azure")))]
+fn listed(endpoint: &str, path: &str, headers: &str, tag: &str) -> Vec<String> {
+    let authority = endpoint.trim_start_matches("http://").trim_end_matches('/');
+    let mut socket = TcpStream::connect(authority).expect("connect the emulator");
+    socket
+        .set_read_timeout(Some(Duration::from_secs(20)))
+        .unwrap();
+    write!(
+        socket,
+        "GET {path} HTTP/1.1\r\nHost: {authority}\r\n{headers}Connection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut answer = String::new();
+    socket.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
+    answer
+        .split(&open)
+        .skip(1)
+        .filter_map(|rest| rest.split_once(&close))
+        .map(|(name, _)| name.to_owned())
+        .collect()
+}
+
+/// `clyote ops export` of the Pipeline at `pipeline` gives the committed rows, as JSON Lines and
+/// as files.
+#[cfg(all(feature = "gcs", any(feature = "s3", feature = "azure")))]
+fn assert_the_rows_are_exported(workspace: &Workspace, pipeline: &Path, envs: &[(&str, &str)]) {
+    use committed::{orders, projected};
+    let pipeline = pipeline.to_str().unwrap();
+    let (output, _) = run_ops(
+        workspace.path(),
+        &["export", "--pipeline", pipeline, "--jsonl"],
+        envs,
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    let mut rows: Vec<Value> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    rows.sort_by_key(|row| row["id"].as_i64());
+    assert_eq!(projected(&rows), projected(&orders()), "{stderr}");
+
+    let out = workspace.path().join("exported");
+    let _ = fs::remove_dir_all(&out);
+    let (output, _) = run_ops(
+        workspace.path(),
+        &[
+            "export",
+            "--pipeline",
+            pipeline,
+            "--out",
+            out.to_str().unwrap(),
+        ],
+        envs,
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    let mut rows = Vec::new();
+    for entry in fs::read_dir(out.join("orders")).expect("the folder of the stream") {
+        let bytes = fs::read(entry.unwrap().path()).unwrap();
+        rows.extend(clyote_formats::decode_parquet_records(&bytes, 1 << 20, 100).unwrap());
+    }
+    rows.sort_by_key(|row| row["id"].as_i64());
+    assert_eq!(projected(&rows), projected(&orders()), "{stderr}");
+}
+
+/// An export of a destination that holds nothing says the Pipeline never ran.
+#[cfg(all(feature = "gcs", any(feature = "s3", feature = "azure")))]
+fn assert_nothing_is_exported(workspace: &Workspace, pipeline: &Path, envs: &[(&str, &str)]) {
+    let (output, _) = run_ops(
+        workspace.path(),
+        &[
+            "export",
+            "--pipeline",
+            pipeline.to_str().unwrap(),
+            "--jsonl",
+        ],
+        envs,
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("pipeline_not_found"), "{stderr}");
+    assert!(output.stdout.is_empty());
+}
+
+/// An export whose credentials cannot be used is refused, and says none of them.
+#[cfg(all(feature = "gcs", any(feature = "s3", feature = "azure")))]
+fn assert_an_export_is_refused_unsaid(
+    workspace: &Workspace,
+    pipeline: &Path,
+    envs: &[(&str, &str)],
+    marker: &str,
+) {
+    let (output, _) = run_ops(
+        workspace.path(),
+        &[
+            "export",
+            "--pipeline",
+            pipeline.to_str().unwrap(),
+            "--jsonl",
+        ],
+        envs,
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(output.stdout.is_empty());
+    assert!(!stderr.contains("pipeline_not_found"), "{stderr}");
+    assert!(!stderr.contains(marker), "{stderr}");
 }
 
 #[cfg(feature = "gcs")]
@@ -506,6 +626,82 @@ mod s3 {
         name
     }
 
+    fn destination(endpoint: &str, bucket: &str, more: &str) -> String {
+        format!(
+            "destination:\n  manifest: s3\n  config:\n    bucket: {bucket}\n    region: us-east-1\n    endpoint: {endpoint}\n    allow_insecure_loopback: true\n    format: parquet\n{more}"
+        )
+    }
+
+    fn keys(endpoint: &str, bucket: &str) -> Vec<String> {
+        listed(endpoint, &format!("/{bucket}?list-type=2"), "", "Key")
+    }
+
+    /// The keys an emulator takes: `dev/scripts/test-s3-emulator.sh` gives the test process the
+    /// same ones, with which it commits the rows.
+    const KEYS: [(&str, &str); 2] = [
+        ("AWS_ACCESS_KEY_ID", "test"),
+        ("AWS_SECRET_ACCESS_KEY", "test"),
+    ];
+
+    #[test]
+    #[ignore = "needs the floci AWS emulator (CLYOTE_TEST_FLOCI_AWS=1)"]
+    fn s3_emulator_export_reads_what_was_loaded() {
+        let Some(endpoint) = endpoint() else {
+            return;
+        };
+        // Under a prefix.
+        let workspace = Workspace::new("s3-export");
+        let data = create_bucket(&endpoint);
+        let pipeline = committed::write_orders(
+            workspace.path(),
+            &destination(&endpoint, &data, ""),
+            "  prefix: lake/\n",
+        );
+        committed::commit_rows(&pipeline, "s3-export", &committed::orders(), None);
+        assert_the_rows_are_exported(&workspace, &pipeline, &KEYS);
+
+        // With the control records in another bucket.
+        let workspace = Workspace::new("s3-export-control");
+        let data = create_bucket(&endpoint);
+        let records = create_bucket(&endpoint);
+        let control = format!(
+            "    control:\n      type: s3\n      bucket: {records}\n      region: us-east-1\n      endpoint: {endpoint}\n      allow_insecure_loopback: true\n"
+        );
+        let pipeline = committed::write_orders(
+            workspace.path(),
+            &destination(&endpoint, &data, &control),
+            "",
+        );
+        committed::commit_rows(&pipeline, "s3-export-control", &committed::orders(), None);
+        assert!(!keys(&endpoint, &records).is_empty());
+        assert_the_rows_are_exported(&workspace, &pipeline, &KEYS);
+    }
+
+    #[test]
+    #[ignore = "needs the floci AWS emulator (CLYOTE_TEST_FLOCI_AWS=1)"]
+    fn s3_emulator_export_of_nothing_or_without_keys_is_refused() {
+        let Some(endpoint) = endpoint() else {
+            return;
+        };
+        let workspace = Workspace::new("s3-export-empty");
+        let data = create_bucket(&endpoint);
+        let pipeline =
+            committed::write_orders(workspace.path(), &destination(&endpoint, &data, ""), "");
+        assert_nothing_is_exported(&workspace, &pipeline, &KEYS);
+        assert!(keys(&endpoint, &data).is_empty(), "an export wrote");
+        // The emulator takes any key, so what is refused is a key that cannot sign: half a pair.
+        assert_an_export_is_refused_unsaid(
+            &workspace,
+            &pipeline,
+            &[
+                ("AWS_ACCESS_KEY_ID", "AKIAUNSAIDMARKER"),
+                ("AWS_SHARED_CREDENTIALS_FILE", "/nonexistent/credentials"),
+                ("AWS_CONFIG_FILE", "/nonexistent/config"),
+            ],
+            "AKIAUNSAIDMARKER",
+        );
+    }
+
     #[test]
     #[ignore = "needs the floci AWS emulator (CLYOTE_TEST_FLOCI_AWS=1)"]
     fn s3_emulator_refuses_gc_and_repartition_and_runs_history_audit() {
@@ -638,6 +834,89 @@ mod azure {
         socket.read_to_string(&mut answer).unwrap();
         assert!(answer.starts_with("HTTP/1.1 201"), "{answer}");
         name
+    }
+
+    fn destination(base: &str, container: &str, more: &str, secrets: &str) -> String {
+        format!(
+            "destination:\n  manifest: azure_blob\n  config:\n    account: {ACCOUNT}\n    container: {container}\n    endpoint: {base}\n    allow_insecure_loopback: true\n    auth: shared_key\n    format: parquet\n{more}  secrets:\n    secret: env:{KEY_ENV}\n{secrets}"
+        )
+    }
+
+    fn blobs(base: &str, container: &str) -> Vec<String> {
+        listed(
+            base,
+            &format!("/{ACCOUNT}/{container}?restype=container&comp=list"),
+            "x-ms-version: 2021-08-06\r\n",
+            "Name",
+        )
+    }
+
+    #[test]
+    #[ignore = "needs the floci-az emulator (CLYOTE_TEST_FLOCI_AZ)"]
+    fn azure_emulator_export_reads_what_was_loaded() {
+        let Some(base) = base() else {
+            return;
+        };
+        let key = std::env::var(KEY_ENV).unwrap_or_else(|_| KEY_DEFAULT.to_owned());
+        let envs = [(KEY_ENV, key.as_str())];
+        // Under a prefix.
+        let workspace = Workspace::new("az-export");
+        let data = create_container(&base);
+        let pipeline = committed::write_orders(
+            workspace.path(),
+            &destination(&base, &data, "", ""),
+            "  prefix: lake/\n",
+        );
+        committed::commit_rows(&pipeline, "az-export", &committed::orders(), Some(&key));
+        assert_the_rows_are_exported(&workspace, &pipeline, &envs);
+
+        // With the control records in another container.
+        let workspace = Workspace::new("az-export-control");
+        let data = create_container(&base);
+        let records = create_container(&base);
+        let control = format!(
+            "    control:\n      type: azure_blob\n      account: {ACCOUNT}\n      container: {records}\n      endpoint: {base}\n      allow_insecure_loopback: true\n      auth: shared_key\n"
+        );
+        let pipeline = committed::write_orders(
+            workspace.path(),
+            &destination(
+                &base,
+                &data,
+                &control,
+                &format!("    control_secret: env:{KEY_ENV}\n"),
+            ),
+            "",
+        );
+        committed::commit_rows(
+            &pipeline,
+            "az-export-control",
+            &committed::orders(),
+            Some(&key),
+        );
+        assert!(!blobs(&base, &records).is_empty());
+        assert_the_rows_are_exported(&workspace, &pipeline, &envs);
+    }
+
+    #[test]
+    #[ignore = "needs the floci-az emulator (CLYOTE_TEST_FLOCI_AZ)"]
+    fn azure_emulator_export_of_nothing_or_with_a_bad_key_is_refused() {
+        let Some(base) = base() else {
+            return;
+        };
+        let key = std::env::var(KEY_ENV).unwrap_or_else(|_| KEY_DEFAULT.to_owned());
+        let workspace = Workspace::new("az-export-empty");
+        let data = create_container(&base);
+        let pipeline =
+            committed::write_orders(workspace.path(), &destination(&base, &data, "", ""), "");
+        assert_nothing_is_exported(&workspace, &pipeline, &[(KEY_ENV, key.as_str())]);
+        assert!(blobs(&base, &data).is_empty(), "an export wrote");
+        // The emulator takes any account key, so what is refused is one that is no key at all.
+        assert_an_export_is_refused_unsaid(
+            &workspace,
+            &pipeline,
+            &[(KEY_ENV, "unsaid marker, not base64!")],
+            "unsaid marker",
+        );
     }
 
     #[test]

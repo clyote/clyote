@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1113 codes in 121 families.
+1114 codes in 121 families.
 
 ## adapter
 
@@ -623,6 +623,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-EXECUTION-STREAM-RECONNECTS-EXHAUSTED` | A streaming read could not reconnect to its source within streaming.reconnect.max_attempts failures in a row. | Check that the source is reachable and that it accepts the resumption position the stream sends. A later run starts again from the committed position. |
 | `CLY-EXECUTION-TEMPLATE` | A template or expression in the source is outside the supported grammar, or reads a value its place does not allow. | Rewrite the template or expression in the supported grammar, and read only values its place allows. |
 | `CLY-EXECUTION-TEMPLATE-UNSUPPORTED` | A template uses a name, function, filter, test, method or statement outside the engine's supported set, or reads config without naming a key. | Rewrite the template with the forms in docs/compatibility/template-engine-supported-set.md. |
+| `CLY-EXECUTION-TEXT-ENCODING` | A page read with decoder: text is not text of its charset: that of Content-Type, else of its <meta> tag, else UTF-8. | Take the page out of the stream's list, or have the server name its charset in Content-Type. |
 | `CLY-EXECUTION-TOKEN-POOL-EXHAUSTED` | Every credential of a token pool was refused with an authentication failure, so the run has none left to send with. | Replace the refused credentials and run again. |
 | `CLY-EXECUTION-UNKNOWN` | A source operation failed and its error carries no registered code. | Read the log lines of the failed run for the step and the cause, and run clyote check pipeline NAME to test the source. |
 | `CLY-EXECUTION-UNSAFE-REQUEST` | A request would carry a secret or an unsafe value where the source places it, so the request is refused. | Put the secret where the manifest allows, not in the URL. A header takes no line break and no character outside ASCII. |
@@ -923,13 +924,13 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-MCP-COMMAND-FAILED` | A mirrored command failed without reporting a registered diagnostic. | Read the command output and messages in the result. |
 | `CLY-MCP-COMPANION-UNAVAILABLE` | A tool of clyote mcp needs the transform, enrich or ops commands, and none that it can use was found. | Use a clyote with that command built in, or set CLYOTE_TRANSFORM_BIN, CLYOTE_ENRICH_BIN or CLYOTE_OPS_BIN to its absolute path. |
 | `CLY-MCP-CONFIRM-REQUIRED` | A tool of clyote mcp that takes a typed confirmation was called without `confirm`, or with a text other than the one it expects. | Send `confirm` as <pipeline id>:<effect>[:<stream>], for example orders:state_reset:items. The refusal names the text it expects. A boolean is never accepted. |
-| `CLY-MCP-DESTINATION-TYPE-REFUSED` | A tool of clyote mcp got a destination type it does not use: status tools take gcs, bigquery, duckdb or local; export, query and stage tools, gcs or local. | Give a pipeline whose destination has a type the tool takes, or run the command yourself for another type. |
+| `CLY-MCP-DESTINATION-TYPE-REFUSED` | A destination type the tool does not take: query, export take local, gcs, s3, azure_blob, duckdb, postgres; status also bigquery; stage tools gcs, local. | Give a pipeline whose destination has a type the tool takes, or run the command yourself for another type. |
 | `CLY-MCP-DESTRUCTIVE-LIMIT` | clyote mcp has run as many calls of tools that delete or reset as --max-destructive-calls allows, so it refuses the rest. | A person restarts clyote mcp, or raises --max-destructive-calls, once the calls so far are reviewed. |
 | `CLY-MCP-DOCUMENT-CHANGED` | A document or a link of a call to clyote mcp changed between the check of the call and the start of its command, so the call was refused. | Send the call again once nothing changes the files in the working directory. |
 | `CLY-MCP-EFFECTS-DISABLED` | A tool of clyote mcp that has an effect was called on a server that offers only the tools that read and validate. | A person restarts clyote mcp with --allow-effects to offer the tools that write. |
 | `CLY-MCP-ENDPOINT-REFUSED` | A call of clyote mcp was given a pipeline whose vertex stage names an endpoint outside Google's Vertex origin, without allow_custom_endpoint. | Name a Vertex origin, such as https://us-central1-aiplatform.googleapis.com, or set allow_custom_endpoint and CLYOTE_IDENTITY_HOSTS for yours. |
 | `CLY-MCP-INSTALL-CONFLICT` | An entry of the same name in the client's configuration differs from the one `clyote mcp install` would write, or is not this server. | Compare the two commands in the message; add --force to replace the entry, or choose another --name. |
-| `CLY-MCP-NOT-ALLOWED` | A tool of clyote mcp was given a Pipeline that is not on --allow-pipeline, or whose destination is not at an --allow-destination-location. | Use a Pipeline or a destination the operator listed; a person adds it when starting clyote mcp. |
+| `CLY-MCP-NOT-ALLOWED` | A Pipeline or destination that is not on the server's lists, or a call that reads that may not be given a secret or a place the document names. | Start clyote mcp with what the message names, or use a Pipeline or a destination the operator listed. |
 | `CLY-MCP-PATH-OUTSIDE-WORKDIR` | A path given to a tool, or a file a pipeline names (a linked document, a companion's file or a CA file), leaves the working directory of the server. | Keep the documents inside the directory given to --workdir and name them by a path inside it. |
 | `CLY-MCP-SECRET-UNMASKABLE` | A variable named with --secret-env holds a value shorter than 6 bytes or one that is not UTF-8, which cannot be masked. | Give a longer value, of at least 6 bytes of UTF-8. --pass-env hands a value over unmasked: it is only for a variable that holds no secret. |
 | `CLY-MCP-SOURCE-TYPE-REFUSED` | A clyote mcp tool was given a source type it does not read: tools that read a source take only api; tools for stages take view, files and derived. | Give a pipeline whose source has a type the tool takes, or run the clyote command yourself for another type. |
@@ -1207,7 +1208,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-QUERY-READ-FAILED` | A committed table could not be read from the destination, so the query gave no result. | Check that the destination is reachable and its objects are intact, then run the query again. |
 | `CLY-QUERY-SQL-INVALID` | The SQL is not one SELECT, does not plan over the tables, or two of its result columns share a name. | Give one SELECT over the tables of the pipeline, with a name of its own for each result column. |
 | `CLY-QUERY-TABLE-AMBIGUOUS` | A table name in the SQL is shared by two tables of the pipeline, such as a stream and a table a stage writes. | Rename the table of the stage in its outputs, so that each name stands for one table. |
-| `CLY-QUERY-TABLE-NOT-COMMITTED` | A table the SQL reads has no committed rows yet. | Run the command the message names, then run the query again. |
+| `CLY-QUERY-TABLE-NOT-COMMITTED` | A table the SQL reads has no committed rows yet. | Commit it as the message says, then run the query again. |
 | `CLY-QUERY-TABLE-UNKNOWN` | The SQL reads a table that the pipeline does not have under a name SQL can use. | Name a selected stream or a table a stage writes, in lower case; `clyote query pipeline NAME` with no SELECT lists a Pipeline's tables. |
 | `CLY-QUERY-TIMEOUT` | The query was still running at the deadline of the pipeline. | Make the query smaller, or raise limits.deadline_seconds in the pipeline. |
 
@@ -1358,7 +1359,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-RUN-MAX-RUNS-INVALID` | --max-runs is outside 1 to 1000, so the run did not start. | Pass a --max-runs from 1 to 1000. |
 | `CLY-RUN-NO-EXTRACTION` | The part extract was named for a view or files source, which only its stages read: there is no extraction to run. | Leave the part out, or run the stages with NAME.transform or NAME.enrich. |
 | `CLY-RUN-NO-PROGRESS` | A run succeeded but advanced no cursor and wrote no record, though a stream could have moved: its stepped window or its parent's window did not finish. | Shorten the stream's incremental step or raise the run's deadline; for a child stream, do the same for its parent. A caught-up stream is not reported. |
-| `CLY-RUN-PIPELINE-CONFIG-MISMATCH` | The Pipeline document's SHA-256 differs from the pin in CLYOTE_PIPELINE_CONFIG_SHA256, so the run did not start. | Deploy the Pipeline document the pin names, or set the pin to the SHA-256 that validate prints for the document. |
+| `CLY-RUN-PIPELINE-CONFIG-MISMATCH` | The Pipeline document's SHA-256 differs from the pin in CLYOTE_PIPELINE_CONFIG_SHA256, so nothing was run or read. | Deploy the Pipeline document the pin names, or set the pin to the SHA-256 that validate prints for the document. |
 | `CLY-RUN-STAGE-FAILED` | clyote run pipeline committed the extraction and a transform or enrich stage then failed. The extraction is not undone. | Read the stage's code on stderr. Where it is not retryable, fix its cause first; then run the stage alone with clyote run pipeline NAME.STAGE. |
 | `CLY-RUN-STEP-ABSENT` | The part named is not one the Pipeline has, so the run did not start. | Name a part the Pipeline has; the message on stderr names them. |
 | `CLY-RUN-WEBHOOK-LISTENER-FAILED` | The webhook listener could not start: --webhook-bind is not an IP address, the port is in use, or two streams declare the same path. | Pass an IP address to --webhook-bind, free the port or choose another with --webhook-port, and give each webhook stream its own path. |

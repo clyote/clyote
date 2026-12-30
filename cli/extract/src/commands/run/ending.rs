@@ -86,13 +86,14 @@ pub(super) fn summary_lines(
             format!("  {stream}: {}", count.said_since("row", from))
         })
         .collect();
-    let destination = if place.is_empty() {
-        kind.to_owned()
-    } else {
-        format!("{kind} {}", shown_place(place))
+    // A run into a sample has no destination to name.
+    let destination = match (kind, place) {
+        ("", _) => String::new(),
+        (kind, "") => format!(" Destination: {kind}."),
+        (kind, place) => format!(" Destination: {kind} {}.", shown_place(place)),
     };
     lines.push(format!(
-        "Finished in {:.1} s. Destination: {destination}.",
+        "Finished in {:.1} s.{destination}",
         elapsed.as_secs_f64()
     ));
     if let Some(next) = next {

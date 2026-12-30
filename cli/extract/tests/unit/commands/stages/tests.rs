@@ -10,6 +10,24 @@ fn document(name: &str, text: &str) -> std::path::PathBuf {
     path
 }
 
+/// Write `text` to `path` as an executable, through a shell of its own: a child that another test
+/// thread forks while this process holds the file open for writing would make executing it fail
+/// with "text file busy".
+#[cfg(unix)]
+fn write_executable(path: &Path, text: &str) {
+    use std::io::Write as _;
+    let mut writer = std::process::Command::new("/bin/sh")
+        .args(["-c", r#"cat > "$1" && chmod 755 "$1""#, "sh"])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = writer.stdin.take().unwrap();
+    input.write_all(text.as_bytes()).unwrap();
+    drop(input);
+    assert!(writer.wait().unwrap().success(), "{}", path.display());
+}
+
 #[test]
 fn a_service_checks_no_stage_it_will_not_run_and_names_each() {
     let path = document(
@@ -171,15 +189,11 @@ fn ended(transform: &Path, enrich: bool) -> (u8, Vec<String>) {
 #[cfg(unix)]
 #[test]
 fn a_run_with_stages_ends_once_after_the_last_stage_line_with_what_comes_next() {
-    use std::os::unix::fs::PermissionsExt;
-
     let succeeds = std::env::temp_dir().join(format!("stage-{}", Uuid::new_v4()));
-    std::fs::write(
+    write_executable(
         &succeeds,
         "#!/bin/sh\necho '{\"status\":\"succeeded\",\"outputs\":[{\"records\":2}]}'\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&succeeds, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let (code, lines) = ended(&succeeds, true);
     assert_eq!(code, EXIT_SUCCESS);
@@ -218,11 +232,10 @@ fn a_run_with_stages_ends_once_after_the_last_stage_line_with_what_comes_next() 
     );
 
     // A stage whose destination has data folders says once where it wrote.
-    std::fs::write(
+    write_executable(
         &succeeds,
         "#!/bin/sh\necho '{\"status\":\"succeeded\",\"outputs\":[{\"records\":2}],\"table_folders\":{\"species\":\"/data/transformed/shop/species\",\"kinds\":\"/data/transformed/shop/kinds\"}}'\n",
-    )
-    .unwrap();
+    );
     let (_, lines) = ended(&succeeds, false);
     assert_eq!(
         lines[0],
@@ -238,15 +251,12 @@ fn a_run_with_stages_ends_once_after_the_last_stage_line_with_what_comes_next() 
 fn a_stage_that_reads_a_waiting_stage_waits_with_it() {
     use crate::commands::run::hosted_run_args;
     use clyote_runtime::companion::LocationSource;
-    use std::os::unix::fs::PermissionsExt;
 
     let blocked = std::env::temp_dir().join(format!("stage-{}", Uuid::new_v4()));
-    std::fs::write(
+    write_executable(
         &blocked,
         "#!/bin/sh\necho '{\"status\":\"waiting_for_taxonomy\",\"outputs\":[],\"outputs_written\":false,\"waiting_operations\":[\"kind\"]}'\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let step = |id: &str, tool, after: &[&str]| Step {
         id: id.to_owned(),
         tool,

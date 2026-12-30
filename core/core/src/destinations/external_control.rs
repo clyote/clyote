@@ -315,8 +315,8 @@ impl ControlLocation {
             .ok_or("destination_control_unavailable")
     }
 
-    /// As [`Self::open`], with `None` for a store that does not exist yet and that
-    /// [`StoreAccess::ExistingOnly`] does not create.
+    /// As [`Self::open`], with `None` for a store that does not exist yet and that an access
+    /// other than [`StoreAccess::Create`] does not create.
     ///
     /// # Errors
     /// As [`Self::open`].

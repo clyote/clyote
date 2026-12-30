@@ -10,11 +10,14 @@
 //! holds, with each output collected.
 
 mod check;
+mod chunk;
 mod dialect;
 mod engine;
 mod error;
+mod html;
 mod json_bool;
 mod normalize;
+mod text_functions;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;

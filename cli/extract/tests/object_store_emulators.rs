@@ -697,7 +697,8 @@ fn run_full_proof<S, F>(
         ],
         envs,
     );
-    assert_eq!(out.status.code(), Some(0), "fr append 2: {res}");
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(0), "fr append 2: {res} {said}");
     let mut store = make_store("fr-append");
     let (_, rows) = read_committed_rows(&mut store, &format!("{label}-fr-append"));
     assert_eq!(
@@ -714,13 +715,40 @@ fn run_full_proof<S, F>(
     // The committed rows of both runs are plain files in the table's data folder.
     let table = "fr-append/data/raw/proof-items/items/".to_owned();
     let files = store.list(&table, 100, TIMEOUT).expect("list the table");
-    assert_eq!(files.len(), 2, "{files:?}");
+    assert_eq!(files.len(), 2, "{files:?}\nrun 2 said: {said}");
     assert!(
         files.iter().all(
             |file| file.path.ends_with("-0000.parquet") || file.path.ends_with("-0001.parquet")
         ),
         "{files:?}"
     );
+    // Every later run adds its file too, whatever the store calls its pointer.
+    for later in 3..=5 {
+        source.set_rows(vec![
+            json!({"id": later + 3, "name": format!("a{}", later + 3), "updated_at": "2026-01-07"}),
+        ]);
+        let key = format!("fr-app-{later}");
+        let (out, res) = run_sync(
+            &workspace,
+            &[
+                "run",
+                "--json",
+                "--idempotency-key",
+                &key,
+                "--pipeline",
+                conn_fr_append.to_str().unwrap(),
+            ],
+            envs,
+        );
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "fr append {later}: {res} {said}"
+        );
+        let files = store.list(&table, 100, TIMEOUT).expect("list the table");
+        assert_eq!(files.len(), later, "{files:?}\nrun {later} said: {said}");
+    }
 
     // -------------------------------------------------------------------------
     // 2. Full refresh + overwrite

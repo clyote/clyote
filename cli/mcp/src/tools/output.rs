@@ -45,6 +45,11 @@ pub(crate) fn offered(revision: &str) -> bool {
     revision >= FIRST_REVISION
 }
 
+/// What a command warns about the rows it gave.
+pub(super) fn warned() -> Value {
+    json!({"type": "array", "items": {"type": "string"}})
+}
+
 /// A non-negative whole number.
 pub(super) fn counter() -> Value {
     json!({"type": "integer", "minimum": 0})

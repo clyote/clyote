@@ -10,6 +10,11 @@ use std::process::{Command, Output, Stdio};
 #[path = "stages.rs"]
 mod stages;
 
+// The page on preparing web pages for search, run as it is written.
+#[cfg(all(feature = "transform", feature = "http", feature = "localfs"))]
+#[path = "web_pages.rs"]
+mod web_pages;
+
 // The rows of a DuckDB destination, read by the commands that read a `local` one. Skips itself in a
 // build without DuckDB.
 #[cfg(all(
@@ -24,6 +29,10 @@ mod duckdb_rows;
 #[cfg(all(feature = "ops", feature = "files", feature = "localfs"))]
 #[path = "history_index_remove.rs"]
 mod history_index_remove;
+
+#[cfg(all(feature = "ops", feature = "files", feature = "localfs"))]
+#[path = "large_numbers.rs"]
+mod large_numbers;
 
 #[cfg(all(feature = "ops", feature = "localfs"))]
 #[path = "argument_refusals.rs"]
@@ -71,6 +80,18 @@ mod control_postgres;
 #[cfg(all(unix, feature = "http", feature = "postgres-destination"))]
 #[path = "config_postgres.rs"]
 mod config_postgres;
+
+// A PostgreSQL destination loaded and read back through the binary.
+#[cfg(all(
+    unix,
+    feature = "http",
+    feature = "localfs",
+    feature = "ops",
+    feature = "transform",
+    feature = "postgres-destination"
+))]
+#[path = "query_postgres.rs"]
+mod query_postgres;
 
 // A bucket Pipeline whose control records are in another bucket, walked through the binary.
 #[cfg(all(

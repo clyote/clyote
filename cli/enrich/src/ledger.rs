@@ -359,10 +359,8 @@ impl Location {
     /// table yet, which holds nothing and is left as it is.
     fn open_to_read(&self) -> Result<Option<ResultStore<DestinationStore>>, String> {
         match self {
-            Self::Postgres { control, .. } => {
-                Ok(Self::database(control, StoreAccess::ExistingOnly)?
-                    .map(|store| ResultStore::new(store, "")))
-            }
+            Self::Postgres { control, .. } => Ok(Self::database(control, StoreAccess::ReadOnly)?
+                .map(|store| ResultStore::new(store, ""))),
             _ => self.open().map(Some),
         }
     }

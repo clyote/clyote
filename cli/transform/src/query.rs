@@ -12,17 +12,18 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, TryLockError};
 use std::time::Duration;
 
 use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
 use clyote_core::commit::{
-    CommitControlPort, CommitError, CommitPointer, MAX_OBJECT_BYTES,
+    CommitControlPort, CommitError, CommitPointer, ExternalTableRef, MAX_OBJECT_BYTES,
     MAX_OBJECT_DECODE_MEMORY_BYTES, MAX_OBJECT_RECORDS, ObjectRef,
 };
 use clyote_core::destinations::{
-    CommittedTables, DestinationStore, StoreAccess, StoreRefusal, StoreRequest,
+    CancelReading, CommittedTable as TableAsked, CommittedTables, DestinationStore,
+    RoundedIntegers, StoreAccess, StoreRefusal, StoreRequest,
 };
 use clyote_core::execution::{DestinationFormat, ExecutionError};
 use clyote_core::mapping::{CLYOTE_COLUMN_PREFIX, OutputIdentity};
@@ -271,9 +272,19 @@ type Database = Arc<Mutex<Box<dyn CommittedTables>>>;
 #[derive(Clone)]
 struct DatabaseTable {
     database: Database,
-    name: Arc<str>,
+    pipeline_id: Arc<str>,
+    target: Arc<ExternalTableRef>,
     columns: Arc<Value>,
     schema: SchemaRef,
+}
+
+impl DatabaseTable {
+    fn committed(&self) -> TableAsked<'_> {
+        TableAsked {
+            pipeline_id: &self.pipeline_id,
+            target: &self.target,
+        }
+    }
 }
 
 impl Relation for DatabaseTable {
@@ -282,36 +293,74 @@ impl Relation for DatabaseTable {
     }
 
     fn scan(&self) -> clyote_transform::Batches {
-        let table = self.clone();
-        let mut from = None;
-        let mut done = false;
-        Box::new(std::iter::from_fn(
-            move || -> Option<Result<RecordBatch, String>> {
-                while !done {
-                    let page = table
-                        .database
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .page(&table.name, from);
-                    let (records, next) = match page {
-                        Ok(page) => page,
-                        Err(message) => {
-                            done = true;
-                            return Some(Err(message));
-                        }
-                    };
-                    done = next.is_none();
-                    from = next;
-                    if !records.is_empty() {
-                        return Some(rows_batch(&table.columns, &records).map_err(|_| {
-                            done = true;
-                            "a row does not fit the columns of its table".to_owned()
-                        }));
-                    }
+        Box::new(DatabaseScan {
+            table: self.clone(),
+            open: None,
+            done: false,
+        })
+    }
+}
+
+/// One scan of a database table, closed when it is dropped: a query that has the rows it needs
+/// leaves the rest unread.
+struct DatabaseScan {
+    table: DatabaseTable,
+    open: Option<u64>,
+    done: bool,
+}
+
+impl DatabaseScan {
+    fn page(&mut self) -> Result<Option<Vec<Value>>, String> {
+        let mut database = self
+            .table
+            .database
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let scan = match self.open {
+            Some(scan) => scan,
+            None => {
+                let scan = database.scan(self.table.committed())?;
+                self.open = Some(scan);
+                scan
+            }
+        };
+        database.page(scan)
+    }
+}
+
+impl Iterator for DatabaseScan {
+    type Item = Result<RecordBatch, String>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        while !self.done {
+            match self.page() {
+                Err(message) => {
+                    self.done = true;
+                    return Some(Err(message));
                 }
-                None
-            },
-        ))
+                Ok(None) => self.done = true,
+                Ok(Some(records)) if records.is_empty() => {}
+                Ok(Some(records)) => {
+                    return Some(rows_batch(&self.table.columns, &records).map_err(|_| {
+                        self.done = true;
+                        "a row does not fit the columns of its table".to_owned()
+                    }));
+                }
+            }
+        }
+        None
+    }
+}
+
+impl Drop for DatabaseScan {
+    fn drop(&mut self) {
+        if let Some(scan) = self.open.take() {
+            self.table
+                .database
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .close(scan);
+        }
     }
 }
 
@@ -319,7 +368,60 @@ impl Relation for DatabaseTable {
 #[derive(Default)]
 struct Opened {
     stores: Vec<Arc<Mutex<DestinationStore>>>,
-    databases: BTreeMap<Option<PathBuf>, Database>,
+    /// By the type of the destination and the place its connection reaches.
+    databases: BTreeMap<(String, String), Database>,
+    /// What stops the statement of a database, by the same key.
+    cancellers: BTreeMap<(String, String), CancelReading>,
+}
+
+impl Opened {
+    /// Lets go of what the reading holds on each database, before anything is printed: a
+    /// reader of the output that is slow keeps no table held.
+    fn release(&self) {
+        for database in self.databases.values() {
+            database
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .release();
+        }
+    }
+
+    /// What [`Self::release`] does after a query that failed: a thread of it may still be reading
+    /// a page, and holds its database while it does.
+    fn give_up(&mut self) {
+        for (place, database) in &self.databases {
+            give_up(database, self.cancellers.remove(place), |database| {
+                database.release();
+            });
+        }
+    }
+}
+
+/// How long the cancellation of a statement is waited for.
+const CANCEL_WAIT: Duration = Duration::from_secs(2);
+
+/// Releases what `held` holds, without waiting for a thread that is using it when its statement
+/// can be cancelled: a query that ran out of time says so at once, and the end of the command
+/// closes the connection.
+fn give_up<T>(held: &Mutex<T>, cancel: Option<CancelReading>, release: impl FnOnce(&mut T)) {
+    let mut free = match held.try_lock() {
+        Ok(free) => free,
+        Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+        Err(TryLockError::WouldBlock) => match cancel {
+            Some(cancel) => {
+                // On a thread of its own: a server that is no longer reached holds nothing up.
+                let (done, cancelled) = std::sync::mpsc::channel();
+                std::thread::spawn(move || {
+                    cancel();
+                    let _ = done.send(());
+                });
+                let _ = cancelled.recv_timeout(CANCEL_WAIT);
+                return;
+            }
+            None => held.lock().unwrap_or_else(PoisonError::into_inner),
+        },
+    };
+    release(&mut free);
 }
 
 /// The process entry of `clyote-transform query`.
@@ -340,6 +442,14 @@ pub fn execute(args: &QueryArgs, console: &mut dyn Console) -> u8 {
             "configuration_invalid",
             None,
         );
+    };
+    let folder = args.sample_folder.as_deref();
+    let _pinned = match clyote_runtime::invocation::hold_pinned_pipeline(path, folder) {
+        Ok(held) => held,
+        Err(message) => {
+            let refusal = Refusal::before("CLY-RUN-PIPELINE-CONFIG-MISMATCH", message);
+            return refuse(console, args.json, refusal);
+        }
     };
     // Held until the command ends: every load below reads the sample's Pipeline.
     let sample = match args
@@ -530,31 +640,55 @@ fn alias_of(loaded: &ValidatedConfiguration, key: &str, name: &str) -> Option<St
         .filter(|alias| alias != name)
 }
 
+/// The types whose committed objects a query reads through the store their runtime opens. A list,
+/// so that no type that was not tried slips in.
+const OBJECT_STORES: [&str; 4] = ["local", "gcs", "s3", "azure_blob"];
+
+/// Every type a query reads, as its refusal names them: those of [`OBJECT_STORES`], and those
+/// whose runtime reads tables.
+fn readable_types() -> String {
+    let mut names: Vec<&str> = OBJECT_STORES.to_vec();
+    names.extend(
+        clyote_core::destinations::registered_runtime_types()
+            .into_iter()
+            .filter(|kind| {
+                clyote_core::destinations::runtime(kind)
+                    .is_some_and(|runtime| runtime.reads_tables())
+            }),
+    );
+    let names: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
+    match names.split_last() {
+        Some((last, before)) => format!("{} or {last}", before.join(", ")),
+        None => String::new(),
+    }
+}
+
 /// The store of the destination of `loaded`, read only. `None` when it holds nothing yet.
 fn store_of(loaded: &ValidatedConfiguration) -> Result<Option<DestinationStore>, Refusal> {
     let unsupported = || {
         Refusal::before(
             "CLY-STAGE-DESTINATION-UNSUPPORTED",
             format!(
-                "A query reads a `local`, `gcs` or `duckdb` destination, not `{}`.",
+                "A query reads a {} destination, not `{}`.",
+                readable_types(),
                 loaded.destination_type
             ),
         )
     };
-    if !matches!(loaded.destination_type.as_str(), "local" | "gcs") {
+    if !OBJECT_STORES.contains(&loaded.destination_type.as_str()) {
         return Err(unsupported());
     }
     let destination = loaded.plan.destination().ok_or_else(unsupported)?;
     let runtime =
         clyote_core::destinations::runtime(&loaded.destination_type).ok_or_else(unsupported)?;
-    // Read with the ambient credentials of the store, as a stage reads its input. The only secret
-    // is the one of a control location.
+    // Read with the ambient credentials of the store, as a stage reads its input. The only secrets
+    // are those the destination block names, which the runtime resolves.
     let secrets = crate::command::secret_backend;
     match runtime.open_store(StoreRequest {
         destination_bytes: &loaded.destination_bytes,
         bucket: &destination.bucket,
         prefix: &destination.prefix,
-        access: StoreAccess::ExistingOnly,
+        access: StoreAccess::ReadOnly,
         secrets: &secrets,
     }) {
         Ok(store) => Ok(store),
@@ -660,39 +794,56 @@ fn database_table(
     let never = || never_committed(table, asked);
     let cannot_open = |message: String| Refusal::during("CLY-QUERY-READ-FAILED", message);
     let runtime = clyote_core::destinations::runtime(&loaded.destination_type).ok_or_else(never)?;
-    let path = runtime.control_database_path(loaded);
-    let database = match opened.databases.get(&path) {
+    // A connection is shared only by tables of the same place; where that cannot be told, only by
+    // the tables of one pipeline.
+    let place = (
+        loaded.destination_type.clone(),
+        runtime
+            .tables_place(loaded)
+            .unwrap_or_else(|| pipeline_id.to_owned()),
+    );
+    let database = match opened.databases.get(&place) {
         Some(database) => Arc::clone(database),
         None => {
-            let database = Arc::new(Mutex::new(
-                runtime
-                    .open_tables(loaded)
-                    .map_err(cannot_open)?
-                    .ok_or_else(never)?,
-            ));
-            opened.databases.insert(path, Arc::clone(&database));
+            let secrets = crate::command::secret_backend;
+            let tables = runtime
+                .open_tables(loaded, &secrets)
+                .map_err(cannot_open)?
+                .ok_or_else(never)?;
+            if let Some(cancel) = tables.canceller() {
+                opened.cancellers.insert(place.clone(), cancel);
+            }
+            let database = Arc::new(Mutex::new(tables));
+            opened.databases.insert(place, Arc::clone(&database));
             database
         }
     };
-    let (name, columns) = {
+    let (target, columns) = {
         let mut held = database.lock().unwrap_or_else(PoisonError::into_inner);
         let pointer = pointer_of(table, held.control(), pipeline_id, asked)?;
-        let name = pointer
+        let target = pointer
             .external_streams
             .get(key)
             .ok_or_else(never)?
             .target
-            .table
             .clone();
-        let columns = held.schema(&name).map_err(cannot_open)?.ok_or_else(never)?;
-        (name, columns)
+        let committed = TableAsked {
+            pipeline_id,
+            target: &target,
+        };
+        let columns = held
+            .schema(committed)
+            .map_err(cannot_open)?
+            .ok_or_else(never)?;
+        (target, columns)
     };
     let schema = rows_batch(&columns, &[])
         .map_err(|_| undecodable(table))?
         .schema();
     Ok(DatabaseTable {
         database,
-        name: name.into(),
+        pipeline_id: pipeline_id.into(),
+        target: Arc::new(target),
         columns: Arc::new(columns),
         schema,
     })
@@ -748,6 +899,8 @@ struct Found {
     schema: Option<SchemaRef>,
     rows: u64,
     kept: Vec<RecordBatch>,
+    /// The columns in which a database's reader changed a whole number.
+    rounded: Vec<RoundedIntegers>,
 }
 
 /// Loads the tables the SQL names and runs it over them.
@@ -788,10 +941,22 @@ fn found(
         relations.insert(name, relation);
     }
     let result = run(args, path, &relations, sql);
+    let mut rounded: Vec<RoundedIntegers> = Vec::new();
+    if result.is_ok() {
+        rounded.extend(opened.databases.values().flat_map(|database| {
+            let held = database.lock().unwrap_or_else(PoisonError::into_inner);
+            held.rounded()
+        }));
+        opened.release();
+    } else {
+        opened.give_up();
+    }
     // A store may own an async runtime, which must not be dropped from inside the engine's, where
     // a query that was stopped can let go of it last. The command ends here, so they are kept.
-    std::mem::forget(opened);
-    Ok(result?)
+    std::mem::forget(std::mem::take(&mut opened.stores));
+    let mut found = result?;
+    found.rounded = rounded;
+    Ok(found)
 }
 
 /// Runs `sql` over `relations`, counting every row and keeping the first `--limit`.
@@ -813,6 +978,7 @@ fn run(
         schema: None,
         rows: 0,
         kept: Vec::new(),
+        rounded: Vec::new(),
     };
     let (mut kept_rows, mut kept_bytes) = (0_usize, 0_u64);
     clyote_transform::run_query::<TransformError>(
@@ -990,6 +1156,13 @@ fn print(
     }
     let rows = found.rows;
     let truncated = rows > records.len() as u64;
+    for rounded in &found.rounded {
+        console.err(&if args.json {
+            rounded.event().to_string()
+        } else {
+            format!("Warning: {}", table::clean(&rounded.message()))
+        });
+    }
     if !person {
         let mut result = json!({
             "columns": columns,
@@ -999,6 +1172,10 @@ fn print(
         });
         if let Some(sample) = sample {
             result["sample"] = sample.to_json();
+        }
+        if !found.rounded.is_empty() {
+            let said: Vec<String> = found.rounded.iter().map(RoundedIntegers::message).collect();
+            result["warnings"] = json!(said);
         }
         console.out(&result.to_string());
         return EXIT_SUCCESS;

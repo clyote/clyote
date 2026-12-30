@@ -1125,6 +1125,15 @@ fn for_a_person(line: &str) -> Option<String> {
             if name == Some(clyote_core::product::event::RUN_PROGRESS) {
                 return None;
             }
+            // The files of a sample are its own: a person reads its rows.
+            if name == Some(clyote_core::product::event::TABLE_FOLDER)
+                && event["severity"] == "INFO"
+                && event["object"]
+                    .as_str()
+                    .is_some_and(|object| clyote_runtime::samples::in_area(Path::new(object)))
+            {
+                return None;
+            }
             view::line_of(&event)
         }
         _ if ["transform output ", "enrich output "]

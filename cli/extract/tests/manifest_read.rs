@@ -93,7 +93,8 @@ fn a_page_that_holds_the_list_of_the_document_elsewhere_wins() {
 }
 
 /// Two pages of orders under `/v1/orders`, the same behind a bearer token under `/v1/private`, and
-/// a response with two lists under `/v1/two`.
+/// a response with two lists under `/v1/two`. `/v1/unknown-charset` is a page that names a charset
+/// nothing knows.
 struct Api {
     port: u16,
     seen: Seen,
@@ -148,9 +149,14 @@ impl Api {
                     .unwrap()
                     .push((target.clone(), authorization.clone()));
                 let (status, body) = answer(port, &target, authorization.as_deref());
+                let content_type = if target.starts_with("/v1/unknown-charset") {
+                    "text/html; charset=no-such"
+                } else {
+                    "application/json"
+                };
                 let _ = write!(
                     tls,
-                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    "HTTP/1.1 {status} X\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
                 );
                 let _ = tls.flush();
@@ -214,6 +220,10 @@ fn answer(port: u16, target: &str, authorization: Option<&str>) -> (u16, String)
             format!(
                 r#"{{"results":[{{"order_id":1,"status":"open"}},{{"order_id":2,"status":"paid"}}],"next":"https://localhost:{port}{path}?page=2"}}"#
             ),
+        ),
+        "/v1/guide" | "/v1/unknown-charset" => (
+            200,
+            "<!doctype html><html><body><h1>Guide</h1><p>Read me.</p></body></html>".to_owned(),
         ),
         "/v1/two" => (
             200,
@@ -482,4 +492,50 @@ fn what_an_openapi_document_declares_is_kept() {
         "{stream}"
     );
     assert!(stream["schema"]["properties"].get("status").is_none());
+}
+
+/// A web page is read whole: the draft says `decoder: text` and its one column, and `detect schema`
+/// writes the same over a draft made without reading, which is what finds it over MCP.
+#[test]
+fn a_web_page_is_written_with_the_text_decoder() {
+    let api = Api::start();
+    let read = Workspace::new();
+    let text = told(&api.create(&read, "guide=guide", &[]));
+    assert!(
+        text.contains("is an HTML page, not JSON: it is read with `decoder: text`"),
+        "{text}"
+    );
+    assert_eq!(
+        last(&text),
+        "Wrote manifests/orders/manifest.yaml. Next: run `clyote create pipeline orders --source orders`."
+    );
+    let stream = read.manifest()["streams"][0].clone();
+    assert_eq!(stream["decoder"], "text");
+    assert_eq!(stream["schema"]["required"], json!(["text"]));
+    assert!(stream.get("pagination").is_none());
+
+    let detected = Workspace::new();
+    told(&api.create(&detected, "guide=guide", &["--offline"]));
+    let text = told(&api.run(&detected, &["detect", "schema", "source", "orders"]));
+    let stream = detected.manifest()["streams"][0].clone();
+    assert_eq!(stream["decoder"], "text", "{text}");
+    assert_eq!(
+        stream["schema"]["properties"]["text"]["type"], "string",
+        "{text}"
+    );
+}
+
+/// A web page that a run could not read is said when the draft is written: the draft still says
+/// `decoder: text`.
+#[test]
+fn a_web_page_that_is_no_text_of_its_charset_leaves_a_draft_that_says_why() {
+    let api = Api::start();
+    let workspace = Workspace::new();
+    let text = told(&api.create(&workspace, "guide=unknown-charset", &[]));
+    assert!(
+        text.contains("Stream guide was not read: CLY-EXECUTION-TEXT-ENCODING"),
+        "{text}"
+    );
+    assert!(last(&text).contains(" as a draft. "), "{text}");
+    assert_eq!(workspace.manifest()["streams"][0]["decoder"], "text");
 }

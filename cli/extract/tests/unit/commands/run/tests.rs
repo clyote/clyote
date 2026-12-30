@@ -51,6 +51,22 @@ fn idempotency_keys_are_validated_and_logical_ids_follow_pipeline_identity() {
     assert!(Uuid::parse_str(&first).is_ok());
 }
 
+/// The destinations the hint after a run sends a person to `query` and `export` for: those the
+/// two commands read.
+#[test]
+fn the_hint_after_a_run_names_the_object_stores_export_reads() {
+    #[cfg(feature = "localfs")]
+    assert!(exports("local"));
+    #[cfg(feature = "gcs")]
+    assert!(exports("gcs"));
+    #[cfg(feature = "s3")]
+    assert!(exports("s3"));
+    #[cfg(feature = "azure")]
+    assert!(exports("azure_blob"));
+    assert!(!exports("bigquery"));
+    assert!(!exports("devnull"));
+}
+
 #[test]
 fn a_run_chain_continues_only_while_each_run_succeeds_leaving_windows() {
     // The first run keeps the idempotency key's ID; the next ones derive theirs from it.
@@ -6136,8 +6152,18 @@ fn the_next_command_after_a_run_shows_the_rows_where_export_can_read_them() {
         next_command(path, summary("local", 3).readable(), false),
         "clyote export pipeline orders.yaml --limit 10"
     );
+    // PostgreSQL says it reads its tables once it is registered, which this test does not leave
+    // to another.
+    #[cfg(feature = "postgres-destination")]
+    {
+        crate::register_destinations().expect("the destinations register");
+        assert_eq!(
+            next_command(path, summary("postgres", 3).readable(), true),
+            "clyote query pipeline orders.yaml"
+        );
+    }
     assert_eq!(
-        next_command(path, summary("postgres", 3).readable(), true),
+        next_command(path, summary("clickhouse", 3).readable(), true),
         "clyote status pipeline orders.yaml"
     );
 }

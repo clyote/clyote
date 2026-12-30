@@ -710,6 +710,12 @@ The same look also tells you once a day, after another command, when something n
     `looked_at`: for each stream read, `stream`, `records_path`, `pagination` (its type), `schema`
     (its number of properties) and `problems`. What was not found is `null`, and the list is empty
     when nothing was read.
+  - A response that is an HTML page, not JSON, is a web page to read whole: the stream is written
+    with [`decoder: text`](clyote-manifest.md#the-text-decoder) and the column `text`, and standard
+    error says so. `looked_at` then has `"decoder": "text"` for the stream. `create pipeline NAME
+    --source ADDRESS` of one stream and `detect schema source NAME` write the same. With
+    `--offline`, and over the MCP server, whose `create_source` sends nothing, `detect schema source
+    NAME` is what finds it.
   - `--offline` contacts no API and writes only what the flags or the document say. It is not taken
     with the address of a document, which would have to be fetched.
 - `clyote detect schema source NAME` reads a bounded sample from the API of a manifest, infers each stream's
@@ -1251,7 +1257,7 @@ name as `code`. See [observability](../operations/observability.md#companion-com
 
 Read-only export of the committed parts or decoded records that a pipeline's commit pointer
 references. It takes no lease, lists no staging prefixes, and writes nothing to the destination store.
-Supported destination types are `local`, `gcs` and `duckdb` (when compiled with their features). A `duckdb` file is opened read only, and `--out` writes the rows of each stream to one file, `<DIR>/<stream>/part-00000000.parquet`; a stream is also named by its table. When the reader
+Supported destination types are `local`, `gcs`, `s3`, `azure_blob`, `duckdb` and `postgres` (when compiled with their features). A bucket or a container is read with the same credentials and `control` place as a run uses. A `duckdb` file is opened read only, and a `postgres` database is read over a read-only connection with [these rights](destinations/postgres.md#reading-with-query-and-export). For both, `--out` writes the rows of each stream to one file, `<DIR>/<stream>/part-00000000.parquet`, and a stream is also named by its table. When the reader
 of `--jsonl` or of the table closes the pipe, as `| head` does, the export stops and exits 0.
 
 ```sh
@@ -1310,8 +1316,9 @@ JSON, a control column that two joined tables both have is left out.
 
 A Pipeline with a database source (PostgreSQL, MySQL, SQL Server, BigQuery) is queried as one with an `api` source is.
 
-Only the tables the SQL names are read, each from the destination it was committed to, which must be `local`, `gcs` or `duckdb`. A `duckdb`
-file is opened read only; the SQL runs in the same engine as for `local`, never in DuckDB.
+Only the tables the SQL names are read, each from the destination it was committed to, which must be `local`, `gcs`, `s3`, `azure_blob`, `duckdb` or `postgres`. A bucket
+or a container is read with the same credentials and `control` place as a run uses. A `duckdb`
+file is opened read only, and a `postgres` database [read only](destinations/postgres.md#reading-with-query-and-export); the SQL runs in the same engine as for `local`, never in DuckDB or PostgreSQL.
 A table name is lower-case letters, digits and `_`; a stream with another name is read by a transform stage under one
 with `as`. The deadline and the memory are those of the Pipeline and of a transform stage. A query that passes a limit
 is refused and gives no rows.

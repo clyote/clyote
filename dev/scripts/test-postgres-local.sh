@@ -160,6 +160,11 @@ destination_tests=(
 for test in "${destination_tests[@]}"; do
   check destination "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote-postgres --features destination --test destination_db "$test" -- --ignored --exact --nocapture
 done
+# The reader of `query` and `export`: what it must never do, then the binary end to end. Its unit
+# tests are in the adapter, where its connection can be reached.
+for test in a_reader_connection_is_refused_a_write_by_the_server only_the_table_the_pipeline_wrote_in_the_destination_is_read a_schema_no_run_wrote_is_not_read_and_nothing_is_made a_user_needs_usage_and_select_and_is_told_what_is_missing a_row_policy_gives_a_refusal_and_not_fewer_rows the_rows_of_a_table_that_inherits_are_not_read an_overwrite_between_two_pages_and_two_tables_is_not_seen a_table_rewritten_since_the_snapshot_is_refused_and_never_read_as_empty a_table_a_run_is_changing_is_given_up_and_the_run_goes_on a_connection_the_server_ends_is_not_opened_again pages_of_large_rows_hold_fewer_of_them the_statement_a_reader_waits_for_is_cancelled_from_another_thread rows_wider_than_the_ones_before_are_held_to_the_bytes_of_a_page; do
+  check reader "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote-postgres --features destination --lib "destination::reader::tests::$test" -- --ignored --exact --nocapture
+done
 for test in the_binary_writes_a_loopback_source_into_postgres_twice the_binary_names_the_refusal_of_a_table_it_does_not_own the_binary_tells_a_failure_and_the_recovery_after_it_with_postgres the_binary_writes_record_as_json_and_flat_into_postgres; do
   check end-to-end "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote-extract --no-default-features --features http,postgres-destination --test postgres_destination "$test" -- --ignored --exact --nocapture
 done
@@ -174,6 +179,23 @@ done
 control_features=http,gcs,localfs,secrets,ops,postgres-destination,pubsub
 for test in an_incremental_stream_keeps_its_cursor_in_postgres of_two_competing_runs_one_holds_the_lease a_control_connection_the_server_closed_is_opened_again a_pointer_write_whose_answer_is_lost_is_read_back a_run_killed_between_publication_and_the_pointer_is_published_again pipelines_and_a_postgres_destination_share_one_schema; do
   check control "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote --no-default-features --features "$control_features" --test integration "control_postgres::$test" -- --ignored --exact --nocapture
+done
+# cli/clyote/tests/query_postgres.rs: a Pipeline that loads into this server, read back with `query`
+# and `export` and compared with the same one that loads into a directory.
+query_features=http,gcs,localfs,secrets,ops,transform,postgres-destination
+for test in rows_loaded_into_postgres_are_read_as_those_of_a_local_destination a_query_over_postgres_sends_no_sql_and_says_why_it_cannot_read a_query_holds_no_table_while_it_prints; do
+  check query "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote --no-default-features --features "$query_features" --test integration "query_postgres::$test" -- --ignored --exact --nocapture
+done
+# cli/clyote/tests/control_elsewhere.rs: a bucket Pipeline with a stage whose `control` block is
+# this server. `query`, `export` and `status`, from the binary and over MCP, create nothing on it.
+# A loopback server stands in for the bucket.
+for test in a_command_that_reads_creates_nothing_in_a_postgres_control_place; do
+  check control "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote --no-default-features --features "$query_features,mcp" --test integration "control_elsewhere::$test" -- --ignored --exact --nocapture
+done
+# cli/mcp/tests/postgres_reads: `query`, `export` and `status` of the same kind of destination over
+# MCP. The server starts the `clyote` beside it, which is the one the loop above built.
+for test in query_export_and_status_read_a_postgres_destination_over_stdio; do
+  check mcp "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote-mcp --test integration "stdio::postgres_reads::$test" -- --ignored --exact --nocapture
 done
 # cli/clyote/tests/config_postgres.rs: a project published to this server with `publish config` and
 # run from there.

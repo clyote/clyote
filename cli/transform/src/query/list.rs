@@ -114,6 +114,7 @@ pub(super) fn list(
             command: asked.run(stage, enriches),
         });
     }
+    opened.release();
     // The parts in the order of the steps; within one, the order of the Pipeline.
     listed.sort_by_key(|listed| listed.part);
     if args.json || !table::at_terminal() {
@@ -147,7 +148,7 @@ fn held(
             .database
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .rows(&relation.name)
+            .rows(relation.committed())
             .map_err(|message| Refusal::during("CLY-QUERY-READ-FAILED", message))?;
         return Ok(Held {
             rows,

@@ -299,7 +299,7 @@ pub(super) fn find_declared(
     access: ControlAccess,
 ) -> Result<Option<DestinationStore>, &'static str> {
     Ok(match access {
-        ControlAccess::ReadOnly => location.find(secrets, StoreAccess::ExistingOnly)?,
+        ControlAccess::ReadOnly => location.find(secrets, StoreAccess::ReadOnly)?,
         // A directory opened as it is cannot be written, so a store that is there is opened
         // again as the run opens it.
         ControlAccess::ReadWrite => match location.find(secrets, StoreAccess::ExistingOnly)? {

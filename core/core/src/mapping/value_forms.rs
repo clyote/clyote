@@ -155,6 +155,17 @@ fn number_column(property: &Value) -> Option<NumberColumn> {
     }
 }
 
+/// `value` as a JSON number that [`exact_number_as_f64`] takes back: the shortest spelling, unless
+/// that hides digits of a whole number, as `1e23` does. `None` for NaN and the infinities.
+#[must_use]
+pub fn number_of_double(value: f64) -> Option<serde_json::Number> {
+    let shortest = serde_json::Number::from_f64(value)?;
+    if exact_number_as_f64(&shortest).is_some() {
+        return Some(shortest);
+    }
+    format!("{value:.1}").parse().ok()
+}
+
 /// The binary64 value of `value`, when it holds it: an integer a double would round is refused.
 #[must_use]
 pub fn exact_number_as_f64(value: &serde_json::Number) -> Option<f64> {

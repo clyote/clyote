@@ -4,6 +4,7 @@ use std::path::Path;
 
 use clyote_core::commit::stream_label;
 use clyote_core::execution::SourceHttpDiagnostic;
+use clyote_core::secrets::named_variable;
 use clyote_core::transform::{Tool, stages as stages_of, unlabelled};
 use clyote_runtime::config_location::Location;
 use clyote_runtime::exit::EXIT_RETRY_LATER;
@@ -45,7 +46,7 @@ const SECRET_UNREAD: [&str; 2] = ["CLY-SECRET-BACKEND-UNAVAILABLE", "CLY-EXECUTI
 /// The next step after a run.
 const RUN_THEN: &str = "Call status to see what is committed, or export to read the rows.";
 /// The same where `export` and `query` do not read the destination.
-const RUN_THEN_IN_PLACE: &str = "Call status to see what is committed. `export` and `query` read only a `local`, `gcs` or `duckdb` destination: the person reads the rows in the destination itself, such as the tables of the database it names.";
+const RUN_THEN_IN_PLACE: &str = "Call status to see what is committed. `export` and `query` read only a `local`, `gcs`, `s3`, `azure_blob`, `duckdb` or `postgres` destination: the person reads the rows in the destination itself, such as the tables of the database it names.";
 /// The next step after a failure that has a cause.
 const FIX_THE_CAUSE: &str = "Fix the cause, then call this tool again.";
 /// What is said of a run or a repair that may or may not have written, as the skill and the
@@ -174,6 +175,9 @@ pub(super) fn described(
         reply,
     );
     say_beside_location(server, tool.name, arguments, reply);
+    if tool.name == "query" {
+        commit_by_call(arguments, reply);
+    }
     let pipeline = pipeline.or_else(|| {
         let wrote = tool.name == "create_pipeline"
             && !reply.is_error
@@ -238,6 +242,81 @@ fn in_argument_words(tool: &ServerTool, arguments: &Map<String, Value>, body: &m
         _ => "stream",
     };
     in_failure_parts(body, &|text| with_arguments(text, tool, stream));
+}
+
+/// Where `query` names the command that commits a table, name the call of `run`, with the
+/// Pipeline as this call named it: the command has its file, and an agent calls tools.
+fn commit_by_call(arguments: &Map<String, Value>, reply: &mut Reply) {
+    let pipeline = arguments.get("pipeline").and_then(Value::as_str);
+    in_failure_parts(&mut reply.body, &|text| {
+        as_call(text, pipeline).unwrap_or_else(|| text.to_owned())
+    });
+}
+
+/// `text` with its `run` command written as the call of `run` that does the same, when `text`
+/// says that a table is not committed.
+fn as_call(text: &str, pipeline: Option<&str>) -> Option<String> {
+    // What `query` writes, up to the command that would commit the table.
+    let cli = clyote_core::product::command::CLI;
+    let (table, rest) = text.split_once(&format!(" has no committed rows. `{cli} run "))?;
+    let (command, after) = rest.split_once('`')?;
+    let (_, after) = after.split_once(" commits it.")?;
+    let (kind, words) = command.split_once(' ')?;
+    let (named, options) = first_word(words);
+    let option = |name: &str| options.split(' ').any(|word| word == name);
+    let mut given = Vec::new();
+    match kind {
+        "source" => given.push(format!("`source: \"{named}\"`")),
+        "pipeline" => {
+            given.extend(pipeline.map(|name| format!("`pipeline: \"{name}\"`")));
+            // The command of a sample names no stage: a sample is of the whole Pipeline.
+            let stage = table
+                .rsplit_once(" of the ")
+                .and_then(|(_, stage)| stage.split_once(" stage "))
+                .map(|(_, stage)| stage)
+                .filter(|_| !option("--sample"))
+                .filter(|stage| named.trim_end_matches('\'').ends_with(&format!(".{stage}")));
+            given.extend(stage.map(|stage| format!("`stage: \"{stage}\"`")));
+        }
+        _ => return None,
+    }
+    if option("--sample") {
+        given.push("`sample: true`".to_owned());
+    }
+    let enriches = option("--with-enrich");
+    if enriches {
+        given.push("`with_enrich: true`".to_owned());
+    }
+    let with = match given.split_last() {
+        None => String::new(),
+        Some((last, [])) => format!(" with {last}"),
+        Some((last, first)) => format!(" with {} and {last}", first.join(", ")),
+    };
+    let costs = if enriches {
+        ", which calls a model and costs money"
+    } else {
+        ""
+    };
+    let after = after.replace("add `--sample`", "call `query` with `sample: true`");
+    Some(format!(
+        "{table} has no committed rows. Call `run`{with} to commit it{costs}.{after}"
+    ))
+}
+
+/// The first word of `command` as a shell reads it, and what follows it: a path in quotes is one
+/// word, whatever it holds.
+fn first_word(command: &str) -> (&str, &str) {
+    let (mut quoted, mut escaped) = (false, false);
+    for (at, character) in command.char_indices() {
+        match character {
+            _ if escaped => escaped = false,
+            '\'' => quoted = !quoted,
+            '\\' if !quoted => escaped = true,
+            ' ' if !quoted => return command.split_at(at),
+            _ => {}
+        }
+    }
+    (command, "")
 }
 
 /// Write a command that lists as the tool that does the same: an agent calls tools.
@@ -434,8 +513,8 @@ fn summarize(
 }
 
 /// Where `next` sends the agent to a tool that does not read the destination of the Pipeline in
-/// `file`, say what the person does instead: `export` reads a `local`, `gcs` or `duckdb`
-/// destination, and `status` one more.
+/// `file`, say what the person does instead: `export` reads the destinations of
+/// `confine::ROWS_DESTINATIONS`, and `status` one more.
 fn for_the_person(file: &Path, arguments: &Map<String, Value>, reply: &mut Reply) {
     let Some(pipeline) = arguments
         .get("pipeline")
@@ -960,7 +1039,7 @@ fn waiting(
         .into_iter()
         .flatten()
         .filter_map(|value| value["reference"].as_str())
-        .map(|reference| format!("`{}`", reference.trim_start_matches("env:")))
+        .map(|reference| format!("`{}`", named_variable(reference).unwrap_or(reference)))
         .collect();
     let mut said = Vec::new();
     if arguments
@@ -1376,6 +1455,83 @@ mod tests {
     }
 
     #[test]
+    fn a_table_not_committed_names_the_call_and_the_pipeline_by_its_name() {
+        let said = |pipeline: Option<&str>, message: &str| {
+            let mut reply = Reply {
+                body: json!({"diagnostics": [{"message": message}]}),
+                is_error: true,
+            };
+            let mut arguments = Map::new();
+            if let Some(pipeline) = pipeline {
+                arguments.insert("pipeline".to_owned(), Value::from(pipeline));
+            }
+            commit_by_call(&arguments, &mut reply);
+            reply.body["diagnostics"][0]["message"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        assert_eq!(
+            said(
+                Some("birds"),
+                "the table kinds of the transform stage kinds has no committed rows. \
+                 `clyote run pipeline /abs/path/pipeline.yaml.kinds` commits it. \
+                 There is a sample: add `--sample`."
+            ),
+            "the table kinds of the transform stage kinds has no committed rows. Call `run` with \
+             `pipeline: \"birds\"` and `stage: \"kinds\"` to commit it. There is a sample: call \
+             `query` with `sample: true`."
+        );
+        assert_eq!(
+            said(
+                Some("birds"),
+                "the table notes of the enrich stage notes has no committed rows. \
+                 `clyote run pipeline '/a b/pipeline.yaml.notes' --with-enrich`, which calls a \
+                 model and costs money, commits it."
+            ),
+            "the table notes of the enrich stage notes has no committed rows. Call `run` with \
+             `pipeline: \"birds\"`, `stage: \"notes\"` and `with_enrich: true` to commit it, which \
+             calls a model and costs money."
+        );
+        // A sample is of the whole Pipeline, also where its file ends as the stage is called.
+        assert_eq!(
+            said(
+                Some("birds"),
+                "the table rows of the transform stage yaml has no committed rows. \
+                 `clyote run pipeline custom/pipeline.yaml --sample` commits it."
+            ),
+            "the table rows of the transform stage yaml has no committed rows. Call `run` with \
+             `pipeline: \"birds\"` and `sample: true` to commit it."
+        );
+        // What a quoted path holds is no option of the command.
+        assert_eq!(
+            said(
+                Some("pages"),
+                "the table clean of the transform stage clean has no committed rows. \
+                 `clyote run pipeline 'pipelines/pages --sample/pipeline.yaml.clean'` commits it."
+            ),
+            "the table clean of the transform stage clean has no committed rows. Call `run` with \
+             `pipeline: \"pages\"` and `stage: \"clean\"` to commit it."
+        );
+        assert_eq!(
+            said(
+                None,
+                "the stream items has no committed rows. `clyote run pipeline birds` commits it."
+            ),
+            "the stream items has no committed rows. Call `run` to commit it."
+        );
+        assert_eq!(
+            said(
+                None,
+                "the stream items has no committed rows. `clyote run source birds --sample` \
+                 commits it."
+            ),
+            "the stream items has no committed rows. Call `run` with `source: \"birds\"` and \
+             `sample: true` to commit it."
+        );
+    }
+
+    #[test]
     fn rows_cut_from_a_sample_are_still_said_to_be_of_one() {
         let next = |name: &str, body: Value| {
             summarized(name, json!({"sample": true}), body, false)["next"]
@@ -1648,9 +1804,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("clyote-mcp-next-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for (file, destination) in [
-            ("remote.yaml", "postgres"),
+            ("remote.yaml", "clickhouse"),
             ("local.yaml", "local"),
             ("database.yaml", "duckdb"),
+            ("server.yaml", "postgres"),
+            ("objects.yaml", "s3"),
+            ("warehouse.yaml", "bigquery"),
         ] {
             std::fs::write(
                 dir.join(file),
@@ -1688,8 +1847,15 @@ mod tests {
             reply.body["next"].as_str().unwrap().to_owned()
         };
         assert_eq!(ran("local.yaml"), format!("{RUN_THEN} Labels wait."));
-        // A DuckDB file is read by `export` and `query` too.
-        assert_eq!(ran("database.yaml"), format!("{RUN_THEN} Labels wait."));
+        // A DuckDB file, a PostgreSQL database and a bucket are read by `export` and `query` too.
+        for read in ["database.yaml", "server.yaml", "objects.yaml"] {
+            assert_eq!(ran(read), format!("{RUN_THEN} Labels wait."), "{read}");
+        }
+        // `status` reads a BigQuery table, and `export` does not.
+        assert_eq!(
+            ran("warehouse.yaml"),
+            format!("{RUN_THEN_IN_PLACE} Labels wait.")
+        );
         let refused_by_both = ran("remote.yaml");
         assert!(
             refused_by_both.contains("`clyote status pipeline orders`"),

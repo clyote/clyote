@@ -15,7 +15,7 @@
 | Schema drift | typed columns: yes; additive: `apply`, `refuse`; removal: `keep`, `refuse`; widening: `refuse`, `apply`. See [schema drift](../schema-drift.md). |
 | `clyote repair pipeline` | Yes, through one transaction per window. `--dedup` values: `replace`, `skip_existing`, `when_changed`. Proven end to end in the `postgres` job of the Gate, against a PostgreSQL 17 container. See [repair](../repair.md#evidence-per-destination). |
 | Quality-check results stored | No. Checks run, and a result is not stored. |
-| Operations | `status`: yes. `reset state`: yes, through the control table. `ops clean`: no. `repartition`: no. |
+| Operations | `status`: yes. `query` and `export`: yes, [read only](#reading-with-query-and-export). `reset state`: yes, through the control table. `ops clean`: no. `repartition`: no. |
 | Required settings | `host`, `database`, `username`, `password_secret` |
 | Against a live service | Run against a real PostgreSQL 17 server in this repository's tests. Not run against a managed service. |
 
@@ -293,6 +293,42 @@ one PostgreSQL transaction that replaces or adds the window's rows and records t
 `clyote_control_objects` row of the pipeline. See [Repair on table destinations](../repair.md#repair-on-table-destinations)
 for what each `--dedup` does and what a failure leaves behind. The account needs `DELETE` on the stream's table besides
 the privileges above. Repair ran end to end against a disposable local PostgreSQL 17 server in this repository's tests (a window, repetition, each `--dedup`, a failure, `repair pipeline --abandon`, a killed process and a lost connection, a bound a `DATE` column cannot hold, the quality checks of a window, and a plan of a table whose cursor column is text); it was not run against a managed service. The Gate runs these cases on every pull request (the `postgres` job; [evidence](../repair.md#evidence-per-destination)).
+
+## Reading with `query` and `export`
+
+[`clyote query pipeline`](../cli.md#clyote-query-pipeline) and [`clyote export pipeline`](../cli.md#clyote-export-pipeline)
+read the tables a run wrote, with the `host`, `database`, `username` and `password_secret` of the destination. The
+connection is read only: nothing is created, changed or commented.
+
+* **Rights.** `USAGE` on `target_schema`, and `SELECT` on `clyote_control_objects` and on each table that is read. A
+  role with only these can read, and one that lacks a right is told which.
+* **Which table.** The table the commit pointer names, in the configured database and schema, with the comment
+  `clyote:v1:<pipeline id>`. A view, a table of another pipeline and a pointer of another database or schema are
+  refused. Only the rows of the table itself are read, not those of tables that inherit from it. A table with a row
+  policy that hides rows from the role is refused, and never read short.
+* **One state.** One connection and one snapshot serve the whole command, so every table it reads is of the same
+  moment. A connection that is lost is not opened again: the command says to ask again, and an `export pipeline NAME --jsonl` that
+  has printed rows says that its output is not complete.
+* **Whole tables are transferred.** The rows come to this machine and the SQL of `query` runs here: a `WHERE` or a
+  `GROUP BY` is not sent to the server, so the whole table is read. A `LIMIT` alone stops early. `export` without `--out`
+  reads one row past its limit and does not count the table: where there are more rows, it says so and gives no total
+  (`"total": null` with `--json`). The list of `query` without SQL counts every table. For a big table, use the
+  database's own client.
+* **Numbers.** A `number` without a precision is read as a double, as from `local`. Declare `format: decimal` with
+  `x-clyote-precision` and `x-clyote-scale` to keep every digit. A whole number past 2^53 that a double cannot hold is
+  read as the nearest double, and `query` and `export` say so on standard error, naming the column and how many values;
+  `query pipeline --json` and the MCP answers list it in `warnings`. To read such a column exactly, declare it as above and alter
+  the column of a table already loaded to that `numeric(precision,scale)`.
+* **A run during a read.** A run can add and replace rows while a table is read, and the read does not see them. A run
+  that changes the columns of the table (a new column, another type for one, or one that may now be empty) waits for
+  the read to end, for as long as the run has time left (`limits.deadline_seconds`, 600 by default), and then
+  fails; `statement_timeout_seconds` does not shorten that wait. While it waits, other sessions that
+  ask for the table wait behind it. A table rewritten after the read began and before it was first read is refused with "the table was changed
+  while it was read; ask again".
+* **Servers and poolers.** The connection asks at start-up for `default_transaction_read_only`, `row_security=off` and
+  a fixed `search_path`. A server or a pooler that refuses these is not read.
+
+Over a real PostgreSQL 17 server these run in this repository's tests; a managed service and a pooler were not tried.
 
 ## Memory
 

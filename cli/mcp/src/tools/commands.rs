@@ -210,8 +210,13 @@ pub(super) fn sample(
         argv.push(path_flag("--input", input));
     }
     name_part(&mut argv, arguments, admitted, &["stage"]);
-    let environment = stage_environment(arguments, ChildEnvironment::Clyote);
-    let captured = clyote_with(server, id, admitted, environment, argv)?;
+    // A sample of a stage reads what was committed, with what its stores need.
+    let captured = if arguments.text("stage").is_some() {
+        let command = command_for_read(server, &server.clyote, &admitted.stores, false);
+        spawn_clyote(server, id, admitted, command, argv)?
+    } else {
+        clyote_with(server, id, admitted, ChildEnvironment::Clyote, argv)?
+    };
     let mut reply = report(captured, Shape::Json);
     if arguments.value("stage").is_some() {
         export::drop_sample_control_columns(&mut reply.body);
@@ -426,7 +431,15 @@ pub(super) fn show_pipeline(
 ) -> Result<Reply, Stop> {
     let mut argv = words(&["show", "pipeline", "--json"]);
     name_part(&mut argv, arguments, admitted, &["stage"]);
-    let environment = stage_environment(arguments, ChildEnvironment::Probe);
+    // The description of an enrich stage names the installation's token limit.
+    let environment = if arguments
+        .text("stage")
+        .is_some_and(|stage| is_enrich_stage(admitted.pipeline(), stage))
+    {
+        ChildEnvironment::Limits
+    } else {
+        ChildEnvironment::Probe
+    };
     let captured = clyote_with(server, id, admitted, environment, argv)?;
     Ok(report(captured, Shape::Json))
 }
@@ -450,16 +463,15 @@ pub(super) fn show_manifest(
     Ok(report(captured, Shape::Json))
 }
 
-/// What reads the commit pointer of a destination: the environment has the credentials of the
-/// cloud and none of a source.
+/// What reads the commit pointer of a destination: the environment has what its stores need and
+/// no credential of a source.
 fn pointer_command(
     server: &Server,
     id: &Value,
     admitted: &Admitted,
     argv: Vec<OsString>,
 ) -> Result<Reply, Stop> {
-    let environment = ChildEnvironment::Status { cloud: true };
-    let captured = clyote_with(server, id, admitted, environment, argv)?;
+    let captured = clyote_reading(server, id, admitted, true, argv)?;
     Ok(report(captured, Shape::Json))
 }
 
@@ -471,9 +483,7 @@ pub(super) fn status(
 ) -> Result<Reply, Stop> {
     let mut argv = words(&["status", "pipeline", "--json"]);
     name_part(&mut argv, arguments, admitted, &["stage"]);
-    let environment = stage_environment(arguments, ChildEnvironment::Status { cloud: true });
-    let captured = clyote_with(server, id, admitted, environment, argv)?;
-    Ok(report(captured, Shape::Json))
+    pointer_command(server, id, admitted, argv)
 }
 
 pub(super) fn list_runs(

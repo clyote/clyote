@@ -49,19 +49,20 @@ export CLYOTE_TEST_FLOCI_AZ=$endpoint CLYOTE_TEST_FLOCI_AZ_KEY=$account_key CLYO
 test_log=$(mktemp)
 trap 'rm -f "$test_log"; cleanup' EXIT
 {
+  cargo test --locked -p clyote-ops --features gcs,azure --test emulator_object_stores -- --ignored azure:: --nocapture
+  cargo test --locked -p clyote-transform-cli --features azure --test emulator_object_stores -- --ignored azure_emulator_query --nocapture
   cargo test --locked -p clyote-azure-blob-client --test emulator_blob -- --ignored --skip a_block_upload_refuses_to_replace_an_existing_blob --nocapture
   cargo test --locked -p clyote-azure-blob --test emulator_conformance -- --ignored --nocapture
   cargo test --locked -p clyote-extract --features azure --test object_store_emulators -- --ignored azure_proof:: --nocapture
   cargo test --locked -p clyote-extract --features azure --test emulator_repair -- --ignored azure_blob_emulator_repair --nocapture
   cargo test --locked -p clyote-extract --features azure --test object_store_emulators -- --ignored drift::azure --nocapture
   cargo test --locked -p clyote-extract --features azure --test object_store_emulators -- --ignored bucket_config::azure --nocapture
-  cargo test --locked -p clyote-ops --features gcs,azure --test emulator_object_stores -- --ignored azure:: --nocapture
   cargo test --locked -p clyote-transform-cli --features azure --test emulator_object_stores -- --ignored azure_emulator_stage --nocapture
   cargo test --locked -p clyote-transform-cli --features azure --test emulator_object_stores -- --ignored azure_emulator_files_source --nocapture
   cargo test --locked -p clyote-extract --features azure,files --test emulator_files_source -- --ignored azure_emulator_run --nocapture
   cargo test --locked -p clyote-enrich-cli --features azure --test emulator_object_stores -- --ignored azure_emulator_stage --nocapture
 } 2>&1 | tee "$test_log"
 # A test that finds no emulator returns early and counts as passed: a skip, or a run of no test, fails the script.
-# The floor is counted by reading the `#[ignore]` attributes the commands above select: 6 client, 2 conformance, 6 repair attributes (the proof cells are more) and one each for the proof, drift, the bucket configuration and publication proofs, ops, the two stage tests, the token ledger of `enrich` and the two files-source tests (`azure_emulator_files_source_reads_a_prefix`, `azure_emulator_run_reads_a_files_prefix`).
+# The floor is counted by reading the `#[ignore]` attributes the commands above select: 6 client, 2 conformance, 6 repair attributes (the proof cells are more) and one each for the proof, drift, the bucket configuration and publication proofs, ops, the two export and the two query tests, the two stage tests, the token ledger of `enrich` and the two files-source tests (`azure_emulator_files_source_reads_a_prefix`, `azure_emulator_run_reads_a_files_prefix`).
 # A filter that stops matching drops the count under it and fails the script.
-dev/scripts/count-executed-tests.sh 'Azure Blob emulator' "$test_log" 24+
+dev/scripts/count-executed-tests.sh 'Azure Blob emulator' "$test_log" 28+

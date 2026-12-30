@@ -635,7 +635,7 @@ fn an_intervening_invocation_cannot_reset_an_old_checkpoint_ordinal() {
 }
 
 #[test]
-fn takeover_between_allocation_creation_and_reservation_cas_fences_the_old_holder() {
+fn takeover_before_the_reservation_write_fences_the_old_holder() {
     struct InterleavingStore {
         inner: MemoryStore,
         takeover: bool,
@@ -655,11 +655,19 @@ fn takeover_between_allocation_creation_and_reservation_cas_fences_the_old_holde
             bytes: Vec<u8>,
             timeout: Duration,
         ) -> Result<u64, CommitError> {
-            let generation = self.inner.create_immutable(path, bytes, timeout)?;
-            if self.takeover && path.contains("/record-metadata/") {
+            self.inner.create_immutable(path, bytes, timeout)
+        }
+        fn compare_and_swap(
+            &mut self,
+            path: &str,
+            expected_generation: Option<u64>,
+            bytes: Vec<u8>,
+            timeout: Duration,
+        ) -> Result<CasResult, CommitError> {
+            if self.takeover && path == POINTER {
                 self.takeover = false;
-                // A competing recovery/claim wins after the old holder has
-                // persisted its immutable allocation, before its pointer CAS.
+                // A competing recovery/claim wins before the old holder writes its
+                // reservation.
                 let observed = self.inner.objects[POINTER].clone();
                 let mut candidate = decode_pointer(&observed.bytes)?;
                 candidate.fencing_epoch += 1;
@@ -680,15 +688,6 @@ fn takeover_between_allocation_creation_and_reservation_cas_fences_the_old_holde
                 ));
                 self.winning_pointer = Some(self.inner.objects[POINTER].clone());
             }
-            Ok(generation)
-        }
-        fn compare_and_swap(
-            &mut self,
-            path: &str,
-            expected_generation: Option<u64>,
-            bytes: Vec<u8>,
-            timeout: Duration,
-        ) -> Result<CasResult, CommitError> {
             self.inner
                 .compare_and_swap(path, expected_generation, bytes, timeout)
         }
@@ -746,7 +745,7 @@ fn takeover_between_allocation_creation_and_reservation_cas_fences_the_old_holde
     assert_eq!(won.metadata_generations, before.metadata_generations);
     assert_eq!(won.active_run.as_ref().unwrap().owner, "winning-worker");
     assert!(
-        store
+        !store
             .inner
             .objects
             .contains_key("pipelines/conn/record-metadata/stale-run.json")
@@ -773,6 +772,153 @@ fn takeover_between_allocation_creation_and_reservation_cas_fences_the_old_holde
     assert_eq!(
         after.metadata_generations["items"].reservation.run_id,
         "winning-run"
+    );
+}
+
+/// A first run that published, so that the stream has a reservation in the pointer.
+fn published_once() -> MemoryStore {
+    let mut store = MemoryStore::default();
+    let fence = claim(&mut store, "first", "attempt", now());
+    let (generation, _) = reserve(&mut store, "first", "attempt", fence, now(), false).unwrap();
+    publish(
+        &mut store,
+        "first",
+        "attempt",
+        fence,
+        generation,
+        now(),
+        WriteMode::Append,
+    );
+    store
+}
+
+const SECOND_RECORD: &str = "pipelines/conn/record-metadata/second.json";
+
+#[test]
+fn a_reservation_whose_pointer_write_failed_is_taken_again_by_the_same_run() {
+    let mut store = published_once();
+    let fence = claim(&mut store, "second", "attempt", now());
+    store.conflict_on_cas = Some(store.cas_calls + 1);
+    assert_eq!(
+        reserve(&mut store, "second", "attempt", fence, now(), false).unwrap_err(),
+        CommitError::ConcurrentModification
+    );
+    assert!(!store.objects.contains_key(SECOND_RECORD));
+    assert_eq!(
+        pointer(&store).metadata_generations["items"]
+            .reservation
+            .run_id,
+        "first"
+    );
+
+    let (_, contexts) = reserve(&mut store, "second", "attempt", fence, now(), false).unwrap();
+    assert_eq!(contexts["items"].generation_id, 1);
+    assert_eq!(contexts["items"].record_offset, 0);
+    assert!(store.objects.contains_key(SECOND_RECORD));
+}
+
+#[test]
+fn a_reservation_whose_record_write_failed_keeps_what_the_pointer_holds() {
+    let mut store = published_once();
+    let fence = claim(&mut store, "second", "attempt-1", now());
+    store.fail_create_on = Some(store.create_calls + 1);
+    assert_eq!(
+        reserve(&mut store, "second", "attempt-1", fence, now(), false).unwrap_err(),
+        CommitError::StoreFailure
+    );
+    assert!(!store.objects.contains_key(SECOND_RECORD));
+    let held = pointer(&store).metadata_generations["items"]
+        .reservation
+        .clone();
+    assert_eq!(held.run_id, "second");
+
+    let later = now() + ChronoDuration::seconds(5);
+    release_run_for_retry(
+        &mut store,
+        "conn",
+        "second",
+        "attempt-1",
+        "worker",
+        fence,
+        later,
+        TIMEOUT,
+    )
+    .unwrap();
+    let fence = claim(&mut store, "second", "attempt-2", later);
+    let (_, contexts) = reserve(&mut store, "second", "attempt-2", fence, later, false).unwrap();
+    assert_eq!(contexts["items"].generation_id, held.generation_id);
+    assert_eq!(contexts["items"].extracted_at, held.extracted_at);
+    assert_eq!(contexts["items"].record_offset, held.next_ordinal);
+    assert_eq!(contexts["items"].loaded_at, held.unit_loaded_at());
+    let record = read_allocation(store.objects[SECOND_RECORD].clone()).unwrap();
+    assert_eq!(record.streams["items"].extracted_at, held.extracted_at);
+}
+
+/// An attempt that lost its lease writes the record between the read and the write of the one that
+/// took over: both, and every retry, give the rows the time that is recorded.
+#[test]
+fn a_record_written_late_by_an_earlier_attempt_is_the_one_that_counts() {
+    let recorded = {
+        let mut store = published_once();
+        let fence = claim(&mut store, "second", "attempt-1", now());
+        reserve(&mut store, "second", "attempt-1", fence, now(), false).unwrap();
+        store.objects[SECOND_RECORD].clone()
+    };
+    let earlier = read_allocation(recorded.clone()).unwrap().streams["items"].extracted_at;
+
+    let later = now() + ChronoDuration::seconds(5);
+    let mut store = published_once();
+    let fence = claim(&mut store, "second", "attempt-2", later);
+    store.fail_create_on = Some(store.create_calls + 1);
+    // The first read finds no record; the one after the failed write finds the late one.
+    store.before_read = Some((
+        SECOND_RECORD,
+        Box::new(move |store| {
+            store.before_read = Some((
+                SECOND_RECORD,
+                Box::new(move |store| {
+                    store.objects.insert(SECOND_RECORD.to_owned(), recorded);
+                }),
+            ));
+        }),
+    ));
+    let (written, contexts) =
+        reserve(&mut store, "second", "attempt-2", fence, later, false).unwrap();
+    assert!(earlier < later);
+    assert_eq!(contexts["items"].extracted_at, earlier);
+    assert_eq!(written, store.objects[POINTER].generation);
+    let held = pointer(&store).metadata_generations["items"]
+        .reservation
+        .clone();
+    assert_eq!(held.extracted_at, earlier);
+    let (_, again) = reserve(&mut store, "second", "attempt-2", fence, later, false).unwrap();
+    assert_eq!(again["items"].extracted_at, contexts["items"].extracted_at);
+    assert_eq!(again["items"].loaded_at, contexts["items"].loaded_at);
+}
+
+/// A release up to 0.1.5 wrote the record first. A run that ended before its pointer write
+/// stays refused, and the run says what to do.
+#[test]
+fn a_record_without_its_reservation_is_refused_with_what_to_do() {
+    let mut store = published_once();
+    let before = pointer(&store).metadata_generations;
+    let fence = claim(&mut store, "second", "attempt", now());
+    reserve(&mut store, "second", "attempt", fence, now(), false).unwrap();
+    let mut state = pointer(&store);
+    state.metadata_generations = before;
+    store.objects.get_mut(POINTER).unwrap().bytes = serde_json::to_vec(&state).unwrap();
+
+    let _ = crate::sources::failure::take_refused_source();
+    assert_eq!(
+        reserve(&mut store, "second", "attempt", fence, now(), false).unwrap_err(),
+        CommitError::InvalidPreparedOutput
+    );
+    assert_eq!(
+        crate::sources::failure::take_refused_source().as_deref(),
+        Some(
+            "CLY-COMMIT-INVALID-PREPARED-OUTPUT: the run of this --idempotency-key can no longer \
+             be resumed. Run again with a new --idempotency-key, or with none."
+        )
     );
 }
 

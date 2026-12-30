@@ -4,7 +4,7 @@
 use crate::commands::log;
 use crate::commands::pipeline::{
     Problem,
-    probe::{self, MAX_PROBED_STREAMS, Scratch, Told},
+    probe::{self, MAX_PROBED_STREAMS, Scratch, Told, Unread},
     quote, source_flags,
 };
 use crate::commands::values::ValueDescription;
@@ -44,6 +44,8 @@ struct Found {
     in_document: Option<Vec<String>>,
     /// The response shows more pages than a pagination was found for.
     more_pages: bool,
+    /// The response is a web page, so the stream reads it whole.
+    web_page: bool,
     /// What could not be read, and why.
     problems: Vec<String>,
 }
@@ -189,19 +191,40 @@ fn read(
         name: name.to_owned(),
         ..Found::default()
     };
+    // Why a page was not read, as the step and the report say it.
+    let not_read = |why: String| {
+        let why = match (unset, clyote_core::diagnostic_registry::lookup(&why)) {
+            (Some(said), _) if why == "CLY-EXECUTION-SECRET" => said.to_owned(),
+            (_, Some(entry)) => format!("{why}: {}", entry.summary),
+            (_, None) => why,
+        };
+        format!("Stream {name} was not read: {why}")
+    };
     step(&format!("Reading one page of stream {name}"));
     let page = match probe::read_page(&scratch.pipeline, name) {
         Ok(page) => Some(page),
-        Err(why) => {
-            let why = match (unset, clyote_core::diagnostic_registry::lookup(&why)) {
-                (Some(said), _) if why == "CLY-EXECUTION-SECRET" => said.to_owned(),
-                (_, Some(entry)) => format!("{why}: {}", entry.summary),
-                (_, None) => why,
-            };
-            failed(
-                &mut found.problems,
-                format!("Stream {name} was not read: {why}"),
-            );
+        Err(unread) if unread.web_page && probe::reads_json(scratch, name)? => {
+            probe::set_text_page(scratch, name)?;
+            found.web_page = true;
+            if steps && view::for_steps() {
+                let value = "an HTML page, not JSON";
+                eprintln!(
+                    "{}",
+                    view::step_line("Response", value, "(read with decoder: text)")
+                );
+            }
+            step(&format!(
+                "The response of stream {name} is an HTML page, not JSON: it is read with `decoder: text`, one record with the column `text`."
+            ));
+            // Read again as a run reads it: a page that is no text of its charset, or too large,
+            // is said here. Nothing else is looked for in a page.
+            if let Err(Unread { why, .. }) = probe::read_page(&scratch.pipeline, name) {
+                failed(&mut found.problems, not_read(why));
+            }
+            None
+        }
+        Err(Unread { why, .. }) => {
+            failed(&mut found.problems, not_read(why));
             None
         }
     };
@@ -326,6 +349,9 @@ impl Looked {
                     "schema": found.schema,
                     "problems": found.problems,
                 });
+                if found.web_page {
+                    entry["decoder"] = json!("text");
+                }
                 if let Some(said) = &found.in_document {
                     entry["records_path_in_document"] = json!(said);
                 }
@@ -340,7 +366,7 @@ impl Looked {
         let unpaged: Vec<&str> = self
             .streams
             .iter()
-            .filter(|found| found.pagination.is_null())
+            .filter(|found| found.pagination.is_null() && !found.web_page)
             .map(|found| found.name.as_str())
             .chain(self.others.iter().map(String::as_str))
             .collect();
@@ -454,7 +480,7 @@ impl Looked {
         let unpaged: Vec<&str> = self
             .streams
             .iter()
-            .filter(|found| found.pagination.is_null())
+            .filter(|found| found.pagination.is_null() && !found.web_page)
             .map(|found| &*found.name)
             .collect();
         let wrote = view::step_line("Wrote", &shown, "");
@@ -496,7 +522,7 @@ impl Looked {
         let unpaged: Vec<&str> = self
             .streams
             .iter()
-            .filter(|found| found.pagination.is_null())
+            .filter(|found| found.pagination.is_null() && !found.web_page)
             .map(|found| &*found.name)
             .collect();
         if !unpaged.is_empty() {

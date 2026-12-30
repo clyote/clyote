@@ -1,11 +1,14 @@
 //! `clyote query`: which table a name stands for, which columns are printed, and the refusals.
 use std::collections::BTreeSet;
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use clyote_core::transform::Tool;
 use clyote_runtime::suggest::Asked;
 use clyote_transform::{LimitKind, TableName, TransformError};
 
-use super::{Place, Table, chosen, printed_columns, refusal_of};
+use super::{Place, Table, chosen, give_up, printed_columns, refusal_of};
 
 const SHOP: Asked<'static> = Asked::Pipeline {
     name: "shop",
@@ -420,4 +423,102 @@ fn two_stages_that_write_one_name_are_said_to() {
     ];
     let message = refused(&tables, "transformed", "totals");
     assert!(message.contains("Two stages write it"), "{message}");
+}
+
+/// What a command wrote, for the tests that need no database source.
+#[derive(Default)]
+struct Out(String);
+
+impl clyote_runtime::result::Console for Out {
+    fn out(&mut self, line: &str) {
+        self.0.push_str(line);
+        self.0.push('\n');
+    }
+
+    fn err(&mut self, _: &str) {}
+
+    fn err_raw(&mut self, _: &str) {}
+}
+
+#[test]
+fn a_destination_a_query_does_not_read_is_refused_with_every_type_it_reads() {
+    let dir = std::env::temp_dir().join(format!("clyote-query-unread-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let folder = dir.join("pipelines/orders");
+    std::fs::create_dir_all(&folder).expect("a directory");
+    std::fs::create_dir_all(dir.join("manifests/orders-api")).expect("a directory");
+    std::fs::write(
+        dir.join("manifests/orders-api/manifest.yaml"),
+        "api_version: clyote/v1\nkind: manifest\nid: orders-api\nversion: 0.1.0\nbase_url: https://api.example.test/\nauth:\n  type: none\nstreams:\n  - name: orders\n    path: orders\n    method: GET\n    records_path: [items]\n    schema:\n      type: object\n      properties:\n        id: {type: integer}\n",
+    )
+    .expect("a manifest");
+    let pipeline = folder.join("pipeline.yaml");
+    std::fs::write(
+        &pipeline,
+        "api_version: clyote/v1\nkind: pipeline\nid: orders\nsource:\n  manifest: orders-api\ndestination:\n  manifest: devnull\nstreams:\n  - name: orders\n    sync_mode: full_refresh\noutput:\n  write_mode: overwrite\n",
+    )
+    .expect("a Pipeline");
+
+    let mut written = Out::default();
+    let code = super::execute(
+        &super::QueryArgs {
+            pipeline: Some(pipeline),
+            sql: Some("SELECT * FROM orders".to_owned()),
+            json: true,
+            ..super::QueryArgs::default()
+        },
+        &mut written,
+    );
+
+    assert_eq!(code, 2, "{}", written.0);
+    assert!(
+        written.0.contains("CLY-STAGE-DESTINATION-UNSUPPORTED"),
+        "{}",
+        written.0
+    );
+    // A build that reads the tables of DuckDB or PostgreSQL says so too, after the object stores.
+    let mut types = vec!["local", "gcs", "s3", "azure_blob"];
+    types.extend(
+        clyote_core::destinations::registered_runtime_types()
+            .into_iter()
+            .filter(|kind| matches!(*kind, "duckdb" | "postgres")),
+    );
+    let last = types.pop().expect("a type");
+    let types: Vec<String> = types.iter().map(|kind| format!("`{kind}`")).collect();
+    let named = format!(
+        "A query reads a {} or `{last}` destination, not `devnull`.",
+        types.join(", ")
+    );
+    assert!(written.0.contains(&named), "{}", written.0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A query that ran out of time does not wait for the page a thread of it still reads: the
+/// statement is cancelled. A database nothing uses is released.
+#[test]
+fn a_database_whose_page_is_being_read_is_cancelled_and_not_waited_for() {
+    let database = Arc::new(Mutex::new(()));
+    let reading = Arc::clone(&database);
+    let (holds, held) = channel();
+    let (finish, finished) = channel();
+    let page = std::thread::spawn(move || {
+        let _page = reading.lock().expect("the database");
+        holds.send(()).expect("the test waits");
+        // Cancelling is what ends the page, as the error of the server would.
+        finished.recv_timeout(Duration::from_secs(30)).is_ok()
+    });
+    held.recv().expect("the page is being read");
+    let cancel: Box<dyn FnOnce() + Send> = Box::new(move || {
+        let _ = finish.send(());
+    });
+    give_up(&database, Some(cancel), |()| {
+        panic!("a database in use is not released")
+    });
+    assert!(
+        page.join().expect("the page"),
+        "the statement was cancelled"
+    );
+    let mut released = false;
+    give_up(&database, None, |()| released = true);
+    assert!(released);
 }

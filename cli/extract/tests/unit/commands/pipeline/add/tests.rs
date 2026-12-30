@@ -193,10 +193,30 @@ fn the_next_step_names_the_pipeline_the_sql_file_and_the_sample() {
         pipeline: PathBuf::from("./pipelines/pokemon/pipeline.yaml"),
         stage: "pokemon-transform".to_owned(),
         files: files.iter().map(PathBuf::from).collect(),
+        given: Vec::new(),
         warning: None,
         replaces_tables: false,
         planned: None,
     };
+    // SQL that was given is not to be edited.
+    let given = next_step(&Done {
+        given: vec!["pokemon".to_owned()],
+        ..done(&["sql/pokemon.sql"])
+    });
+    assert!(
+        !given.contains("edit ")
+            && given.contains(" validate pipeline pokemon`")
+            && given.contains(" run pipeline pokemon.pokemon-transform --sample`"),
+        "{given}"
+    );
+    let one_starter = next_step(&Done {
+        given: vec!["pokemon".to_owned()],
+        ..done(&["sql/pokemon.sql", "sql/moves.sql"])
+    });
+    assert!(
+        one_starter.contains("edit ./pipelines/pokemon/sql/moves.sql, then run"),
+        "{one_starter}"
+    );
     let transform = next_step(&done(&["sql/pokemon.sql"]));
     assert!(
         transform.contains("edit ./pipelines/pokemon/sql/pokemon.sql")
