@@ -35,6 +35,9 @@ const FIRST_PAGE_ROWS: usize = 64;
 /// The most rows of one page. Later pages hold as many as [`MAX_OBJECT_BYTES`] takes of rows like
 /// the ones just read, up to this.
 const PAGE_ROWS: usize = 2_048;
+/// The most rows one `FETCH` asks for. A page is fetched in such steps and none is asked for once
+/// its bytes are full, so fewer rows than this are ever received and left for the next page.
+const FETCH_ROWS: usize = 256;
 /// What a value that is no text counts for in the bytes of a page.
 const FIXED_VALUE_BYTES: usize = 16;
 /// How long a table that a run is changing is asked for again.
@@ -243,6 +246,9 @@ pub(super) struct Reader {
     rounded: BTreeMap<(String, String), u64>,
     last_scan: u64,
     page_bytes: usize,
+    /// The rows taken off the connection, those left for another page included.
+    #[cfg(test)]
+    received: usize,
 }
 
 impl Reader {
@@ -299,6 +305,8 @@ impl Reader {
             rounded: BTreeMap::new(),
             last_scan: 0,
             page_bytes: MAX_OBJECT_BYTES,
+            #[cfg(test)]
+            received: 0,
         }))
     }
 
@@ -520,54 +528,66 @@ impl CommittedTables for Reader {
         };
         let asked = cursor.rows;
         let mut client = held(&self.client)?;
-        // The rows are taken one at a time, and those past the bytes of a page are only counted:
-        // rows much wider than the ones before are never all held. The cursor then goes back.
+        // The rows are fetched in steps and taken one at a time, and those past the bytes of a
+        // page are only counted: rows much wider than the ones before are never all held, and no
+        // further step is asked for. The cursor then goes back.
         let (mut given, mut bytes) = (0_usize, 0_usize);
         let mut records = Vec::new();
         let mut failed = None;
-        match client.query_raw(
-            &format!("FETCH FORWARD {asked} FROM reader_scan_{scan}"),
-            std::iter::empty::<&(dyn ToSql + Sync)>(),
-        ) {
-            Ok(mut rows) => loop {
-                let row = match rows.next() {
-                    Ok(Some(row)) => row,
-                    Ok(None) => break,
-                    Err(error) => {
-                        failed = Some(error);
-                        break;
+        let mut at_end = false;
+        while failed.is_none() && !at_end && given < asked && bytes < self.page_bytes {
+            let step = FETCH_ROWS.min(asked - given);
+            let mut got = 0_usize;
+            match client.query_raw(
+                &format!("FETCH FORWARD {step} FROM reader_scan_{scan}"),
+                std::iter::empty::<&(dyn ToSql + Sync)>(),
+            ) {
+                Ok(mut rows) => loop {
+                    let row = match rows.next() {
+                        Ok(Some(row)) => row,
+                        Ok(None) => break,
+                        Err(error) => {
+                            failed = Some(error);
+                            break;
+                        }
+                    };
+                    got += 1;
+                    if bytes >= self.page_bytes {
+                        continue;
                     }
-                };
-                given += 1;
-                if bytes >= self.page_bytes {
-                    continue;
-                }
-                let mut record = Map::new();
-                for (index, (name, read)) in cursor.columns.iter().enumerate() {
-                    let (value, changed) = read.value(&row, index).map_err(|()| {
-                        format!(
-                            "a value of the column {name} of {} cannot be read",
-                            cursor.name
-                        )
-                    })?;
-                    if changed {
-                        let met = cursor.rounded.entry(index).or_default();
-                        *met += 1;
-                        let most = self
-                            .rounded
-                            .entry((cursor.name.clone(), name.clone()))
-                            .or_default();
-                        *most = (*most).max(*met);
+                    let mut record = Map::new();
+                    for (index, (name, read)) in cursor.columns.iter().enumerate() {
+                        let (value, changed) = read.value(&row, index).map_err(|()| {
+                            format!(
+                                "a value of the column {name} of {} cannot be read",
+                                cursor.name
+                            )
+                        })?;
+                        if changed {
+                            let met = cursor.rounded.entry(index).or_default();
+                            *met += 1;
+                            let most = self
+                                .rounded
+                                .entry((cursor.name.clone(), name.clone()))
+                                .or_default();
+                            *most = (*most).max(*met);
+                        }
+                        bytes = bytes.saturating_add(match &value {
+                            Value::String(text) => text.len(),
+                            _ => FIXED_VALUE_BYTES,
+                        });
+                        record.insert(name.clone(), value);
                     }
-                    bytes = bytes.saturating_add(match &value {
-                        Value::String(text) => text.len(),
-                        _ => FIXED_VALUE_BYTES,
-                    });
-                    record.insert(name.clone(), value);
-                }
-                records.push(Value::Object(record));
-            },
-            Err(error) => failed = Some(error),
+                    records.push(Value::Object(record));
+                },
+                Err(error) => failed = Some(error),
+            }
+            given += got;
+            at_end = got < step;
+        }
+        #[cfg(test)]
+        {
+            self.received += given;
         }
         let unread = || format!("the rows of {} could not be read", cursor.name);
         if let Some(error) = failed {
@@ -575,7 +595,7 @@ impl CommittedTables for Reader {
         }
         if records.len() < given {
             // A cursor that gave fewer rows than asked for stands after the last one.
-            let back = given - records.len() + usize::from(given < asked);
+            let back = given - records.len() + usize::from(at_end);
             client
                 .batch_execute(&format!("MOVE BACKWARD {back} FROM reader_scan_{scan}"))
                 .map_err(|error| said(&client, &error, unread))?;

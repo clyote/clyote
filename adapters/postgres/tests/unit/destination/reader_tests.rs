@@ -592,6 +592,32 @@ fn rows_wider_than_the_ones_before_are_held_to_the_bytes_of_a_page() {
     assert_eq!(ids(read.iter().flatten()), (1..=200).collect::<Vec<_>>());
 }
 
+/// A page asked for by narrow rows meets wide ones: it stops asking once its bytes are full, and
+/// the rows it received and left are read again, none lost and none twice.
+#[test]
+#[ignore = "requires a disposable loopback PostgreSQL"]
+fn a_page_whose_bytes_are_full_asks_the_server_for_no_more_rows() {
+    let world = World::new("steps");
+    world.table("t", PIPELINE, 64, 1);
+    world.execute(
+        "INSERT INTO {s}.\"t\" SELECT n, repeat('x', 8192) FROM generate_series(65, 2112) AS n",
+    );
+    let target = world.target("t");
+    let mut reader = world.open();
+    reader.page_bytes = 64 * 1024;
+    let scan = reader.scan(asked(&target)).expect("a scan");
+    let mut rows = reader.page(scan).expect("a page").expect("rows");
+    assert_eq!((rows.len(), reader.received), (64, 64));
+    let second = reader.page(scan).expect("a page").expect("rows");
+    assert_eq!(second.len(), 8);
+    assert_eq!(reader.received - 64, FETCH_ROWS);
+    rows.extend(second);
+    while let Some(page) = reader.page(scan).expect("a page") {
+        rows.extend(page);
+    }
+    assert_eq!(ids(&rows), (1..=2112).collect::<Vec<_>>());
+}
+
 #[test]
 #[ignore = "requires a disposable loopback PostgreSQL"]
 fn the_statement_a_reader_waits_for_is_cancelled_from_another_thread() {
