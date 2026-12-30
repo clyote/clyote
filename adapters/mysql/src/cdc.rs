@@ -1013,7 +1013,11 @@ pub(crate) fn execute_cdc(
                 .sink
                 .columns(selected.source_index, columns.iter().map(|(name, _)| name))?;
             let label = format!("{database}.{table}");
-            let mut log = LogReading::new(start.file.clone(), start.pos);
+            let mut log = LogReading::new(
+                start.file.clone(),
+                start.pos,
+                cdc_log::unpacked_limit(context.limits),
+            );
             let mut batch = Batch::default();
 
             let stream_conn = runtime

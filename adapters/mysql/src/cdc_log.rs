@@ -7,7 +7,8 @@
 
 use std::io::Read;
 
-use clyote_core::execution::{ExecutionError, SourceRefusal};
+use clyote_core::commit::MAX_OBJECT_DECODE_MEMORY_BYTES;
+use clyote_core::execution::{ExecutionError, Limits, SourceRefusal};
 use mysql_async::binlog::events::{Event, EventData, RowsEventData, TransactionPayloadEvent};
 use mysql_async::binlog::{EventFlags, EventType, TransactionPayloadCompressionType};
 use mysql_async::{Error, IoError};
@@ -59,14 +60,38 @@ pub(crate) fn require_no_rows(rows: &RowsEventData<'_>, place: &str) -> Result<(
     }
 }
 
-/// How many events a compressed transaction holds, after unpacking all of them. The library that
-/// reads the stream drops a payload it cannot unpack and goes on, so each one is unpacked here.
-fn events_in(payload: &TransactionPayloadEvent<'_>) -> Option<u64> {
-    let size = if payload.algorithm() == TransactionPayloadCompressionType::NONE {
+/// The most bytes one compressed transaction may unpack to in a run with `limits`: what decoding
+/// one committed object may hold, or the run's `max_total_bytes` where that is more, so that a
+/// Pipeline can take a larger transaction.
+pub(crate) fn unpacked_limit(limits: &Limits) -> u64 {
+    u64::try_from(MAX_OBJECT_DECODE_MEMORY_BYTES.max(limits.total_bytes)).unwrap_or(u64::MAX)
+}
+
+/// The refusal of a compressed transaction at `place` that says it unpacks to `size` bytes.
+fn too_large(place: &str, size: u64, limit: u64) -> ExecutionError {
+    ExecutionError::SourceRefused(SourceRefusal {
+        code: "CLY-RUN-BUDGET",
+        detail: format!(
+            "The compressed transaction at {place} unpacks to {size} bytes, over the {limit} a \
+             run takes: limits.max_total_bytes of the Pipeline raises that."
+        ),
+    })
+}
+
+/// The bytes a compressed transaction says it unpacks to.
+fn unpacked_size(payload: &TransactionPayloadEvent<'_>) -> u64 {
+    if payload.algorithm() == TransactionPayloadCompressionType::NONE {
         payload.payload_size()
     } else {
         payload.uncompressed_size()
-    };
+    }
+}
+
+/// How many events a compressed transaction of `size` bytes holds, after unpacking all of them.
+/// The library that reads the stream drops a payload it cannot unpack and goes on, so each one is
+/// unpacked here. `None` for one that does not unpack to `size` bytes, or to whole events: no
+/// more than `size` is read.
+fn events_in(payload: &TransactionPayloadEvent<'_>, size: u64) -> Option<u64> {
     let mut bytes = Vec::new();
     payload
         .decompressed()
@@ -121,16 +146,19 @@ pub(crate) struct LogReading {
     group: Group,
     /// Inside a compressed transaction: where it ends, and how many of its events are to come.
     payload: Option<(u64, u64)>,
+    /// The most bytes a compressed transaction may unpack to: [`unpacked_limit`].
+    max_unpacked: u64,
 }
 
 impl LogReading {
-    pub(crate) fn new(file: String, pos: u64) -> Self {
+    pub(crate) fn new(file: String, pos: u64, max_unpacked: u64) -> Self {
         Self {
             file,
             complete: pos,
             at: pos,
             group: Group::Outside,
             payload: None,
+            max_unpacked,
         }
     }
 
@@ -236,7 +264,11 @@ impl LogReading {
                 self.group = Group::Outside;
             }
             Some(EventData::TransactionPayloadEvent(payload)) => {
-                let events = events_in(&payload).ok_or_else(|| {
+                let size = unpacked_size(&payload);
+                if size > self.max_unpacked {
+                    return Err(too_large(&self.place(), size, self.max_unpacked));
+                }
+                let events = events_in(&payload, size).ok_or_else(|| {
                     unreadable(&format!(
                         "The compressed transaction at {} could not be unpacked",
                         self.place()
@@ -429,7 +461,7 @@ mod tests {
     }
 
     fn reading() -> LogReading {
-        LogReading::new("binlog.000001".to_owned(), 100)
+        LogReading::new("binlog.000001".to_owned(), 100, 1024)
     }
 
     #[test]
@@ -564,6 +596,44 @@ mod tests {
             let packed = payload(400, zstd, bytes);
             refused(reading().read(&packed, "shop", "orders"));
         }
+    }
+
+    /// A compressed transaction is held to a limit of the run's own, whatever size the server
+    /// says it has, and the refusal names the setting that raises it.
+    #[test]
+    fn a_compressed_transaction_is_held_to_the_limit_of_the_run() {
+        let inner = raw(XID, 0, 0, &9u64.to_le_bytes());
+        let size = u64::try_from(inner.len()).expect("a size");
+        let packed = payload(400, false, &inner);
+        let read = |max_unpacked: u64| {
+            let mut log = LogReading::new("binlog.000001".to_owned(), 100, max_unpacked);
+            log.read(&packed, "shop", "orders").map(|_| ())
+        };
+        assert!(read(size).is_ok(), "a transaction of the limit is read");
+        let Err(ExecutionError::SourceRefused(refusal)) = read(size - 1) else {
+            panic!("a transaction over the limit is refused");
+        };
+        assert_eq!(refusal.code, "CLY-RUN-BUDGET");
+        for part in [
+            "binlog.000001:400",
+            &format!("{size} bytes"),
+            "limits.max_total_bytes",
+        ] {
+            assert!(refusal.detail.contains(part), "{}", refusal.detail);
+        }
+    }
+
+    #[test]
+    fn the_limit_of_a_compressed_transaction_rises_with_the_pipeline() {
+        let with = |total_bytes| {
+            unpacked_limit(&Limits {
+                total_bytes,
+                ..Limits::default()
+            })
+        };
+        let least = u64::try_from(MAX_OBJECT_DECODE_MEMORY_BYTES).expect("a size");
+        assert_eq!(unpacked_limit(&Limits::default()), least);
+        assert_eq!(with(MAX_OBJECT_DECODE_MEMORY_BYTES + 1), least + 1);
     }
 
     #[test]

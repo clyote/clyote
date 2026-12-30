@@ -77,6 +77,10 @@ delivered as a marker row with `_clyote_cdc_op` set to `t`, as PostgreSQL does. 
 
 To go on, run `clyote reset state pipeline <pipeline>.<stream>`: the next run takes a new snapshot.
 
+A compressed transaction that unpacks to more than 512 MiB, or than `extract.limits.max_total_bytes` where that is more,
+stops the run with `CLY-RUN-BUDGET` and keeps the position. The message gives its size: raise the limit above it and run
+again. No reset is needed. All the changes of the transaction count, those of other tables too.
+
 The server also answers 1236 when a second reader connects with the same `server_id`, 1001 unless set. Give each capture
 pipeline its own, and then run again: no reset is needed.
 
