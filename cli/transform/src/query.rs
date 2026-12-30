@@ -372,6 +372,8 @@ struct Opened {
     databases: BTreeMap<(String, String), Database>,
     /// What stops the statement of a database, by the same key.
     cancellers: BTreeMap<(String, String), CancelReading>,
+    /// The database table opened last, as its warnings name it.
+    target: Option<String>,
 }
 
 impl Opened {
@@ -840,6 +842,7 @@ fn database_table(
     let schema = rows_batch(&columns, &[])
         .map_err(|_| undecodable(table))?
         .schema();
+    opened.target = Some(format!("{}.{}", target.dataset, target.table));
     Ok(DatabaseTable {
         database,
         pipeline_id: pipeline_id.into(),
@@ -925,6 +928,8 @@ fn found(
     let tables = tables_of(loaded, document);
     let mut relations: BTreeMap<TableName, Arc<dyn Relation>> = BTreeMap::new();
     let mut opened = Opened::default();
+    // The name each table of a database is warned about under.
+    let mut warned: BTreeMap<TableName, String> = BTreeMap::new();
     for (name, table) in chosen(&tables, &named, asked)? {
         let relation = match &table.place {
             Place::Stream { key } => {
@@ -938,6 +943,9 @@ fn found(
                 committed(table, &stage, &pipeline_id, &key, asked, &mut opened)?
             }
         };
+        if let Some(target) = opened.target.take() {
+            warned.insert(name.clone(), target);
+        }
         relations.insert(name, relation);
     }
     let result = run(args, path, &relations, sql);
@@ -948,6 +956,7 @@ fn found(
             held.rounded()
         }));
         opened.release();
+        keep_read(&mut rounded, sql, &relations, &warned);
     } else {
         opened.give_up();
     }
@@ -957,6 +966,31 @@ fn found(
     let mut found = result?;
     found.rounded = rounded;
     Ok(found)
+}
+
+/// Leaves in `rounded` the columns that `sql` reads: a database gives every column of a row, and
+/// one the query leaves out is not in the answer. Where that cannot be told, all of them stay.
+fn keep_read(
+    rounded: &mut Vec<RoundedIntegers>,
+    sql: &str,
+    relations: &BTreeMap<TableName, Arc<dyn Relation>>,
+    warned: &BTreeMap<TableName, String>,
+) {
+    if rounded.is_empty() {
+        return;
+    }
+    let schemas = relations
+        .iter()
+        .map(|(name, relation)| (name.clone(), relation.schema()))
+        .collect();
+    let Some(read) = clyote_transform::columns_read(&schemas, sql) else {
+        return;
+    };
+    rounded.retain(|said| {
+        read.iter().any(|(name, columns)| {
+            warned.get(name) == Some(&said.table) && columns.contains(&said.column)
+        })
+    });
 }
 
 /// Runs `sql` over `relations`, counting every row and keeping the first `--limit`.

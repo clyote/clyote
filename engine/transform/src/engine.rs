@@ -7,7 +7,7 @@
 //! store is reachable from here: the object-store registry refuses every store, URL tables are off
 //! by default, and the disk manager is disabled so an operator cannot spill to disk.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -18,11 +18,13 @@ use arrow::datatypes::SchemaRef;
 use datafusion::catalog::MemorySchemaProvider;
 use datafusion::catalog::streaming::StreamingTable;
 use datafusion::common::TableReference;
+use datafusion::common::tree_node::TreeNodeRecursion;
 use datafusion::error::{DataFusionError, Result as DfResult};
 use datafusion::execution::TaskContext;
 use datafusion::execution::disk_manager::{DiskManagerBuilder, DiskManagerMode};
 use datafusion::execution::object_store::ObjectStoreRegistry;
 use datafusion::execution::runtime_env::RuntimeEnvBuilder;
+use datafusion::logical_expr::LogicalPlan;
 use datafusion::physical_plan::stream::RecordBatchReceiverStreamBuilder;
 use datafusion::physical_plan::streaming::PartitionStream;
 use datafusion::physical_plan::{SendableRecordBatchStream, execute_stream};
@@ -543,6 +545,61 @@ pub(crate) fn plan(
     relations: &BTreeMap<TableName, SchemaRef>,
     max_memory_bytes: u64,
 ) -> Result<SchemaRef, EngineError> {
+    let (ctx, runtime) = planner(relations, max_memory_bytes)?;
+    runtime.block_on(async {
+        let df = frame(&ctx, sql).await.map_err(plan_failure)?;
+        let schema: SchemaRef = Arc::new(df.schema().as_arrow().clone());
+        df.create_physical_plan().await.map_err(plan_failure)?;
+        Ok(schema)
+    })
+}
+
+/// The columns that the optimized plan of one query scans in each of its tables. Nothing is read
+/// or run.
+pub(crate) fn columns_read(
+    sql: &str,
+    relations: &BTreeMap<TableName, SchemaRef>,
+    max_memory_bytes: u64,
+) -> Result<BTreeMap<TableName, BTreeSet<String>>, EngineError> {
+    let (ctx, runtime) = planner(relations, max_memory_bytes)?;
+    let plan = runtime.block_on(async {
+        frame(&ctx, sql)
+            .await
+            .and_then(DataFrame::into_optimized_plan)
+            .map_err(plan_failure)
+    })?;
+    let mut read: BTreeMap<TableName, BTreeSet<String>> = BTreeMap::new();
+    plan.apply_with_subqueries(|node| {
+        if let LogicalPlan::TableScan(scan) = node {
+            let name = TableName {
+                schema: scan.table_name.schema().map(str::to_owned),
+                table: scan.table_name.table().to_owned(),
+            };
+            let columns = read.entry(name).or_default();
+            columns.extend(
+                scan.projected_schema
+                    .fields()
+                    .iter()
+                    .map(|field| field.name().clone()),
+            );
+            columns.extend(
+                scan.filters
+                    .iter()
+                    .flat_map(|filter| filter.column_refs())
+                    .map(|column| column.name.clone()),
+            );
+        }
+        Ok(TreeNodeRecursion::Continue)
+    })
+    .map_err(plan_failure)?;
+    Ok(read)
+}
+
+/// A session that plans over relations with these schemas and no row, and the runtime it needs.
+fn planner(
+    relations: &BTreeMap<TableName, SchemaRef>,
+    max_memory_bytes: u64,
+) -> Result<(SessionContext, tokio::runtime::Runtime), EngineError> {
     let empty: Relations = relations
         .iter()
         .map(|(name, schema)| {
@@ -566,12 +623,7 @@ pub(crate) fn plan(
         .enable_all()
         .build()
         .map_err(|e| EngineError::Other(e.to_string()))?;
-    runtime.block_on(async {
-        let df = frame(&ctx, sql).await.map_err(plan_failure)?;
-        let schema: SchemaRef = Arc::new(df.schema().as_arrow().clone());
-        df.create_physical_plan().await.map_err(plan_failure)?;
-        Ok(schema)
-    })
+    Ok((ctx, runtime))
 }
 
 /// A relation with a schema and no row, for planning.

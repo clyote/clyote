@@ -183,7 +183,7 @@ done
 # cli/clyote/tests/query_postgres.rs: a Pipeline that loads into this server, read back with `query`
 # and `export` and compared with the same one that loads into a directory.
 query_features=http,gcs,localfs,secrets,ops,transform,postgres-destination
-for test in rows_loaded_into_postgres_are_read_as_those_of_a_local_destination a_query_over_postgres_sends_no_sql_and_says_why_it_cannot_read a_query_holds_no_table_while_it_prints; do
+for test in rows_loaded_into_postgres_are_read_as_those_of_a_local_destination a_query_over_postgres_sends_no_sql_and_says_why_it_cannot_read a_query_holds_no_table_while_it_prints a_rounded_number_is_warned_of_only_where_the_query_reads_its_column; do
   check query "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote --no-default-features --features "$query_features" --test integration "query_postgres::$test" -- --ignored --exact --nocapture
 done
 # cli/clyote/tests/control_elsewhere.rs: a bucket Pipeline with a stage whose `control` block is
