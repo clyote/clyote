@@ -287,6 +287,7 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
         }
     };
     crate::validate::warn_if_unpriced(&valid, console);
+    crate::validate::warn_if_time_is_short(&valid, console);
     if let Err(diagnostic) = crate::run::backfill::check_names(&tables(&valid), &args.backfill) {
         return start_failed(
             console,

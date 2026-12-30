@@ -4,7 +4,35 @@
 //! keeps the core default (`Limits::run_default()` for runs, `Limits::default()` for probes).
 use std::time::Duration;
 
+use clyote_core::commit::object_run_lease_policy;
 use clyote_core::execution::{Limits, PipelineLimits};
+
+/// The least time an output run of a stage needs to start: the shortest run deadline the core
+/// accepts for a run (`valid_run_deadline`). The stage checks the time left against it before each
+/// output.
+pub(crate) const OUTPUT_RUN_MIN: Duration = Duration::from_secs(20);
+
+/// The end of a stage's time limit that its queries and model calls cannot use: the commit tail of
+/// the input run, and the least time of the output run of each of its `tables`.
+pub fn time_held_back(tables: usize) -> Duration {
+    // The tail is the same for every deadline.
+    let tail = object_run_lease_policy(OUTPUT_RUN_MIN.as_secs())
+        .map_or(Duration::ZERO, |policy| policy.reserved_commit_tail);
+    let tables = u32::try_from(tables).unwrap_or(u32::MAX);
+    tail.saturating_add(OUTPUT_RUN_MIN.saturating_mul(tables))
+}
+
+/// Why a stage that writes `tables` tables cannot commit what it derives within a time limit of
+/// `deadline_seconds`; `None` when the limit leaves it time. The words follow "the field is".
+pub fn time_limit_too_short(deadline_seconds: u64, tables: usize) -> Option<String> {
+    let held = time_held_back(tables).as_secs();
+    (deadline_seconds <= held).then(|| {
+        format!(
+            "{deadline_seconds} s, and a run holds {held} s back to end (10 s, and 20 s for each output table; this stage writes {tables}), so it cannot commit. Set it to at least {}; reading the rows and the calls need their time on top of that.",
+            held.saturating_add(1)
+        )
+    })
+}
 
 /// The nine command-line limit flags removed in favour of the Pipeline's `limits` block, paired
 /// with the Pipeline key that replaces each flag.

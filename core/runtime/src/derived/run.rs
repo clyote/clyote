@@ -54,6 +54,7 @@ use serde_json::{Value, json};
 
 use super::Block;
 use crate::budget::AfterRunBudget;
+use crate::limits::OUTPUT_RUN_MIN;
 
 use super::convert::batch_to_rows;
 use super::family;
@@ -64,19 +65,7 @@ use super::shared::SharedControl;
 use super::sink::{CaptureSink, Captured, Finisher};
 use super::spool::{SpoolConfig, SpoolError, SpoolSession, SpoolWriter, Spooled};
 
-/// The least time an output run needs to start: the shortest run deadline the core accepts for a run
-/// (`valid_run_deadline`). The stage checks the time left against it before each output.
-const OUTPUT_RUN_MIN: Duration = Duration::from_secs(20);
-
-/// The end of a stage's time limit that its queries and model calls cannot use: the commit tail of
-/// the input run, and the least time of the output run of each of its `tables`.
-pub fn time_held_back(tables: usize) -> Duration {
-    // The tail is the same for every deadline.
-    let tail = object_run_lease_policy(OUTPUT_RUN_MIN.as_secs())
-        .map_or(Duration::ZERO, |policy| policy.reserved_commit_tail);
-    let tables = u32::try_from(tables).unwrap_or(u32::MAX);
-    tail.saturating_add(OUTPUT_RUN_MIN.saturating_mul(tables))
-}
+pub use crate::limits::time_held_back;
 
 /// The input relations of a run, held in memory: the typed batches of each input stream by name,
 /// with an empty batch for a stream that has no new row.

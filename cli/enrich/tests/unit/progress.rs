@@ -176,3 +176,23 @@ fn an_overrun_past_the_most_the_setting_takes_says_to_raise_the_rate_or_run_agai
         assert!(!said.contains("To give"), "{said}");
     }
 }
+
+#[test]
+fn a_limit_within_what_a_run_holds_back_covers_no_call() {
+    let short = Pace {
+        deadline_seconds: 30,
+        ..pace()
+    };
+    assert!(Overrun::of(short, &[0]).is_none());
+    let overrun = Overrun::of(short, &[1]).expect("no call fits");
+    assert_eq!(
+        overrun.said("sort"),
+        "The stage's time limit is 30 s (enrich.sort.limits.deadline_seconds), and a run holds 30 s back to end, so it cannot commit: a run with rows to ask about is refused before the first call. Set enrich.sort.limits.deadline_seconds to at least 31; 300 gives the calls room."
+    );
+    assert_eq!(overrun.json("sort")["message"], overrun.said("sort"));
+    let least = Pace {
+        deadline_seconds: 31,
+        ..pace()
+    };
+    assert!(Overrun::of(least, &[1]).is_none());
+}

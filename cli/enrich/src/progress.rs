@@ -176,13 +176,16 @@ pub(crate) struct Overrun {
 }
 
 impl Overrun {
-    /// For the calls of each table of a run; `None` while the time limit covers them.
+    /// For the calls of each table of a run; `None` while the time limit covers them. A limit at or
+    /// under what a run holds back covers no call.
     pub(crate) fn of(pace: Pace, calls_of_tables: &[u64]) -> Option<Self> {
         let seconds = pace.waiting(calls_of_tables).saturating_mul(60);
         let held = time_held_back(calls_of_tables.len()).as_secs();
         // Rounded up, so a part of a second over the limit is over it.
         let needed = seconds.div_ceil(pace.rate()).saturating_add(held);
-        (seconds > 0 && needed > pace.deadline_seconds).then(|| Self {
+        let none_fit =
+            pace.deadline_seconds <= held && calls_of_tables.iter().any(|&calls| calls > 0);
+        (none_fit || (seconds > 0 && needed > pace.deadline_seconds)).then(|| Self {
             pace,
             least_seconds: seconds / pace.rate(),
             held_back_seconds: held,
@@ -207,6 +210,17 @@ impl Overrun {
     /// What a run of `stage` would do, and what to change.
     pub(crate) fn said(&self, stage: &str) -> String {
         let key = format!("enrich.{stage}.limits.deadline_seconds");
+        if self.pace.deadline_seconds <= self.held_back_seconds {
+            let room = self.suggested.map_or_else(String::new, |seconds| {
+                format!("; {seconds} gives the calls room")
+            });
+            return format!(
+                "The stage's time limit is {} s ({key}), and a run holds {} s back to end, so it cannot commit: a run with rows to ask about is refused before the first call. Set {key} to at least {}{room}.",
+                self.pace.deadline_seconds,
+                self.held_back_seconds,
+                self.held_back_seconds.saturating_add(1)
+            );
+        }
         let change = match (self.suggested, self.cap) {
             (Some(seconds), None) => format!("To give it room, set {key} to {seconds}."),
             (Some(seconds), Some(cap)) => format!(
@@ -229,7 +243,11 @@ impl Overrun {
             "held_back_seconds": self.held_back_seconds,
             "deadline_seconds": self.pace.deadline_seconds,
             "suggested_deadline_seconds": self.suggested,
-            "message": format!("{} {}", self.least_time(), self.said(stage)),
+            "message": if self.least_seconds > 0 {
+                format!("{} {}", self.least_time(), self.said(stage))
+            } else {
+                self.said(stage)
+            },
         })
     }
 }

@@ -93,6 +93,16 @@ impl Failure {
         }
     }
 
+    /// The stage's time limit is at or under what a run holds back to end.
+    pub(crate) fn time_limit_too_short(stage: &str, why: &str) -> Self {
+        Self {
+            code: "ENR-FIELD-INVALID",
+            message: format!(
+                "enrich.{stage}.limits.deadline_seconds is {why} The run made no call. {KEPT}"
+            ),
+        }
+    }
+
     /// Nothing listens at the model's address. Only a chat-completions client says so.
     pub(crate) fn unreachable(model: &ModelConfig) -> Self {
         let address = model.endpoint.as_deref().unwrap_or_default();

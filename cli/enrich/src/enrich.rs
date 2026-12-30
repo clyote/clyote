@@ -239,6 +239,9 @@ pub struct EnrichProducer {
     /// The stage's time limit, to say before the first call that the calls cannot all be made
     /// within it. Said once, then `None`.
     pub deadline_seconds: Option<u64>,
+    /// Why the run cannot commit within the stage's time limit: it is refused before the first
+    /// call, where it would have one to make.
+    pub too_short: Option<String>,
     /// The installation's total (`CLYOTE_TOKEN_LIMIT`), when one is set.
     global: Option<Arc<dyn GlobalTokens>>,
     /// Where a stop at a token total is reported.
@@ -272,6 +275,7 @@ impl EnrichProducer {
             backfill: None,
             progress: false,
             deadline_seconds: None,
+            too_short: None,
             global: None,
             limit: SharedLimit::default(),
             failed: SharedFailure::default(),
@@ -317,6 +321,22 @@ impl EnrichProducer {
     pub(crate) fn with_spend(mut self, journal: Journal<DestinationStore>) -> Self {
         self.journal = Some(journal);
         self
+    }
+
+    /// Refuses the run where it cannot commit within the stage's time limit: a call made then is
+    /// paid for nothing.
+    fn check_time_limit(&self) -> Result<(), ExecutionError> {
+        let Some(why) = &self.too_short else {
+            return Ok(());
+        };
+        self.failed
+            .set(Failure::time_limit_too_short(&self.pipeline, why));
+        Err(refuse(
+            &self.pipeline,
+            "ENR-FIELD-INVALID",
+            "/enrich/limits/deadline_seconds",
+            "The time limit of the stage is too short for a run to commit.",
+        ))
     }
 
     fn table<'a>(
@@ -429,6 +449,7 @@ impl EnrichProducer {
                     if batch_items.is_empty() {
                         return Ok(Step::Ready(Unaccounted::default()));
                     }
+                    self.check_time_limit()?;
                     let mut inner = SupervisedProgress(cancel);
                     stage
                         .advance(
@@ -482,6 +503,9 @@ impl EnrichProducer {
                     let items = window?.items;
                     self.count_calls(&mut counted, &items);
                     window_items += self.backfill_items(&executor, items)?.len() as u64;
+                }
+                if window_items > 0 {
+                    self.check_time_limit()?;
                 }
                 let calls: Vec<u64> = counted.iter().map(|(_, calls)| *calls).collect();
                 if let Some(overrun) = pace.and_then(|pace| Overrun::of(pace, &calls)) {

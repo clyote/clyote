@@ -773,7 +773,8 @@ fn calls_that_cannot_be_made_within_the_time_limit_are_said_before_they_are_paid
     assert!(plan().get("over_deadline").is_none());
     assert_eq!(generated.load(Ordering::SeqCst), 0);
 
-    limit(20);
+    // The least limit a stage with one table commits within: 30 s are held back.
+    limit(31);
     let (code, result, stderr) = world.run(&pipeline, "first");
     assert_eq!(code, Some(3), "{result} {stderr}");
     assert_eq!(
@@ -793,6 +794,57 @@ fn calls_that_cannot_be_made_within_the_time_limit_are_said_before_they_are_paid
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert!(!stderr.contains("Notice: The calls take"), "{stderr}");
     assert_eq!(generate_calls(&fake), 10);
+}
+
+/// A run holds 30 s of the time limit of a stage with one table back to end, so within 30 it cannot
+/// commit: `validate` and the plan warn of it, and a run with rows to ask about is refused before a
+/// call is paid. A run with nothing new ends well, as it did.
+#[test]
+fn a_time_limit_within_what_a_run_holds_back_is_refused_before_the_first_call() {
+    let world = World::new("too-short");
+    world.publish_origin("origin-1", &survey_memos(2));
+    let (fake, generated) = responder::start(Script::default());
+    let mut settings = Settings::new("surveys-short", &fake.endpoint);
+    settings.ops = Ops::TranscriptOnly;
+    let pipeline = world.write_pipeline(&settings);
+    let text = std::fs::read_to_string(&pipeline).unwrap();
+    let short = text.replace(
+        "    outputs:\n",
+        "    limits:\n      deadline_seconds: 30\n    outputs:\n",
+    );
+    assert_ne!(short, text);
+    std::fs::write(&pipeline, &short).unwrap();
+
+    let output = world.enrich(&["validate"], &pipeline).output().unwrap();
+    let shown = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert_eq!(output.status.code(), Some(0), "{shown}");
+    assert!(shown.contains("Warning: ENR-FIELD-INVALID"), "{shown}");
+    assert!(shown.contains("Set it to at least 31"), "{shown}");
+
+    let output = world
+        .enrich(&["plan", "--json"], &pipeline)
+        .output()
+        .expect("run clyote enrich plan");
+    let (code, plan, stderr) = parsed(output);
+    assert_eq!(code, Some(0), "{plan} {stderr}");
+    assert_eq!(plan["over_deadline"]["held_back_seconds"], 30, "{plan}");
+    assert!(stderr.contains("Warning: ENR-FIELD-INVALID"), "{stderr}");
+
+    let (code, refused, stderr) = world.run(&pipeline, "first");
+    assert_ne!(code, Some(0), "{refused} {stderr}");
+    assert_eq!(refused["code"], "ENR-FIELD-INVALID", "{refused} {stderr}");
+    assert!(stderr.contains("The run made no call."), "{stderr}");
+    assert_eq!(generated.load(Ordering::SeqCst), 0);
+
+    // With a limit that leaves time it commits; then, with nothing new, the short one is no matter.
+    std::fs::write(&pipeline, &text).unwrap();
+    let (code, result, stderr) = world.run(&pipeline, "second");
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    let paid = generated.load(Ordering::SeqCst);
+    std::fs::write(&pipeline, &short).unwrap();
+    let (code, result, stderr) = world.run(&pipeline, "third");
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert_eq!(generated.load(Ordering::SeqCst), paid);
 }
 
 #[test]
