@@ -2,6 +2,19 @@
 
 How to move a deployment to a newer Clyote and how to go back.
 
+## From 0.1.7 to 0.1.8
+
+Your Pipelines, documents, stored state and tables keep working, and no Pipeline starts over.
+
+**To do, for an MCP server started with `--allow-destination-location`:**
+
+- **An entry without a port names the default port of its type**: 3306 for MySQL and 1433 for SQL Server, as 5432 for PostgreSQL. Where a MySQL or SQL Server destination is on another port, write the port in the entry: `host:port/schema`. The refusal prints the entry. An entry for the default port keeps working, with the port written or not.
+- **The records of a `view` source's origin are a place of the list.** Where the `origin` of a view has a `control` block, add an entry for that place, also when it has no `control_secret`: `s3://bucket`, `gs://bucket`, `azure://account/container`, `host/database` or `host:port/database`. The refusal prints the entry.
+
+What you can meet:
+
+- **A very large compressed transaction stops a MySQL change capture.** One that unpacks to more than 512 MiB, or than `extract.limits.max_total_bytes` where that is more, ends the run with `CLY-RUN-BUDGET`. The message gives its size: raise `max_total_bytes` above it and run again. The position is kept, and no reset is needed.
+
 ## From 0.1.6 to 0.1.7
 
 Your Pipelines, documents, stored state and tables keep working, and no Pipeline starts over.

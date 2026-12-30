@@ -7,6 +7,13 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Changed
+
+- Over MCP, an `--allow-destination-location` entry without a port names the default port of its type: 3306 for MySQL and 1433 for SQL Server, as 5432 for PostgreSQL. A MySQL or SQL Server destination on another port needs its port in the entry, as `host:port/schema`; the refusal prints the entry.
+- Over MCP, a server with an `--allow-destination-location` list holds the `control` place of a `view` source's `origin` to it, with or without a `control_secret`. The refusal prints the entry to add.
+- A MySQL change capture reads a compressed transaction that unpacks to at most 512 MiB, or to `limits.max_total_bytes` where that is more. A larger one stops the run with `CLY-RUN-BUDGET`, which gives its size, and the position is kept.
+- Every connection to a DuckDB destination file, one that only reads its control records too, reaches no other file and no host, as `query`, `export` and the DuckDB source do. Where two Pipelines of one process write the same file at once, both spill in the `temp_directory` of the first.
+
 ## [0.1.7] - 2026-12-30
 
 Coming from 0.1.6? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-016-to-017) first.

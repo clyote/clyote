@@ -338,10 +338,13 @@ fn view_control(path: &Path, document: &Value) -> Option<Value> {
         .then_some(Value::Object(block))
 }
 
-/// [`view_control`] when a secret signs in there: every call that opens the view sends the secret
-/// to that place, so the list is asked about it.
-pub(crate) fn view_records(path: &Path, document: &Value) -> Option<Value> {
-    view_control(path, document).filter(|block| block.get("control_secret").is_some())
+/// [`view_control`] when the list is asked about it: always on a server with a list, as for the
+/// `control` of a destination, and without one when a secret signs in there, which a call sends
+/// only to a place the operator named.
+pub(crate) fn view_records(server: &Server, path: &Path, document: &Value) -> Option<Value> {
+    view_control(path, document).filter(|block| {
+        !server.policy.locations.is_empty() || block.get("control_secret").is_some()
+    })
 }
 
 /// The refusal of a call whose stores the list of `--allow-destination-location` does not name:
@@ -425,11 +428,12 @@ pub(crate) fn admit(
     let mut records = None;
     if matches!(opens, Opens::Sample(_)) {
         stores.google |= source_in_cloud_storage(path, &document);
-        records = view_records(path, &document);
+        records = view_records(server, path, &document);
         // The records of a view are opened with the sign-in of their store. An address of the
         // document's own gets that sign-in only with a secret, whose place the list judges.
         if let Some(block) = view_control(path, &document)
-            && (records.is_some() || block.pointer("/control/endpoint").is_none())
+            && (block.get("control_secret").is_some()
+                || block.pointer("/control/endpoint").is_none())
             && let Some(kind) = block.pointer("/control/type").and_then(Value::as_str)
         {
             stores.kind(kind);
@@ -457,7 +461,7 @@ pub(crate) fn admit(
     if let Some(records) = &records {
         if !records_allowed(workdir, &policy.locations, directory, records) {
             let entries = records_entry(workdir, directory, records);
-            return Err(unlisted_records(argument, entries));
+            return Err(unlisted_records(argument, records, entries));
         }
         let mut references = Vec::new();
         secret_settings(records, &mut references);
