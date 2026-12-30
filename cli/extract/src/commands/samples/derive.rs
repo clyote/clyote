@@ -203,6 +203,17 @@ impl LeftOut {
     }
 }
 
+/// How the refusal of a key that is in none of the tables starts.
+const UNKNOWN_KEY: &str = "The Pipeline has a key a sample does not know";
+
+/// What to do about the refusal `message` of [`derive`] where the action of its code, which is
+/// about the folder of samples, does not fit.
+pub(super) fn action(message: &str) -> Option<&'static str> {
+    message
+        .starts_with(UNKNOWN_KEY)
+        .then_some("Correct or remove that key in the Pipeline, then sample again.")
+}
+
 /// The derived Pipeline of `document`, writing to `store`. The error says why no sample can be
 /// taken of it.
 pub(super) fn derive(document: &Value, store: &Path, with_enrich: bool) -> Result<Derived, String> {
@@ -277,7 +288,7 @@ fn block(
         let here = format!("{pointer}/{key}");
         let Some((_, fate)) = keys.iter().find(|(name, _)| name == key) else {
             return Err(format!(
-                "The Pipeline has a key a sample does not know, `{here}`, so it cannot tell that the key leads nowhere real."
+                "{UNKNOWN_KEY}, `{here}`, so it cannot tell that the key leads nowhere real."
             ));
         };
         match fate {

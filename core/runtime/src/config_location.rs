@@ -51,16 +51,21 @@ impl Refusal {
 
     /// Writes the refusal on standard error, as one JSON object with `json`.
     pub fn say(&self, json: bool) {
+        self.say_with(clyote_core::diagnostic_registry::hint(self.code), json);
+    }
+
+    /// [`Self::say`] with `action` as what to do, for a case that the action of the code does not
+    /// fit.
+    pub fn say_with(&self, action: Option<&str>, json: bool) {
         if json {
-            eprintln!(
-                "{}",
-                clyote_core::diagnostic_registry::with_hint(
-                    json!({"code": self.code, "message": self.message})
-                )
-            );
+            let mut said = json!({"code": self.code, "message": self.message});
+            if let Some(action) = action {
+                said["hint"] = json!(action);
+            }
+            eprintln!("{said}");
             return;
         }
-        let action = clyote_core::diagnostic_registry::hint(self.code)
+        let action = action
             .map(|hint| format!("\n  Action: {hint}"))
             .unwrap_or_default();
         eprintln!(

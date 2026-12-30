@@ -272,6 +272,25 @@ fn what_does_not_go_with_a_sample_is_refused_before_anything_is_made() {
 }
 
 #[test]
+fn a_key_a_sample_does_not_know_is_to_be_corrected() {
+    let project = Project::new();
+    project.write(
+        "pipelines/orders.yaml",
+        &project.pipeline("scheduel: daily\n"),
+    );
+    let output = project.run(&["run", "orders", "--sample"]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    let said = said(&output);
+    assert!(said.contains("CLY-SAMPLE-UNSAFE"), "{said}");
+    assert!(said.contains("`/scheduel`"), "{said}");
+    assert!(
+        said.contains("Correct or remove that key in the Pipeline, then sample again."),
+        "{said}"
+    );
+    assert!(!said.contains("sample.path"), "{said}");
+}
+
+#[test]
 fn the_pin_names_the_file_as_it_is_written() {
     let project = Project::new();
     let written = std::fs::read(project.0.join("pipelines/orders.yaml")).unwrap();

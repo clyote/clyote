@@ -15,6 +15,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - A `decoder: text` page whose `<meta http-equiv>` tag writes its charset in quotes with spaces inside them is read in that charset.
 - `html_to_markdown` drops an element with `popover`, as a browser hides it, and keeps a hidden element hidden past 256 open elements where a stray end tag stands in a table or a template inside it.
 - A full refresh that was resuming and was killed as it saved that fact read the source from its first page again. It now continues after the last page it saved.
+- `run --sample` of a Pipeline with a key it does not know (`CLY-SAMPLE-UNSAFE`) says to correct the key, not to change the folder of samples.
 
 ## [0.1.6] - 2026-12-30
 
