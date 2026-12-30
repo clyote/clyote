@@ -915,6 +915,7 @@ pub fn execute<K: CancellationPort>(
                     .to_path_buf();
                 producer.backfill = (!backfill.is_empty()).then(|| backfill.clone());
                 producer.progress = args.progress;
+                producer.deadline_seconds = Some(deadline_seconds);
                 Box::new(producer)
             };
             let invocation = |producer: Box<dyn OutputProducer>| Invocation {

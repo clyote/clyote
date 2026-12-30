@@ -39,7 +39,7 @@ use crate::batch::{BatchStage, Step, Unaccounted, Waiting};
 use crate::models::ModelFactory;
 use crate::notice::{self, Concern, Stop};
 use crate::plans::{BATCH_ROWS, Skips, TablePlan, Window, WindowFilter, input_count, item_limit};
-use crate::progress::Progress;
+use crate::progress::{Overrun, Progress};
 use crate::refused::{self, Failure, SharedFailure};
 use crate::spend::Journal;
 use clyote_core::destinations::DestinationStore;
@@ -236,6 +236,9 @@ pub struct EnrichProducer {
     pub backfill: Option<Vec<String>>,
     /// A person reads the run: say on standard error how far it is.
     pub progress: bool,
+    /// The stage's time limit, to say before the first call that the calls cannot all be made
+    /// within it. Said once, then `None`.
+    pub deadline_seconds: Option<u64>,
     /// The installation's total (`CLYOTE_TOKEN_LIMIT`), when one is set.
     global: Option<Arc<dyn GlobalTokens>>,
     /// Where a stop at a token total is reported.
@@ -268,6 +271,7 @@ impl EnrichProducer {
             batch: None,
             backfill: None,
             progress: false,
+            deadline_seconds: None,
             global: None,
             limit: SharedLimit::default(),
             failed: SharedFailure::default(),
@@ -336,6 +340,7 @@ impl EnrichProducer {
         progress: &mut dyn DeduplicationProgress,
     ) -> Result<Vec<RecordBatch>, ExecutionError> {
         let table = spec.table.clone();
+        let deadline_seconds = self.deadline_seconds.take();
         let (output, plan, target) = self.table(&table)?;
         let batches = relations
             .get(&self.block.stream)
@@ -472,6 +477,11 @@ impl EnrichProducer {
                         return Err(ExecutionError::Cancelled);
                     }
                     window_items += self.backfill_items(&executor, window?.items)?.len() as u64;
+                }
+                if let Some(notice) = deadline_seconds
+                    .and_then(|seconds| self.overrun_notice(relations, seconds, cancel))
+                {
+                    eprintln!("{notice}");
                 }
             }
             let clock = SystemClock::new();
@@ -652,6 +662,81 @@ impl EnrichProducer {
             stage.mark_accounted(&unaccounted.jobs)?;
         }
         Ok(output_batches)
+    }
+
+    /// What a run says before its first call when its calls cannot all be made within
+    /// `deadline_seconds`: the calls of every table it writes, less what the cache holds. `None`
+    /// also when they cannot be counted: the run meets the cause itself.
+    fn overrun_notice(
+        &self,
+        relations: &Relations,
+        deadline_seconds: u64,
+        cancel: &AtomicBool,
+    ) -> Option<String> {
+        let batches = relations.get(&self.block.stream)?;
+        let rate = self.block.rate.requests_per_minute;
+        let cap = self
+            .block
+            .limits
+            .as_ref()
+            .and_then(|limits| limits.max_calls_per_run);
+        let tables: Vec<(&EnrichOutput, &TablePlan)> = self
+            .block
+            .outputs
+            .iter()
+            .filter(|output| self.targets.contains_key(&output.table))
+            .filter_map(|output| Some((output, self.tables.get(&output.table)?)))
+            .collect();
+        // The cache is read only when the calls could be too many: at most one a row and operation.
+        let rows = input_count(batches);
+        let most = tables
+            .iter()
+            .map(|(_, plan)| rows.saturating_mul(plan.operations.len() as u64));
+        Overrun::of(most, cap, rate, deadline_seconds)?;
+        let has_status = batches.first().is_some_and(|batch| {
+            batch
+                .schema()
+                .column_with_name(&self.block.audio.status)
+                .is_some()
+        });
+        let mut calls = Vec::new();
+        for (output, plan) in tables {
+            let filter = WindowFilter::new(
+                &self.block,
+                output,
+                has_status,
+                relations,
+                &self.skip_base,
+                chrono::Utc::now(),
+            )
+            .ok()?;
+            let mut options = RunOptions::new(self.pipeline.clone(), "1970-01-01T00:00:00Z");
+            options.backfill.clone_from(&self.backfill);
+            let executor =
+                Executor::new(&self.block, &output.table, plan.operations.clone(), options).ok()?;
+            let mut of_table = 0u64;
+            for batch in batches {
+                for start in (0..batch.num_rows()).step_by(BATCH_ROWS) {
+                    if cancel.load(Ordering::SeqCst) {
+                        return None;
+                    }
+                    let slice = batch.slice(start, BATCH_ROWS.min(batch.num_rows() - start));
+                    let items = filter.read(batches_to_rows(&[slice]).ok()?).ok()?.items;
+                    let items = self.backfill_items(&executor, items).ok()?;
+                    of_table += executor
+                        .estimate(&items, self.cache.as_ref(), None)
+                        .ok()?
+                        .calls();
+                }
+            }
+            calls.push(of_table);
+        }
+        let overrun = Overrun::of(calls, cap, rate, deadline_seconds)?;
+        Some(format!(
+            "Notice: {} {}",
+            overrun.least_time(),
+            overrun.said(&self.pipeline)
+        ))
     }
 
     /// Records the stop at a token total and prints it. Nothing of the window is published: the

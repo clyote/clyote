@@ -716,6 +716,76 @@ fn a_plan_counts_every_output_table_and_one_run_cap_over_them() {
     assert!(fake.seen().is_empty());
 }
 
+/// Ten calls at six a minute take 40 seconds at least, over a time limit of 20: the plan and the run
+/// say so before a call is paid, and count only the calls the cache does not hold.
+#[test]
+fn calls_that_cannot_be_made_within_the_time_limit_are_said_before_they_are_paid() {
+    let world = World::new("over-deadline");
+    world.publish_origin("origin-1", &survey_memos(10));
+    let (fake, generated) = responder::start(Script::default());
+    let mut settings = Settings::new("surveys-over", &fake.endpoint);
+    settings.ops = Ops::TranscriptOnly;
+    let pipeline = world.write_pipeline(&settings);
+    let text = std::fs::read_to_string(&pipeline).unwrap();
+    let slow = text
+        .replace("requests_per_minute: 6000", "requests_per_minute: 6")
+        .replace(
+            "    outputs:\n",
+            "    limits:\n      deadline_seconds: 20\n    outputs:\n",
+        );
+    assert_ne!(slow, text);
+    std::fs::write(&pipeline, slow).unwrap();
+    let plan = || {
+        parsed(
+            world
+                .enrich(&["plan", "--json"], &pipeline)
+                .output()
+                .expect("run clyote enrich plan"),
+        )
+    };
+
+    let (code, over, stderr) = plan();
+    assert_eq!(code, Some(0), "{over} {stderr}");
+    assert_eq!(over["over_deadline"]["least_seconds"], 40, "{over}");
+    assert_eq!(over["over_deadline"]["deadline_seconds"], 20, "{over}");
+    assert_eq!(
+        over["over_deadline"]["suggested_deadline_seconds"], 300,
+        "{over}"
+    );
+    let output = world.enrich(&["plan"], &pipeline).output().unwrap();
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    let lines: Vec<&str> = text.lines().collect();
+    let least = lines
+        .iter()
+        .position(|line| line.contains("The calls take at least 40 s"))
+        .unwrap_or_else(|| panic!("no least time: {text}"));
+    assert!(
+        lines[least + 1].contains("That is over the stage's time limit of 20 s"),
+        "{text}"
+    );
+    assert_eq!(generated.load(Ordering::SeqCst), 0);
+
+    let (code, result, stderr) = world.run(&pipeline, "first");
+    assert_eq!(code, Some(3), "{result} {stderr}");
+    assert_eq!(
+        result["code"], "CLY-EXECUTION-DEADLINE",
+        "{result} {stderr}"
+    );
+    let notice = stderr.find("Notice: The calls take at least 40 s");
+    assert!(notice.is_some(), "{stderr}");
+    assert!(notice < stderr.find("deadline_exceeded"), "{stderr}");
+
+    // What was answered is kept: the calls left fit, so neither says anything.
+    let (code, rest, stderr) = plan();
+    assert_eq!(code, Some(0), "{rest} {stderr}");
+    assert!(rest["calls"].as_u64().unwrap() <= 4, "{rest}");
+    assert!(rest.get("over_deadline").is_none(), "{rest}");
+    let (code, result, stderr) = world.run(&pipeline, "second");
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert!(!stderr.contains("Notice: The calls take"), "{stderr}");
+    assert_eq!(generate_calls(&fake), 10);
+}
+
 #[test]
 fn an_evaluation_of_a_batch_stage_keeps_the_call_limit() {
     let world = World::new("eval-batch");

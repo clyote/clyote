@@ -177,6 +177,19 @@ limits, budgets and breaker across batches, and releases the working rows after 
 to Arrow. The destination publishes the output through the existing window commit. Local output
 parts hold up to 512 rows.
 
+## Run time
+
+A run of the stage lasts 600 seconds unless `enrich.<stage>.limits.deadline_seconds` (20 to 86400) says otherwise.
+Online calls are made at `rate.requests_per_minute` (60) at most, a minute's calls at once and then the rest at that
+rate, so 1,351 calls take at least 21 minutes. Where that least time is over the limit, `run pipeline --plan` says so
+on the next line, and `run pipeline --with-enrich` says it as a `Notice` before the first call. The run is not stopped
+then: it goes on to the limit and commits nothing. The answers it received are in the result cache, so running again
+goes on from there. To finish in one run, set `deadline_seconds` to what the line names; where the calls take more than
+86400 seconds, raise `rate.requests_per_minute` as far as your provider allows, or run again until the window ends.
+The count is of the calls the cache does not hold, up to `limits.max_calls_per_run`. With `--json` the plan of the
+stage has `over_deadline`, only when it applies: `least_seconds`, `deadline_seconds`, `suggested_deadline_seconds`
+(`null` when none fits) and `message`. A `mode: batch` stage is sent as jobs, which this rate does not hold.
+
 ## What a sample costs
 
 [`clyote run pipeline NAME --sample`](../reference/cli.md#samples) leaves the `enrich` stages out. With `--with-enrich` it
