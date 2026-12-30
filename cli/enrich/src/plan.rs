@@ -42,6 +42,7 @@ use crate::enrich::refuse_row;
 use crate::models::{self, ModelFactory};
 use crate::notice::{self, Stop};
 use crate::plans::{Skips, TablePlan, WindowFilter, input_count, item_limit};
+use crate::progress::{Overrun, Pace};
 use crate::run::{failure_of, output_specs, tables};
 use crate::store::{ProcessStores, ResultStore};
 use crate::telemetry::{Outcome, Usage};
@@ -588,10 +589,10 @@ fn report(
     let limit = item_limit(block);
     // A batch is sent as jobs, which the rates of the stage do not hold.
     let online = block.mode != clyote_enrich::Mode::Batch;
-    let rate = block.rate.requests_per_minute;
-    let calls_of_tables = || found.iter().map(|table| table.estimate.calls());
+    let pace = Pace::of(block, deadline_seconds);
+    let calls_of_tables: Vec<u64> = found.iter().map(|table| table.estimate.calls()).collect();
     let overrun = online
-        .then(|| crate::progress::Overrun::of(calls_of_tables(), run_cap, rate, deadline_seconds))
+        .then(|| Overrun::of(pace, &calls_of_tables))
         .flatten();
     if args.json {
         let mut value = json!({
@@ -659,7 +660,7 @@ fn report(
     console.out(&format!(
         "  {calls} model call(s), {hits} result(s) already in the cache."
     ));
-    if online && let Some(line) = crate::progress::least_time(calls_of_tables(), run_cap, rate) {
+    if online && let Some(line) = pace.least_time(&calls_of_tables) {
         console.out(&format!("  {line}"));
     }
     if let Some(overrun) = &overrun {

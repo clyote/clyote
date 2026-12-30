@@ -1,11 +1,12 @@
 //! What is said about the time the model calls take: how far a run is and, when one of the stage's
-//! rates is what it waits for, which; before a run, the least time at that rate; and, where that is
-//! over the stage's time limit, that no run of them can end. A program gets no line about how far a
-//! run is.
+//! rates is what it waits for, which; before a run, the least time at that rate; and, where the
+//! stage's time limit does not cover that, what a run would do and what to change. A program gets no
+//! line about how far a run is.
 
 use std::time::{Duration, Instant};
 
-use clyote_enrich::Checkpoint;
+use clyote_enrich::{Checkpoint, EnrichBlock};
+use clyote_runtime::derived::run::time_held_back;
 use serde_json::{Value, json};
 
 /// The least time between two lines of a run.
@@ -86,80 +87,111 @@ impl Progress {
     }
 }
 
-/// The calls of `calls_of_tables` that one run makes, table by table: the tables share
-/// `max_calls_per_run`, in their order.
-fn within_cap(
-    calls_of_tables: impl IntoIterator<Item = u64>,
-    max_calls_per_run: Option<u64>,
-) -> impl Iterator<Item = u64> {
-    let mut left = max_calls_per_run.unwrap_or(u64::MAX);
-    calls_of_tables.into_iter().map(move |calls| {
-        let made = calls.min(left);
-        left -= made;
-        made
-    })
+/// What a stage lets one run do with its calls.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Pace {
+    pub(crate) requests_per_minute: u32,
+    /// `limits.max_calls_per_run`, which the tables share.
+    pub(crate) max_calls_per_run: Option<u64>,
+    /// Two where the tokens of a call are counted first, which is a request of the same rate.
+    pub(crate) requests_per_call: u64,
+    pub(crate) deadline_seconds: u64,
 }
 
-/// The least seconds the calls of one run take at `requests_per_minute`: a table starts with a
-/// minute's calls in hand and gets the rest at the rate.
-fn least_seconds(
-    calls_of_tables: impl IntoIterator<Item = u64>,
-    max_calls_per_run: Option<u64>,
-    requests_per_minute: u32,
-) -> u64 {
-    let rate = u64::from(requests_per_minute.max(1));
-    within_cap(calls_of_tables, max_calls_per_run)
-        .map(|calls| calls.saturating_sub(rate).saturating_mul(60) / rate)
-        .sum()
+impl Pace {
+    pub(crate) fn of(block: &EnrichBlock, deadline_seconds: u64) -> Self {
+        let counted = block
+            .budget
+            .as_ref()
+            .is_some_and(|budget| budget.max_input_tokens_per_item.is_some());
+        Self {
+            requests_per_minute: block.rate.requests_per_minute,
+            max_calls_per_run: block
+                .limits
+                .as_ref()
+                .and_then(|limits| limits.max_calls_per_run),
+            requests_per_call: if counted { 2 } else { 1 },
+            deadline_seconds,
+        }
+    }
+
+    /// The sentence that says the least time of a run's calls, or `None` when the rate holds none
+    /// of them.
+    pub(crate) fn least_time(self, calls_of_tables: &[u64]) -> Option<String> {
+        let seconds = self.waiting(calls_of_tables).saturating_mul(60) / self.rate();
+        (seconds > 0).then(|| self.sentence(seconds))
+    }
+
+    fn rate(self) -> u64 {
+        u64::from(self.requests_per_minute.max(1))
+    }
+
+    /// The requests of one run that wait for the rate: a table starts with a minute's requests in
+    /// hand. The tables make their calls in their order, up to the cap.
+    fn waiting(self, calls_of_tables: &[u64]) -> u64 {
+        let mut left = self.max_calls_per_run.unwrap_or(u64::MAX);
+        calls_of_tables
+            .iter()
+            .map(|&calls| {
+                let made = calls.min(left);
+                left -= made;
+                made.saturating_mul(self.requests_per_call)
+                    .saturating_sub(self.rate())
+            })
+            .sum()
+    }
+
+    fn sentence(self, seconds: u64) -> String {
+        let time = match seconds {
+            0..120 => format!("{seconds} s"),
+            _ => format!("{} min", seconds / 60),
+        };
+        let (unit, counted) = if self.requests_per_call > 1 {
+            (
+                "requests",
+                ", two for each call, as budget.max_input_tokens_per_item counts its tokens first",
+            )
+        } else {
+            ("calls", "")
+        };
+        format!(
+            "The calls take at least {time}: {} {unit} a minute (rate.requests_per_minute){counted}.",
+            self.rate()
+        )
+    }
 }
 
-/// The sentence that says the least time of a run's calls, or `None` when the rate holds none of
-/// them.
-pub(crate) fn least_time(
-    calls_of_tables: impl IntoIterator<Item = u64>,
-    max_calls_per_run: Option<u64>,
-    requests_per_minute: u32,
-) -> Option<String> {
-    let seconds = least_seconds(calls_of_tables, max_calls_per_run, requests_per_minute);
-    (seconds > 0).then(|| sentence(seconds, requests_per_minute))
-}
-
-fn sentence(seconds: u64, requests_per_minute: u32) -> String {
-    let time = match seconds {
-        0..120 => format!("{seconds} s"),
-        _ => format!("{} min", seconds / 60),
-    };
-    let rate = requests_per_minute.max(1);
-    format!("The calls take at least {time}: {rate} calls a minute (rate.requests_per_minute).")
-}
-
-/// The calls of one run cannot all be made within the stage's time limit, so the run ends at it.
-#[derive(Debug, PartialEq, Eq)]
+/// The least time of a run's calls, with what the run holds back to end, is over the stage's time
+/// limit.
+#[derive(Debug)]
 pub(crate) struct Overrun {
+    pace: Pace,
     least_seconds: u64,
-    deadline_seconds: u64,
-    requests_per_minute: u32,
-    /// A time limit that covers the calls with room to spare, or the most the setting takes;
-    /// `None` when the calls take longer than that.
+    held_back_seconds: u64,
+    /// The calls a run may make, where the window needs more.
+    cap: Option<u64>,
+    /// A time limit with room for the calls and the end of the run, or the most the setting takes;
+    /// `None` when they take longer than that.
     suggested: Option<u64>,
 }
 
 impl Overrun {
-    /// `None` while the least time of the calls is within `deadline_seconds`.
-    pub(crate) fn of(
-        calls_of_tables: impl IntoIterator<Item = u64>,
-        max_calls_per_run: Option<u64>,
-        requests_per_minute: u32,
-        deadline_seconds: u64,
-    ) -> Option<Self> {
-        let least = least_seconds(calls_of_tables, max_calls_per_run, requests_per_minute);
-        (least > deadline_seconds).then(|| Self {
-            least_seconds: least,
-            deadline_seconds,
-            requests_per_minute,
-            suggested: (least < MAX_DEADLINE_SECONDS).then(|| {
+    /// For the calls of each table of a run; `None` while the time limit covers them.
+    pub(crate) fn of(pace: Pace, calls_of_tables: &[u64]) -> Option<Self> {
+        let seconds = pace.waiting(calls_of_tables).saturating_mul(60);
+        let held = time_held_back(calls_of_tables.len()).as_secs();
+        // Rounded up, so a part of a second over the limit is over it.
+        let needed = seconds.div_ceil(pace.rate()).saturating_add(held);
+        (seconds > 0 && needed > pace.deadline_seconds).then(|| Self {
+            pace,
+            least_seconds: seconds / pace.rate(),
+            held_back_seconds: held,
+            cap: pace
+                .max_calls_per_run
+                .filter(|&cap| calls_of_tables.iter().sum::<u64>() > cap),
+            suggested: (needed <= MAX_DEADLINE_SECONDS).then(|| {
                 // A quarter more, for the answers and the rows themselves.
-                (least + least / 4)
+                (needed + needed / 4)
                     .div_ceil(DEADLINE_STEP)
                     .saturating_mul(DEADLINE_STEP)
                     .min(MAX_DEADLINE_SECONDS)
@@ -167,23 +199,26 @@ impl Overrun {
         })
     }
 
-    /// The least time of the calls, as [`least_time`] says it.
+    /// The least time of the calls, as [`Pace::least_time`] says it.
     pub(crate) fn least_time(&self) -> String {
-        sentence(self.least_seconds, self.requests_per_minute)
+        self.pace.sentence(self.least_seconds)
     }
 
-    /// What follows from it for `stage`, and what to change.
+    /// What a run of `stage` would do, and what to change.
     pub(crate) fn said(&self, stage: &str) -> String {
         let key = format!("enrich.{stage}.limits.deadline_seconds");
-        let change = match self.suggested {
-            Some(seconds) => format!("To finish in one run, set {key} to {seconds}."),
-            None => format!(
-                "The setting takes at most {MAX_DEADLINE_SECONDS}: raise rate.requests_per_minute, or run again until it ends."
+        let change = match (self.suggested, self.cap) {
+            (Some(seconds), None) => format!("To give it room, set {key} to {seconds}."),
+            (Some(seconds), Some(cap)) => format!(
+                "To give a run room for the {cap} calls of limits.max_calls_per_run, set {key} to {seconds}."
+            ),
+            (None, _) => format!(
+                "The setting takes at most {MAX_DEADLINE_SECONDS}: raise rate.requests_per_minute, or run it more than once."
             ),
         };
         format!(
-            "That is over the stage's time limit of {} s ({key}): the run stops at the limit and commits nothing. The answers received are kept, so running again goes on. {change}",
-            self.deadline_seconds
+            "With the {} s a run holds back to end, that is over the stage's time limit of {} s ({key}): the run would stop at the limit and commit nothing. The answers received are kept, so running again goes on. {change}",
+            self.held_back_seconds, self.pace.deadline_seconds
         )
     }
 
@@ -191,7 +226,8 @@ impl Overrun {
     pub(crate) fn json(&self, stage: &str) -> Value {
         json!({
             "least_seconds": self.least_seconds,
-            "deadline_seconds": self.deadline_seconds,
+            "held_back_seconds": self.held_back_seconds,
+            "deadline_seconds": self.pace.deadline_seconds,
             "suggested_deadline_seconds": self.suggested,
             "message": format!("{} {}", self.least_time(), self.said(stage)),
         })

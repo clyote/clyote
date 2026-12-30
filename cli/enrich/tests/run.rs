@@ -716,8 +716,9 @@ fn a_plan_counts_every_output_table_and_one_run_cap_over_them() {
     assert!(fake.seen().is_empty());
 }
 
-/// Ten calls at six a minute take 40 seconds at least, over a time limit of 20: the plan and the run
-/// say so before a call is paid, and count only the calls the cache does not hold.
+/// Ten calls at six a minute take 40 seconds at least, and a run holds 30 more back to end: the plan
+/// and the run say that a shorter time limit does not cover them, before a call is paid. The limit
+/// they name is then one the run ends well within.
 #[test]
 fn calls_that_cannot_be_made_within_the_time_limit_are_said_before_they_are_paid() {
     let world = World::new("over-deadline");
@@ -726,45 +727,53 @@ fn calls_that_cannot_be_made_within_the_time_limit_are_said_before_they_are_paid
     let mut settings = Settings::new("surveys-over", &fake.endpoint);
     settings.ops = Ops::TranscriptOnly;
     let pipeline = world.write_pipeline(&settings);
-    let text = std::fs::read_to_string(&pipeline).unwrap();
-    let slow = text
-        .replace("requests_per_minute: 6000", "requests_per_minute: 6")
-        .replace(
+    let text = std::fs::read_to_string(&pipeline)
+        .unwrap()
+        .replace("requests_per_minute: 6000", "requests_per_minute: 6");
+    let limit = |seconds: u64| {
+        let limited = text.replace(
             "    outputs:\n",
-            "    limits:\n      deadline_seconds: 20\n    outputs:\n",
+            &format!("    limits:\n      deadline_seconds: {seconds}\n    outputs:\n"),
         );
-    assert_ne!(slow, text);
-    std::fs::write(&pipeline, slow).unwrap();
+        assert_ne!(limited, text);
+        std::fs::write(&pipeline, limited).unwrap();
+    };
     let plan = || {
-        parsed(
-            world
-                .enrich(&["plan", "--json"], &pipeline)
-                .output()
-                .expect("run clyote enrich plan"),
-        )
+        let output = world
+            .enrich(&["plan", "--json"], &pipeline)
+            .output()
+            .expect("run clyote enrich plan");
+        let (code, plan, stderr) = parsed(output);
+        assert_eq!(code, Some(0), "{plan} {stderr}");
+        plan
     };
 
-    let (code, over, stderr) = plan();
-    assert_eq!(code, Some(0), "{over} {stderr}");
+    // The calls alone fit in 60 seconds: what the run holds back is what does not.
+    limit(60);
+    let over = plan();
     assert_eq!(over["over_deadline"]["least_seconds"], 40, "{over}");
-    assert_eq!(over["over_deadline"]["deadline_seconds"], 20, "{over}");
-    assert_eq!(
-        over["over_deadline"]["suggested_deadline_seconds"], 300,
-        "{over}"
-    );
+    assert_eq!(over["over_deadline"]["held_back_seconds"], 30, "{over}");
+    assert_eq!(over["over_deadline"]["deadline_seconds"], 60, "{over}");
+    let suggested = over["over_deadline"]["suggested_deadline_seconds"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("no suggested limit: {over}"));
+    assert_eq!(suggested, 300, "{over}");
     let output = world.enrich(&["plan"], &pipeline).output().unwrap();
-    let text = String::from_utf8_lossy(&output.stdout).into_owned();
-    let lines: Vec<&str> = text.lines().collect();
+    let shown = String::from_utf8_lossy(&output.stdout).into_owned();
+    let lines: Vec<&str> = shown.lines().collect();
     let least = lines
         .iter()
         .position(|line| line.contains("The calls take at least 40 s"))
-        .unwrap_or_else(|| panic!("no least time: {text}"));
+        .unwrap_or_else(|| panic!("no least time: {shown}"));
     assert!(
-        lines[least + 1].contains("That is over the stage's time limit of 20 s"),
-        "{text}"
+        lines[least + 1].contains("over the stage's time limit of 60 s"),
+        "{shown}"
     );
+    limit(70);
+    assert!(plan().get("over_deadline").is_none());
     assert_eq!(generated.load(Ordering::SeqCst), 0);
 
+    limit(20);
     let (code, result, stderr) = world.run(&pipeline, "first");
     assert_eq!(code, Some(3), "{result} {stderr}");
     assert_eq!(
@@ -775,9 +784,9 @@ fn calls_that_cannot_be_made_within_the_time_limit_are_said_before_they_are_paid
     assert!(notice.is_some(), "{stderr}");
     assert!(notice < stderr.find("deadline_exceeded"), "{stderr}");
 
-    // What was answered is kept: the calls left fit, so neither says anything.
-    let (code, rest, stderr) = plan();
-    assert_eq!(code, Some(0), "{rest} {stderr}");
+    // What was answered is kept: with the limit that was named, the run says nothing and ends well.
+    limit(suggested);
+    let rest = plan();
     assert!(rest["calls"].as_u64().unwrap() <= 4, "{rest}");
     assert!(rest.get("over_deadline").is_none(), "{rest}");
     let (code, result, stderr) = world.run(&pipeline, "second");
