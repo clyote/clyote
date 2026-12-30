@@ -22,6 +22,9 @@ const MIN_LIMIT_PER_THREAD_MIB: i64 = 64;
 /// The engine's memory limit never falls under this, in MiB: the smallest its settings accept.
 const FLOOR_MIB: i64 = 16;
 
+/// DuckDB's setting for the spill folder.
+const TEMP_DIRECTORY: &str = "temp_directory";
+
 const MIN_MEMORY_LIMIT_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_THREADS: u64 = 256;
 const MIN_TEMP_DIRECTORY_BYTES: u64 = 1024 * 1024;
@@ -158,7 +161,7 @@ impl Resources {
             settings.push(("threads", threads.to_string()));
         }
         if let Some(directory) = &self.temp_directory {
-            settings.push(("temp_directory", directory.clone()));
+            settings.push((TEMP_DIRECTORY, directory.clone()));
         }
         if let Some(bytes) = self.max_temp_directory_bytes {
             settings.push(("max_temp_directory_size", format!("{bytes}B")));
@@ -177,9 +180,19 @@ impl Resources {
     }
 
     /// Put the settings in force on an open connection. Used for a connection the caller
-    /// opened itself; idempotent for one opened with [`Self::pipeline_config`].
+    /// opened itself; idempotent for one opened with [`Self::pipeline_config`]. A connection held
+    /// to its own file ([`crate::hold_to_its_file`]) keeps the spill folder it was opened with:
+    /// that is the one setting the engine takes only with external access.
     pub fn apply(&self, connection: &Connection) -> Result<(), Error> {
+        let held: bool = connection.query_row(
+            "SELECT NOT system.main.current_setting('enable_external_access')::BOOLEAN",
+            [],
+            |row| row.get(0),
+        )?;
         for (option, value) in self.settings() {
+            if held && option == TEMP_DIRECTORY {
+                continue;
+            }
             connection.execute_batch(&format!("SET {option} = '{}';", sql_literal(&value)))?;
         }
         Ok(())

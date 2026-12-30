@@ -19,12 +19,13 @@ pub struct DuckDbControlStore {
 }
 
 /// Whether the control table is in the database. It has to be a table: a view under its name
-/// would run its own SQL wherever the state is read, and is refused.
+/// would run its own SQL wherever the state is read, and is refused. The catalog and the functions
+/// are named as the engine's own: a database may hold others of the same names.
 fn control_table(connection: &Connection) -> Result<bool, Error> {
     let kind: Option<String> = connection.query_row(
-        "SELECT max(table_type) FROM information_schema.tables \
-         WHERE table_catalog = current_database() AND table_schema = 'main' \
-         AND lower(table_name) = 'clyote_control_objects'",
+        "SELECT system.main.max(table_type) FROM system.information_schema.tables \
+         WHERE table_catalog = system.main.current_database() AND table_schema = 'main' \
+         AND system.main.lower(table_name) = 'clyote_control_objects'",
         [],
         |row| row.get(0),
     )?;
@@ -46,6 +47,10 @@ static OPEN: Held = Mutex::new(std::collections::BTreeMap::new());
 static READING: Held = Mutex::new(std::collections::BTreeMap::new());
 
 impl DuckDbControlStore {
+    /// Open the database for a caller that does not know the settings of the destination. The
+    /// engine takes the spill folder they may name only from a connection with external access,
+    /// so this one is held to its own file by [`Self::apply_resources`], with which a run starts,
+    /// and not before. Every other way to open a store holds the connection before its first query.
     pub fn open(path: impl AsRef<std::path::Path>) -> Result<Self, Error> {
         Self::from_connection(crate::open(path)?)
     }
@@ -56,10 +61,9 @@ impl DuckDbControlStore {
         resources: &Resources,
     ) -> Result<Self, Error> {
         crate::read::make_folder(path.as_ref());
-        Self::from_connection(Connection::open_with_flags(
-            path,
-            resources.pipeline_config()?,
-        )?)
+        let connection = Connection::open_with_flags(path, resources.pipeline_config()?)?;
+        crate::hold_to_its_file(&connection)?;
+        Self::from_connection(connection)
     }
 
     /// Open the database on the one connection this process holds for the file. A tool that keeps
@@ -92,12 +96,19 @@ impl DuckDbControlStore {
 
     /// Open an existing database without creating or changing any files.
     pub fn open_read_only(path: impl AsRef<std::path::Path>) -> Result<Self, Error> {
-        let path = path.as_ref();
+        Self::open_to_read(path.as_ref(), &Resources::default())
+    }
+
+    /// [`Self::open_read_only`] with `resources` in force from the first statement.
+    fn open_to_read(path: &std::path::Path, resources: &Resources) -> Result<Self, Error> {
         if !path.to_str().is_some_and(crate::valid_local_database_path) {
             return Err(Error::InvalidQuery);
         }
-        let config = crate::connection_config()?.access_mode(AccessMode::ReadOnly)?;
+        let config = resources
+            .pipeline_config()?
+            .access_mode(AccessMode::ReadOnly)?;
         let connection = Connection::open_with_flags(path, config)?;
+        crate::hold_to_its_file(&connection)?;
         Ok(Self {
             durable_schema: durable_schema(&connection)?,
             connection: Arc::new(Mutex::new(connection)),
@@ -148,14 +159,21 @@ impl DuckDbControlStore {
     pub fn open_existing_read_only(
         path: impl AsRef<std::path::Path>,
     ) -> Result<Option<Self>, Error> {
-        let path = path.as_ref();
+        Self::open_existing_to_read(path.as_ref(), &Resources::default())
+    }
+
+    /// [`Self::open_existing_read_only`] with `resources` in force from the first statement.
+    pub(crate) fn open_existing_to_read(
+        path: &std::path::Path,
+        resources: &Resources,
+    ) -> Result<Option<Self>, Error> {
         match std::fs::metadata(path) {
             Ok(meta) if !meta.is_file() => return Err(Error::InvalidQuery),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(_) => return Err(Error::InvalidQuery),
             Ok(_) => {}
         }
-        let store = Self::open_read_only(path)?;
+        let store = Self::open_to_read(path, resources)?;
         if !store.has_control_table()? {
             return Ok(None);
         }
@@ -166,7 +184,15 @@ impl DuckDbControlStore {
     /// Creates nothing; returns `Ok(None)` when the file or the control table does not exist.
     /// Returns an error when the path exists but is not a regular file.
     pub fn open_existing(path: impl AsRef<std::path::Path>) -> Result<Option<Self>, Error> {
-        let path = path.as_ref();
+        Self::open_existing_with_resources(path.as_ref(), &Resources::default())
+    }
+
+    /// [`Self::open_existing`] with `resources` in force from the first statement. A run of the
+    /// same file, in this process, spills in the folder they name.
+    pub(crate) fn open_existing_with_resources(
+        path: &std::path::Path,
+        resources: &Resources,
+    ) -> Result<Option<Self>, Error> {
         match std::fs::metadata(path) {
             Ok(meta) if !meta.is_file() => return Err(Error::InvalidQuery),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -178,7 +204,7 @@ impl DuckDbControlStore {
         }
         // The one connection of this process: a run of the same file, in this process, writes
         // through it, and an operator command reads what that run committed.
-        let store = Self::open_shared(path, &Resources::default())?;
+        let store = Self::open_shared(path, resources)?;
         if !store.has_control_table()? {
             return Ok(None);
         }
@@ -211,10 +237,13 @@ impl DuckDbControlStore {
     }
 
     /// Put `resources` in force on the shared writer connection. A run applies its
-    /// destination's settings here, so they hold however the connection was opened.
+    /// destination's settings here, so they hold however the connection was opened. The connection
+    /// is then held to its own file. One that already was keeps the spill folder it was opened
+    /// with ([`Resources::apply`]).
     pub fn apply_resources(&self, resources: &Resources) -> Result<(), Error> {
         let connection = self.connection.lock().map_err(|_| Error::InvalidQuery)?;
-        resources.apply(&connection)
+        resources.apply(&connection)?;
+        crate::hold_to_its_file(&connection)
     }
 
     /// The settings the shared writer connection is running under.

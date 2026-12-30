@@ -239,8 +239,12 @@ impl DestinationContract for DuckDbDestinationContract {
         let path = std::path::Path::new(&config.path);
         let store = match request.access {
             ControlAccess::ReadOnly => crate::DuckDbControlStore::open_existing_read_only(path),
-            ControlAccess::ReadWrite => crate::DuckDbControlStore::open_existing(path),
-            ControlAccess::CreateOrWrite => crate::DuckDbControlStore::open(path).map(Some),
+            ControlAccess::ReadWrite => {
+                crate::DuckDbControlStore::open_existing_with_resources(path, &config.resources)
+            }
+            ControlAccess::CreateOrWrite => {
+                crate::DuckDbControlStore::open_with_resources(path, &config.resources).map(Some)
+            }
         }
         .map_err(|_| ControlOpenError::Unavailable)?;
         Ok(store.map(|store| ControlHandle::new(store, config.path.clone())))

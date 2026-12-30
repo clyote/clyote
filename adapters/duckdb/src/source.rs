@@ -615,17 +615,7 @@ pub(crate) fn open_source_connection(
         .and_then(Value::as_bool)
         .unwrap_or(false);
     if !external_files {
-        // Before any other statement, so nothing in the file, such as a view, reads another file.
-        // Set on the open database and not with the open flag: what stays allowed (the file, its
-        // WAL and the spill folder) is then what the engine opened, also behind a symbolic link.
-        // The engine refuses to turn it on again. The proxy settings start from the machine's
-        // environment, and a view could copy them, password included, into the rows.
-        connection
-            .execute_batch(
-                "SET enable_external_access = false; SET http_proxy = ''; \
-                 SET http_proxy_username = ''; SET http_proxy_password = ''",
-            )
-            .map_err(refused)?;
+        crate::hold_to_its_file(&connection).map_err(refused)?;
     }
     Ok(connection)
 }
