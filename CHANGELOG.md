@@ -7,6 +7,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-30
+
+Coming from 0.1.6? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-016-to-017) first.
+
 ### Fixed
 
 - An `enrich` stage whose `limits.deadline_seconds` is at or under what a run holds back to end (10 s and 20 s for each output table: 30 s with one) paid for its model calls and then failed, since it could not commit. A run with rows to ask about is now refused before the first call (`ENR-FIELD-INVALID`), and `validate pipeline` and `run pipeline --plan` warn of it. The schema still takes 20.
