@@ -12,6 +12,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - A double such as `1e65` inside a JSON array or object was refused by a MySQL destination. It is written now.
 - `query` and `export` of a `postgres` destination received the rest of a large page only to ask for it again, where rows were much wider than those before. A page is now fetched in steps of at most 256 rows.
 - `query` and `export` of a `postgres` destination waited past their own time limit for a control record that another session held locked.
+- A `decoder: text` page whose `<meta http-equiv>` tag writes its charset in quotes with spaces inside them is read in that charset.
 
 ## [0.1.6] - 2026-12-30
 

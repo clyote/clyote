@@ -68,6 +68,8 @@ fn a_meta_tag_names_the_charset_when_the_content_type_does_not() {
         b"<meta http-equiv=Content-Type content='text/html; charset=latin1'>caf\xe9",
         b"<meta http-equiv=Content-Type content='text/html; profile=charset; charset=windows-1252'>caf\xe9",
         b"<meta content=\"text/html;charset=latin1\" http-equiv=\"content-type\">caf\xe9",
+        b"<meta http-equiv=content-type content='text/html; charset=\" windows-1252 \"'>caf\xe9",
+        b"<meta http-equiv=content-type content=\"text/html; charset=' latin1'; x=y\">caf\xe9",
         b"<a title=\"<meta charset=utf-8>\"><!-- <meta charset=utf-8> --><meta charset=latin1>caf\xe9",
         b"<meta charset=no-such><meta charset=latin1>caf\xe9",
     ] {
@@ -103,6 +105,10 @@ fn a_meta_tag_that_is_not_one_of_a_page_names_nothing() {
         (None, b"<p data-x='<meta charset=latin1>'>caf\xe9"),
         (None, b"<meta content='text/html; charset=latin1'>caf\xe9"),
         (None, b"<metadata charset=latin1>caf\xe9"),
+        (
+            None,
+            b"<meta http-equiv=content-type content='charset=\"latin1'>caf\xe9",
+        ),
     ] {
         assert_eq!(read(content_type, page), Err(Some("UTF-8")), "{page:?}");
     }
