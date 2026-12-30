@@ -221,4 +221,14 @@ fn the_columns_a_query_reads_are_those_of_its_output_filters_and_joins() {
         assert_eq!(read(sql).unwrap(), expected, "{sql}");
     }
     assert_eq!(read("SELECT missing FROM orders"), None);
+    // What is worked out as the query is planned can differ from one planning to the next.
+    for sql in [
+        "SELECT CASE WHEN now() < TIMESTAMP '2000-01-01T00:00:00' THEN order_id ELSE 0 END \
+         FROM orders",
+        "SELECT customer FROM orders WHERE CAST(updated_at AS DATE) < current_date",
+        "SELECT customer FROM orders WHERE order_id IN \
+         (SELECT order_id FROM raw.orders WHERE random() < 0.5)",
+    ] {
+        assert_eq!(read(sql), None, "{sql}");
+    }
 }

@@ -18,13 +18,13 @@ use arrow::datatypes::SchemaRef;
 use datafusion::catalog::MemorySchemaProvider;
 use datafusion::catalog::streaming::StreamingTable;
 use datafusion::common::TableReference;
-use datafusion::common::tree_node::TreeNodeRecursion;
+use datafusion::common::tree_node::{TreeNode, TreeNodeRecursion};
 use datafusion::error::{DataFusionError, Result as DfResult};
 use datafusion::execution::TaskContext;
 use datafusion::execution::disk_manager::{DiskManagerBuilder, DiskManagerMode};
 use datafusion::execution::object_store::ObjectStoreRegistry;
 use datafusion::execution::runtime_env::RuntimeEnvBuilder;
-use datafusion::logical_expr::LogicalPlan;
+use datafusion::logical_expr::{Expr, LogicalPlan, Volatility};
 use datafusion::physical_plan::stream::RecordBatchReceiverStreamBuilder;
 use datafusion::physical_plan::streaming::PartitionStream;
 use datafusion::physical_plan::{SendableRecordBatchStream, execute_stream};
@@ -555,19 +555,25 @@ pub(crate) fn plan(
 }
 
 /// The columns that the optimized plan of one query scans in each of its tables. Nothing is read
-/// or run.
+/// or run. `None` where the SQL calls a function that is not immutable: one such as `now()` is
+/// worked out as the query is planned, so another planning can scan other columns.
 pub(crate) fn columns_read(
     sql: &str,
     relations: &BTreeMap<TableName, SchemaRef>,
     max_memory_bytes: u64,
-) -> Result<BTreeMap<TableName, BTreeSet<String>>, EngineError> {
+) -> Result<Option<BTreeMap<TableName, BTreeSet<String>>>, EngineError> {
     let (ctx, runtime) = planner(relations, max_memory_bytes)?;
     let plan = runtime.block_on(async {
-        frame(&ctx, sql)
-            .await
-            .and_then(DataFrame::into_optimized_plan)
-            .map_err(plan_failure)
+        let df = frame(&ctx, sql).await.map_err(plan_failure)?;
+        // Asked of the plan as written: the optimizer puts values in place of such calls.
+        if calls_what_is_not_immutable(df.logical_plan()).map_err(plan_failure)? {
+            return Ok(None);
+        }
+        df.into_optimized_plan().map(Some).map_err(plan_failure)
     })?;
+    let Some(plan) = plan else {
+        return Ok(None);
+    };
     let mut read: BTreeMap<TableName, BTreeSet<String>> = BTreeMap::new();
     plan.apply_with_subqueries(|node| {
         if let LogicalPlan::TableScan(scan) = node {
@@ -592,7 +598,25 @@ pub(crate) fn columns_read(
         Ok(TreeNodeRecursion::Continue)
     })
     .map_err(plan_failure)?;
-    Ok(read)
+    Ok(Some(read))
+}
+
+/// Whether `plan`, its subqueries included, calls a function that is stable or volatile.
+fn calls_what_is_not_immutable(plan: &LogicalPlan) -> DfResult<bool> {
+    let mut found = false;
+    plan.apply_with_subqueries(|node| {
+        node.apply_expressions(|expr| {
+            found |= expr.exists(|expr| {
+                Ok(matches!(
+                    expr,
+                    Expr::ScalarFunction(call)
+                        if call.func.signature().volatility != Volatility::Immutable
+                ))
+            })?;
+            Ok(TreeNodeRecursion::Continue)
+        })
+    })?;
+    Ok(found)
 }
 
 /// A session that plans over relations with these schemas and no row, and the runtime it needs.
