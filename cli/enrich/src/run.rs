@@ -533,6 +533,7 @@ pub fn execute<K: CancellationPort>(
         }
     };
     validate::warn_if_unpriced(&valid, console);
+    validate::warn_if_time_is_short(&valid, console);
     if let Err(diagnostic) = backfill::check_names(&tables(&valid), &args.backfill) {
         return start_failed(
             console,
@@ -915,6 +916,11 @@ pub fn execute<K: CancellationPort>(
                     .to_path_buf();
                 producer.backfill = (!backfill.is_empty()).then(|| backfill.clone());
                 producer.progress = args.progress;
+                producer.deadline_seconds = Some(deadline_seconds);
+                producer.too_short = clyote_runtime::limits::time_limit_too_short(
+                    deadline_seconds,
+                    valid.block.outputs.len(),
+                );
                 Box::new(producer)
             };
             let invocation = |producer: Box<dyn OutputProducer>| Invocation {

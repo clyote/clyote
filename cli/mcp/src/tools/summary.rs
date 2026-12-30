@@ -482,6 +482,12 @@ fn summarize(
         Some(first) => Some(next.map_or_else(|| first.clone(), |next| format!("{first} {next}"))),
         None => next,
     };
+    let next = match next {
+        Some(next) if name == "run" && over_deadline(&reply.body) => {
+            Some(format!("{next} {OVER_DEADLINE}"))
+        }
+        next => next,
+    };
     let Some(body) = reply.body.as_object_mut() else {
         return;
     };
@@ -692,6 +698,17 @@ fn any_stage(body: &Value, status: &str) -> bool {
     body["output"]["stages"]
         .as_array()
         .is_some_and(|stages| stages.iter().any(|stage| stage["status"] == status))
+}
+
+/// What `next` adds where the plan says a stage's calls do not fit its time limit.
+const OVER_DEADLINE: &str = "Tell the person the `message` of `over_deadline` in the stage's `estimate` too: that run would stop at its time limit and commit nothing.";
+
+fn over_deadline(body: &Value) -> bool {
+    body["output"]["stages"].as_array().is_some_and(|stages| {
+        stages
+            .iter()
+            .any(|stage| stage["estimate"]["over_deadline"].is_object())
+    })
 }
 
 /// Whether a ceiling of the plan in `body` is an estimate, which a run may pass by its error.
@@ -1625,6 +1642,13 @@ mod tests {
         let next = result["next"].as_str().unwrap();
         assert!(next.starts_with("Nothing ran."), "{result}");
         assert!(next.contains("at most"), "{result}");
+
+        let mut late = plan.clone();
+        late["output"]["stages"][0]["estimate"] = json!({"over_deadline": {"message": "too slow"}});
+        let result = summarized("run", json!({"with_enrich": true}), late, false);
+        let next = result["next"].as_str().unwrap();
+        assert!(next.starts_with("Nothing ran."), "{result}");
+        assert!(next.contains("`over_deadline`"), "{result}");
 
         let mut estimated = plan;
         estimated["output"]["stages"][0]["ceiling"]["approximate"] = json!(true);

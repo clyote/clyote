@@ -87,7 +87,16 @@ pub fn judge(evidence: &Path, workload: &Workload, pages: u64, limit: u64, margi
     let result_line = last_fields(&log, "gate-result ");
     let cgroup = cgroup_line.clone().unwrap_or_default();
     let result = result_line.clone().unwrap_or_default();
-    if docker.get("oom_killed").map(String::as_str) != Some("false") {
+    let timed_out = docker.get("timed_out_after_s");
+    if let Some(seconds) = timed_out {
+        failures.push(format!(
+            "no result within {seconds} s, so it was stopped; see {}-{pages}.hang",
+            workload.name
+        ));
+    }
+    // A stopped workload whose OOM flag could not be read is not reported as OOM-killed.
+    let oom = docker.get("oom_killed").map(String::as_str);
+    if oom != Some("false") && !(timed_out.is_some() && oom == Some("unknown")) {
         failures.push("the container was OOM-killed".into());
     }
     if docker.get("exit_code").map(String::as_str) != Some("0") {

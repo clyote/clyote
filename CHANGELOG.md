@@ -7,8 +7,14 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-30
+
+Coming from 0.1.6? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-016-to-017) first.
+
 ### Fixed
 
+- An `enrich` stage whose `limits.deadline_seconds` is at or under what a run holds back to end (10 s and 20 s for each output table: 30 s with one) paid for its model calls and then failed, since it could not commit. A run with rows to ask about is now refused before the first call (`ENR-FIELD-INVALID`), and `validate pipeline` and `run pipeline --plan` warn of it. The schema still takes 20.
+- An `enrich` stage whose calls take longer at `rate.requests_per_minute` than its time limit (`limits.deadline_seconds`, 600 by default) leaves for them says so: `run pipeline --plan` names a limit to set, on the line after the least time and as `over_deadline` with `--json`, and `run pipeline --with-enrich` says it as a `Notice` before the first call. Before, the plan gave only the least time, and the run ended at its limit. The least time now counts the requests that count tokens first (`budget.max_input_tokens_per_item`), and no more calls than `limits.max_calls_per_run`.
 - A MySQL destination could store a neighbouring double for a long whole number inside a JSON array or object, since 0.1.0: one past 64 bits written with all its digits, such as 10^30, stored as `9.999999999999999e29` (one step off; other numbers tried on MySQL 8.4 were up to six steps off). A large double such as `1e65`, written so or with all its digits, was refused. A number there that is kept as a double is now sent in its shortest spelling: `1e65` is written, and 10^30 is stored as `1e30`. MySQL itself still reads some numbers one step off, such as `0.38595771669529844`. Rows already written keep their number until they are written again ([upgrading](docs/operations/upgrading.md)).
 - `query` and `export` of a `postgres` destination received the rest of a large page only to ask for it again, where rows were much wider than those before. A page is now fetched in steps of at most 256 rows.
 - `query` and `export` of a `postgres` destination waited past their own time limit for a control record that another session held locked.

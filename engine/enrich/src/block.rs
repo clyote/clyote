@@ -309,7 +309,9 @@ pub struct LimitsConfig {
     /// Override the memory-derived maximum number of captured input rows per run.
     pub max_items_per_run: Option<u64>,
     /// The time limit of one run of the stage, 600 when left out. A run that reaches it commits
-    /// nothing; the next one reads the answers already received from the cache.
+    /// nothing; the next one reads the answers already received from the cache. It takes at least
+    /// 20, but a run commits only with more than it holds back to end, 10 s and 20 s for each
+    /// output table.
     pub deadline_seconds: Option<u64>,
 }
 

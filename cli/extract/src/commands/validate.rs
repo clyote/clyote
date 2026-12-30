@@ -76,6 +76,32 @@ fn cursor_warnings(loaded: &clyote_core::ValidatedConfiguration) -> Vec<String> 
         .collect()
 }
 
+/// The warning of each `enrich` stage of the Pipeline at `pipeline` that `wanted` keeps and whose
+/// time limit is too short for a run to commit within.
+fn time_limit_warnings(
+    pipeline: Option<&Path>,
+    document: &serde_json::Value,
+    wanted: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    use clyote_core::transform::{Tool, stages};
+    stages(document, Tool::Enrich)
+        .into_iter()
+        .filter(|entry| wanted(entry.id))
+        .filter_map(|entry| {
+            let limits = clyote_core::read_stage_limits(pipeline, Tool::Enrich, Some(entry.id));
+            let seconds = clyote_runtime::limits::run_limits(&limits)
+                .elapsed
+                .as_secs();
+            let tables = entry.value.get("outputs")?.as_object()?.len();
+            let why = clyote_runtime::limits::time_limit_too_short(seconds, tables)?;
+            Some(format!(
+                "enrich.{}.limits.deadline_seconds is {why} A run with rows to ask about is refused before its first call.",
+                entry.id
+            ))
+        })
+        .collect()
+}
+
 /// The one line about the stages of `document` that `wanted` keeps and whose tables never lose a
 /// row: every enrich stage, and a transform stage without `output.write_mode: overwrite`.
 pub(crate) fn kept_rows_notice(
@@ -563,6 +589,8 @@ struct Checked {
     loaded: clyote_core::ValidatedConfiguration,
     held: Option<String>,
     kept: Option<String>,
+    /// The stages whose time limit is too short.
+    short: Vec<String>,
     notify: Option<serde_json::Value>,
     document: serde_json::Value,
     settings: Option<sources::Sources>,
@@ -595,6 +623,9 @@ fn load(
     }
     let settings = path.as_deref().and_then(sources::of);
     let kept = kept_rows_notice(&document, |id| stage.is_none_or(|only| only == id));
+    let short = time_limit_warnings(path.as_deref(), &document, |id| {
+        stage.is_none_or(|only| only == id)
+    });
     let notify = clyote_core::notify::described(&document);
     let runs = schedule_runs(&document, Utc::now());
     checked.map(|(loaded, held)| Checked {
@@ -602,6 +633,7 @@ fn load(
         loaded,
         held,
         kept,
+        short,
         notify,
         document,
         settings,
@@ -637,6 +669,7 @@ impl Checked {
             && loaded.plan.protection().is_empty()
             && loaded.plan.record_as() == "fields"
             && load_warnings(loaded).is_empty()
+            && self.short.is_empty()
             && self.runs.as_ref().is_none_or(|runs| !runs.next.is_empty())
     }
 
@@ -651,6 +684,7 @@ impl Checked {
         let loaded = &self.loaded;
         let mut warnings = load_warnings(loaded);
         warnings.extend(self.runs.as_ref().and_then(ScheduleRuns::warning));
+        warnings.extend(self.short.iter().cloned());
         ReportWithNotices {
             report: &loaded.report,
             insecure_transport: insecure_report(loaded),
@@ -723,6 +757,7 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             loaded,
             held,
             kept,
+            short,
             document,
             settings,
             runs,
@@ -752,6 +787,7 @@ fn validate(pipeline: Option<&Path>, json: bool, stage: Option<&str>) -> u8 {
             .concat();
             let mut warnings = load_warnings(&loaded);
             warnings.extend(runs.as_ref().and_then(ScheduleRuns::warning));
+            warnings.extend(short);
             let report = loaded.report;
             clyote_runtime::outln!("{} selected.", counted(report.selected_streams, "stream"));
             clyote_runtime::outln!("Source type: {}", report.source_type);

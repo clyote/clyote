@@ -21,6 +21,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use clyote_core::execution::Limits;
 use clyote_core::{ValidatedConfiguration, ValidationFailure};
 use clyote_enrich::{
     Diagnostic, EnrichBlock, OperationKind, Taxonomy, TaxonomyRef, TaxonomyStatus,
@@ -170,7 +171,36 @@ fn check_stage(args: &ValidateArgs) -> Result<Valid, Failure> {
         return Err(Failure(found));
     }
     require_token_limit(&valid.block)?;
+    let mut valid = valid;
+    valid.warnings.extend(time_limit_warning(&valid.block));
     Ok(valid)
+}
+
+/// The seconds a run of the stage lasts at most.
+fn time_limit_seconds(block: &EnrichBlock) -> u64 {
+    block
+        .limits
+        .as_ref()
+        .and_then(|limits| limits.deadline_seconds)
+        .unwrap_or_else(|| Limits::run_default().elapsed.as_secs())
+}
+
+/// The warning of a time limit a run cannot commit within. It is no refusal: a run with no row to
+/// ask about succeeds within it, and so does what runs beside the stage.
+fn time_limit_warning(block: &EnrichBlock) -> Option<Diagnostic> {
+    let why = clyote_runtime::limits::time_limit_too_short(
+        time_limit_seconds(block),
+        block.outputs.len(),
+    )?;
+    Some(
+        Diagnostic::new(
+            "ENR-FIELD-INVALID",
+            "pipeline",
+            "/enrich/limits/deadline_seconds",
+            "A run with rows to ask about is refused before its first call: enrich.<stage>.limits.deadline_seconds is too short.",
+        )
+        .with_detail(format!("it is {why}")),
+    )
 }
 
 /// Says why a table that declares no schema got none: the type of a key column is not known before
@@ -730,6 +760,17 @@ pub fn execute(args: &ValidateArgs, console: &mut dyn Console) -> u8 {
             }
             EXIT_NOT_STARTED
         }
+    }
+}
+
+/// Says before a plan or a run that the stage's time limit is too short to commit within.
+pub(crate) fn warn_if_time_is_short(valid: &Valid, console: &mut dyn Console) {
+    for warning in valid
+        .warnings
+        .iter()
+        .filter(|warning| warning.code == "ENR-FIELD-INVALID")
+    {
+        console.err(&format!("Warning: {warning}"));
     }
 }
 

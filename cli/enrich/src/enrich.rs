@@ -39,7 +39,7 @@ use crate::batch::{BatchStage, Step, Unaccounted, Waiting};
 use crate::models::ModelFactory;
 use crate::notice::{self, Concern, Stop};
 use crate::plans::{BATCH_ROWS, Skips, TablePlan, Window, WindowFilter, input_count, item_limit};
-use crate::progress::Progress;
+use crate::progress::{Overrun, Pace, Progress};
 use crate::refused::{self, Failure, SharedFailure};
 use crate::spend::Journal;
 use clyote_core::destinations::DestinationStore;
@@ -236,6 +236,12 @@ pub struct EnrichProducer {
     pub backfill: Option<Vec<String>>,
     /// A person reads the run: say on standard error how far it is.
     pub progress: bool,
+    /// The stage's time limit, to say before the first call that the calls cannot all be made
+    /// within it. Said once, then `None`.
+    pub deadline_seconds: Option<u64>,
+    /// Why the run cannot commit within the stage's time limit: it is refused before the first
+    /// call, where it would have one to make.
+    pub too_short: Option<String>,
     /// The installation's total (`CLYOTE_TOKEN_LIMIT`), when one is set.
     global: Option<Arc<dyn GlobalTokens>>,
     /// Where a stop at a token total is reported.
@@ -268,6 +274,8 @@ impl EnrichProducer {
             batch: None,
             backfill: None,
             progress: false,
+            deadline_seconds: None,
+            too_short: None,
             global: None,
             limit: SharedLimit::default(),
             failed: SharedFailure::default(),
@@ -315,6 +323,22 @@ impl EnrichProducer {
         self
     }
 
+    /// Refuses the run where it cannot commit within the stage's time limit: a call made then is
+    /// paid for nothing.
+    fn check_time_limit(&self) -> Result<(), ExecutionError> {
+        let Some(why) = &self.too_short else {
+            return Ok(());
+        };
+        self.failed
+            .set(Failure::time_limit_too_short(&self.pipeline, why));
+        Err(refuse(
+            &self.pipeline,
+            "ENR-FIELD-INVALID",
+            "/enrich/limits/deadline_seconds",
+            "The time limit of the stage is too short for a run to commit.",
+        ))
+    }
+
     fn table<'a>(
         &'a self,
         table: &str,
@@ -336,6 +360,7 @@ impl EnrichProducer {
         progress: &mut dyn DeduplicationProgress,
     ) -> Result<Vec<RecordBatch>, ExecutionError> {
         let table = spec.table.clone();
+        let deadline_seconds = self.deadline_seconds.take();
         let (output, plan, target) = self.table(&table)?;
         let batches = relations
             .get(&self.block.stream)
@@ -424,6 +449,7 @@ impl EnrichProducer {
                     if batch_items.is_empty() {
                         return Ok(Step::Ready(Unaccounted::default()));
                     }
+                    self.check_time_limit()?;
                     let mut inner = SupervisedProgress(cancel);
                     stage
                         .advance(
@@ -467,11 +493,27 @@ impl EnrichProducer {
             if self.batch.is_none() {
                 // Validate the entire input before the first charge, without retaining it, and
                 // count the items the window will ask about.
+                let pace = deadline_seconds.map(|seconds| Pace::of(&self.block, seconds));
+                let mut counted =
+                    pace.map_or_else(Vec::new, |pace| self.tables_to_count(count, pace));
                 for window in chunks() {
                     if cancel.load(Ordering::SeqCst) {
                         return Err(ExecutionError::Cancelled);
                     }
-                    window_items += self.backfill_items(&executor, window?.items)?.len() as u64;
+                    let items = window?.items;
+                    self.count_calls(&mut counted, &items);
+                    window_items += self.backfill_items(&executor, items)?.len() as u64;
+                }
+                if window_items > 0 {
+                    self.check_time_limit()?;
+                }
+                let calls: Vec<u64> = counted.iter().map(|(_, calls)| *calls).collect();
+                if let Some(overrun) = pace.and_then(|pace| Overrun::of(pace, &calls)) {
+                    eprintln!(
+                        "Notice: {} {}",
+                        overrun.least_time(),
+                        overrun.said(&self.pipeline)
+                    );
                 }
             }
             let clock = SystemClock::new();
@@ -652,6 +694,64 @@ impl EnrichProducer {
             stage.mark_accounted(&unaccounted.jobs)?;
         }
         Ok(output_batches)
+    }
+
+    /// An executor for each table the run writes, to count its calls over the rows of the input
+    /// before the first of them; none where they cannot be too many for the time limit.
+    fn tables_to_count(&self, rows: u64, pace: Pace) -> Vec<(Executor, u64)> {
+        let tables: Vec<(&str, &TablePlan)> = self
+            .block
+            .outputs
+            .iter()
+            .filter(|output| self.targets.contains_key(&output.table))
+            .filter_map(|output| Some((output.table.as_str(), self.tables.get(&output.table)?)))
+            .collect();
+        // At most one call a row and operation, with nothing in the cache. And with no cap: fewer
+        // calls of one table leave more of the cap to the next, which can only make the time longer.
+        let most: Vec<u64> = tables
+            .iter()
+            .map(|(_, plan)| rows.saturating_mul(plan.operations.len() as u64))
+            .collect();
+        let uncapped = Pace {
+            max_calls_per_run: None,
+            ..pace
+        };
+        if Overrun::of(uncapped, &most).is_none() {
+            return Vec::new();
+        }
+        tables
+            .into_iter()
+            .filter_map(|(table, plan)| {
+                let mut options = RunOptions::new(self.pipeline.clone(), "1970-01-01T00:00:00Z");
+                options.backfill.clone_from(&self.backfill);
+                let executor =
+                    Executor::new(&self.block, table, plan.operations.clone(), options).ok()?;
+                Some((executor, 0))
+            })
+            .collect()
+    }
+
+    /// Adds to each table of `counted` the calls it would make over `items`, less what the cache
+    /// holds. This is for a notice alone: a cache that does not answer counts nothing and stops
+    /// nothing, and the run meets the cause itself.
+    fn count_calls(&self, counted: &mut [(Executor, u64)], items: &[ExecItem]) {
+        for (executor, calls) in counted {
+            let visited = self.backfill.is_some().then(|| {
+                let needed = executor
+                    .backfill_visits(items, self.cache.as_ref())
+                    .unwrap_or_default();
+                items
+                    .iter()
+                    .zip(needed)
+                    .filter(|(_, needed)| *needed)
+                    .map(|(item, _)| item.clone())
+                    .collect::<Vec<_>>()
+            });
+            let items = visited.as_deref().unwrap_or(items);
+            if let Ok(estimate) = executor.estimate(items, self.cache.as_ref(), None) {
+                *calls = calls.saturating_add(estimate.calls());
+            }
+        }
     }
 
     /// Records the stop at a token total and prints it. Nothing of the window is published: the

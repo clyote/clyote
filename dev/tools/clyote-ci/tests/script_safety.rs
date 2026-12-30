@@ -46,6 +46,8 @@ impl Fixture {
         fs::create_dir(f.temp.0.join("bin")).unwrap();
         for name in if kind == "postgres" || kind == "mysql" || kind == "features" {
             vec!["docker", "podman", "cargo", "nc", "sleep", "uname"]
+        } else if kind == "memory" {
+            vec!["docker", "uname"]
         } else {
             vec!["gcloud", "bq", "clyote"]
         } {
@@ -1177,6 +1179,83 @@ fn the_memory_gate_workflow_pulls_the_pinned_image_before_it_starts_a_container(
         !workflow.contains("debian:trixie-slim"),
         "the workflow names the runtime image only through the gate script"
     );
+}
+
+#[test]
+fn a_hung_memory_workload_is_described_then_fails_by_name_and_the_others_run() {
+    let f = Fixture::new("memory");
+    // The script runs from a copy, so that the table and the binaries are this test's.
+    let repo = f.temp.0.join("repo");
+    let scripts = repo.join("dev/scripts");
+    fs::create_dir_all(&scripts).unwrap();
+    fs::create_dir_all(repo.join("target/memory-gate")).unwrap();
+    for script in ["memory-cgroup-gate.sh", "ci-environment.sh", "clyote-ci.sh"] {
+        fs::copy(
+            Path::new(ROOT).join("dev/scripts").join(script),
+            scripts.join(script),
+        )
+        .unwrap();
+    }
+    fs::write(
+        scripts.join("memory-gate-workloads.tsv"),
+        "gate_json_items_page\tsingle\textracted\ttest-binary\n\
+         gate_dense_json_page\tsingle\textracted\ttest-binary\n",
+    )
+    .unwrap();
+    for binary in ["memory-workloads", "clyote"] {
+        let path = repo.join("target/memory-gate").join(binary);
+        fs::write(&path, "").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let script = scripts.join("memory-cgroup-gate.sh");
+    let r = f
+        .hosted(script.to_str().unwrap())
+        .args(["run", "512"])
+        .env("GATE_WORKLOAD_SECONDS", "2")
+        .env("FAKE_HANG", "gate_json_items_page")
+        .output()
+        .unwrap();
+    code(&r, 1);
+    contains(
+        &r,
+        "gate_json_items_page at 40 pages gave no result within 2 s",
+    );
+    contains(
+        &r,
+        "no result within 2 s, so it was stopped; see gate_json_items_page-40.hang",
+    );
+    let evidence = repo.join("target/memory-gate/evidence-512");
+    let read = |name: &str| fs::read_to_string(evidence.join(name)).unwrap();
+    let hang = read("gate_json_items_page-40.hang");
+    for part in [
+        "== docker top",
+        "== docker state",
+        "== cgroup ",
+        "memory.current:",
+        "memory.peak:",
+        "memory.events:",
+        "== threads\n",
+        "wchan=",
+        "  stack:",
+        "== threads 5 s later",
+        "== open files of process ",
+        "== sockets",
+    ] {
+        assert!(hang.contains(part), "{part} is missing in:\n{hang}");
+    }
+    assert!(read("gate_json_items_page-40.log").contains("running 1 test"));
+    assert!(read("gate_json_items_page-40.docker").contains("timed_out_after_s=2"));
+    assert!(evidence.join("gate_dense_json_page-40.docker").exists());
+    assert!(!evidence.join("gate_dense_json_page-40.hang").exists());
+    // The container is looked at while it is still there.
+    let calls = f.calls();
+    let first = |verb: &str| {
+        calls
+            .iter()
+            .position(|c| c["name"] == "docker" && c["args"][0] == verb)
+            .unwrap()
+    };
+    assert!(first("top") < first("rm"), "{calls:?}");
 }
 
 #[test]

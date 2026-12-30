@@ -54,6 +54,7 @@ use serde_json::{Value, json};
 
 use super::Block;
 use crate::budget::AfterRunBudget;
+use crate::limits::OUTPUT_RUN_MIN;
 
 use super::convert::batch_to_rows;
 use super::family;
@@ -64,9 +65,7 @@ use super::shared::SharedControl;
 use super::sink::{CaptureSink, Captured, Finisher};
 use super::spool::{SpoolConfig, SpoolError, SpoolSession, SpoolWriter, Spooled};
 
-/// The least time an output run needs to start: the shortest run deadline the core accepts for a run
-/// (`valid_run_deadline`). The stage checks the time left against it before each output.
-const OUTPUT_RUN_MIN: Duration = Duration::from_secs(20);
+pub use crate::limits::time_held_back;
 
 /// The input relations of a run, held in memory: the typed batches of each input stream by name,
 /// with an empty batch for a stream that has no new row.

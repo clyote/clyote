@@ -42,6 +42,7 @@ use crate::enrich::refuse_row;
 use crate::models::{self, ModelFactory};
 use crate::notice::{self, Stop};
 use crate::plans::{Skips, TablePlan, WindowFilter, input_count, item_limit};
+use crate::progress::{Overrun, Pace};
 use crate::run::{failure_of, output_specs, tables};
 use crate::store::{ProcessStores, ResultStore};
 use crate::telemetry::{Outcome, Usage};
@@ -286,6 +287,7 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
         }
     };
     crate::validate::warn_if_unpriced(&valid, console);
+    crate::validate::warn_if_time_is_short(&valid, console);
     if let Err(diagnostic) = crate::run::backfill::check_names(&tables(&valid), &args.backfill) {
         return start_failed(
             console,
@@ -484,6 +486,7 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
         input_items,
         &found,
         &standing,
+        limits.elapsed.as_secs(),
     );
     EXIT_SUCCESS
 }
@@ -547,6 +550,7 @@ fn waiting_note(args: &PlanArgs, standing: &waiting::Standing) -> Vec<String> {
     lines
 }
 
+#[allow(clippy::too_many_arguments)]
 fn report(
     console: &mut dyn Console,
     args: &PlanArgs,
@@ -555,6 +559,7 @@ fn report(
     input_items: u64,
     found: &[TableEstimate],
     standing: &waiting::Standing,
+    deadline_seconds: u64,
 ) {
     let calls: u64 = found.iter().map(|f| f.estimate.calls()).sum();
     let hits: u64 = found.iter().map(|f| f.estimate.cache_hits()).sum();
@@ -583,6 +588,13 @@ fn report(
     let period = block.budget.as_ref().and_then(|b| b.period);
     let run_cap = block.limits.as_ref().and_then(|l| l.max_calls_per_run);
     let limit = item_limit(block);
+    // A batch is sent as jobs, which the rates of the stage do not hold.
+    let online = block.mode != clyote_enrich::Mode::Batch;
+    let pace = Pace::of(block, deadline_seconds);
+    let calls_of_tables: Vec<u64> = found.iter().map(|table| table.estimate.calls()).collect();
+    let overrun = online
+        .then(|| Overrun::of(pace, &calls_of_tables))
+        .flatten();
     if args.json {
         let mut value = json!({
                 "pipeline": pipeline,
@@ -616,6 +628,9 @@ fn report(
         if block.model.pricing.is_none() {
             value["cost_unknown"] = json!(true);
         }
+        if let Some(overrun) = &overrun {
+            value["over_deadline"] = overrun.json(pipeline);
+        }
         console.out(&value.to_string());
         return;
     }
@@ -646,14 +661,11 @@ fn report(
     console.out(&format!(
         "  {calls} model call(s), {hits} result(s) already in the cache."
     ));
-    // A batch is sent as jobs, which the rates of the stage do not hold.
-    if block.mode != clyote_enrich::Mode::Batch
-        && let Some(line) = crate::progress::least_time(
-            found.iter().map(|table| table.estimate.calls()),
-            block.rate.requests_per_minute,
-        )
-    {
+    if online && let Some(line) = pace.least_time(&calls_of_tables) {
         console.out(&format!("  {line}"));
+    }
+    if let Some(overrun) = &overrun {
+        console.out(&format!("  {}", overrun.said(pipeline)));
     }
     for line in waiting_note(args, standing) {
         console.out(&line);

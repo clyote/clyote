@@ -160,3 +160,33 @@ fn a_schedule_that_never_fires_is_warned_of_and_no_schedule_says_nothing() {
     );
     assert!(schedule_runs(&serde_json::json!({}), now()).is_none());
 }
+
+#[test]
+fn a_stage_time_limit_within_what_a_run_holds_back_is_warned_of() {
+    let root = std::env::temp_dir().join(format!("clyote-validate-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("pipeline.yaml");
+    std::fs::write(
+        &path,
+        "id: memos
+enrich:
+  short:
+    limits: {deadline_seconds: 50}
+    outputs: {a: {}, b: {}}
+  long:
+    limits: {deadline_seconds: 51}
+    outputs: {c: {}, d: {}}
+",
+    )
+    .unwrap();
+    let document = clyote_core::read_document_value(&path, "pipeline").unwrap();
+    let warned = super::time_limit_warnings(Some(&path), &document, |_| true);
+    assert_eq!(
+        warned,
+        [
+            "enrich.short.limits.deadline_seconds is 50 s, and a run holds 50 s back to end (10 s, and 20 s for each output table; this stage writes 2), so it cannot commit. Set it to at least 51; reading the rows and the calls need their time on top of that. A run with rows to ask about is refused before its first call."
+        ]
+    );
+    assert!(super::time_limit_warnings(Some(&path), &document, |id| id == "long").is_empty());
+    std::fs::remove_dir_all(root).unwrap();
+}

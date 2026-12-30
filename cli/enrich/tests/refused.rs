@@ -219,9 +219,10 @@ fn a_run_that_reaches_its_time_limit_says_so_and_keeps_the_answers() {
     let memos: Vec<_> = ["r00", "r01"].iter().map(|id| Memo::stored(id)).collect();
     world.publish_origin("origin-1", &memos);
     let server = FakeVertex::start_with(Box::new(|seen, asked| {
-        // The second request is held past the shortest time limit a run takes, 20 seconds.
+        // The second request is held past the time limit of 31 seconds, the least a stage with one
+        // table commits within: 30 are held back.
         if asked == 1 {
-            std::thread::sleep(std::time::Duration::from_secs(26));
+            std::thread::sleep(std::time::Duration::from_secs(36));
         }
         answer(seen)
     }));
@@ -229,7 +230,7 @@ fn a_run_that_reaches_its_time_limit_says_so_and_keeps_the_answers() {
     let unbounded = std::fs::read_to_string(&file).expect("read the pipeline");
     let bounded = unbounded.replace(
         "    rate:\n",
-        "    limits:\n      deadline_seconds: 20\n    rate:\n",
+        "    limits:\n      deadline_seconds: 31\n    rate:\n",
     );
     assert_ne!(bounded, unbounded);
     std::fs::write(&file, bounded).expect("write the pipeline");

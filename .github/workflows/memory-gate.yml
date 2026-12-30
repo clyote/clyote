@@ -56,7 +56,9 @@ concurrency:
 jobs:
   cgroup-gate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    # The build has taken up to 75 minutes. The two gate steps have their own limits, so that the
+    # evidence is still uploaded when a gate step does not end.
+    timeout-minutes: 130
     env:
       CARGO_BUILD_JOBS: '2'
       CARGO_INCREMENTAL: '0'
@@ -99,12 +101,15 @@ jobs:
       - name: Gate at 512 MiB
         id: gate-512
         continue-on-error: true
+        # Usually under 6 minutes; a workload that hangs costs up to 8 more.
+        timeout-minutes: 20
         env:
           CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: dev/scripts/memory-cgroup-gate.sh run 512
       - name: Gate at 1 GiB
         id: gate-1024
         continue-on-error: true
+        timeout-minutes: 20
         env:
           CLYOTE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: dev/scripts/memory-cgroup-gate.sh run 1024
