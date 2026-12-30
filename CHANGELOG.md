@@ -14,6 +14,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - `query` and `export` of a `postgres` destination waited past their own time limit for a control record that another session held locked.
 - A `decoder: text` page whose `<meta http-equiv>` tag writes its charset in quotes with spaces inside them is read in that charset.
 - `html_to_markdown` drops an element with `popover`, as a browser hides it, and keeps a hidden element hidden past 256 open elements where a stray end tag stands in a table or a template inside it.
+- A full refresh that was resuming and was killed as it saved that fact read the source from its first page again. It now continues after the last page it saved.
 
 ## [0.1.6] - 2026-12-30
 
