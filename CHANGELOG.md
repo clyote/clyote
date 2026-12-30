@@ -9,7 +9,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
-- A large double inside a JSON array or object, written as `1e65` or with all its digits, was refused by a MySQL destination. It is written now. A number there that is kept as a double is sent in its shortest spelling, as MySQL does not read every long run of digits exactly.
+- A MySQL destination could store a neighbouring double for a long whole number inside a JSON array or object, since 0.1.0: one past 64 bits written with all its digits, such as 10^30, stored as `9.999999999999999e29` (one step off; other numbers tried on MySQL 8.4 were up to six steps off). A large double such as `1e65`, written so or with all its digits, was refused. A number there that is kept as a double is now sent in its shortest spelling: `1e65` is written, and 10^30 is stored as `1e30`. MySQL itself still reads some numbers one step off, such as `0.38595771669529844`. Rows already written keep their number until they are written again ([upgrading](docs/operations/upgrading.md)).
 - `query` and `export` of a `postgres` destination received the rest of a large page only to ask for it again, where rows were much wider than those before. A page is now fetched in steps of at most 256 rows.
 - `query` and `export` of a `postgres` destination waited past their own time limit for a control record that another session held locked.
 - A `decoder: text` page whose `<meta http-equiv>` tag writes its charset in quotes with spaces inside them is read in that charset.

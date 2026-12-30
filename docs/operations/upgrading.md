@@ -2,6 +2,14 @@
 
 How to move a deployment to a newer Clyote and how to go back.
 
+## From 0.1.6 to 0.1.7
+
+Your Pipelines, documents, stored state and tables keep working, and no Pipeline starts over.
+
+What you can meet:
+
+- **A MySQL `json` column may hold a neighbouring number.** Up to 0.1.6, a whole number past 64 bits inside a JSON array or object, written with all its digits, could be stored as another double: 10^30 as `9.999999999999999e29`. It is stored as `1e30` now. A row already written keeps the old number until it is written again, from a source that still returns it: a `full_refresh` stream with `overwrite` or `overwrite_deduped` does that at its next run. For an incremental stream with `append_deduped`, run `clyote reset state pipeline NAME.STREAM` and then the Pipeline. With `append`, the rows are added a second time, after the old ones. MySQL itself reads some numbers one step off, such as `0.38595771669529844`, and writing the row again does not change that.
+
 ## From 0.1.5 to 0.1.6
 
 Your Pipelines, documents, stored state and tables keep working, and no Pipeline starts over.
