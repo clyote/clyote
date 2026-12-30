@@ -353,7 +353,7 @@ pub(super) fn run(mut args: RunArgs, telemetry: &Telemetry) -> u8 {
     let store = writing.store();
     let mut derived = match derive::derive(&document, &store, args.with_enrich) {
         Ok(derived) => derived,
-        Err(message) => return refused(&Refusal::new(area::UNSAFE, message), json),
+        Err(message) => return not_derived(message, json),
     };
     if derive::has_no_destination(&document)
         && super::load_pipeline_for_source(Some(&path))
@@ -696,6 +696,14 @@ fn invalid(json: bool, failure: Option<clyote_core::ValidationFailure>) -> u8 {
 
 fn refused(refusal: &Refusal, json: bool) -> u8 {
     refusal.say(json);
+    EXIT_NOT_STARTED
+}
+
+/// The refusal of a Pipeline that no sample can be derived from.
+fn not_derived(message: String, json: bool) -> u8 {
+    let action =
+        derive::action(&message).or_else(|| clyote_core::diagnostic_registry::hint(area::UNSAFE));
+    Refusal::new(area::UNSAFE, message).say_with(action, json);
     EXIT_NOT_STARTED
 }
 

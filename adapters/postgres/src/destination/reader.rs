@@ -27,6 +27,8 @@ use postgres::types::ToSql;
 use postgres::{CancelToken, Client, Row};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -35,6 +37,9 @@ const FIRST_PAGE_ROWS: usize = 64;
 /// The most rows of one page. Later pages hold as many as [`MAX_OBJECT_BYTES`] takes of rows like
 /// the ones just read, up to this.
 const PAGE_ROWS: usize = 2_048;
+/// The most rows one `FETCH` asks for. A page is fetched in such steps and none is asked for once
+/// its bytes are full, so fewer rows than this are ever received and left for the next page.
+const FETCH_ROWS: usize = 256;
 /// What a value that is no text counts for in the bytes of a page.
 const FIXED_VALUE_BYTES: usize = 16;
 /// How long a table that a run is changing is asked for again.
@@ -44,10 +49,22 @@ const LOCK_RETRY: Duration = Duration::from_millis(100);
 const LOST: &str = "the connection to the database was lost; ask again";
 const CHANGED: &str = "the table was changed while it was read; ask again";
 
-type Shared = Arc<Mutex<Client>>;
+/// The one connection of a reader.
+struct Connection {
+    client: Mutex<Client>,
+    /// Set when a cancellation of a statement was begun and may still reach the server: no
+    /// statement is sent after that, as it could be the one cancelled.
+    given_up: AtomicBool,
+}
 
-fn held(client: &Shared) -> Result<MutexGuard<'_, Client>, String> {
-    client.lock().map_err(|_| LOST.to_owned())
+type Shared = Arc<Connection>;
+
+fn held(connection: &Shared) -> Result<MutexGuard<'_, Client>, String> {
+    let client = connection.client.lock().map_err(|_| LOST.to_owned())?;
+    if connection.given_up.load(Ordering::SeqCst) {
+        return Err(LOST.to_owned());
+    }
+    Ok(client)
 }
 
 /// Whether the connection or the server went away, and not that the server answered with an error.
@@ -243,6 +260,9 @@ pub(super) struct Reader {
     rounded: BTreeMap<(String, String), u64>,
     last_scan: u64,
     page_bytes: usize,
+    /// The rows taken off the connection, those left for another page included.
+    #[cfg(test)]
+    received: usize,
 }
 
 impl Reader {
@@ -282,9 +302,13 @@ impl Reader {
             ));
         }
         let cancel = (client.cancel_token(), connector.ssl_mode());
-        let client = Arc::new(Mutex::new(client));
+        let client = Arc::new(Connection {
+            client: Mutex::new(client),
+            given_up: AtomicBool::new(false),
+        });
         let store = DestinationStore::control_only(ReadOnlyControl {
             client: Arc::clone(&client),
+            cancel: cancel.clone(),
             objects: qualified(&config.target_schema, CONTROL_TABLE),
         });
         Ok(Some(Self {
@@ -299,6 +323,8 @@ impl Reader {
             rounded: BTreeMap::new(),
             last_scan: 0,
             page_bytes: MAX_OBJECT_BYTES,
+            #[cfg(test)]
+            received: 0,
         }))
     }
 
@@ -520,54 +546,66 @@ impl CommittedTables for Reader {
         };
         let asked = cursor.rows;
         let mut client = held(&self.client)?;
-        // The rows are taken one at a time, and those past the bytes of a page are only counted:
-        // rows much wider than the ones before are never all held. The cursor then goes back.
+        // The rows are fetched in steps and taken one at a time, and those past the bytes of a
+        // page are only counted: rows much wider than the ones before are never all held, and no
+        // further step is asked for. The cursor then goes back.
         let (mut given, mut bytes) = (0_usize, 0_usize);
         let mut records = Vec::new();
         let mut failed = None;
-        match client.query_raw(
-            &format!("FETCH FORWARD {asked} FROM reader_scan_{scan}"),
-            std::iter::empty::<&(dyn ToSql + Sync)>(),
-        ) {
-            Ok(mut rows) => loop {
-                let row = match rows.next() {
-                    Ok(Some(row)) => row,
-                    Ok(None) => break,
-                    Err(error) => {
-                        failed = Some(error);
-                        break;
+        let mut at_end = false;
+        while failed.is_none() && !at_end && given < asked && bytes < self.page_bytes {
+            let step = FETCH_ROWS.min(asked - given);
+            let mut got = 0_usize;
+            match client.query_raw(
+                &format!("FETCH FORWARD {step} FROM reader_scan_{scan}"),
+                std::iter::empty::<&(dyn ToSql + Sync)>(),
+            ) {
+                Ok(mut rows) => loop {
+                    let row = match rows.next() {
+                        Ok(Some(row)) => row,
+                        Ok(None) => break,
+                        Err(error) => {
+                            failed = Some(error);
+                            break;
+                        }
+                    };
+                    got += 1;
+                    if bytes >= self.page_bytes {
+                        continue;
                     }
-                };
-                given += 1;
-                if bytes >= self.page_bytes {
-                    continue;
-                }
-                let mut record = Map::new();
-                for (index, (name, read)) in cursor.columns.iter().enumerate() {
-                    let (value, changed) = read.value(&row, index).map_err(|()| {
-                        format!(
-                            "a value of the column {name} of {} cannot be read",
-                            cursor.name
-                        )
-                    })?;
-                    if changed {
-                        let met = cursor.rounded.entry(index).or_default();
-                        *met += 1;
-                        let most = self
-                            .rounded
-                            .entry((cursor.name.clone(), name.clone()))
-                            .or_default();
-                        *most = (*most).max(*met);
+                    let mut record = Map::new();
+                    for (index, (name, read)) in cursor.columns.iter().enumerate() {
+                        let (value, changed) = read.value(&row, index).map_err(|()| {
+                            format!(
+                                "a value of the column {name} of {} cannot be read",
+                                cursor.name
+                            )
+                        })?;
+                        if changed {
+                            let met = cursor.rounded.entry(index).or_default();
+                            *met += 1;
+                            let most = self
+                                .rounded
+                                .entry((cursor.name.clone(), name.clone()))
+                                .or_default();
+                            *most = (*most).max(*met);
+                        }
+                        bytes = bytes.saturating_add(match &value {
+                            Value::String(text) => text.len(),
+                            _ => FIXED_VALUE_BYTES,
+                        });
+                        record.insert(name.clone(), value);
                     }
-                    bytes = bytes.saturating_add(match &value {
-                        Value::String(text) => text.len(),
-                        _ => FIXED_VALUE_BYTES,
-                    });
-                    record.insert(name.clone(), value);
-                }
-                records.push(Value::Object(record));
-            },
-            Err(error) => failed = Some(error),
+                    records.push(Value::Object(record));
+                },
+                Err(error) => failed = Some(error),
+            }
+            given += got;
+            at_end = got < step;
+        }
+        #[cfg(test)]
+        {
+            self.received += given;
         }
         let unread = || format!("the rows of {} could not be read", cursor.name);
         if let Some(error) = failed {
@@ -575,7 +613,7 @@ impl CommittedTables for Reader {
         }
         if records.len() < given {
             // A cursor that gave fewer rows than asked for stands after the last one.
-            let back = given - records.len() + usize::from(given < asked);
+            let back = given - records.len() + usize::from(at_end);
             client
                 .batch_execute(&format!("MOVE BACKWARD {back} FROM reader_scan_{scan}"))
                 .map_err(|error| said(&client, &error, unread))?;
@@ -627,17 +665,51 @@ impl CommittedTables for Reader {
 /// write is refused.
 struct ReadOnlyControl {
     client: Shared,
+    cancel: (CancelToken, SslMode),
     objects: String,
+}
+
+/// Runs `work`, and has the server stop the statement of `cancel` when it takes over `timeout`.
+/// `None` when that cancellation was begun. The server does not say when it has acted on one, and
+/// the driver does not wait for it, so it may still reach a statement sent after `work`.
+fn within<T>(
+    cancel: &(CancelToken, SslMode),
+    timeout: Duration,
+    work: impl FnOnce() -> T,
+) -> Option<T> {
+    let (over, heard) = channel::<()>();
+    let (token, ssl_mode) = cancel.clone();
+    // Taken by the first of the two: the end of `work`, or the end of its time.
+    let settled = Arc::new(AtomicBool::new(false));
+    let expired = Arc::clone(&settled);
+    // Not joined: a server that is no longer reached would hold the caller up.
+    std::thread::spawn(move || {
+        if heard.recv_timeout(timeout) == Err(RecvTimeoutError::Timeout)
+            && !expired.swap(true, Ordering::SeqCst)
+        {
+            crate::connect::cancel_statement(&token, ssl_mode);
+        }
+    });
+    let done = work();
+    let cancelled = settled.swap(true, Ordering::SeqCst);
+    drop(over);
+    (!cancelled).then_some(done)
 }
 
 impl CommitControlPort for ReadOnlyControl {
     fn read(
         &mut self,
         path: &str,
-        _timeout: Duration,
+        timeout: Duration,
     ) -> Result<Option<VersionedObject>, CommitError> {
-        let mut client = self.client.lock().map_err(|_| CommitError::StoreFailure)?;
-        read_object(&mut *client, &self.objects, path)
+        let mut client = held(&self.client).map_err(|_| CommitError::StoreFailure)?;
+        within(&self.cancel, timeout, || {
+            read_object(&mut *client, &self.objects, path)
+        })
+        .unwrap_or_else(|| {
+            self.client.given_up.store(true, Ordering::SeqCst);
+            Err(CommitError::StoreFailure)
+        })
     }
 
     fn create_immutable(

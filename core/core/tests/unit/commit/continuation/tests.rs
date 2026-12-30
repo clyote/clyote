@@ -963,6 +963,31 @@ fn a_failed_registration_leaves_a_record_nothing_lists_and_the_next_attempt_star
 }
 
 #[test]
+fn a_resume_that_stopped_before_its_registration_is_resumed_by_the_next_attempt() {
+    let mut store = MemoryStore::default();
+    let first = interrupted(&mut store, 40);
+    let second = claim(&mut store, "run-1", "attempt-b");
+    // The record takes the second attempt (one write), then the pointer entry is refused.
+    store.conflict_on_cas = Some(store.cas_calls + 2);
+    let result = begin(
+        &mut store,
+        &second.holder(),
+        &ident('f'),
+        MAX_AGE,
+        &clock(),
+        TIMEOUT,
+    );
+    assert_eq!(result.err(), Some(CommitError::ConcurrentModification));
+    assert_eq!(pointer(&store).continuations["items"].attempts.len(), 1);
+    expire(&mut store);
+    let third = claim(&mut store, "run-1", "attempt-c");
+    let begun = begin_ok(&mut store, &third);
+    assert_eq!(resumed(&begun).pages, 40);
+    assert_eq!(resumed(&begun).objects[0].path, first.path(0));
+    assert_eq!(pointer(&store).continuations["items"].attempts.len(), 3);
+}
+
+#[test]
 fn publishing_the_last_continuation_preserves_durable_metadata_pointer_version() {
     let mut store = MemoryStore::default();
     let first = claim(&mut store, "run-1", "attempt-a");

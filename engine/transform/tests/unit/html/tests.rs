@@ -248,6 +248,10 @@ fn what_a_reader_does_not_see_is_dropped() {
          <noscript>n</noscript><dialog>x</dialog><p>seen</p></body></html>",
         "seen",
     );
+    check(
+        "<div popover>a</div><p POPOVER=\"manual\">b</p><span popover=hint>c</span><p>seen</p>",
+        "seen",
+    );
     check("<ul><li hidden>a<li>b</ul><p hidden>x<p>y", "- b\n\ny");
     check(
         "<body style=\"display:none\"><p>still read</p></body>",
@@ -394,10 +398,68 @@ fn what_is_hidden_stays_hidden_past_the_depth_limit() {
         (256, "<div hidden><div><div></div></div>LEAKED</div>"),
         (256, "<li hidden><ul><li></li></ul>LEAKED</li>"),
         (256, "<p hidden><span><p></p></span>LEAKED</p>"),
+        // A stray end tag in a table or a template that is past the limit ends nothing.
+        (256, "<div hidden><table></div>LEAKED</table></div>"),
+        (256, "<div hidden><table><tr><td></div>LEAKED</table></div>"),
+        (256, "<div hidden><template></div>LEAKED</template></div>"),
+        (
+            256,
+            "<div hidden><template></table></div>LEAKED</template></div>",
+        ),
+        (
+            256,
+            "<div hidden><template><table></div></template>LEAKED</div>",
+        ),
+        (
+            256,
+            "<div hidden><table><template></table></template></div>LEAKED</table></div>",
+        ),
+        (256, "<div hidden><table></table></div>"),
+        (
+            255,
+            "<section><div hidden><table></section>LEAKED</table></div>",
+        ),
     ] {
         let page = format!("{}{hidden}seen", "<div>".repeat(depth));
         assert_eq!(to_markdown(&page), "seen", "{depth} and {hidden:?}");
     }
+    // The hidden element is kept and the limit is passed inside it: the end tag in the table
+    // takes none of the ends of the elements around it.
+    let page = format!(
+        "<div hidden>{}<table></div></table>{}LEAKED</div>seen",
+        "<div>".repeat(255),
+        "</div>".repeat(255),
+    );
+    assert_eq!(to_markdown(&page), "seen");
+}
+
+/// A `table` that starts in a table, outside its cells and its caption, ends that one, as in a
+/// browser: the two tags are one table, and one end tag ends it. In a cell or the caption it is a
+/// table of its own.
+#[test]
+fn a_table_directly_in_a_table_ends_it_under_and_past_the_depth_limit() {
+    // At 254 the first table is kept and the second is past the limit; from 255 both are.
+    for depth in [0, 254, 255, 256] {
+        let deep = "<div>".repeat(depth);
+        for (hidden, markdown) in [
+            ("<div hidden><table><table></table></div>", "seen"),
+            ("<div hidden><table><tr><table></table></div>", "seen"),
+            ("<div hidden><table><tbody><table></table></div>", "seen"),
+            (
+                "<div hidden><table><tr><td></td></tr><table></table></div>",
+                "seen",
+            ),
+            ("<div hidden><table><tr><td><table></table></div>", ""),
+            ("<div hidden><table><caption><table></table></div>", ""),
+        ] {
+            let page = format!("{deep}{hidden}seen");
+            assert_eq!(to_markdown(&page), markdown, "{depth} and {hidden:?}");
+        }
+    }
+    assert_eq!(
+        to_markdown("<table><tr><td>a</td></tr><table><tr><td>b</td></tr></table>c"),
+        to_markdown("<table><tr><td>a</td></tr></table><table><tr><td>b</td></tr></table>c"),
+    );
 }
 
 /// Code is held until its element ends, and grows where it is written: both stop at the limit,

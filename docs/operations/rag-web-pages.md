@@ -132,9 +132,13 @@ WITH converted AS (
   SELECT page, html_to_markdown(text) AS markdown
   FROM pages
 ),
+titled AS (
+  SELECT page, substr(markdown, strpos(concat(E'\n', markdown), E'\n# ')) AS markdown
+  FROM converted
+),
 chunks AS (
   SELECT page, unnest(chunk_text(markdown, 1200, 150)) AS chunk
-  FROM converted
+  FROM titled
 )
 SELECT page,
        json_get_int(chunk, 'index') AS chunk_index,
@@ -142,6 +146,11 @@ SELECT page,
 FROM chunks
 WHERE chunk IS NOT NULL
 ```
+
+`titled` starts the text of each page at its title, its first `# ` heading. What stands above it is
+most often the menu of the site, which would fill chunks of its own. A page that has no title keeps
+all its text: `strpos` then gives 0, and `substr` reads from the start. A line of a code block that
+starts with `# ` counts too, so look at a sample of your pages before you keep this step.
 
 ## Run it
 
@@ -175,9 +184,9 @@ Both are available in the SQL of a `transform` stage, in samples and in `clyote 
 - These elements are dropped with all the text in them: `script`, `style`, `title`, `noscript`,
   `noembed`, `noframes`, `iframe`, `textarea`, `xmp`, `plaintext`, `template`, `canvas` and `svg`.
   Images, `input` fields and comments give nothing.
-- Hidden elements are dropped too. An element is hidden when it has `hidden`, `aria-hidden="true"`,
-  a `style` with `display: none` or `visibility: hidden`, or is a `dialog` without `open`.
-  Stylesheets and class names are not read.
+- Hidden elements are dropped too. An element is hidden when it has `hidden`, `popover`,
+  `aria-hidden="true"`, a `style` with `display: none` or `visibility: hidden`, or is a `dialog`
+  without `open`. Stylesheets and class names are not read.
 - A link is written when its address is relative or starts with `http:`, `https:`, `mailto:` or
   `tel:`. With any other address its text is written without a link. A relative address is not
   completed with that of the page.

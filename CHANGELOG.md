@@ -7,6 +7,18 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Fixed
+
+- A large double inside a JSON array or object, written as `1e65` or with all its digits, was refused by a MySQL destination. It is written now. A number there that is kept as a double is sent in its shortest spelling, as MySQL does not read every long run of digits exactly.
+- `query` and `export` of a `postgres` destination received the rest of a large page only to ask for it again, where rows were much wider than those before. A page is now fetched in steps of at most 256 rows.
+- `query` and `export` of a `postgres` destination waited past their own time limit for a control record that another session held locked.
+- A `decoder: text` page whose `<meta http-equiv>` tag writes its charset in quotes with spaces inside them is read in that charset.
+- `html_to_markdown` drops an element with `popover`, as a browser hides it, and keeps a hidden element hidden past 256 open elements where a stray end tag stands in a table or a template inside it.
+- `html_to_markdown` ends a table where a `<table>` starts directly in it, outside its cells and its caption, as a browser does: the text after a hidden element that holds two such tags and one `</table>` is kept.
+- A full refresh that was resuming and was killed as it saved that fact read the source from its first page again. It now continues after the last page it saved.
+- `run --sample` of a Pipeline with a key it does not know (`CLY-SAMPLE-UNSAFE`) says to correct the key, not to change the folder of samples.
+- `query` of a `postgres` destination warned of rounded numbers in columns its SQL does not read. The warning is now about the columns the query reads; SQL that calls a function such as `now()` or `random()` is still warned about every column.
+
 ## [0.1.6] - 2026-12-30
 
 Coming from 0.1.5? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-015-to-016) first.

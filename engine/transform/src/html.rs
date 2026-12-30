@@ -165,6 +165,16 @@ impl Kind {
     }
 }
 
+/// Whether the start of the element `name` opens a cell or the caption of a table (`true`), or
+/// goes back to its rows (`false`). `None` for an element that is no part of a table.
+fn opens_part(name: &str, kind: Kind) -> Option<bool> {
+    match kind {
+        Kind::Cell => Some(true),
+        Kind::Row | Kind::RowGroup => Some(false),
+        _ => name.eq_ignore_ascii_case("caption").then_some(true),
+    }
+}
+
 /// An open element.
 struct Frame<'a> {
     name: &'a str,
@@ -463,7 +473,9 @@ fn language(attributes: &str) -> String {
 
 /// Whether the attributes of an element say that its content is not shown.
 fn is_hidden(name: &str, attributes: &str) -> bool {
+    // A popover is shown only once a script opens it, whatever the value of the attribute.
     if attribute(attributes, "hidden").is_some_and(|v| !v.eq_ignore_ascii_case("until-found"))
+        || attribute(attributes, "popover").is_some()
         || attribute(attributes, "aria-hidden").is_some_and(|v| v.eq_ignore_ascii_case("true"))
         || (name.eq_ignore_ascii_case("dialog") && attribute(attributes, "open").is_none())
     {
@@ -552,6 +564,13 @@ struct Converter<'a> {
     stack: Vec<Frame<'a>>,
     /// The open elements that hide their content.
     hidden: usize,
+    /// Inside a hidden element, the tables that opened past the depth limit and have not ended:
+    /// whether a cell or the caption of each is open.
+    unkept_tables: Vec<bool>,
+    /// The templates that opened there likewise.
+    unkept_templates: usize,
+    /// A cell or the caption of the innermost kept table is open, past the depth limit.
+    part_past_limit: bool,
     lists: usize,
     tables: Vec<Table>,
     capture: Option<Capture>,
@@ -569,6 +588,9 @@ impl<'a> Converter<'a> {
             tokens: Tokens::new(html),
             stack: Vec::new(),
             hidden: 0,
+            unkept_tables: Vec::new(),
+            unkept_templates: 0,
+            part_past_limit: false,
             lists: 0,
             tables: Vec::new(),
             capture: None,
@@ -706,8 +728,8 @@ impl<'a> Converter<'a> {
                 self.out.block(2);
             }
             self.out.space |= !silent && kind == Kind::Apart;
-            if !whole && let Some(at) = self.ended_by(name, kind) {
-                self.stack[at].past_limit += 1;
+            if !whole {
+                self.count_unkept(name, kind);
             }
             return;
         }
@@ -727,10 +749,93 @@ impl<'a> Converter<'a> {
         } else if !silent {
             self.open(&mut frame, attributes);
         }
+        if kind == Kind::Table {
+            self.part_past_limit = false;
+        }
         self.stack.push(frame);
         if whole {
             self.close_to(self.stack.len() - 1);
         }
+    }
+
+    /// Takes note of an element that opened past the depth limit and is not kept, so that its
+    /// end tag ends nothing else.
+    fn count_unkept(&mut self, name: &str, kind: Kind) {
+        if self.hidden > 0 && name.eq_ignore_ascii_case("template") {
+            self.unkept_templates += 1;
+        } else if self.unkept_templates > 0 {
+            // Its end tag ends nothing while the template is open.
+        } else if self.hidden > 0 && kind == Kind::Table {
+            match self.unkept_tables.last() {
+                // Outside the cells and the caption of a table, it takes that table's place.
+                Some(false) => {}
+                None if self.table_to_replace() => {}
+                _ => self.unkept_tables.push(false),
+            }
+        } else {
+            if let Some(open) = opens_part(name, kind) {
+                *self
+                    .unkept_tables
+                    .last_mut()
+                    .unwrap_or(&mut self.part_past_limit) = open;
+            }
+            if self.unkept_tables.is_empty()
+                && let Some(at) = self.ended_by(name, kind)
+            {
+                self.stack[at].past_limit += 1;
+            }
+        }
+    }
+
+    /// Whether the end tag of `name` stands in a table or a template that is not kept, and so
+    /// ends nothing that is.
+    fn ends_unkept(&mut self, name: &str, kind: Kind) -> bool {
+        let template = name.eq_ignore_ascii_case("template");
+        if self.unkept_templates > 0 {
+            self.unkept_templates -= usize::from(template);
+            return true;
+        }
+        if opens_part(name, kind).is_some() {
+            *self
+                .unkept_tables
+                .last_mut()
+                .unwrap_or(&mut self.part_past_limit) = false;
+        }
+        if self.unkept_tables.is_empty() {
+            return false;
+        }
+        // A template that is open around the tables ends them with itself.
+        if template {
+            self.unkept_tables.clear();
+            return false;
+        }
+        if kind == Kind::Table {
+            self.unkept_tables.pop();
+        }
+        true
+    }
+
+    /// Whether the innermost kept table is open outside its cells and its caption: a `table` that
+    /// starts there ends it, as in a browser.
+    fn table_to_replace(&self) -> bool {
+        if self.stack.len() >= MAX_DEPTH && self.part_past_limit {
+            return false;
+        }
+        self.stack
+            .iter()
+            .rev()
+            .find(|open| {
+                open.hides
+                    || matches!(
+                        open.kind,
+                        Kind::Table | Kind::RowGroup | Kind::Row | Kind::Cell
+                    )
+                    || open.name.eq_ignore_ascii_case("caption")
+            })
+            .is_some_and(|open| {
+                open.kind == Kind::Table
+                    || (!open.hides && matches!(open.kind, Kind::RowGroup | Kind::Row))
+            })
     }
 
     /// What an element that is shown does where it opens.
@@ -954,6 +1059,9 @@ impl<'a> Converter<'a> {
                 self.close_nearest(|k| k == Kind::RowGroup, |k| k == Table);
             }
             Kind::Link => self.close_nearest(|k| k == Kind::Link, |k| matches!(k, Table | Cell)),
+            Table if self.table_to_replace() => {
+                self.close_nearest(|k| k == Table, |k| k == Cell);
+            }
             _ => {}
         }
     }
@@ -1002,6 +1110,9 @@ impl<'a> Converter<'a> {
             Kind::Root => return,
             Kind::Break => return self.start("br", "", false),
             _ => {}
+        }
+        if self.ends_unkept(name, kind) {
+            return;
         }
         if let Some(at) = self.ended_by(name, kind) {
             match self.stack[at].past_limit.checked_sub(1) {

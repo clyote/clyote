@@ -2175,7 +2175,10 @@ fn every_type_round_trips_with_nulls_and_undeclared_fields() {
         "seen_at": "2024-05-06T07:08:09.123456+02:00",
         "local_at": "2024-05-06T07:08:09.5",
         "tags": ["a", "b"],
-        "meta": {"k": [1, {"z": null}]},
+        "meta": {
+            "k": [1, {"z": null}],
+            "large": serde_json::from_str::<Value>(&format!("{:.1}", 1e65_f64)).unwrap()
+        },
         "note": null,
         "undeclared": {"deep": [true, null, 3]},
         "other_undeclared": "text"
@@ -2222,7 +2225,9 @@ fn every_type_round_trips_with_nulls_and_undeclared_fields() {
     let tags: Value = serde_json::from_str(full_row[8].as_deref().unwrap()).unwrap();
     assert_eq!(tags, json!(["a", "b"]));
     let meta: Value = serde_json::from_str(full_row[9].as_deref().unwrap()).unwrap();
-    assert_eq!(meta, json!({"k": [1, {"z": null}]}));
+    assert_eq!(meta["k"], json!([1, {"z": null}]));
+    // The server holds the double of the number that was written.
+    assert_eq!(meta["large"].as_f64(), Some(1e65));
     assert_eq!(full_row[10], None);
     let payload: Value = serde_json::from_str(full_row[11].as_deref().unwrap()).unwrap();
     // The payload is the whole record: the declared fields and the undeclared ones.

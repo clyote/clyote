@@ -442,6 +442,20 @@ pub fn plan(
     Ok(planned)
 }
 
+/// The columns that one `SELECT` reads of each of its tables: those of its output, its filters,
+/// its joins and its groups. A column that it does not name, and that no `*` of its output stands
+/// for, is left out. It is planned over empty relations that have the given Arrow schemas, as
+/// [`plan`] plans it. `None` is returned where it cannot be planned, and where the SQL calls a
+/// function that is not immutable, such as `now()`: what it reads can then depend on when it runs.
+pub fn columns_read(
+    inputs: &BTreeMap<TableName, arrow::datatypes::SchemaRef>,
+    sql: &str,
+) -> Option<BTreeMap<TableName, BTreeSet<String>>> {
+    engine::columns_read(sql, inputs, PLAN_MEMORY_BYTES)
+        .ok()
+        .flatten()
+}
+
 /// The request rules of [`run`] that do not need data: at least one output, no empty or repeated
 /// output name, and a lower-case identifier for each relation.
 fn check_plan_request<'a>(

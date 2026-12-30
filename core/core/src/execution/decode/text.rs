@@ -160,10 +160,12 @@ fn charset_of_content(mut content: &[u8]) -> Option<&[u8]> {
             break value.trim_ascii_start();
         }
     };
-    let value = value
-        .strip_prefix(b"\"")
-        .or(value.strip_prefix(b"'"))
-        .unwrap_or(value);
+    // A quoted name is everything up to the same quote, spaces included, which the lookup of the
+    // name passes over. A quote that is never closed names nothing, as a browser reads it.
+    if let [quote @ (b'"' | b'\''), quoted @ ..] = value {
+        let end = quoted.iter().position(|byte| byte == quote)?;
+        return Some(&quoted[..end]);
+    }
     let end = value
         .iter()
         .position(|byte| byte.is_ascii_whitespace() || matches!(byte, b';' | b'"' | b'\''))

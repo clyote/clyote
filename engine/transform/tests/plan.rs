@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef, TimeUnit};
-use clyote_transform::PlanError;
+use clyote_transform::{PlanError, TableName};
 
 fn orders() -> BTreeMap<String, SchemaRef> {
     BTreeMap::from([(
@@ -178,4 +178,57 @@ fn the_tables_a_query_reads_are_named_without_its_common_table_expressions() {
         tables("DELETE FROM orders"),
         Err(PlanError::Syntax { .. })
     ));
+}
+
+#[test]
+fn the_columns_a_query_reads_are_those_of_its_output_filters_and_joins() {
+    let schema = || orders().remove("orders").unwrap();
+    let inputs = BTreeMap::from([
+        (TableName::bare("orders"), schema()),
+        (TableName::within("raw", "orders"), schema()),
+    ]);
+    let read = |sql: &str| {
+        clyote_transform::columns_read(&inputs, sql).map(|tables| {
+            tables
+                .into_iter()
+                .map(|(table, columns)| {
+                    let columns: Vec<String> = columns.into_iter().collect();
+                    format!("{table}:{}", columns.join(","))
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    for (sql, expected) in [
+        ("SELECT customer FROM orders", &["orders:customer"][..]),
+        ("SELECT count(*) AS n FROM orders", &["orders:"]),
+        (
+            "SELECT customer FROM orders WHERE order_id > 0",
+            &["orders:customer,order_id"],
+        ),
+        (
+            "SELECT * FROM orders",
+            &["orders:customer,order_id,updated_at"],
+        ),
+        (
+            "SELECT a.customer FROM orders a JOIN raw.orders b ON a.order_id = b.order_id",
+            &["orders:customer,order_id", "raw.orders:order_id"],
+        ),
+        (
+            "SELECT customer FROM orders WHERE order_id IN (SELECT order_id FROM raw.orders)",
+            &["orders:customer,order_id", "raw.orders:order_id"],
+        ),
+    ] {
+        assert_eq!(read(sql).unwrap(), expected, "{sql}");
+    }
+    assert_eq!(read("SELECT missing FROM orders"), None);
+    // What is worked out as the query is planned can differ from one planning to the next.
+    for sql in [
+        "SELECT CASE WHEN now() < TIMESTAMP '2000-01-01T00:00:00' THEN order_id ELSE 0 END \
+         FROM orders",
+        "SELECT customer FROM orders WHERE CAST(updated_at AS DATE) < current_date",
+        "SELECT customer FROM orders WHERE order_id IN \
+         (SELECT order_id FROM raw.orders WHERE random() < 0.5)",
+    ] {
+        assert_eq!(read(sql), None, "{sql}");
+    }
 }

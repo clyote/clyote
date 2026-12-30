@@ -592,6 +592,68 @@ fn rows_wider_than_the_ones_before_are_held_to_the_bytes_of_a_page() {
     assert_eq!(ids(read.iter().flatten()), (1..=200).collect::<Vec<_>>());
 }
 
+/// A page asked for by narrow rows meets wide ones: it stops asking once its bytes are full, and
+/// the rows it received and left are read again, none lost and none twice.
+#[test]
+#[ignore = "requires a disposable loopback PostgreSQL"]
+fn a_page_whose_bytes_are_full_asks_the_server_for_no_more_rows() {
+    let world = World::new("steps");
+    world.table("t", PIPELINE, 64, 1);
+    world.execute(
+        "INSERT INTO {s}.\"t\" SELECT n, repeat('x', 8192) FROM generate_series(65, 2112) AS n",
+    );
+    let target = world.target("t");
+    let mut reader = world.open();
+    reader.page_bytes = 64 * 1024;
+    let scan = reader.scan(asked(&target)).expect("a scan");
+    let mut rows = reader.page(scan).expect("a page").expect("rows");
+    assert_eq!((rows.len(), reader.received), (64, 64));
+    let second = reader.page(scan).expect("a page").expect("rows");
+    assert_eq!(second.len(), 8);
+    assert_eq!(reader.received - 64, FETCH_ROWS);
+    rows.extend(second);
+    while let Some(page) = reader.page(scan).expect("a page") {
+        rows.extend(page);
+    }
+    assert_eq!(ids(&rows), (1..=2112).collect::<Vec<_>>());
+}
+
+#[test]
+#[ignore = "requires a disposable loopback PostgreSQL"]
+fn a_control_record_is_given_up_when_its_time_is_over() {
+    let world = World::new("held");
+    let mut reader = world.open();
+    let long = Duration::from_secs(30);
+    assert_eq!(within(&reader.cancel, long, || 1), Some(1));
+    // The time ends between two statements, where the server takes a cancellation as nothing:
+    // that the work ended well does not say the cancellation is behind it.
+    let slept = within(&reader.cancel, Duration::from_millis(10), || {
+        std::thread::sleep(Duration::from_millis(500));
+    });
+    assert_eq!(slept, None);
+    let mut holder = admin();
+    holder
+        .batch_execute(&format!(
+            "BEGIN; LOCK TABLE {} IN ACCESS EXCLUSIVE MODE",
+            world.name("clyote_control_objects")
+        ))
+        .expect("the control table is held");
+    let started = Instant::now();
+    let read = reader.control().read("pointer", Duration::from_secs(1));
+    assert!(read.is_err(), "{read:?}");
+    // Well before the 120 seconds that the server itself waits for a lock.
+    assert!(started.elapsed() < Duration::from_secs(30));
+    // The cancellation may still be on its way: no other statement is sent on the connection.
+    holder.batch_execute("ROLLBACK").expect("the table is free");
+    assert!(held(&reader.client).is_err());
+    assert!(
+        reader
+            .control()
+            .read("pointer", Duration::from_secs(30))
+            .is_err()
+    );
+}
+
 #[test]
 #[ignore = "requires a disposable loopback PostgreSQL"]
 fn the_statement_a_reader_waits_for_is_cancelled_from_another_thread() {

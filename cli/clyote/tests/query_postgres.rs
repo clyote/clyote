@@ -550,3 +550,32 @@ fn a_query_holds_no_table_while_it_prints() {
     assert!(rest.len() > 1 << 16, "{} bytes", rest.len());
     assert_eq!(held, 0);
 }
+
+/// The warning of rounded numbers is about the columns a query reads: a database gives every
+/// column of a row, and one the SQL leaves out is not in the answer.
+#[test]
+#[ignore = "requires the disposable PostgreSQL 16 fixture"]
+fn a_rounded_number_is_warned_of_only_where_the_query_reads_its_column() {
+    let project = Project::new("rounded");
+    project.succeeds(&["run", "pipeline", "pg"]);
+    // 2^53 + 1, which a double does not hold.
+    admin()
+        .batch_execute(&format!(
+            "UPDATE \"{}\".clyote_items SET plain = 9007199254740993 WHERE id = 1",
+            project.schema
+        ))
+        .expect("a number past 2^53");
+    for sql in ["SELECT id FROM items", "SELECT count(*) AS n FROM items"] {
+        let answer = project.rows("pg", sql);
+        assert!(answer.get("warnings").is_none(), "{sql}: {answer}");
+    }
+    for sql in [
+        "SELECT plain FROM items",
+        "SELECT * FROM items",
+        "SELECT id FROM items WHERE plain > 0",
+    ] {
+        let answer = project.rows("pg", sql);
+        let said = answer["warnings"].to_string();
+        assert!(said.contains("of the column plain of "), "{sql}: {answer}");
+    }
+}

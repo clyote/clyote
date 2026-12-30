@@ -1,8 +1,8 @@
 //! The rules of authoring a native manifest from flags, offline.
 //!
-//! `clyote create manifest` and the MCP server's `manifest_create` tool and `create_manifest`
-//! prompt apply the same rules to the same values; they live here so that one reading decides
-//! every surface. Nothing here opens a file or contacts a host.
+//! `clyote create source` and the MCP server's `create_source` tool and prompt apply the same
+//! rules to the same values; they live here so that one reading decides every surface. Nothing
+//! here opens a file or contacts a host.
 
 /// The most streams one creation declares.
 pub const MAX_STREAMS: usize = 256;

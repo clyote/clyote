@@ -641,7 +641,10 @@ fn decide<S: CommitControlPort + ?Sized>(
     let Some(record) = stored.and_then(|object| decode_record(&object.bytes, key)) else {
         return Ok(Fresh(Some(RestartReason::Invalid)));
     };
-    if record.generation_id != entry.generation_id || record.attempts != entry.attempts {
+    // The record is written before the entry, so an attempt that stopped between the two is in the
+    // record alone. It saved no page: none is saved before the entry is registered.
+    if record.generation_id != entry.generation_id || !record.attempts.starts_with(&entry.attempts)
+    {
         return Ok(Fresh(Some(RestartReason::Invalid)));
     }
     if record.status == ContinuationStatus::Closed {

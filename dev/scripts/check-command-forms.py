@@ -386,9 +386,6 @@ def findings(path, name):
             if reason:
                 reasons.append(reason)
         for tool in FORMER_TOOLS.findall(line):
-            # The MCP prompt that writes a manifest is still called `create_manifest`.
-            if tool == "create_manifest" and "prompt" in line.lower():
-                continue
             reasons.append(f"`{tool}` is a former name of an MCP tool or argument")
         if not OTHER_PROGRAMS.search(line):
             for option in FORMER_OPTIONS.findall(line):
