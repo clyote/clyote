@@ -28,7 +28,7 @@ fn page(path: &str) -> (u16, &'static str, Vec<u8>) {
             200,
             html,
             b"<!doctype html><html><head><title>Tab</title><style>p { color: red }</style></head>\
-<body><h1>Install</h1><p>Run <code>sh install.sh</code> to install.</p>\
+<body><nav><a href=\"/\">Home</a></nav><h1>Install</h1><p>Run <code>sh install.sh</code> to install.</p>\
 <div hidden>not shown</div><script>var secret = 1;</script></body></html>"
                 .to_vec(),
         ),
@@ -39,6 +39,11 @@ fn page(path: &str) -> (u16, &'static str, Vec<u8>) {
             b"<html><body><h1>Quickstart</h1><p>Caf\xe9 first.</p></body></html>".to_vec(),
         ),
         "/pricing" => (200, html, pricing().into_bytes()),
+        "/untitled" => (
+            200,
+            html,
+            b"<html><body><p>Home</p><p>About this site.</p></body></html>".to_vec(),
+        ),
         "/broken" => (200, html, b"<html><p>\xff</p></html>".to_vec()),
         _ => (404, html, b"<html><p>Not found</p></html>".to_vec()),
     }
@@ -221,6 +226,20 @@ fn the_documented_pipeline_turns_web_pages_into_chunks() {
 
     project.done(&["run", "pipeline", "docs-pages"]);
     check_chunks(&project.chunks(false));
+}
+
+#[test]
+fn a_page_without_a_title_keeps_all_its_text() {
+    let project = Project::new("untitled", &serve());
+    project.change(
+        "pipelines/docs-pages/pipeline.yaml",
+        "        - install\n        - quickstart\n        - pricing\n",
+        "        - untitled\n",
+    );
+    project.done(&["run", "pipeline", "docs-pages"]);
+    let chunks = project.chunks(false);
+    assert_eq!(chunks.len(), 1, "{chunks:?}");
+    assert_eq!(chunks[0]["text"], "Home\n\nAbout this site.", "{chunks:?}");
 }
 
 #[test]
