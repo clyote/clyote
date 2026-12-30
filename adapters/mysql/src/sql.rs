@@ -132,15 +132,16 @@ impl Kind {
             Self::Json => {
                 // MySQL's binary JSON represents fractional numbers as doubles. Refuse numeric
                 // values which the server cannot preserve exactly instead of silently rounding.
-                validate_json_numbers(value)?;
-                Ok(Parameter::Bytes(value.to_string().into_bytes()))
+                Ok(Parameter::Bytes(
+                    json_value(value)?.to_string().into_bytes(),
+                ))
             }
             Self::Boolean => Ok(Parameter::Int(i64::from(value.as_bool().ok_or(INVALID)?))),
             Self::Integer => Ok(Parameter::Int(
                 decimal(value, 19, 0)?.parse::<i64>().map_err(|_| INVALID)?,
             )),
             Self::Decimal { precision, scale } => Ok(Parameter::Bytes(
-                decimal(value, precision - scale, scale)?.into_bytes(),
+                decimal(value, u16::from(precision - scale), scale)?.into_bytes(),
             )),
             Self::Text => Ok(Parameter::Bytes(
                 value.as_str().ok_or(INVALID)?.as_bytes().to_vec(),
@@ -176,35 +177,43 @@ impl Kind {
     }
 }
 
-fn validate_json_numbers(value: &Value) -> Result<(), CommitError> {
-    match value {
-        Value::Array(values) => values.iter().try_for_each(validate_json_numbers),
-        Value::Object(values) => values.values().try_for_each(validate_json_numbers),
+/// The most digits a double has before its point.
+const DOUBLE_DIGITS: u16 = f64::MAX_10_EXP as u16 + 1;
+
+/// `value` as it is sent to a `json` column, which keeps a number with a fraction, or past 64 bits,
+/// as a double. One that is not the number of a double is refused. The others are sent in the
+/// shortest spelling of their double: MySQL does not read every long run of digits exactly.
+fn json_value(value: &Value) -> Result<Value, CommitError> {
+    Ok(match value {
+        Value::Array(values) => {
+            Value::Array(values.iter().map(json_value).collect::<Result<_, _>>()?)
+        }
+        Value::Object(values) => Value::Object(
+            values
+                .iter()
+                .map(|(name, value)| Ok((name.clone(), json_value(value)?)))
+                .collect::<Result<_, CommitError>>()?,
+        ),
         Value::Number(number) if number.as_i64().is_none() && number.as_u64().is_none() => {
-            let exact = decimal(value, 65, 65)?;
+            let exact = decimal(value, DOUBLE_DIGITS, 65)?;
+            let double = number.as_f64().ok_or(INVALID)?;
+            let shortest = serde_json::Number::from_f64(double).ok_or(INVALID)?;
             // A double is spelled its shortest way, or with every digit of its whole number
             // where that way hides them: either one is the number a JSON column keeps.
-            let double = number.as_f64().ok_or(INVALID)?;
-            for spelled in [
-                serde_json::Number::from_f64(double),
-                number_of_double(double),
-            ]
-            .into_iter()
-            .flatten()
-            {
-                // A spelling too long for the column is not the answer: the next one is tried.
-                if decimal(&Value::Number(spelled), 65, 65).is_ok_and(|text| text == exact) {
-                    return Ok(());
-                }
+            let is_it = |spelled: serde_json::Number| {
+                decimal(&Value::Number(spelled), DOUBLE_DIGITS, 65).is_ok_and(|text| text == exact)
+            };
+            if !is_it(shortest.clone()) && !number_of_double(double).is_some_and(is_it) {
+                return Err(INVALID);
             }
-            Err(INVALID)
+            Value::Number(shortest)
         }
-        _ => Ok(()),
-    }
+        _ => value.clone(),
+    })
 }
 
 /// Expand a JSON number into a decimal string without passing through a float.
-fn decimal(value: &Value, integer_digits: u8, scale: u8) -> Result<String, CommitError> {
+fn decimal(value: &Value, integer_digits: u16, scale: u8) -> Result<String, CommitError> {
     let token = value.as_number().ok_or(INVALID)?.to_string();
     let (sign, token) = token
         .strip_prefix('-')

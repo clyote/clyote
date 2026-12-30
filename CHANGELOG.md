@@ -9,7 +9,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ### Fixed
 
-- A double such as `1e65` inside a JSON array or object was refused by a MySQL destination. It is written now.
+- A large double inside a JSON array or object, written as `1e65` or with all its digits, was refused by a MySQL destination. It is written now. A number there that is kept as a double is sent in its shortest spelling, as MySQL does not read every long run of digits exactly.
 - `query` and `export` of a `postgres` destination received the rest of a large page only to ask for it again, where rows were much wider than those before. A page is now fetched in steps of at most 256 rows.
 - `query` and `export` of a `postgres` destination waited past their own time limit for a control record that another session held locked.
 - A `decoder: text` page whose `<meta http-equiv>` tag writes its charset in quotes with spaces inside them is read in that charset.
