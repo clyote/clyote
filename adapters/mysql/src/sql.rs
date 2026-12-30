@@ -182,7 +182,9 @@ const DOUBLE_DIGITS: u16 = f64::MAX_10_EXP as u16 + 1;
 
 /// `value` as it is sent to a `json` column, which keeps a number with a fraction, or past 64 bits,
 /// as a double. One that is not the number of a double is refused. The others are sent in the
-/// shortest spelling of their double: MySQL does not read every long run of digits exactly.
+/// shortest spelling of their double: MySQL can read a long run of digits, such as 10^30 written
+/// in full, as a neighbouring double. It reads some shortest spellings one step off too, such as
+/// 0.38595771669529844, and stores those so.
 fn json_value(value: &Value) -> Result<Value, CommitError> {
     Ok(match value {
         Value::Array(values) => {

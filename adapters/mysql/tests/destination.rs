@@ -2177,7 +2177,9 @@ fn every_type_round_trips_with_nulls_and_undeclared_fields() {
         "tags": ["a", "b"],
         "meta": {
             "k": [1, {"z": null}],
-            "large": serde_json::from_str::<Value>(&format!("{:.1}", 1e65_f64)).unwrap()
+            "large": serde_json::from_str::<Value>(&format!("{:.1}", 1e65_f64)).unwrap(),
+            "whole": serde_json::from_str::<Value>(&format!("1{}", "0".repeat(30))).unwrap(),
+            "fraction": 0.385_957_716_695_298_44
         },
         "note": null,
         "undeclared": {"deep": [true, null, 3]},
@@ -2228,6 +2230,9 @@ fn every_type_round_trips_with_nulls_and_undeclared_fields() {
     assert_eq!(meta["k"], json!([1, {"z": null}]));
     // The server holds the double of the number that was written.
     assert_eq!(meta["large"].as_f64(), Some(1e65));
+    assert_eq!(meta["whole"].as_f64(), Some(1e30));
+    // MySQL 8.4 itself reads this one as the double next to it, as the documentation says.
+    assert_eq!(meta["fraction"].as_f64(), Some(0.385_957_716_695_298_4));
     assert_eq!(full_row[10], None);
     let payload: Value = serde_json::from_str(full_row[11].as_deref().unwrap()).unwrap();
     // The payload is the whole record: the declared fields and the undeclared ones.
