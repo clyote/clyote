@@ -192,7 +192,8 @@ fn validate_json_numbers(value: &Value) -> Result<(), CommitError> {
             .into_iter()
             .flatten()
             {
-                if decimal(&Value::Number(spelled), 65, 65)? == exact {
+                // A spelling too long for the column is not the answer: the next one is tried.
+                if decimal(&Value::Number(spelled), 65, 65).is_ok_and(|text| text == exact) {
                     return Ok(());
                 }
             }
