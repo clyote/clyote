@@ -175,9 +175,9 @@ Both are available in the SQL of a `transform` stage, in samples and in `clyote 
 - These elements are dropped with all the text in them: `script`, `style`, `title`, `noscript`,
   `noembed`, `noframes`, `iframe`, `textarea`, `xmp`, `plaintext`, `template`, `canvas` and `svg`.
   Images, `input` fields and comments give nothing.
-- Hidden elements are dropped too. An element is hidden when it has `hidden`, `aria-hidden="true"`,
-  a `style` with `display: none` or `visibility: hidden`, or is a `dialog` without `open`.
-  Stylesheets and class names are not read.
+- Hidden elements are dropped too. An element is hidden when it has `hidden`, `popover`,
+  `aria-hidden="true"`, a `style` with `display: none` or `visibility: hidden`, or is a `dialog`
+  without `open`. Stylesheets and class names are not read.
 - A link is written when its address is relative or starts with `http:`, `https:`, `mailto:` or
   `tel:`. With any other address its text is written without a link. A relative address is not
   completed with that of the page.

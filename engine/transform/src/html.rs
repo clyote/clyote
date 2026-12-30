@@ -463,7 +463,9 @@ fn language(attributes: &str) -> String {
 
 /// Whether the attributes of an element say that its content is not shown.
 fn is_hidden(name: &str, attributes: &str) -> bool {
+    // A popover is shown only once a script opens it, whatever the value of the attribute.
     if attribute(attributes, "hidden").is_some_and(|v| !v.eq_ignore_ascii_case("until-found"))
+        || attribute(attributes, "popover").is_some()
         || attribute(attributes, "aria-hidden").is_some_and(|v| v.eq_ignore_ascii_case("true"))
         || (name.eq_ignore_ascii_case("dialog") && attribute(attributes, "open").is_none())
     {
@@ -552,6 +554,10 @@ struct Converter<'a> {
     stack: Vec<Frame<'a>>,
     /// The open elements that hide their content.
     hidden: usize,
+    /// The tables and templates that opened past the depth limit inside a hidden element and
+    /// have not ended. An end tag inside one ends nothing around it, as with one that is kept.
+    unkept_tables: usize,
+    unkept_templates: usize,
     lists: usize,
     tables: Vec<Table>,
     capture: Option<Capture>,
@@ -569,6 +575,8 @@ impl<'a> Converter<'a> {
             tokens: Tokens::new(html),
             stack: Vec::new(),
             hidden: 0,
+            unkept_tables: 0,
+            unkept_templates: 0,
             lists: 0,
             tables: Vec::new(),
             capture: None,
@@ -706,8 +714,8 @@ impl<'a> Converter<'a> {
                 self.out.block(2);
             }
             self.out.space |= !silent && kind == Kind::Apart;
-            if !whole && let Some(at) = self.ended_by(name, kind) {
-                self.stack[at].past_limit += 1;
+            if !whole {
+                self.count_unkept(name, kind);
             }
             return;
         }
@@ -731,6 +739,42 @@ impl<'a> Converter<'a> {
         if whole {
             self.close_to(self.stack.len() - 1);
         }
+    }
+
+    /// Takes note of an element that opened past the depth limit and is not kept, so that its
+    /// end tag ends nothing else.
+    fn count_unkept(&mut self, name: &str, kind: Kind) {
+        if self.hidden > 0 && name.eq_ignore_ascii_case("template") {
+            self.unkept_templates += 1;
+        } else if self.unkept_templates > 0 {
+            // Its end tag ends nothing while the template is open.
+        } else if self.hidden > 0 && kind == Kind::Table {
+            self.unkept_tables += 1;
+        } else if self.unkept_tables == 0
+            && let Some(at) = self.ended_by(name, kind)
+        {
+            self.stack[at].past_limit += 1;
+        }
+    }
+
+    /// Whether the end tag of `name` stands in a table or a template that is not kept, and so
+    /// ends nothing that is.
+    fn ends_unkept(&mut self, name: &str, kind: Kind) -> bool {
+        let template = name.eq_ignore_ascii_case("template");
+        if self.unkept_templates > 0 {
+            self.unkept_templates -= usize::from(template);
+            return true;
+        }
+        if self.unkept_tables == 0 {
+            return false;
+        }
+        // A template that is open around the tables ends them with itself.
+        if template {
+            self.unkept_tables = 0;
+            return false;
+        }
+        self.unkept_tables -= usize::from(kind == Kind::Table);
+        true
     }
 
     /// What an element that is shown does where it opens.
@@ -1002,6 +1046,9 @@ impl<'a> Converter<'a> {
             Kind::Root => return,
             Kind::Break => return self.start("br", "", false),
             _ => {}
+        }
+        if self.ends_unkept(name, kind) {
+            return;
         }
         if let Some(at) = self.ended_by(name, kind) {
             match self.stack[at].past_limit.checked_sub(1) {

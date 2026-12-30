@@ -13,6 +13,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - `query` and `export` of a `postgres` destination received the rest of a large page only to ask for it again, where rows were much wider than those before. A page is now fetched in steps of at most 256 rows.
 - `query` and `export` of a `postgres` destination waited past their own time limit for a control record that another session held locked.
 - A `decoder: text` page whose `<meta http-equiv>` tag writes its charset in quotes with spaces inside them is read in that charset.
+- `html_to_markdown` drops an element with `popover`, as a browser hides it, and keeps a hidden element hidden past 256 open elements where a stray end tag stands in a table or a template inside it.
 
 ## [0.1.6] - 2026-12-30
 

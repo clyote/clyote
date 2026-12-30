@@ -248,6 +248,10 @@ fn what_a_reader_does_not_see_is_dropped() {
          <noscript>n</noscript><dialog>x</dialog><p>seen</p></body></html>",
         "seen",
     );
+    check(
+        "<div popover>a</div><p POPOVER=\"manual\">b</p><span popover=hint>c</span><p>seen</p>",
+        "seen",
+    );
     check("<ul><li hidden>a<li>b</ul><p hidden>x<p>y", "- b\n\ny");
     check(
         "<body style=\"display:none\"><p>still read</p></body>",
@@ -394,10 +398,39 @@ fn what_is_hidden_stays_hidden_past_the_depth_limit() {
         (256, "<div hidden><div><div></div></div>LEAKED</div>"),
         (256, "<li hidden><ul><li></li></ul>LEAKED</li>"),
         (256, "<p hidden><span><p></p></span>LEAKED</p>"),
+        // A stray end tag in a table or a template that is past the limit ends nothing.
+        (256, "<div hidden><table></div>LEAKED</table></div>"),
+        (256, "<div hidden><table><tr><td></div>LEAKED</table></div>"),
+        (256, "<div hidden><template></div>LEAKED</template></div>"),
+        (
+            256,
+            "<div hidden><template></table></div>LEAKED</template></div>",
+        ),
+        (
+            256,
+            "<div hidden><template><table></div></template>LEAKED</div>",
+        ),
+        (
+            256,
+            "<div hidden><table><template></table></template></div>LEAKED</table></div>",
+        ),
+        (256, "<div hidden><table></table></div>"),
+        (
+            255,
+            "<section><div hidden><table></section>LEAKED</table></div>",
+        ),
     ] {
         let page = format!("{}{hidden}seen", "<div>".repeat(depth));
         assert_eq!(to_markdown(&page), "seen", "{depth} and {hidden:?}");
     }
+    // The hidden element is kept and the limit is passed inside it: the end tag in the table
+    // takes none of the ends of the elements around it.
+    let page = format!(
+        "<div hidden>{}<table></div></table>{}LEAKED</div>seen",
+        "<div>".repeat(255),
+        "</div>".repeat(255),
+    );
+    assert_eq!(to_markdown(&page), "seen");
 }
 
 /// Code is held until its element ends, and grows where it is written: both stop at the limit,
