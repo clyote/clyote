@@ -27,6 +27,7 @@ use postgres::types::ToSql;
 use postgres::{CancelToken, Client, Row};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -48,10 +49,22 @@ const LOCK_RETRY: Duration = Duration::from_millis(100);
 const LOST: &str = "the connection to the database was lost; ask again";
 const CHANGED: &str = "the table was changed while it was read; ask again";
 
-type Shared = Arc<Mutex<Client>>;
+/// The one connection of a reader.
+struct Connection {
+    client: Mutex<Client>,
+    /// Set when a cancellation of a statement was begun and may still reach the server: no
+    /// statement is sent after that, as it could be the one cancelled.
+    given_up: AtomicBool,
+}
 
-fn held(client: &Shared) -> Result<MutexGuard<'_, Client>, String> {
-    client.lock().map_err(|_| LOST.to_owned())
+type Shared = Arc<Connection>;
+
+fn held(connection: &Shared) -> Result<MutexGuard<'_, Client>, String> {
+    let client = connection.client.lock().map_err(|_| LOST.to_owned())?;
+    if connection.given_up.load(Ordering::SeqCst) {
+        return Err(LOST.to_owned());
+    }
+    Ok(client)
 }
 
 /// Whether the connection or the server went away, and not that the server answered with an error.
@@ -289,7 +302,10 @@ impl Reader {
             ));
         }
         let cancel = (client.cancel_token(), connector.ssl_mode());
-        let client = Arc::new(Mutex::new(client));
+        let client = Arc::new(Connection {
+            client: Mutex::new(client),
+            given_up: AtomicBool::new(false),
+        });
         let store = DestinationStore::control_only(ReadOnlyControl {
             client: Arc::clone(&client),
             cancel: cancel.clone(),
@@ -654,18 +670,30 @@ struct ReadOnlyControl {
 }
 
 /// Runs `work`, and has the server stop the statement of `cancel` when it takes over `timeout`.
-fn within<T>(cancel: &(CancelToken, SslMode), timeout: Duration, work: impl FnOnce() -> T) -> T {
+/// `None` when that cancellation was begun. The server does not say when it has acted on one, and
+/// the driver does not wait for it, so it may still reach a statement sent after `work`.
+fn within<T>(
+    cancel: &(CancelToken, SslMode),
+    timeout: Duration,
+    work: impl FnOnce() -> T,
+) -> Option<T> {
     let (over, heard) = channel::<()>();
     let (token, ssl_mode) = cancel.clone();
+    // Taken by the first of the two: the end of `work`, or the end of its time.
+    let settled = Arc::new(AtomicBool::new(false));
+    let expired = Arc::clone(&settled);
     // Not joined: a server that is no longer reached would hold the caller up.
     std::thread::spawn(move || {
-        if heard.recv_timeout(timeout) == Err(RecvTimeoutError::Timeout) {
+        if heard.recv_timeout(timeout) == Err(RecvTimeoutError::Timeout)
+            && !expired.swap(true, Ordering::SeqCst)
+        {
             crate::connect::cancel_statement(&token, ssl_mode);
         }
     });
     let done = work();
+    let cancelled = settled.swap(true, Ordering::SeqCst);
     drop(over);
-    done
+    (!cancelled).then_some(done)
 }
 
 impl CommitControlPort for ReadOnlyControl {
@@ -674,9 +702,13 @@ impl CommitControlPort for ReadOnlyControl {
         path: &str,
         timeout: Duration,
     ) -> Result<Option<VersionedObject>, CommitError> {
-        let mut client = self.client.lock().map_err(|_| CommitError::StoreFailure)?;
+        let mut client = held(&self.client).map_err(|_| CommitError::StoreFailure)?;
         within(&self.cancel, timeout, || {
             read_object(&mut *client, &self.objects, path)
+        })
+        .unwrap_or_else(|| {
+            self.client.given_up.store(true, Ordering::SeqCst);
+            Err(CommitError::StoreFailure)
         })
     }
 

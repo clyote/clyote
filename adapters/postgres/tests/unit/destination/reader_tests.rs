@@ -623,6 +623,14 @@ fn a_page_whose_bytes_are_full_asks_the_server_for_no_more_rows() {
 fn a_control_record_is_given_up_when_its_time_is_over() {
     let world = World::new("held");
     let mut reader = world.open();
+    let long = Duration::from_secs(30);
+    assert_eq!(within(&reader.cancel, long, || 1), Some(1));
+    // The time ends between two statements, where the server takes a cancellation as nothing:
+    // that the work ended well does not say the cancellation is behind it.
+    let slept = within(&reader.cancel, Duration::from_millis(10), || {
+        std::thread::sleep(Duration::from_millis(500));
+    });
+    assert_eq!(slept, None);
     let mut holder = admin();
     holder
         .batch_execute(&format!(
@@ -635,6 +643,15 @@ fn a_control_record_is_given_up_when_its_time_is_over() {
     assert!(read.is_err(), "{read:?}");
     // Well before the 120 seconds that the server itself waits for a lock.
     assert!(started.elapsed() < Duration::from_secs(30));
+    // The cancellation may still be on its way: no other statement is sent on the connection.
+    holder.batch_execute("ROLLBACK").expect("the table is free");
+    assert!(held(&reader.client).is_err());
+    assert!(
+        reader
+            .control()
+            .read("pointer", Duration::from_secs(30))
+            .is_err()
+    );
 }
 
 #[test]
