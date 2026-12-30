@@ -165,6 +165,16 @@ impl Kind {
     }
 }
 
+/// Whether the start of the element `name` opens a cell or the caption of a table (`true`), or
+/// goes back to its rows (`false`). `None` for an element that is no part of a table.
+fn opens_part(name: &str, kind: Kind) -> Option<bool> {
+    match kind {
+        Kind::Cell => Some(true),
+        Kind::Row | Kind::RowGroup => Some(false),
+        _ => name.eq_ignore_ascii_case("caption").then_some(true),
+    }
+}
+
 /// An open element.
 struct Frame<'a> {
     name: &'a str,
@@ -554,10 +564,13 @@ struct Converter<'a> {
     stack: Vec<Frame<'a>>,
     /// The open elements that hide their content.
     hidden: usize,
-    /// The tables and templates that opened past the depth limit inside a hidden element and
-    /// have not ended. An end tag inside one ends nothing around it, as with one that is kept.
-    unkept_tables: usize,
+    /// Inside a hidden element, the tables that opened past the depth limit and have not ended:
+    /// whether a cell or the caption of each is open.
+    unkept_tables: Vec<bool>,
+    /// The templates that opened there likewise.
     unkept_templates: usize,
+    /// A cell or the caption of the innermost kept table is open, past the depth limit.
+    part_past_limit: bool,
     lists: usize,
     tables: Vec<Table>,
     capture: Option<Capture>,
@@ -575,8 +588,9 @@ impl<'a> Converter<'a> {
             tokens: Tokens::new(html),
             stack: Vec::new(),
             hidden: 0,
-            unkept_tables: 0,
+            unkept_tables: Vec::new(),
             unkept_templates: 0,
+            part_past_limit: false,
             lists: 0,
             tables: Vec::new(),
             capture: None,
@@ -735,6 +749,9 @@ impl<'a> Converter<'a> {
         } else if !silent {
             self.open(&mut frame, attributes);
         }
+        if kind == Kind::Table {
+            self.part_past_limit = false;
+        }
         self.stack.push(frame);
         if whole {
             self.close_to(self.stack.len() - 1);
@@ -749,11 +766,24 @@ impl<'a> Converter<'a> {
         } else if self.unkept_templates > 0 {
             // Its end tag ends nothing while the template is open.
         } else if self.hidden > 0 && kind == Kind::Table {
-            self.unkept_tables += 1;
-        } else if self.unkept_tables == 0
-            && let Some(at) = self.ended_by(name, kind)
-        {
-            self.stack[at].past_limit += 1;
+            match self.unkept_tables.last() {
+                // Outside the cells and the caption of a table, it takes that table's place.
+                Some(false) => {}
+                None if self.table_to_replace() => {}
+                _ => self.unkept_tables.push(false),
+            }
+        } else {
+            if let Some(open) = opens_part(name, kind) {
+                *self
+                    .unkept_tables
+                    .last_mut()
+                    .unwrap_or(&mut self.part_past_limit) = open;
+            }
+            if self.unkept_tables.is_empty()
+                && let Some(at) = self.ended_by(name, kind)
+            {
+                self.stack[at].past_limit += 1;
+            }
         }
     }
 
@@ -765,16 +795,47 @@ impl<'a> Converter<'a> {
             self.unkept_templates -= usize::from(template);
             return true;
         }
-        if self.unkept_tables == 0 {
+        if opens_part(name, kind).is_some() {
+            *self
+                .unkept_tables
+                .last_mut()
+                .unwrap_or(&mut self.part_past_limit) = false;
+        }
+        if self.unkept_tables.is_empty() {
             return false;
         }
         // A template that is open around the tables ends them with itself.
         if template {
-            self.unkept_tables = 0;
+            self.unkept_tables.clear();
             return false;
         }
-        self.unkept_tables -= usize::from(kind == Kind::Table);
+        if kind == Kind::Table {
+            self.unkept_tables.pop();
+        }
         true
+    }
+
+    /// Whether the innermost kept table is open outside its cells and its caption: a `table` that
+    /// starts there ends it, as in a browser.
+    fn table_to_replace(&self) -> bool {
+        if self.stack.len() >= MAX_DEPTH && self.part_past_limit {
+            return false;
+        }
+        self.stack
+            .iter()
+            .rev()
+            .find(|open| {
+                open.hides
+                    || matches!(
+                        open.kind,
+                        Kind::Table | Kind::RowGroup | Kind::Row | Kind::Cell
+                    )
+                    || open.name.eq_ignore_ascii_case("caption")
+            })
+            .is_some_and(|open| {
+                open.kind == Kind::Table
+                    || (!open.hides && matches!(open.kind, Kind::RowGroup | Kind::Row))
+            })
     }
 
     /// What an element that is shown does where it opens.
@@ -998,6 +1059,9 @@ impl<'a> Converter<'a> {
                 self.close_nearest(|k| k == Kind::RowGroup, |k| k == Table);
             }
             Kind::Link => self.close_nearest(|k| k == Kind::Link, |k| matches!(k, Table | Cell)),
+            Table if self.table_to_replace() => {
+                self.close_nearest(|k| k == Table, |k| k == Cell);
+            }
             _ => {}
         }
     }

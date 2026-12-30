@@ -433,6 +433,35 @@ fn what_is_hidden_stays_hidden_past_the_depth_limit() {
     assert_eq!(to_markdown(&page), "seen");
 }
 
+/// A `table` that starts in a table, outside its cells and its caption, ends that one, as in a
+/// browser: the two tags are one table, and one end tag ends it. In a cell or the caption it is a
+/// table of its own.
+#[test]
+fn a_table_directly_in_a_table_ends_it_under_and_past_the_depth_limit() {
+    // At 254 the first table is kept and the second is past the limit; from 255 both are.
+    for depth in [0, 254, 255, 256] {
+        let deep = "<div>".repeat(depth);
+        for (hidden, markdown) in [
+            ("<div hidden><table><table></table></div>", "seen"),
+            ("<div hidden><table><tr><table></table></div>", "seen"),
+            ("<div hidden><table><tbody><table></table></div>", "seen"),
+            (
+                "<div hidden><table><tr><td></td></tr><table></table></div>",
+                "seen",
+            ),
+            ("<div hidden><table><tr><td><table></table></div>", ""),
+            ("<div hidden><table><caption><table></table></div>", ""),
+        ] {
+            let page = format!("{deep}{hidden}seen");
+            assert_eq!(to_markdown(&page), markdown, "{depth} and {hidden:?}");
+        }
+    }
+    assert_eq!(
+        to_markdown("<table><tr><td>a</td></tr><table><tr><td>b</td></tr></table>c"),
+        to_markdown("<table><tr><td>a</td></tr></table><table><tr><td>b</td></tr></table>c"),
+    );
+}
+
 /// Code is held until its element ends, and grows where it is written: both stop at the limit,
 /// not after it.
 #[test]
