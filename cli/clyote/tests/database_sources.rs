@@ -13,6 +13,9 @@ use serde_json::Value;
 
 use super::{BINARY, scratch, text};
 
+#[path = "database_sources/parts.rs"]
+mod parts;
+
 /// The variable the Pipeline reads the password of the source from.
 const PASSWORD: &str = "E2E_SOURCE_PASSWORD";
 /// The variable a Pipeline with `protect` reads the hash key from.
@@ -137,6 +140,10 @@ impl Bundle {
 
     /// Runs the binary in the bundle.
     fn output(&self, args: &[&str]) -> Output {
+        self.command(args).output().expect("the binary starts")
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new(BINARY);
         command
             .args(args)
@@ -149,7 +156,7 @@ impl Bundle {
         }
         command.env(PASSWORD, &self.password);
         command.env(PROTECT_KEY, "e2e-protect-key-0123456789abcdef");
-        command.output().expect("the binary starts")
+        command
     }
 
     /// Runs the binary in the bundle, requires success and returns its standard output.
@@ -719,7 +726,7 @@ mod mysql {
 
     use super::{
         Bundle, Column, Orders, by_cursor, by_date, changes, disposable_port, filtered, hashed_key,
-        keeps_values, missing_column, operations, required, whole_tables,
+        keeps_values, missing_column, operations, parts, required, whole_tables,
     };
     use serde_json::Value;
 
@@ -853,6 +860,24 @@ mod mysql {
     #[ignore = "needs a disposable MySQL server: dev/scripts/test-mysql-local.sh"]
     fn mysql_reads_filtered_rows() {
         filtered(&mut Mysql::new("where"));
+    }
+
+    #[test]
+    #[ignore = "needs a disposable MySQL server: dev/scripts/test-mysql-local.sh"]
+    fn mysql_reads_in_parts() {
+        parts::in_parts(&mut Mysql::new("in_parts"), "DATETIME(6)");
+    }
+
+    #[test]
+    #[ignore = "needs a disposable MySQL server: dev/scripts/test-mysql-local.sh"]
+    fn mysql_goes_on_between_parts() {
+        parts::between_parts(&mut Mysql::new("between_parts"), "DATETIME(6)");
+    }
+
+    #[test]
+    #[ignore = "needs a disposable MySQL server: dev/scripts/test-mysql-local.sh"]
+    fn mysql_refuses_a_value_over_the_limit() {
+        parts::over_the_limit(&mut Mysql::new("over_the_limit"), "DATETIME(6)");
     }
 
     #[test]
@@ -1041,7 +1066,7 @@ mod mssql {
 
     use super::{
         Column, Orders, by_cursor, by_date, changes, disposable_port, filtered, hashed_key,
-        keeps_values, missing_column, required, whole_tables,
+        keeps_values, missing_column, parts, required, whole_tables,
     };
 
     /// A database of the test's own with Change Tracking and snapshot isolation, dropped whatever
@@ -1197,6 +1222,24 @@ mod mssql {
 
     #[test]
     #[ignore = "needs a disposable SQL Server: dev/scripts/test-mssql-local.sh"]
+    fn mssql_reads_in_parts() {
+        parts::in_parts(&mut SqlServer::new("in_parts"), "datetime2(6)");
+    }
+
+    #[test]
+    #[ignore = "needs a disposable SQL Server: dev/scripts/test-mssql-local.sh"]
+    fn mssql_goes_on_between_parts() {
+        parts::between_parts(&mut SqlServer::new("between_parts"), "datetime2(6)");
+    }
+
+    #[test]
+    #[ignore = "needs a disposable SQL Server: dev/scripts/test-mssql-local.sh"]
+    fn mssql_refuses_a_value_over_the_limit() {
+        parts::over_the_limit(&mut SqlServer::new("over_the_limit"), "datetime2(6)");
+    }
+
+    #[test]
+    #[ignore = "needs a disposable SQL Server: dev/scripts/test-mssql-local.sh"]
     fn mssql_reads_by_date() {
         // Seven fraction digits, one more than the state keeps.
         let last = "2026-01-02 10:00:00.1234567";
@@ -1230,7 +1273,7 @@ mod postgresql {
 
     use super::{
         Bundle, Column, Orders, Relation, by_cursor, by_date, changes, disposable_port, filtered,
-        hashed_key, keeps_values, operations, required, whole_tables,
+        hashed_key, keeps_values, operations, parts, required, whole_tables,
     };
 
     /// 10 KB of text the server cannot compress into the row, so it stores it out of line.
@@ -1430,6 +1473,24 @@ transform:
     #[ignore = "needs a disposable PostgreSQL server: dev/scripts/test-postgres-local.sh"]
     fn postgres_reads_filtered_rows() {
         filtered(&mut Postgres::shared("where"));
+    }
+
+    #[test]
+    #[ignore = "needs a disposable PostgreSQL server: dev/scripts/test-postgres-local.sh"]
+    fn postgres_reads_in_parts() {
+        parts::in_parts(&mut Postgres::shared("in_parts"), "timestamptz");
+    }
+
+    #[test]
+    #[ignore = "needs a disposable PostgreSQL server: dev/scripts/test-postgres-local.sh"]
+    fn postgres_goes_on_between_parts() {
+        parts::between_parts(&mut Postgres::shared("between_parts"), "timestamptz");
+    }
+
+    #[test]
+    #[ignore = "needs a disposable PostgreSQL server: dev/scripts/test-postgres-local.sh"]
+    fn postgres_refuses_a_value_over_the_limit() {
+        parts::over_the_limit(&mut Postgres::shared("over_the_limit"), "timestamptz");
     }
 
     #[test]
