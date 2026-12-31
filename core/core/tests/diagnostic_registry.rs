@@ -44,7 +44,16 @@ const DOLLAR_PATH_ALLOWLIST: &[(&str, &str)] = &[(
 
 /// Codes the docs name but no source prints. Each needs a reason. A code that becomes registered,
 /// or that no doc names any more, must leave this list.
-const DOCS_ONLY_ALLOWLIST: &[(&str, &str)] = &[];
+const DOCS_ONLY_ALLOWLIST: &[(&str, &str)] = &[
+    ("CLY-COMPACTION-ONE-COPY", ONE_COPY_DESIGN),
+    ("CLY-PUBLISHED-FILE-CHANGED", ONE_COPY_DESIGN),
+    ("CLY-PUBLISHED-FILE-MISSING", ONE_COPY_DESIGN),
+    ("CLY-STORE-CONDITIONS-IGNORED", ONE_COPY_DESIGN),
+    ("CLY-TABLE-REPLACED-WHILE-READ", ONE_COPY_DESIGN),
+];
+
+// The design is approved and not started: its codes are registered with the code that prints them.
+const ONE_COPY_DESIGN: &str = "named by docs/architecture/one-copy-note.md, not in the product yet";
 
 // Rows whose summary is still `TODO`, per file. Each change that writes summaries lowers one of
 // these. A higher count means a new unwritten row.

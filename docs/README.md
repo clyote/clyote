@@ -93,6 +93,7 @@ Every page under `docs/` is linked once on this page, by topic. A test (`docs_in
 - [Date partitioning](architecture/date-partitioning.md) and [checkpointing partitioned streams](architecture/checkpoint-partitioned-streams-2026-11-23.md)
 - [Sub-minute pulls with `interval_seconds`](architecture/interval-loop-note.md) and [multi-pipeline hosting (`serve project`)](architecture/multi-pipeline-serve-2026-11-21.md)
 - [Event publication for `append_deduped` and mid-run resume](architecture/events-delta-and-resume-note.md) and [retrying unready child partitions (`partition_retry`)](architecture/survey-memos-retry-2026-11-21.md)
+- [One copy of each committed row](architecture/one-copy-note.md) (approved, not started)
 - [The idle run](architecture/idle-run-note.md), [incremental append-deduped](architecture/incremental-append-deduped-2026-11-21.md), [the run index](architecture/run-index-note.md), [window bounds in identity](architecture/window-bounds-in-identity-2026-11-24.md), [conditional requests for a stream that polls](architecture/conditional-get-note.md), [BigQuery-readable raw layout](architecture/bigquery-readable-raw-layout-2026-11-20.md), [the `clyote enrich` analysis operation](architecture/enrich-analysis-operation-2026-11-21.md) and the [history repair design](architecture/repair-design-2026-12-05.md)
 
 ## Architecture Decision Records
