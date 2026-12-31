@@ -995,6 +995,28 @@ fn tables_that_share_their_answers_count_them_once_against_the_time_limit() {
     assert_eq!(plan["over_deadline"]["least_seconds"], 80, "{plan}");
 }
 
+/// A batch is sent as jobs, which `rate.requests_per_minute` does not hold: its plan says nothing
+/// of the time that rate would take.
+#[test]
+fn a_plan_of_a_batch_stage_says_no_time_of_its_calls() {
+    let world = World::new("plan-batch-time");
+    world.publish_origin("origin-1", &survey_memos(10));
+    let (fake, _) = responder::start(Script::default());
+    let mut settings = Settings::new("surveys-jobs", &fake.endpoint);
+    settings.ops = Ops::TranscriptOnly;
+    for (mode, said) in [("", true), ("  mode: batch\n", false)] {
+        settings.mode = mode;
+        let pipeline = world.write_pipeline(&settings);
+        let plan = slow_plan(&world, &pipeline, 60, "");
+        assert_eq!(plan["calls"], 10, "{plan}");
+        assert_eq!(plan["over_deadline"].is_object(), said, "{mode}: {plan}");
+        let output = world.enrich(&["plan"], &pipeline).output().unwrap();
+        let shown = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert_eq!(output.status.code(), Some(0), "{shown}");
+        assert_eq!(shown.contains("The calls may take"), said, "{shown}");
+    }
+}
+
 #[test]
 fn an_evaluation_of_a_batch_stage_keeps_the_call_limit() {
     let world = World::new("eval-batch");

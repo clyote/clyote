@@ -500,6 +500,29 @@ fn an_end_tag_of_another_part_leaves_no_cell_or_caption_past_the_depth_limit() {
     }
 }
 
+/// What a hidden element leaves open past the limit is over with it: a template ends the tables in
+/// it, and the next hidden table starts with no cell open.
+#[test]
+fn a_hidden_element_ends_what_is_open_in_it_past_the_depth_limit() {
+    // From 255 the tables of the template are past the limit.
+    for (depths, hidden) in [
+        (&[255, 256][..], "<template><table></template>"),
+        (
+            &[255, 256],
+            "<template><table><tr><td><table></template><div hidden><div></div>LEAKED</div>",
+        ),
+        (
+            &[0, 254, 255, 256],
+            "<table hidden><tr><td></table><table hidden><table></table>",
+        ),
+    ] {
+        for &depth in depths {
+            let page = format!("{}{hidden}seen", "<div>".repeat(depth));
+            assert_eq!(to_markdown(&page), "seen", "{depth} and {hidden:?}");
+        }
+    }
+}
+
 /// Code is held until its element ends, and grows where it is written: both stop at the limit,
 /// not after it.
 #[test]

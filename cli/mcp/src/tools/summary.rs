@@ -1644,6 +1644,7 @@ mod tests {
         let next = result["next"].as_str().unwrap();
         assert!(next.starts_with("Nothing ran."), "{result}");
         assert!(next.contains("at most"), "{result}");
+        assert!(!next.contains("over_deadline"), "{result}");
 
         let mut late = plan.clone();
         late["output"]["stages"][0]["estimate"] = json!({"over_deadline": {"message": "too slow"}});
