@@ -1045,7 +1045,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 .sink
                 .date_cursor(selected.source_index, committed, delivered)
         });
-        while let Some(row) = fallible_iterator::FallibleIterator::next(&mut rows)
+        while let Some(row) = postgres::fallible_iterator::FallibleIterator::next(&mut rows)
             .map_err(|_| ExecutionError::Http)?
         {
             if context

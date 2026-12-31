@@ -1741,7 +1741,6 @@ dependencies = [
  "clyote-formats",
  "clyote-gcp-auth",
  "clyote-object-store",
- "fallible-iterator 0.2.0",
  "hex",
  "jsonschema",
  "postgres",

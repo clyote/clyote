@@ -27,7 +27,6 @@ tokio.workspace = true
 rustls.workspace = true
 rustls-platform-verifier = "0.7"
 rustls-pki-types = "1"
-fallible-iterator = "0.2.0"
 uuid.workspace = true
 # The hash of the server certificate that SCRAM binds to the TLS channel.
 sha2.workspace = true
