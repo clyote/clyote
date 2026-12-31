@@ -152,7 +152,13 @@ What remains is recorded with a reason and a review date in `deny.toml` and
   release upstream (RUSTSEC-2026-0542, -0543, -0555, -2024-0436).
 
 Result: `cargo audit` exits 0 and `cargo deny check` reports advisories, bans,
-licenses and sources all ok. Reviewed again on 2026-12-22: the four advisories of the last item still have no fixed release. Next review by 2027-01-21.
+licenses and sources all ok. Reviewed again on 2026-12-31 (`cargo tree --invert` for each crate): none of the four has a fixed release.
+
+- `chrono` and `chrono-tz`: Arrow, DataFusion and `orc-rust` depend on both, so neither can leave the tree. Our own crates use `chrono`, and `clyote-core` uses `chrono-tz`.
+- `humantime`: only `object_store` 0.13.2 brings it in. `object_store` 0.14.3 no longer uses it, and DataFusion 56 takes that line, so the upgrade to DataFusion 56 removes it.
+- `paste`: only `datafusion-functions-json` brings it in. Its latest release, 0.56.0, still uses it; its repository has dropped it since, in no release yet.
+
+Next review by 2027-01-30.
 
 Update of 2026-11-29: `zip` 6.0.0 is no longer in `Cargo.lock` (only 9.8.2 is), so its seven
 entries matched nothing and `cargo deny` warned `advisory-not-detected` for each. They were

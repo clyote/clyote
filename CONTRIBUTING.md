@@ -87,7 +87,16 @@ It runs these steps in order. Name one or more to run only those, for example `d
 
 To check one feature profile only, pass its name first: `dev/scripts/gate.sh --profile small` runs `fmt`, `clippy` and `test` of the `clyote-extract` package (and `clippy` of `clyote`) with the features of that profile. The profiles (`small`, `default`, `sql`, `everything`) and their commands are in [build features](docs/operations/build-features.md#tested-profiles). Only `fmt`, `clippy` and `test` take a profile, and CI does not use the flag.
 
-While you work, run only what you touch: `cargo test --locked -p clyote-core` runs one package, and `cargo test --locked -p clyote-extract --test architecture` runs one test file (most files are merged into the `integration` target: `cargo test --locked -p clyote-extract --test integration toolchain_agreement::` runs one of them). The whole `gate.sh test` step takes a long time on a small machine, and the hosted Gate runs it for your pull request in any case.
+While you work, run only what you touch. The whole `gate.sh test` step takes a long time, and the hosted Gate runs it for your pull request in any case. The shortest commands:
+
+| To | Run | Needs libduckdb |
+|---|---|---|
+| Test one package | `cargo test --locked -p clyote-core` | no |
+| Test one file | `cargo test --locked -p clyote-extract --test architecture` | no |
+| Test one file of the `integration` target, where most files are merged | `cargo test --locked -p clyote-extract --test integration toolchain_agreement::` | no |
+| Run one test | the command of its file with the test's name after it; for the `integration` target, after the `::` (`toolchain_agreement::NAME`) | no |
+| Build the binary for a trial, at `target/debug/clyote` | `cargo build --locked -p clyote` | no |
+| Run the full gate | `dev/scripts/gate.sh` | yes (and `cargo-deny`) |
 
 The `clippy` and `test` steps use the features `clyote-extract/duckdb,clyote-extract/bigquery,clyote-extract/postgres,clyote-extract/iceberg`. The script holds that list in one place.
 
@@ -134,7 +143,7 @@ Linux x86_64, Linux arm64 and macOS arm64, the platforms Clyote is distributed f
 
 ## Building on small machines
 
-The workspace `[profile.release]` uses fat LTO (`lto = "fat"`) with a single codegen unit (`codegen-units = 1`). That combination is slow and memory-hungry: a single `cargo build --release -p clyote-transform-cli` took 1,185.7 s wall clock (1,388 s user) on a 10-core, 16 GiB machine with `CARGO_BUILD_JOBS=2`. Heavy local Cargo builds also need disk space: use `CARGO_BUILD_JOBS=2`, `--locked`, a shared target directory, debug info disabled (`CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0`), incremental compilation off (`CARGO_INCREMENTAL=0`), and at least 15 GiB of free disk space before starting.
+The workspace `[profile.release]` uses fat LTO (`lto = "fat"`) with a single codegen unit (`codegen-units = 1`). That combination is slow and memory-hungry: a single `cargo build --release -p clyote-transform-cli` took 1,185.7 s wall clock (1,388 s user) on a 10-core, 16 GiB machine with `CARGO_BUILD_JOBS=2`. Heavy local Cargo builds also need disk space: use `CARGO_BUILD_JOBS=2`, `--locked`, one target directory for each worktree, debug info disabled (`CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0`), incremental compilation off (`CARGO_INCREMENTAL=0`), and at least 15 GiB of free disk space before starting.
 
 When building on a laptop or constrained host:
 
@@ -144,7 +153,7 @@ When building on a laptop or constrained host:
 
 ## Worktrees and live-driver tests
 
-- **Worktree target directories:** Each `git worktree` defaults to its own `target/` directory, which can duplicate tens of gigabytes of Rust artifacts. Share one `CARGO_TARGET_DIR` across worktrees (or run `cargo clean` before removing a worktree) so stale build directories do not accumulate on disk.
+- **Worktree target directories:** Keep the default, one `target/` directory for each `git worktree`, and do not point two worktrees at one `CARGO_TARGET_DIR`. Cargo gives a workspace crate the same artifact name in both and judges it fresh by file times, so a worktree can silently reuse a crate built from the other one's sources, or fail on an item its own sources do have. Each directory can take tens of gigabytes: run `cargo clean` before you remove a worktree.
 - **Live-driver tests:** Default `cargo test` runs strictly offline using in-memory or fake ports. Tests that hit real cloud services, PostgreSQL instances, or live HTTP drivers are marked `#[ignore]` and run only opt-in with explicit credentials or project environment variables.
 
 ## Architecture rules

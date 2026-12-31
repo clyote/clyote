@@ -465,6 +465,92 @@ fn create_pipeline_tool_passes_record_as() {
     session.finish();
 }
 
+/// A `port` among the values is judged as the number the new Pipeline holds. Each host below has
+/// one entry, so a call shows what that entry allows.
+#[test]
+fn create_pipeline_holds_the_port_of_a_database_to_the_list() {
+    let dir = scenario_dir("create-port");
+    for (kind, default, place) in [
+        ("postgres", 5432, "shop/public"),
+        ("mysql", 3306, "shop"),
+        ("mssql", 1433, "dbo"),
+    ] {
+        let own = 7001;
+        let entries = [
+            format!("bare.example/{place}"),
+            format!("default.example:{default}/{place}"),
+            format!("own.example:{own}/{place}"),
+            "records.example:6432/control".to_owned(),
+        ];
+        let mut options = vec!["--allow-effects"];
+        for entry in &entries {
+            options.extend(["--allow-destination-location", entry]);
+        }
+        let mut session = Session::start(&dir, &options, &[]);
+        let mut create = |host: &str, port: u64, records: Option<u64>| {
+            let mut values = vec![
+                format!("host={host}"),
+                format!("port={port}"),
+                "database=shop".to_owned(),
+                "username=loader".to_owned(),
+            ];
+            if kind != "mysql" {
+                let schema = place.rsplit('/').next().unwrap();
+                values.push(format!("target_schema={schema}"));
+            }
+            if let Some(port) = records {
+                values.extend([
+                    "control.type=postgres".to_owned(),
+                    "control.host=records.example".to_owned(),
+                    format!("control.port={port}"),
+                    "control.database=control".to_owned(),
+                    "control.username=loader".to_owned(),
+                ]);
+            }
+            session.call(
+                "create_pipeline",
+                json!({
+                    "name": "pokemon", "source": "pokeapi", "destination": kind,
+                    "destination_value": values,
+                    "destination_secret": ["password_secret=env:DATABASE_PASSWORD"],
+                    "plan": true
+                }),
+            )
+        };
+        for (host, port) in [
+            ("bare.example", default),
+            ("default.example", default),
+            ("own.example", own),
+        ] {
+            let plan = create(host, port, None);
+            assert_eq!(plan["isError"], false, "{kind} {host}:{port}: {plan}");
+            let content = plan["structuredContent"]["output"]["content"]
+                .as_str()
+                .expect("a plan holds the Pipeline");
+            assert!(content.contains(&format!("port: {port}")), "{content}");
+        }
+        for (host, port) in [
+            ("bare.example", own),
+            ("default.example", own),
+            ("own.example", default),
+        ] {
+            let refused = create(host, port, None);
+            assert_eq!(codes(&refused), ["CLY-MCP-NOT-ALLOWED"], "{kind} {host}");
+            assert_no_child_ran(&refused);
+            let entry = format!("--allow-destination-location {host}:{port}/{place}.");
+            assert!(refused.to_string().contains(&entry), "{entry}: {refused}");
+        }
+        // The port of the control records is such a value too.
+        let listed = create("bare.example", default, Some(6432));
+        assert_ne!(codes(&listed), ["CLY-MCP-NOT-ALLOWED"], "{kind}: {listed}");
+        let refused = create("bare.example", default, Some(7002));
+        assert_eq!(codes(&refused), ["CLY-MCP-NOT-ALLOWED"], "{kind}");
+        let entry = "--allow-destination-location records.example:7002/control/";
+        assert!(refused.to_string().contains(entry), "{entry}: {refused}");
+        session.finish();
+    }
+}
+
 #[test]
 fn validate_confines_the_pipelines_listed_in_a_serve_project() {
     let dir = scenario_dir("serve-project-guard");

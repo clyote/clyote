@@ -252,6 +252,12 @@ fn what_a_reader_does_not_see_is_dropped() {
         "<div popover>a</div><p POPOVER=\"manual\">b</p><span popover=hint>c</span><p>seen</p>",
         "seen",
     );
+    // An open dialog is shown with `popover` too; the other attributes hide it as any element.
+    check("<p>a</p><dialog open popover>b</dialog>", "a\n\nb");
+    check("<p>a</p><DIALOG POPOVER=manual OPEN>b</DIALOG>", "a\n\nb");
+    check("<p>a</p><dialog popover>b</dialog>", "a");
+    check("<p>a</p><div open popover>b</div>", "a");
+    check("<p>a</p><dialog open popover hidden>b</dialog>", "a");
     check("<ul><li hidden>a<li>b</ul><p hidden>x<p>y", "- b\n\ny");
     check(
         "<body style=\"display:none\"><p>still read</p></body>",
@@ -460,6 +466,61 @@ fn a_table_directly_in_a_table_ends_it_under_and_past_the_depth_limit() {
         to_markdown("<table><tr><td>a</td></tr><table><tr><td>b</td></tr></table>c"),
         to_markdown("<table><tr><td>a</td></tr></table><table><tr><td>b</td></tr></table>c"),
     );
+}
+
+/// Only the end of the cell or the caption that is open leaves it: a `table` after any other end
+/// tag is still a table of its own, whose end does not leave the hidden element early.
+#[test]
+fn an_end_tag_of_another_part_leaves_no_cell_or_caption_past_the_depth_limit() {
+    for depth in [0, 253, 254, 255, 256] {
+        let deep = "<div>".repeat(depth);
+        for hidden in [
+            "<caption></td>",
+            "<caption></th></tr></tbody>",
+            "<tr><td></caption>",
+            "<tr><td></th>",
+            "<tr><th></td>",
+        ] {
+            let page = format!(
+                "{deep}<div hidden><table>{hidden}<table></table></div>LEAKED</table></div>seen"
+            );
+            assert_eq!(to_markdown(&page), "seen", "{depth} and {hidden:?}");
+        }
+        // The end of the part itself, or of the row around a cell, does leave it.
+        for hidden in [
+            "<caption></caption>",
+            "<tr><td></td>",
+            "<tr><th></th>",
+            "<tr><td></tr>",
+            "<tbody><tr><td></tbody>",
+        ] {
+            let page = format!("{deep}<div hidden><table>{hidden}<table></table></div>seen");
+            assert_eq!(to_markdown(&page), "seen", "{depth} and {hidden:?}");
+        }
+    }
+}
+
+/// What a hidden element leaves open past the limit is over with it: a template ends the tables in
+/// it, and the next hidden table starts with no cell open.
+#[test]
+fn a_hidden_element_ends_what_is_open_in_it_past_the_depth_limit() {
+    // From 255 the tables of the template are past the limit.
+    for (depths, hidden) in [
+        (&[255, 256][..], "<template><table></template>"),
+        (
+            &[255, 256],
+            "<template><table><tr><td><table></template><div hidden><div></div>LEAKED</div>",
+        ),
+        (
+            &[0, 254, 255, 256],
+            "<table hidden><tr><td></table><table hidden><table></table>",
+        ),
+    ] {
+        for &depth in depths {
+            let page = format!("{}{hidden}seen", "<div>".repeat(depth));
+            assert_eq!(to_markdown(&page), "seen", "{depth} and {hidden:?}");
+        }
+    }
 }
 
 /// Code is held until its element ends, and grows where it is written: both stop at the limit,

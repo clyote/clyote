@@ -1231,8 +1231,8 @@ const KNOWN_EXCEPTIONS: &[(&str, &str, &str, usize, &str, &str)] = &[
         CLI_ORCHESTRATION_RULE,
         "core/runtime/src/derived/run.rs",
         "probe_key",
-        2,
-        "the derived-output key probe moved here from clyote-transform-cli with the stage",
+        3,
+        "the derived-output key probe moved here from clyote-transform-cli with the stage, and counts the outputs left to write",
         "step 5",
     ),
     (

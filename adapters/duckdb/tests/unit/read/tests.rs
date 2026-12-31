@@ -55,7 +55,7 @@ fn first_page(tables: &mut Tables, table: &str) -> (Vec<Value>, bool) {
 
 /// A database as a run leaves it: the control table and the statements of the test.
 fn written(path: &str, sql: &str) {
-    let store = DuckDbControlStore::open_with_resources(path, &Resources::default()).unwrap();
+    let store = DuckDbControlStore::open(path).unwrap();
     let connection = store.connection();
     connection.lock().unwrap().execute_batch(sql).unwrap();
 }

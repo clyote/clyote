@@ -240,6 +240,78 @@ fn run_over_several_pipelines_is_asked_for_by_name_or_by_all() {
     assert!(!project.0.join("data").exists(), "nothing ran");
 }
 
+impl Project {
+    /// Gives the pipeline `orders` the stages of `text`.
+    fn add_stages(&self, text: &str) {
+        let path = self.0.join("pipelines/orders/pipeline.yaml");
+        let written = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(path, format!("{written}{text}")).unwrap();
+    }
+}
+
+const YES_ALONE: &str = "`--yes` goes with `--all` or with a source.";
+
+#[test]
+fn yes_alone_names_the_option_that_runs_an_enrich_stage() {
+    let project = Project::two();
+    project.add_stages(
+        "transform:\n  tidy: {inputs: [{stream: pokemon}]}\nenrich:\n  classify: {input: {stream: pokemon}}\n",
+    );
+    for (typed, command) in [
+        (&["orders.classify"][..], Some("orders.classify")),
+        (&["orders", "--stage", "classify"], Some("orders.classify")),
+        (&["orders.enrich"], Some("orders.enrich")),
+        (&["orders"], Some("orders")),
+        // Of two pipelines, one has the stage.
+        (&["orders", "customers"], Some("orders customers")),
+        (&["-s", "orders", "customers"], Some("orders customers")),
+        (
+            &["-s", "orders.classify", "customers.extract"],
+            Some("orders.classify"),
+        ),
+        // What was named calls no model.
+        (&["orders.tidy"], None),
+        (&["orders.extract"], None),
+        (&["customers"], None),
+        // A plan calls none either.
+        (&["orders", "--plan"], None),
+    ] {
+        let mut arguments = vec!["run", "pipeline"];
+        arguments.extend(typed);
+        arguments.push("--yes");
+        let refused = project.run(&arguments);
+        assert_eq!(refused.code, Some(64), "{typed:?}: {}", refused.all());
+        assert!(
+            refused.stderr.contains(YES_ALONE),
+            "{typed:?}: {}",
+            refused.all()
+        );
+        match command {
+            Some(command) => assert!(
+                refused
+                    .stderr
+                    .contains(&format!("clyote run pipeline {command} --with-enrich")),
+                "{typed:?}: {}",
+                refused.all()
+            ),
+            None => assert!(
+                !refused.stderr.contains("--with-enrich"),
+                "{typed:?}: {}",
+                refused.all()
+            ),
+        }
+    }
+}
+
+#[test]
+fn yes_alone_says_no_more_without_an_enrich_stage() {
+    let project = Project::two();
+    let refused = project.run(&["run", "pipeline", "orders", "--yes", "--json"]);
+    assert_eq!(refused.code, Some(64), "{}", refused.all());
+    let said: Value = serde_json::from_str(refused.stderr.trim()).expect("one JSON object");
+    assert_eq!(said["message"], YES_ALONE, "{}", refused.all());
+}
+
 #[test]
 fn the_sql_of_query_stays_the_sql_beside_select() {
     let project = Project::two();

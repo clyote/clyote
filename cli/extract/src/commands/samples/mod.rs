@@ -353,7 +353,7 @@ pub(super) fn run(mut args: RunArgs, telemetry: &Telemetry) -> u8 {
     let store = writing.store();
     let mut derived = match derive::derive(&document, &store, args.with_enrich) {
         Ok(derived) => derived,
-        Err(message) => return not_derived(message, json),
+        Err(refused) => return not_derived(refused, json),
     };
     if derive::has_no_destination(&document)
         && super::load_pipeline_for_source(Some(&path))
@@ -361,9 +361,11 @@ pub(super) fn run(mut args: RunArgs, telemetry: &Telemetry) -> u8 {
     {
         derive::open_schema(&mut derived.document);
     }
-    // A check of its own, which does not trust the derivation.
+    // A check of its own, which does not trust the derivation. The destination it reads is the
+    // sample's, so what it finds is in the Pipeline.
     if let Err(refusal) = area::only_writes_in(&derived.document, &store) {
-        return refused(&refusal, json);
+        refusal.say_with(Some(derive::CORRECT_PIPELINE), json);
+        return EXIT_NOT_STARTED;
     }
     let Ok(bytes) = serde_json::to_vec_pretty(&derived.document) else {
         let message = "The Pipeline of the sample cannot be written.";
@@ -700,10 +702,9 @@ fn refused(refusal: &Refusal, json: bool) -> u8 {
 }
 
 /// The refusal of a Pipeline that no sample can be derived from.
-fn not_derived(message: String, json: bool) -> u8 {
-    let action =
-        derive::action(&message).or_else(|| clyote_core::diagnostic_registry::hint(area::UNSAFE));
-    Refusal::new(area::UNSAFE, message).say_with(action, json);
+fn not_derived(refused: derive::Refused, json: bool) -> u8 {
+    let action = refused.action();
+    Refusal::new(area::UNSAFE, refused.into_message()).say_with(action, json);
     EXIT_NOT_STARTED
 }
 

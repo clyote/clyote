@@ -97,7 +97,8 @@ tests=(
   tests::publication::local_postgres_json_committed_reads_and_retry
 )
 [[ $mode != --local-podman ]] || tests=()
-for test in "${tests[@]}"; do
+# The bash of macOS refuses an empty list under `set -u`, and `--local-podman` leaves this one empty.
+for test in ${tests[@]+"${tests[@]}"}; do
   check integration "$test" env CLYOTE_TEST_POSTGRES_DISPOSABLE=1 CLYOTE_TEST_POSTGRES_PORT="$port" cargo test --locked -p clyote-postgres "$test" -- --ignored --exact --nocapture
 done
 # The PostgreSQL destination: its adapter tests, then the binary end to end. Each is one ignored

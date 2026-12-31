@@ -1,5 +1,5 @@
-//! `clyote enrich run`: enrich what Clyote committed, and write each output table to the pipeline's GCS or
-//! local destination.
+//! `clyote enrich run`: enrich what Clyote committed, and write each output table to the destination of the
+//! stage, or of the pipeline.
 //!
 //! The command does what `clyote-transform run` does for a transform pipeline, step for step: read the limits
 //! and the transport pin, load the documents offline and check the `enrich` stage ([`crate::validate`]),
@@ -626,7 +626,7 @@ pub fn execute<K: CancellationPort>(
         return resources_invalid(console, json, &resources);
     }
     let deadline_seconds = limits.elapsed.as_secs();
-    // A GCS or local destination keeps its run state in its own bucket or directory.
+    // A destination of files keeps its run state in its own bucket or directory.
     let (bucket, prefix) = loaded
         .plan
         .destination()

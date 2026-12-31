@@ -77,10 +77,10 @@ pub use endpoint::is_local_ollama;
 pub use endpoint::is_private_http_base;
 pub use enrich::parse as parse_enrich;
 pub use executor::{
-    AudioInput, Checkpoint, DEFAULT_BREAKER_THRESHOLD, DEFAULT_MAX_OUTPUT_TOKENS, EnrichedRow,
-    ExecItem, Executor, OperationEstimate, OperationStats, PendingCall, PlanEstimate, RetryReason,
-    RetryReasons, RunContext, RunOptions, RunOutcome, RunSession, RunStats, StopReason,
-    UnitEstimate,
+    Asked, AudioInput, Checkpoint, DEFAULT_BREAKER_THRESHOLD, DEFAULT_MAX_OUTPUT_TOKENS,
+    EnrichedRow, ExecItem, Executor, OperationEstimate, OperationStats, PendingCall, PlanEstimate,
+    RetryReason, RetryReasons, RunContext, RunOptions, RunOutcome, RunSession, RunStats,
+    StopReason, UnitEstimate,
 };
 pub use lock::{
     CreateOutcome, InMemoryLockStore, LockError, LockOutcome, LockStoreError, TaxonomyLockStore,

@@ -763,7 +763,7 @@ fn calls_that_cannot_be_made_within_the_time_limit_are_said_before_they_are_paid
     let lines: Vec<&str> = shown.lines().collect();
     let least = lines
         .iter()
-        .position(|line| line.contains("The calls take at least 40 s"))
+        .position(|line| line.contains("The calls may take at least 40 s"))
         .unwrap_or_else(|| panic!("no least time: {shown}"));
     assert!(
         lines[least + 1].contains("over the stage's time limit of 60 s"),
@@ -781,8 +781,9 @@ fn calls_that_cannot_be_made_within_the_time_limit_are_said_before_they_are_paid
         result["code"], "CLY-EXECUTION-DEADLINE",
         "{result} {stderr}"
     );
-    let notice = stderr.find("Notice: The calls take at least 40 s");
+    let notice = stderr.find("Notice: The calls may take at least 40 s");
     assert!(notice.is_some(), "{stderr}");
+    assert!(stderr.contains("the run may stop at the limit"), "{stderr}");
     assert!(notice < stderr.find("deadline_exceeded"), "{stderr}");
 
     // What was answered is kept: with the limit that was named, the run says nothing and ends well.
@@ -792,7 +793,7 @@ fn calls_that_cannot_be_made_within_the_time_limit_are_said_before_they_are_paid
     assert!(rest.get("over_deadline").is_none(), "{rest}");
     let (code, result, stderr) = world.run(&pipeline, "second");
     assert_eq!(code, Some(0), "{result} {stderr}");
-    assert!(!stderr.contains("Notice: The calls take"), "{stderr}");
+    assert!(!stderr.contains("Notice: The calls"), "{stderr}");
     assert_eq!(generate_calls(&fake), 10);
 }
 
@@ -845,6 +846,165 @@ fn a_time_limit_within_what_a_run_holds_back_is_refused_before_the_first_call() 
     let (code, result, stderr) = world.run(&pipeline, "third");
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert_eq!(generated.load(Ordering::SeqCst), paid);
+}
+
+/// After a run that ended between its two tables, the first is committed for the rows and the cursor
+/// of the stage has not moved. Only the second is left to write then, so the run again needs the
+/// time of one table: with 40 s it commits, and pays for nothing.
+#[test]
+fn a_run_again_needs_the_time_of_the_tables_still_to_write() {
+    let world = World::new("one-table-left");
+    world.publish_origin("origin-1", &survey_memos(2));
+    let (fake, generated) = responder::start(Script::default());
+    let mut settings = Settings::new("surveys-left", &fake.endpoint);
+    settings.ops = Ops::TranscriptOnly;
+    let pipeline = world.write_pipeline(&settings);
+    let first_table = std::fs::read_to_string(&pipeline).unwrap();
+    // The second table asks what the first one does, so its answers are in the cache.
+    let both_tables = first_table.clone() + &same_questions();
+    let limit = |tables: &str, seconds: u64| {
+        let limited = tables.replace(
+            "    outputs:\n",
+            &format!("    limits:\n      deadline_seconds: {seconds}\n    outputs:\n"),
+        );
+        assert_ne!(limited, tables);
+        std::fs::write(&pipeline, limited).unwrap();
+    };
+
+    // With both tables to write, 40 s are too short.
+    limit(&both_tables, 40);
+    let (code, refused, stderr) = world.run(&pipeline, "first");
+    assert_ne!(code, Some(0), "{refused} {stderr}");
+    assert_eq!(refused["code"], "ENR-FIELD-INVALID", "{refused} {stderr}");
+    assert!(stderr.contains("Set it to at least 51"), "{stderr}");
+    assert_eq!(generated.load(Ordering::SeqCst), 0);
+
+    // The state is built and not reached by stopping a run, which would depend on when the stop
+    // arrives: a whole run of the first table, whose cursor is then taken back.
+    limit(&first_table, 600);
+    let (code, result, stderr) = world.run(&pipeline, "second");
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    let cursor = clyote_core::commit::pointer_path("surveys-left");
+    std::fs::remove_file(control_file(&world.destination(), &cursor)).unwrap();
+    let paid = generated.load(Ordering::SeqCst);
+
+    // Within what one table holds back too, the refusal says what this run did, not that no table
+    // was ever committed.
+    limit(&both_tables, 30);
+    let (code, refused, stderr) = world.run(&pipeline, "third");
+    assert_ne!(code, Some(0), "{refused} {stderr}");
+    assert!(stderr.contains("Set it to at least 31"), "{stderr}");
+    assert!(stderr.contains("The run committed nothing"), "{stderr}");
+    assert!(!stderr.contains("Nothing was committed"), "{stderr}");
+
+    limit(&both_tables, 40);
+    let (code, result, stderr) = world.run(&pipeline, "fourth");
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert!(
+        stderr.contains("memo_enrichment: already committed by run"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("memo_heard: committed by run"), "{stderr}");
+    assert_eq!(generated.load(Ordering::SeqCst), paid);
+}
+
+/// [`SECOND_TABLE`] with the operation of the first table, so the two share their answers.
+fn same_questions() -> String {
+    SECOND_TABLE
+        .replace("heard:", "transcript:")
+        .replace("memo_transcript:", "memo_heard:")
+}
+
+/// A plan of ten rows at six calls a minute, with `limit` seconds and after `edit` of the Pipeline.
+fn slow_plan(world: &World, pipeline: &Path, limit: u64, tables: &str) -> Value {
+    let text = std::fs::read_to_string(pipeline)
+        .unwrap()
+        .replace("requests_per_minute: 6000", "requests_per_minute: 6")
+        .replace(
+            "    outputs:\n",
+            &format!("    limits:\n      deadline_seconds: {limit}\n    outputs:\n"),
+        );
+    std::fs::write(pipeline, text + tables).unwrap();
+    let output = world
+        .enrich(&["plan", "--json"], pipeline)
+        .output()
+        .expect("run clyote enrich plan");
+    let (code, plan, stderr) = parsed(output);
+    assert_eq!(code, Some(0), "{plan} {stderr}");
+    plan
+}
+
+/// Rows with the same content share one answer: ten of them ask once, and neither the plan nor the
+/// run says that ten calls are too many for the time limit.
+#[test]
+fn rows_that_share_an_answer_count_as_one_call_against_the_time_limit() {
+    let world = World::new("shared-answer");
+    let memos = survey_memos(10);
+    for memo in &memos {
+        std::fs::write(
+            world.dir.join("audio").join(format!("{}.wav", memo.id)),
+            "RIFF-the-same-audio",
+        )
+        .unwrap();
+    }
+    world.publish_origin("origin-1", &memos);
+    let (fake, _) = responder::start(Script::default());
+    let mut settings = Settings::new("surveys-shared", &fake.endpoint);
+    settings.ops = Ops::TranscriptOnly;
+    let pipeline = world.write_pipeline(&settings);
+    let plan = slow_plan(&world, &pipeline, 60, "");
+    assert!(plan.get("over_deadline").is_none(), "{plan}");
+
+    let (code, result, stderr) = world.run(&pipeline, "first");
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert!(!stderr.contains("Notice:"), "{stderr}");
+    assert!(generate_calls(&fake) < 6, "{result}");
+}
+
+/// Two tables with the same operation share their answers: the second one makes no call.
+#[test]
+fn tables_that_share_their_answers_count_them_once_against_the_time_limit() {
+    let world = World::new("shared-tables");
+    world.publish_origin("origin-1", &survey_memos(10));
+    let (fake, _) = responder::start(Script::default());
+    let mut settings = Settings::new("surveys-twice", &fake.endpoint);
+    settings.ops = Ops::TranscriptOnly;
+    let same = same_questions();
+    for (limit, over) in [(120, false), (80, true)] {
+        let pipeline = world.write_pipeline(&settings);
+        let plan = slow_plan(&world, &pipeline, limit, &same);
+        assert_eq!(plan["tables"].as_array().unwrap().len(), 2, "{plan}");
+        assert_eq!(plan["over_deadline"].is_object(), over, "{limit}: {plan}");
+        if over {
+            assert_eq!(plan["over_deadline"]["least_seconds"], 40, "{plan}");
+        }
+    }
+    // Another operation asks something else: its calls are counted too.
+    let pipeline = world.write_pipeline(&settings);
+    let plan = slow_plan(&world, &pipeline, 120, SECOND_TABLE);
+    assert_eq!(plan["over_deadline"]["least_seconds"], 80, "{plan}");
+}
+
+/// A batch is sent as jobs, which `rate.requests_per_minute` does not hold: its plan says nothing
+/// of the time that rate would take.
+#[test]
+fn a_plan_of_a_batch_stage_says_no_time_of_its_calls() {
+    let world = World::new("plan-batch-time");
+    world.publish_origin("origin-1", &survey_memos(10));
+    let (fake, _) = responder::start(Script::default());
+    let mut settings = Settings::new("surveys-jobs", &fake.endpoint);
+    settings.ops = Ops::TranscriptOnly;
+    for (mode, said) in [("", true), ("  mode: batch\n", false)] {
+        settings.mode = mode;
+        let pipeline = world.write_pipeline(&settings);
+        let plan = slow_plan(&world, &pipeline, 60, "");
+        assert_eq!(plan["calls"], 10, "{plan}");
+        assert_eq!(plan["over_deadline"].is_object(), said, "{mode}: {plan}");
+        let output = world.enrich(&["plan"], &pipeline).output().unwrap();
+        let shown = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert_eq!(output.status.code(), Some(0), "{shown}");
+        assert_eq!(shown.contains("The calls may take"), said, "{shown}");
+    }
 }
 
 #[test]

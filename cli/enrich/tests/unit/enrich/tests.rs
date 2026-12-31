@@ -397,6 +397,304 @@ fn backfill_renews_lease_during_slow_cache_lookup() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Every row is answered in a cache whose reads take `delay`; the calls are over the time limit of
+/// `deadline_seconds` at the stage's rate, had each row to be asked.
+fn over_a_slow_cache(
+    name: &str,
+    rows: usize,
+    delay: Duration,
+    deadline_seconds: u64,
+    progress: &mut dyn DeduplicationProgress,
+) -> (Result<Vec<RecordBatch>, ExecutionError>, usize) {
+    let dir = fixture_dir(name);
+    let pipeline = analysis_documents(&dir, "online");
+    let valid = check(&ValidateArgs {
+        pipeline: Some(pipeline),
+        ..ValidateArgs::default()
+    })
+    .unwrap();
+    let units =
+        clyote_enrich::analysis_units(&valid.block.model, &valid.block.outputs[0].operations[0])
+            .unwrap();
+    let cache = Arc::new(SlowCache {
+        delay,
+        hit: Some(CachedResult {
+            output: json!({
+                "digest": units[0].digest,
+                "stored_at": "2026-11-22T00:00:00Z",
+                "values": {"summary": "done"},
+            }),
+            model_version: "gemini-3.5-flash-lite".to_owned(),
+            usage: clyote_enrich::Usage::default(),
+            cost_usd: 0.0,
+        }),
+        checkpoints: Arc::new(AtomicUsize::new(0)),
+        seen_during_get: Mutex::new(Vec::new()),
+    });
+    let models: Arc<ModelFactory> = Arc::new(|| Box::new(UnusedModel));
+    let mut producer = EnrichProducer::new(
+        valid.block.clone(),
+        "surveys-test".to_owned(),
+        crate::run::tables(&valid),
+        cache.clone(),
+        models,
+        SharedTotals::default(),
+    );
+    producer.deadline_seconds = Some(deadline_seconds);
+    let spec = output_spec(
+        &valid.block,
+        "memo_analysis",
+        json!({
+            "type": "object",
+            "required": ["memo_id", "_clyote_enrich_status"],
+            "properties": {
+                "memo_id": {"type": "string"},
+                "analysis_summary": {"type": ["string", "null"]},
+                "_clyote_enrich_status": {"type": "string"},
+                "_clyote_enrich_errors_json": {"type": "string"},
+                "_clyote_enrich_enriched_at": {"type": "string", "format": "date-time"}
+            }
+        }),
+    );
+    producer.prepare(std::slice::from_ref(&spec)).unwrap();
+    let result = producer.produce_supervised(
+        &input_relations(rows),
+        &spec,
+        Duration::from_secs(10),
+        progress,
+    );
+    let reads = cache.seen_during_get.lock().unwrap().len();
+    std::fs::remove_dir_all(dir).unwrap();
+    (result, reads)
+}
+
+/// The count of the calls before a run is for a notice: it takes a small share of the time limit,
+/// and the run then has the rest to read its answers.
+#[test]
+fn the_count_of_calls_leaves_the_time_limit_to_the_run() {
+    let mut progress = CountingProgress {
+        checkpoints: Arc::new(AtomicUsize::new(0)),
+    };
+    // A twentieth of 6 s is 300 ms, which is 30 reads of the 100.
+    let (result, reads) = over_a_slow_cache(
+        "count-share",
+        100,
+        Duration::from_millis(10),
+        6,
+        &mut progress,
+    );
+    assert_eq!(
+        result
+            .unwrap()
+            .iter()
+            .map(RecordBatch::num_rows)
+            .sum::<usize>(),
+        100
+    );
+    assert!((100..=135).contains(&reads), "{reads} reads for 100 rows");
+}
+
+/// The producer of the stage of [`analysis_documents`] as `edit` leaves its Pipeline, with a table
+/// that is prepared for each of `tables`.
+fn counting_producer(
+    name: &str,
+    edit: impl FnOnce(String) -> String,
+    tables: &[&str],
+    cache: Arc<dyn ResultCache>,
+) -> EnrichProducer {
+    let dir = fixture_dir(name);
+    let pipeline = analysis_documents(&dir, "online");
+    let text = std::fs::read_to_string(&pipeline).unwrap();
+    std::fs::write(&pipeline, edit(text)).unwrap();
+    let valid = check(&ValidateArgs {
+        pipeline: Some(pipeline),
+        ..ValidateArgs::default()
+    })
+    .unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    let specs: Vec<OutputSpec> = tables
+        .iter()
+        .map(|table| {
+            let key = json!({
+                "type": "object",
+                "required": ["memo_id"],
+                "properties": {"memo_id": {"type": "string"}},
+            });
+            output_spec(&valid.block, table, key)
+        })
+        .collect();
+    let mut producer = EnrichProducer::new(
+        valid.block.clone(),
+        "surveys-test".to_owned(),
+        crate::run::tables(&valid),
+        cache,
+        Arc::new(|| Box::new(UnusedModel)),
+        SharedTotals::default(),
+    );
+    producer.prepare(&specs).unwrap();
+    producer
+}
+
+/// Holds the transcript of some of the audio, and no analysis.
+struct SomeTranscripts;
+
+impl ResultCache for SomeTranscripts {
+    fn get(&self, key: &CacheKey) -> Result<Option<CachedResult>, CacheError> {
+        let held = key.operation == "transcript" && key.result_id.as_str() < "8";
+        Ok(held.then(|| CachedResult {
+            output: json!({"transcript": key.result_id}),
+            model_version: "gemini-3.5-flash-lite".to_owned(),
+            usage: clyote_enrich::Usage::default(),
+            cost_usd: 0.0,
+        }))
+    }
+
+    fn put(&self, _: &CacheKey, _: &CachedResult) -> Result<(), CacheError> {
+        Ok(())
+    }
+}
+
+/// A backfill leaves out a row with no transcript yet, so its calls are none of the run's.
+#[test]
+fn the_count_of_calls_of_a_backfill_is_of_the_rows_it_visits() {
+    let mut producer = counting_producer(
+        "count-backfill",
+        |text| {
+            text.replace(
+                "          analysis:\n",
+                "          transcript:\n            kind: transcription\n          analysis:\n",
+            )
+            .replace("from: audio", "from: transcript")
+            .replace(
+                "            memo_id: {type: string}\n",
+                "            memo_id: {type: string}\n            transcript: {type: [string, \"null\"]}\n",
+            )
+        },
+        &["memo_analysis"],
+        Arc::new(SomeTranscripts),
+    );
+    producer.backfill = Some(vec!["summary".to_owned()]);
+    let items: Vec<ExecItem> = (0..100)
+        .map(|index| ExecItem {
+            key: format!("m{index}"),
+            columns: serde_json::Map::new(),
+            audio: Some(clyote_enrich::AudioInput {
+                uri: format!("gs://example-bucket/{index}.wav"),
+                mime_type: "audio/wav".to_owned(),
+                sha256: clyote_core::digest::sha256_hex(index.to_string()),
+                bytes: 1000,
+                duration_seconds: Some(10.0),
+            }),
+        })
+        .collect();
+    let pace = Pace::of(&producer.block, 60);
+    let mut count = producer.calls_to_count(100, pace);
+    let (executor, _) = &count.tables[0];
+    let visited = executor
+        .backfill_visits(&items, &SomeTranscripts)
+        .unwrap()
+        .into_iter()
+        .filter(|visited| *visited)
+        .count() as u64;
+    assert!((1..100).contains(&visited), "{visited}");
+    producer
+        .count_calls(&mut count, &items, &AtomicBool::new(false))
+        .unwrap();
+    // The summary of each row that has its transcript.
+    assert_eq!(count.tables[0].1, visited);
+}
+
+/// The most calls a run can make are estimated before the cache is read, to leave the count out
+/// where they fit the time limit. Under a cap of the calls of a run, a first table that is all in
+/// the cache leaves more of them to the second, which then waits longer.
+#[test]
+fn a_cap_on_the_calls_does_not_leave_the_count_out() {
+    let second = "      memo_more:
+        primary_key: [memo_id]
+        operations:
+          heard: {kind: transcription}
+          noted: {kind: transcription}
+        schema:
+          type: object
+          required: [memo_id, _clyote_enrich_status]
+          properties:
+            memo_id: {type: string}
+            heard: {type: [string, \"null\"]}
+            noted: {type: [string, \"null\"]}
+            _clyote_enrich_status: {type: string}
+            _clyote_enrich_errors_json: {type: string}
+            _clyote_enrich_enriched_at: {type: string, format: date-time}
+";
+    let producer = counting_producer(
+        "count-cap",
+        |text| text + second,
+        &["memo_analysis", "memo_more"],
+        Arc::new(SomeTranscripts),
+    );
+    let pace = Pace {
+        requests_per_minute: 6,
+        max_calls_per_run: Some(13),
+        deadline_seconds: 80,
+        ..Pace::of(&producer.block, 80)
+    };
+    assert_eq!((pace.tables, pace.requests_per_call), (2, 1));
+    // With nothing in the cache, six rows are 6 and 7 calls; with the first table in it, 0 and 12.
+    assert!(Overrun::of(pace, &[6, 7]).is_none());
+    assert!(Overrun::of(pace, &[0, 12]).is_some());
+    assert_eq!(producer.tables_to_count(6, pace).len(), 2);
+}
+
+#[test]
+fn a_call_whose_tokens_are_counted_first_is_two_requests_of_the_rate() {
+    let limited = |limit: &str| {
+        counting_producer(
+            "pace-tokens",
+            |text| {
+                let budget = format!("      max_tokens: 1000000000\n{limit}");
+                text.replace("      max_tokens: 1000000000\n", &budget)
+            },
+            &["memo_analysis"],
+            Arc::new(SomeTranscripts),
+        )
+    };
+    let pace = |limit| Pace::of(&limited(limit).block, 600);
+    assert_eq!(pace("").requests_per_call, 1);
+    assert_eq!(
+        pace("      max_input_tokens_per_item: 1000\n").requests_per_call,
+        2
+    );
+}
+
+/// Stops a run at its second checkpoint, as a lost lease or a time limit does.
+struct StopsSoon(usize);
+
+impl DeduplicationProgress for StopsSoon {
+    fn checkpoint(&mut self) -> Result<(), ExecutionError> {
+        self.0 += 1;
+        if self.0 > 1 {
+            return Err(ExecutionError::Cancelled);
+        }
+        Ok(())
+    }
+
+    fn bound_write_timeout(&mut self, requested: Duration) -> Result<Duration, ExecutionError> {
+        Ok(requested)
+    }
+}
+
+#[test]
+fn the_count_of_calls_stops_at_a_cancel_and_not_after_its_rows() {
+    let (result, reads) = over_a_slow_cache(
+        "count-cancel",
+        100,
+        Duration::from_millis(20),
+        60,
+        &mut StopsSoon(0),
+    );
+    assert!(matches!(result, Err(ExecutionError::Cancelled)));
+    assert!(reads < 50, "{reads} reads after the cancel");
+}
+
 #[test]
 fn an_unfit_column_is_named_with_the_type_found_and_never_the_value() {
     let target = Arc::new(Schema::new(vec![

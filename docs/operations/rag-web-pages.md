@@ -186,7 +186,7 @@ Both are available in the SQL of a `transform` stage, in samples and in `clyote 
   Images, `input` fields and comments give nothing.
 - Hidden elements are dropped too. An element is hidden when it has `hidden`, `popover`,
   `aria-hidden="true"`, a `style` with `display: none` or `visibility: hidden`, or is a `dialog`
-  without `open`. Stylesheets and class names are not read.
+  without `open`. A `dialog` with `open` is shown, with `popover` too. Stylesheets and class names are not read.
 - A link is written when its address is relative or starts with `http:`, `https:`, `mailto:` or
   `tel:`. With any other address its text is written without a link. A relative address is not
   completed with that of the page.

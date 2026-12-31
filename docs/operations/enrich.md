@@ -1,9 +1,14 @@
 # `clyote enrich`: enrich what Clyote committed
 
 `clyote enrich` is the enrichment tool. It reads the committed rows of a Clyote pipeline (a `view` source) or
-Parquet under a storage prefix (a `files` source), calls a model for each row, and writes each output table to a GCS
-or local destination. The `enrich` stages of a Pipeline document say what runs and which columns come out; see
-`cli/enrich/examples/herbarium-memos` for a complete project and `clyote validate` for the offline check.
+Parquet under a storage prefix (a `files` source), calls a model for each row, and writes each output table to a
+destination. In a Pipeline whose source is a `view` or a `files` source it is that Pipeline's destination: a bucket or a
+directory (`gcs`, `s3`, `azure_blob`, `local`) or a table of `duckdb`, `postgres`, `mysql`, `snowflake` or `redshift`,
+in a build that holds the destination type. `clyote validate` refuses any other type
+(`CLY-DESTINATION-OPERATION-UNSUPPORTED`). A stage of a Pipeline that extracts, and a stage that names a `destination`
+of its own, write to `gcs` or `local` only (`CLY-STAGE-DESTINATION-UNSUPPORTED`), and so does
+[batch mode](#batch-mode-mode-batch). The `enrich` stages of a Pipeline document say what runs and which columns come
+out; see `cli/enrich/examples/herbarium-memos` for a complete project and `clyote validate` for the offline check.
 
 ## Commands
 
@@ -180,22 +185,32 @@ parts hold up to 512 rows.
 ## Run time
 
 A run of the stage lasts 600 seconds unless `enrich.<stage>.limits.deadline_seconds` (20 to 86400) says otherwise.
-Of those, a run holds back 10 seconds to commit and 20 for each output table. A limit at or under that cannot commit
-anything, so the least that works is 31 for one table and 51 for two, plus the time of the reading and the calls:
-`validate pipeline` and `--plan` warn of it, and a run with rows to ask about is refused before the first call
+Of those, a run holds back 10 seconds to commit and 20 for each output table it has to write. A limit at or under that
+cannot commit anything, so the least that works is 31 for one table and 51 for two, plus the time of the reading and the
+calls: `validate pipeline` and `--plan` warn of it, and a run with rows to ask about is refused before the first call
 (`ENR-FIELD-INVALID`).
+
+A run again after one that ended between two tables holds back only the time of the tables still to write.
+`validate pipeline` and `--plan` count every output table of the stage, so they can warn of a limit that such a run
+commits within.
 
 Online calls are made at `rate.requests_per_minute` (60) at most, a minute's calls at once and then the rest at that
 rate, so 1,351 calls take at least 21 minutes. With `budget.max_input_tokens_per_item` each call is two requests, as
-its tokens are counted first. The end of the limit is not for calls, but for what is held back. Where the least time and what is held back are over the limit, `run pipeline --plan` says so on the
-line after the least time, and `run pipeline --with-enrich` says it as a `Notice` before the first call. The run is not
-stopped then: it would stop at the limit and commit nothing. The answers it received are in the result cache, so running
-again goes on from there. The line names a `deadline_seconds` with room for the run; where none up to 86400 has it,
-raise `rate.requests_per_minute` as far as your provider allows, or run it more than once. It is an estimate: rows with
-the same text share one answer, and a slow model takes longer than the rate alone. The count is of the calls the cache
-does not hold, up to `limits.max_calls_per_run`. With `--json` the plan of the stage has `over_deadline`, only when it
-applies: `least_seconds`, `held_back_seconds`, `deadline_seconds`, `suggested_deadline_seconds` (`null` when none fits)
-and `message`. A `mode: batch` stage is sent as jobs, which this rate does not hold.
+its tokens are counted first. The end of the limit is not for calls, but for what is held back.
+
+Where the least time and what is held back are over the limit, `run pipeline --plan` says so on the line after the least
+time, and `run pipeline --with-enrich` says it as a `Notice` before the first call. The run is not stopped then: it may
+stop at the limit and commit nothing. The answers it received are in the result cache, so running again goes on from
+there. The line names a `deadline_seconds` with room for the run; where none up to 86400 has it, raise
+`rate.requests_per_minute` as far as your provider allows, or run it more than once.
+
+It is an estimate. The count is of the calls the cache does not hold, up to `limits.max_calls_per_run`, and a question
+that several rows or tables ask alike counts once. The run can still make fewer calls, as where an answer leaves the next
+operation nothing to read, and a slow model takes longer than the rate alone. The count before a run takes a twentieth
+of the time limit at most (30 seconds of 600); where the cache is too slow for that, the run starts without the notice.
+
+With `--json` the plan of the stage has `over_deadline`, only when it applies: `least_seconds`, `held_back_seconds`,
+`deadline_seconds`, `suggested_deadline_seconds` (`null` when none fits) and `message`. A `mode: batch` stage is sent as jobs, which this rate does not hold.
 
 ## What a sample costs
 

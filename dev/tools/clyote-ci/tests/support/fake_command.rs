@@ -22,12 +22,17 @@ fn error_object(code: &str) -> Value {
     json!({"code": code, "hint": "See the diagnostics registry.", "run_id": "fake-run"})
 }
 
-/// `uname` and `docker` for the memory gate. The container of the workload named by `FAKE_HANG` does
-/// not end: this process stands for it, and `docker top` reports it.
+/// `uname`, `sudo` and `docker` for the memory gate. The container of the workload named by
+/// `FAKE_HANG` does not end: this process stands for it, and `docker top` reports it. The container
+/// of the workload named by `FAKE_RM_FAILS` cannot be removed. `sudo` runs its command as this user.
 fn memory_gate(name: &str, args: &[String]) {
     if name == "uname" {
         println!("{}", env::var("FAKE_SYSTEM").unwrap());
         return;
+    }
+    if name == "sudo" {
+        let status = process::Command::new(&args[1]).args(&args[2..]).status();
+        process::exit(status.ok().and_then(|status| status.code()).unwrap_or(127));
     }
     let pid_file = format!("{}.pid", env::var("FAKE_CALLS").unwrap());
     match args[0].as_str() {
@@ -42,6 +47,10 @@ fn memory_gate(name: &str, args: &[String]) {
         ),
         "inspect" if args[2] == "{{.State.OOMKilled}}" => println!("false"),
         "inspect" => println!("exit_code=0 oom_killed=false"),
+        "rm" if env::var("FAKE_RM_FAILS").is_ok_and(|workload| args[2].contains(&workload)) => {
+            eprintln!("Error response from daemon: could not kill container");
+            process::exit(1);
+        }
         _ => (),
     }
 }

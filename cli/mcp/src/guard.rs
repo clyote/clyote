@@ -29,8 +29,8 @@ use crate::confine::{
 #[cfg(test)]
 use crate::places::within;
 use crate::places::{
-    destination_allowed, destination_kind, locations_allowed, postgres_entry, records_allowed,
-    records_entry, unlisted_destination, unlisted_records,
+    destination_allowed, destination_kind, locations_allowed, records_allowed, records_entry,
+    server_entry, unlisted_destination, unlisted_records,
 };
 use crate::stores::Stores;
 use crate::tools::{Arguments, Kind, Server, Tool, WRITE, pointer};
@@ -397,19 +397,19 @@ pub(crate) fn listed(server: &Server, path: &Path, argument: &str) -> Result<(),
             let workdir = &server.workdir;
             destination_allowed(workdir, &policy.locations, directory, &kind, block).map_err(
                 |setting| {
-                    let entry = postgres_entry(workdir, directory, &kind, block, setting);
+                    let entry = server_entry(workdir, directory, &kind, block, setting);
                     unlisted(setting, entry)
                 },
             )?;
         }
-        // A view that signs in to its records sends that secret where its manifest says. The
-        // view a stage builds over the Pipeline's own rows is the destination judged above.
-        if let Some(records) = crate::stores::view_records(path, &document) {
+        // The records of a view are opened where its manifest says. The view a stage builds over the
+        // Pipeline's own rows is the destination judged above.
+        if let Some(records) = crate::stores::view_records(server, path, &document) {
             let directory = path.parent().unwrap_or(server.workdir.root());
             clyote_runtime::composition::register_secret_syntaxes();
             if !records_allowed(&server.workdir, &policy.locations, directory, &records) {
                 let entries = records_entry(&server.workdir, directory, &records);
-                return Err(unlisted_records(argument, entries));
+                return Err(unlisted_records(argument, &records, entries));
             }
         }
     }
@@ -777,14 +777,17 @@ fn pull_paths(
 }
 
 /// Put a `NAME=VALUE` destination value where `create pipeline` puts it: a dotted name makes
-/// nested objects, and a JSON object is read as one. False when the name is taken.
+/// nested objects, a JSON object is read as one, and a `port` is the number it is written as: the
+/// one setting of a place that is no text. False when the name is taken.
 fn insert_value(map: &mut serde_json::Map<String, Value>, name: &str, text: &str) -> bool {
     match name.split_once('.') {
         None if map.contains_key(name) => false,
         None => {
-            let value = serde_json::from_str::<Value>(text)
-                .ok()
-                .filter(Value::is_object)
+            let port = (name == "port").then(|| text.trim().parse::<u64>().ok());
+            let value = port
+                .flatten()
+                .map(Value::from)
+                .or_else(|| serde_json::from_str(text).ok().filter(Value::is_object))
                 .unwrap_or_else(|| Value::from(text));
             map.insert(name.to_owned(), value);
             true
@@ -933,7 +936,7 @@ fn create_paths(
         let block = &holder["destination"];
         destination_allowed(workdir, &server.policy.locations, directory, &kind, block).map_err(
             |setting| {
-                let entry = postgres_entry(workdir, directory, &kind, block, setting);
+                let entry = server_entry(workdir, directory, &kind, block, setting);
                 unlisted_destination(
                     at,
                     setting,
@@ -1849,6 +1852,10 @@ mod tests {
             "https://c.example"
         ));
         assert!(insert_value(&mut config, "decimal", r#"{"precision": 38}"#));
+        assert!(insert_value(&mut config, "port", " 3307 "));
+        assert!(insert_value(&mut config, "control.port", "6432"));
+        // Every other setting of a place is a text, also one that is all digits.
+        assert!(insert_value(&mut config, "target_schema", "2026"));
         assert!(!insert_value(
             &mut config,
             "iceberg.catalog.uri",
@@ -1858,7 +1865,10 @@ mod tests {
             Value::Object(config),
             serde_json::json!({
                 "iceberg": {"catalog": {"uri": "https://c.example"}},
-                "decimal": {"precision": 38}
+                "decimal": {"precision": 38},
+                "port": 3307,
+                "control": {"port": 6432},
+                "target_schema": "2026"
             })
         );
     }

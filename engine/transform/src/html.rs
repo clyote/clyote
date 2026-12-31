@@ -165,13 +165,39 @@ impl Kind {
     }
 }
 
-/// Whether the start of the element `name` opens a cell or the caption of a table (`true`), or
-/// goes back to its rows (`false`). `None` for an element that is no part of a table.
-fn opens_part(name: &str, kind: Kind) -> Option<bool> {
-    match kind {
-        Kind::Cell => Some(true),
-        Kind::Row | Kind::RowGroup => Some(false),
-        _ => name.eq_ignore_ascii_case("caption").then_some(true),
+/// Where in a table the reader is, for one whose elements are past the depth limit.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Part {
+    /// Outside its cells and its caption.
+    Rows,
+    Cell,
+    HeaderCell,
+    Caption,
+}
+
+impl Part {
+    /// The part that the start of the element `name` opens. `None` for an element that is no part
+    /// of a table.
+    fn of(name: &str, kind: Kind) -> Option<Self> {
+        match kind {
+            Kind::Cell if name.eq_ignore_ascii_case("th") => Some(Self::HeaderCell),
+            Kind::Cell => Some(Self::Cell),
+            Kind::Row | Kind::RowGroup => Some(Self::Rows),
+            _ => name
+                .eq_ignore_ascii_case("caption")
+                .then_some(Self::Caption),
+        }
+    }
+
+    /// The part after the end tag of `ended`: a cell ends with itself or its row, and the caption
+    /// with itself alone. Any other end tag is a stray one.
+    fn after_end_of(self, ended: Self) -> Self {
+        let in_a_row = matches!(self, Self::Cell | Self::HeaderCell);
+        if self == ended || (ended == Self::Rows && in_a_row) {
+            Self::Rows
+        } else {
+            self
+        }
     }
 }
 
@@ -473,11 +499,16 @@ fn language(attributes: &str) -> String {
 
 /// Whether the attributes of an element say that its content is not shown.
 fn is_hidden(name: &str, attributes: &str) -> bool {
-    // A popover is shown only once a script opens it, whatever the value of the attribute.
-    if attribute(attributes, "hidden").is_some_and(|v| !v.eq_ignore_ascii_case("until-found"))
-        || attribute(attributes, "popover").is_some()
+    // A dialog is shown when it is open, with `popover` or not. Another element with `popover` is
+    // shown only once a script opens it, whatever the value of the attribute.
+    let closed = if name.eq_ignore_ascii_case("dialog") {
+        attribute(attributes, "open").is_none()
+    } else {
+        attribute(attributes, "popover").is_some()
+    };
+    if closed
+        || attribute(attributes, "hidden").is_some_and(|v| !v.eq_ignore_ascii_case("until-found"))
         || attribute(attributes, "aria-hidden").is_some_and(|v| v.eq_ignore_ascii_case("true"))
-        || (name.eq_ignore_ascii_case("dialog") && attribute(attributes, "open").is_none())
     {
         return true;
     }
@@ -564,13 +595,13 @@ struct Converter<'a> {
     stack: Vec<Frame<'a>>,
     /// The open elements that hide their content.
     hidden: usize,
-    /// Inside a hidden element, the tables that opened past the depth limit and have not ended:
-    /// whether a cell or the caption of each is open.
-    unkept_tables: Vec<bool>,
+    /// Inside a hidden element, the tables that opened past the depth limit and have not ended, by
+    /// the part of each that is open.
+    unkept_tables: Vec<Part>,
     /// The templates that opened there likewise.
     unkept_templates: usize,
-    /// A cell or the caption of the innermost kept table is open, past the depth limit.
-    part_past_limit: bool,
+    /// The part of the innermost kept table that is open past the depth limit.
+    part_past_limit: Part,
     lists: usize,
     tables: Vec<Table>,
     capture: Option<Capture>,
@@ -590,7 +621,7 @@ impl<'a> Converter<'a> {
             hidden: 0,
             unkept_tables: Vec::new(),
             unkept_templates: 0,
-            part_past_limit: false,
+            part_past_limit: Part::Rows,
             lists: 0,
             tables: Vec::new(),
             capture: None,
@@ -750,7 +781,7 @@ impl<'a> Converter<'a> {
             self.open(&mut frame, attributes);
         }
         if kind == Kind::Table {
-            self.part_past_limit = false;
+            self.part_past_limit = Part::Rows;
         }
         self.stack.push(frame);
         if whole {
@@ -768,12 +799,12 @@ impl<'a> Converter<'a> {
         } else if self.hidden > 0 && kind == Kind::Table {
             match self.unkept_tables.last() {
                 // Outside the cells and the caption of a table, it takes that table's place.
-                Some(false) => {}
+                Some(Part::Rows) => {}
                 None if self.table_to_replace() => {}
-                _ => self.unkept_tables.push(false),
+                _ => self.unkept_tables.push(Part::Rows),
             }
         } else {
-            if let Some(open) = opens_part(name, kind) {
+            if let Some(open) = Part::of(name, kind) {
                 *self
                     .unkept_tables
                     .last_mut()
@@ -795,11 +826,12 @@ impl<'a> Converter<'a> {
             self.unkept_templates -= usize::from(template);
             return true;
         }
-        if opens_part(name, kind).is_some() {
-            *self
+        if let Some(ended) = Part::of(name, kind) {
+            let open = self
                 .unkept_tables
                 .last_mut()
-                .unwrap_or(&mut self.part_past_limit) = false;
+                .unwrap_or(&mut self.part_past_limit);
+            *open = open.after_end_of(ended);
         }
         if self.unkept_tables.is_empty() {
             return false;
@@ -818,7 +850,7 @@ impl<'a> Converter<'a> {
     /// Whether the innermost kept table is open outside its cells and its caption: a `table` that
     /// starts there ends it, as in a browser.
     fn table_to_replace(&self) -> bool {
-        if self.stack.len() >= MAX_DEPTH && self.part_past_limit {
+        if self.stack.len() >= MAX_DEPTH && self.part_past_limit != Part::Rows {
             return false;
         }
         self.stack

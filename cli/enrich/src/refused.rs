@@ -7,8 +7,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use clyote_enrich::{ModelConfig, Provider, StopReason};
 
-/// Said at the end of each sentence: what the failure left behind.
-const KEPT: &str = "Nothing was committed: the tables stay as they were.";
+/// Said at the end of each sentence: what the failure left behind. It is of this run alone: one
+/// before it can have committed the first tables of the same rows.
+const KEPT: &str = "The run committed nothing: the tables stay as they were.";
 
 /// The code of a row whose text the model's server cut to fit its context.
 pub(crate) const CONTEXT_EXCEEDED: &str = "context_exceeded";

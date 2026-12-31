@@ -290,6 +290,59 @@ fn a_key_a_sample_does_not_know_is_to_be_corrected() {
     assert!(!said.contains("sample.path"), "{said}");
 }
 
+/// What a sample refuses in the Pipeline is corrected there: the folder of samples has no part in
+/// it.
+#[test]
+fn what_a_sample_refuses_in_a_pipeline_is_to_be_corrected_there() {
+    let circle = "transform:
+  first:
+    inputs: [{stage: second, table: b}]
+    outputs:
+      a: {sql: a.sql, primary_key: [id]}
+  second:
+    inputs: [{stage: first, table: a}]
+    outputs:
+      b: {sql: b.sql, primary_key: [id]}
+";
+    for (from, to, refusal) in [
+        (
+            "streams:\n  - name: orders\n    sync_mode: incremental\n",
+            "streams: {name: orders}\n",
+            "`/streams` is not a list.",
+        ),
+        (
+            "output:\n",
+            &format!("{circle}output:\n"),
+            "Stages of the Pipeline read each other in a circle.",
+        ),
+        (
+            "output:\n",
+            "extract:\n  streams: []\noutput:\n",
+            "its extract block cannot be read",
+        ),
+    ] {
+        let project = Project::new();
+        let written = project.pipeline("");
+        let changed = written.replace(from, to);
+        assert_ne!(changed, written);
+        project.write("pipelines/orders.yaml", &changed);
+        for json in [false, true] {
+            let mut arguments = vec!["run", "pipeline", "orders", "--sample"];
+            arguments.extend(json.then_some("--json"));
+            let output = project.run(&arguments);
+            assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+            let said = said(&output);
+            assert!(said.contains("CLY-SAMPLE-UNSAFE"), "{said}");
+            assert!(said.contains(refusal), "{said}");
+            assert!(
+                said.contains("Correct the Pipeline, then sample again."),
+                "{said}"
+            );
+            assert!(!said.contains("sample.path"), "{said}");
+        }
+    }
+}
+
 #[test]
 fn the_pin_names_the_file_as_it_is_written() {
     let project = Project::new();

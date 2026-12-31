@@ -556,3 +556,32 @@ fn a_run_cap_puts_at_most_that_many_calls_in_a_job_and_the_rest_wait_for_the_nex
     );
     assert_eq!(generated.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
+
+/// A run holds 30 s of the time limit of a stage with one table back to end: within 30 it could not
+/// commit what a job answers, so it is refused before the provider gets a request.
+#[test]
+fn a_time_limit_within_what_a_run_holds_back_is_refused_before_a_job_is_sent() {
+    let world = World::new("batch-too-short");
+    world.publish_origin("origin-1", &survey_memos(2));
+    let (fake, _) = responder::start(script(0));
+    let pipeline = world.write_pipeline(&batch_settings("surveys-batch-short", &fake.endpoint));
+    let text = std::fs::read_to_string(&pipeline).unwrap();
+    let short = text.replace(
+        "    outputs:\n",
+        "    limits:\n      deadline_seconds: 30\n    outputs:\n",
+    );
+    assert_ne!(short, text);
+    std::fs::write(&pipeline, &short).unwrap();
+
+    let (code, refused, stderr) = world.run(&pipeline, "key-1");
+    assert_ne!(code, Some(0), "{refused} {stderr}");
+    assert_eq!(refused["code"], "ENR-FIELD-INVALID", "{refused} {stderr}");
+    assert!(stderr.contains("The run made no call."), "{stderr}");
+    assert!(fake.seen().is_empty(), "the provider got a request");
+
+    // With a limit that leaves time the same window is sent.
+    std::fs::write(&pipeline, &text).unwrap();
+    let (code, result, stderr) = world.run(&pipeline, "key-2");
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert_eq!(job_calls(&fake, "POST"), 1, "{result}");
+}

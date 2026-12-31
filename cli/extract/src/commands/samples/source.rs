@@ -404,7 +404,7 @@ pub(crate) fn run(name: &PipelineName, mut args: RunArgs, telemetry: &Telemetry)
     };
     let derived = match super::derive::derive(&found.document, &store, false) {
         Ok(derived) => derived,
-        Err(message) => return Refusal::new(area::UNSAFE, message).exit(json),
+        Err(refused) => return Refusal::new(area::UNSAFE, refused.into_message()).exit(json),
     };
     if let Err(refusal) = area::only_writes_in(&derived.document, &store) {
         return refusal.exit(json);

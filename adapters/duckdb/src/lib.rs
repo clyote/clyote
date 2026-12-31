@@ -70,6 +70,47 @@ pub(crate) fn connection_config() -> Result<Config, Error> {
     Config::default().enable_autoload_extension(false)
 }
 
+/// Holds an open connection to its own database: it reaches no other file and no host. Run it
+/// before the first query, so nothing the database holds, such as a view, is read without it.
+///
+/// It is set on the open database and not with the open flag: what stays allowed (the file, its
+/// write-ahead log and the spill folder) is then what the engine opened, also behind a symbolic
+/// link. The engine does not turn it on again, nor change the spill folder after it. The proxy
+/// settings start from the environment of the machine, password included, and are emptied.
+///
+/// The engine allows its write-ahead log as `<path>.wal`, and writes that of a path with a `?`
+/// before the `?`: those names are allowed here, and no other.
+pub(crate) fn hold_to_its_file(connection: &Connection) -> Result<(), Error> {
+    if let Some(names) = connection.path().and_then(log_names_before_query)
+        && !is_held(connection)?
+    {
+        let names = names.map(|name| format!("'{}'", sql_literal(&name)));
+        connection.execute_batch(&format!("SET allowed_paths = [{}]", names.join(", ")))?;
+    }
+    connection.execute_batch(
+        "SET enable_external_access = false; SET http_proxy = ''; \
+         SET http_proxy_username = ''; SET http_proxy_password = ''",
+    )
+}
+
+/// Whether [`hold_to_its_file`] was run on the connection.
+pub(crate) fn is_held(connection: &Connection) -> Result<bool, Error> {
+    connection.query_row(
+        "SELECT NOT system.main.current_setting('enable_external_access')::BOOLEAN",
+        [],
+        |row| row.get(0),
+    )
+}
+
+/// The names of the write-ahead log of the database at `path` where they are not `path` and a
+/// suffix: the engine reads what follows a `?` as the query of an address, except in a long
+/// Windows path, and puts the suffix before it.
+fn log_names_before_query(path: &std::path::Path) -> Option<[String; 3]> {
+    let path = path.to_str().filter(|path| !path.starts_with(r"\\?\"))?;
+    let (name, query) = path.split_once('?')?;
+    Some([".wal", ".wal.checkpoint", ".wal.recovery"].map(|log| format!("{name}{log}?{query}")))
+}
+
 /// Open a DuckDB database at a caller-selected local path.
 ///
 /// The caller is responsible for validating and resolving the path before
@@ -89,7 +130,9 @@ pub fn open_in_memory() -> Result<Connection, Error> {
 /// therefore addressed through the default catalog explicitly.
 fn durable_schema(connection: &Connection) -> Result<String, Error> {
     let catalog: String =
-        connection.query_row("SELECT current_database()", [], |row| row.get(0))?;
+        connection.query_row("SELECT system.main.current_database()", [], |row| {
+            row.get(0)
+        })?;
     Ok(format!("{}.main", quote_identifier(&catalog)))
 }
 

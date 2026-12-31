@@ -41,6 +41,9 @@ pub struct PlanEstimate {
     /// a cap.
     pub over_run_cap: u64,
     pub operations: Vec<OperationEstimate>,
+    /// The calls that ask what an earlier call of the estimate asks, of this table or of one that
+    /// was estimated with the same [`Asked`]: a run that has the first answer makes none of them.
+    pub repeated_calls: u64,
     /// `countTokens` calls made to measure the input.
     pub count_token_calls: u64,
 }
@@ -48,6 +51,11 @@ pub struct PlanEstimate {
 impl PlanEstimate {
     pub fn calls(&self) -> u64 {
         self.operations.iter().map(|o| o.calls).sum()
+    }
+
+    /// The calls that each ask something else: the fewest a run can make.
+    pub fn distinct_calls(&self) -> u64 {
+        self.calls().saturating_sub(self.repeated_calls)
     }
 
     pub fn cache_hits(&self) -> u64 {
@@ -75,6 +83,29 @@ pub struct UnitEstimate {
     pub cached: u64,
     /// Items whose entry is missing, so the unit is asked for them.
     pub missing: u64,
+}
+
+/// What the calls of one or more estimates ask, so that a question asked again is known.
+#[derive(Debug, Default)]
+pub struct Asked(HashSet<String>);
+
+impl Asked {
+    /// Whether every result of a call was asked for before. Each result is kept alone, so a call
+    /// for some of what an earlier one gives asks nothing new.
+    fn again(&mut self, source: Option<&str>, results: &[&str]) -> bool {
+        let mut again = true;
+        for result in results {
+            again &= !self.0.insert(identity(source, &[result]));
+        }
+        again
+    }
+}
+
+/// What a call asks: the ids of the results it would give and, where the text it reads is an answer
+/// that is not there yet, the call that gives that one.
+fn identity(source: Option<&str>, results: &[&str]) -> String {
+    let asked: Vec<&str> = source.into_iter().chain(results.iter().copied()).collect();
+    crate::digest::text_digest(&asked.join("\n"))
 }
 
 /// The items a run cap leaves for later runs, given the calls of each item in window order: the first
@@ -107,7 +138,19 @@ impl Executor {
         &self,
         items: &[ExecItem],
         cache: &dyn ResultCache,
+        model: Option<&mut dyn Model>,
+    ) -> Result<PlanEstimate, crate::cache::CacheError> {
+        self.estimate_among(items, cache, model, &mut Asked::default())
+    }
+
+    /// [`Self::estimate`] beside the estimates that `asked` holds the calls of: a call that one of
+    /// them makes too is one of `repeated_calls`.
+    pub fn estimate_among(
+        &self,
+        items: &[ExecItem],
+        cache: &dyn ResultCache,
         mut model: Option<&mut dyn Model>,
+        asked: &mut Asked,
     ) -> Result<PlanEstimate, crate::cache::CacheError> {
         let budget = self.block.budget.as_ref();
         let max_output = budget
@@ -146,6 +189,8 @@ impl Executor {
             }
             // The text each operation of this item produces, where it is known (a cache hit).
             let mut texts: Vec<Option<String>> = vec![None; self.plans.len()];
+            // What the call of each operation of this item asks, where it makes one.
+            let mut calls: Vec<Option<String>> = vec![None; self.plans.len()];
             let mut skipped = false;
             for (index, plan) in self.plans.iter().enumerate() {
                 let text = match (&plan.operation.from, self.source[index]) {
@@ -164,6 +209,10 @@ impl Executor {
                 let known = match (&plan.operation.from, self.source[index]) {
                     (Source::Operation(_), Some(source)) => texts[source].is_some(),
                     _ => true,
+                };
+                let source_call = match self.source[index] {
+                    Some(source) if !known => calls[source].clone(),
+                    _ => None,
                 };
                 let audio = item.audio.as_ref();
                 let Ok(rendered) = prompt::render_operation(
@@ -198,22 +247,22 @@ impl Executor {
                             missing.push(unit_index);
                         }
                     }
-                    let asked = analysis::requested_units(
+                    let requested = analysis::requested_units(
                         units,
                         &missing,
                         self.options.backfill.as_deref(),
                     );
-                    if asked.is_empty() {
+                    if requested.is_empty() {
                         continue;
                     }
-                    for &unit_index in &asked {
+                    for &unit_index in &requested {
                         if missing.contains(&unit_index) {
                             estimate.operations[index].units[unit_index].missing += 1;
                         }
                     }
                     let request = analysis::request(
                         units,
-                        &asked,
+                        &requested,
                         rendered.parts,
                         &self.options.pipeline,
                         &plan.operation,
@@ -243,6 +292,17 @@ impl Executor {
                     row.audio_tokens += input.audio_tokens;
                     row.max_output_tokens += max_output;
                     row.usd += priced.usd;
+                    if known || source_call.is_some() {
+                        let keys: Vec<CacheKey> = requested
+                            .iter()
+                            .map(|&unit| analysis::field_key(&units[unit].digest, &input_key))
+                            .collect();
+                        let ids: Vec<&str> =
+                            keys.iter().map(|key| key.result_id.as_str()).collect();
+                        let source = source_call.as_deref();
+                        estimate.repeated_calls += u64::from(asked.again(source, &ids));
+                        calls[index] = Some(identity(source, &ids));
+                    }
                     continue;
                 }
                 let texts_of_parts: Vec<&str> = rendered
@@ -305,6 +365,12 @@ impl Executor {
                 row.audio_tokens += input.audio_tokens;
                 row.max_output_tokens += max_output;
                 row.usd += priced.usd;
+                if known || source_call.is_some() {
+                    let ids = [key.result_id.as_str()];
+                    let source = source_call.as_deref();
+                    estimate.repeated_calls += u64::from(asked.again(source, &ids));
+                    calls[index] = Some(identity(source, &ids));
+                }
             }
             if skipped {
                 estimate.items_skipped_too_large += 1;

@@ -24,7 +24,7 @@ use std::time::Duration;
 use arrow::array::RecordBatch;
 use clyote_core::execution::{DeduplicationProgress, ExecutionError, NeverCancelled, SystemClock};
 use clyote_enrich::{
-    EnrichBlock, Executor, MemoryCache, PlanEstimate, Provider, ResultCache, RunOptions,
+    Asked, EnrichBlock, Executor, MemoryCache, PlanEstimate, Provider, ResultCache, RunOptions,
 };
 use clyote_runtime::composition;
 use clyote_runtime::derived::Block;
@@ -88,6 +88,8 @@ struct PlanProducer {
     pending: usize,
     /// The calls of the tables estimated before, which `limits.max_calls_per_run` counts too.
     prior_calls: u64,
+    /// What the calls of those tables ask: the tables share their answers.
+    asked: Asked,
 }
 
 /// What a table would do.
@@ -167,12 +169,13 @@ impl OutputProducer for PlanProducer {
         };
         let mut model = self.models.as_ref().map(|models| models());
         let estimate = executor
-            .estimate(
+            .estimate_among(
                 &visited,
                 self.cache.as_ref(),
                 model
                     .as_mut()
                     .map(|model| &mut **model as &mut dyn clyote_enrich::Model),
+                &mut self.asked,
             )
             .map_err(|_| {
                 notice::stopped(Stop::INPUT_FAILED, None, Some("estimate"));
@@ -409,6 +412,7 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
         input_items: Arc::clone(&input_items),
         pending: 0,
         prior_calls: 0,
+        asked: Asked::default(),
     };
     let tables_planned = specs.len();
     let stage = Stage {
@@ -591,7 +595,10 @@ fn report(
     // A batch is sent as jobs, which the rates of the stage do not hold.
     let online = block.mode != clyote_enrich::Mode::Batch;
     let pace = Pace::of(block, deadline_seconds);
-    let calls_of_tables: Vec<u64> = found.iter().map(|table| table.estimate.calls()).collect();
+    let calls_of_tables: Vec<u64> = found
+        .iter()
+        .map(|table| table.estimate.distinct_calls())
+        .collect();
     let overrun = online
         .then(|| Overrun::of(pace, &calls_of_tables))
         .flatten();

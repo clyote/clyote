@@ -1,8 +1,8 @@
 # Release numbers
 
-Binary size and peak memory are published for each release.
-This page holds those numbers. Every figure comes from the hosted memory gate. Until that
-gate runs, this page holds no figure.
+Binary size and peak memory are published for each release. Every figure comes from the hosted
+memory gate. This page says what the figures are; the figures of a release are with the release, see
+[where to read them](#where-to-read-them).
 
 ## What the numbers are
 
@@ -43,6 +43,8 @@ dev/scripts/clyote-ci.sh memory-report \
 The same evidence always renders the same text. The command is described in the
 [clyote-ci README](../../dev/tools/clyote-ci/README.md).
 
-## Unreleased
+## Where to read them
 
-No hosted gate run has produced evidence yet. The first entry is written by the release workflow from `clyote-ci memory-report`.
+On the [releases page](https://github.com/clyote/clyote/releases): the notes of a release end with its
+entry, and the same text is the asset `release-numbers-<tag>.md`. The sizes in bytes are also the assets
+`binary-size-amd64.txt` and `binary-size-arm64.txt`. The entries are not copied to this page.

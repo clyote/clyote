@@ -2,6 +2,20 @@
 
 How to move a deployment to a newer Clyote and how to go back.
 
+## From 0.1.7 to 0.1.8
+
+Your Pipelines, documents, stored state and tables keep working, and no Pipeline starts over.
+
+**To do, for an MCP server started with `--allow-destination-location`:**
+
+- **An entry without a port names the default port of its type**: 3306 for MySQL and 1433 for SQL Server, as 5432 for PostgreSQL. Where a MySQL or SQL Server destination is on another port, write the port in the entry: `host:port/schema`. The refusal prints the entry. An entry for the default port keeps working, with the port written or not.
+- **The records of a `view` source's origin are a place of the list.** Where the `origin` of a view has a `control` block, add an entry for that place, also when it has no `control_secret`: `s3://bucket`, `gs://bucket`, `azure://account/container`, `host/database` or `host:port/database`. The refusal prints the entry.
+
+What you can meet:
+
+- **A very large compressed transaction stops a MySQL change capture.** One that unpacks to more than 512 MiB, or than `limits.max_total_bytes` where that is more, ends the run with `CLY-RUN-BUDGET`. The message gives its size: raise `max_total_bytes` above it (16 GiB at most) and run again. The position is kept, and no reset is needed.
+- **The text of an open dialog may be missing from rows 0.1.7 derived.** `html_to_markdown` of 0.1.7 dropped a `<dialog open popover>`, which a browser shows. 0.1.8 keeps it, in the rows it derives from now on. A `full_refresh` stream is read again whole, so its pages have the text after the next run. For an incremental stream with `append_deduped`, run `clyote reset state pipeline NAME.STREAM` and then the Pipeline: the pages are read again and replace the rows. With `append`, a reset adds every page a second time, after the old rows.
+
 ## From 0.1.6 to 0.1.7
 
 Your Pipelines, documents, stored state and tables keep working, and no Pipeline starts over.
@@ -9,7 +23,7 @@ Your Pipelines, documents, stored state and tables keep working, and no Pipeline
 What you can meet:
 
 - **A MySQL `json` column may hold a neighbouring number.** Up to 0.1.6, a whole number past 64 bits inside a JSON array or object, written with all its digits, could be stored as another double: 10^30 as `9.999999999999999e29`. It is stored as `1e30` now. A row already written keeps the old number until it is written again, from a source that still returns it: a `full_refresh` stream with `overwrite` or `overwrite_deduped` does that at its next run. For an incremental stream with `append_deduped`, run `clyote reset state pipeline NAME.STREAM` and then the Pipeline: a row is replaced unless the source now gives it a lower cursor than the stored one ([write modes](../reference/destinations/mysql.md#write-modes)). With `append`, the rows are added a second time, after the old ones. MySQL itself reads some numbers one step off, such as `0.38595771669529844`, and writing the row again does not change that.
-- **An `enrich` stage with a very short time limit is refused before its first model call.** A `limits.deadline_seconds` of 30 or less with one output table, or 50 or less with two, never left a run the time to commit: it paid for its calls and failed. `validate pipeline` now warns of it and says the least value that works. The default, 600, is not affected.
+- **An `enrich` stage with a very short time limit is refused before its first model call.** A `limits.deadline_seconds` of 30 or less with one output table, or 50 or less with two, left a run that had both to write no time to commit: it paid for its calls and failed. `validate pipeline` now warns of it and says the least value that works. The default, 600, is not affected.
 
 ## From 0.1.5 to 0.1.6
 

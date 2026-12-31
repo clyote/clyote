@@ -149,6 +149,16 @@ pub trait OutputProducer {
         Ok(())
     }
 
+    /// Called once after [`Self::prepare`], for a stage whose time limit depends on the outputs it
+    /// has to write: `pending` counts the ones this window is not committed for yet, which reads the
+    /// control store. The default does not ask.
+    fn count_pending(
+        &mut self,
+        _pending: &mut dyn FnMut() -> Result<usize, ExecutionError>,
+    ) -> Result<(), ExecutionError> {
+        Ok(())
+    }
+
     /// The rows of one output over `relations`, as Arrow batches in the table's column order.
     /// `budget` is the time the lease leaves the query. A refusal is a [`refused`] error.
     fn produce(
@@ -618,6 +628,22 @@ fn finish_steps<C: CommitControlPort + 'static>(
     let block = stage.block;
     let inputs = Inputs::new(block, relations, stage.memory_bytes);
     stage.producer.prepare(&stage.specs)?;
+    stage.producer.count_pending(&mut || {
+        at.set(step::OUTPUT_PLAN);
+        let mut pending = 0;
+        for (output, spec) in stage.outputs.iter().zip(&stage.specs) {
+            let key = probe_key(
+                &mut control,
+                &*stage.now,
+                context.lease,
+                &output.pipeline_id,
+                &captured.window,
+                &spec.definition_digest(),
+            )?;
+            pending += usize::from(matches!(key, Key::Free(_)));
+        }
+        Ok(pending)
+    })?;
     // Each query runs inside the time the lease leaves it: the lease is renewed before it, and the
     // query is stopped before the lease would run out, so a window cannot fail as a lost lease.
     // Every output is produced and checked here, into the spool, while nothing has committed.

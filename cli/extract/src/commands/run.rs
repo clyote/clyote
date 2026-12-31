@@ -177,6 +177,10 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
         telemetry.shutdown();
         return super::parallel::usage(&mut Process, args.json, message);
     }
+    if let Some(message) = super::run_select::yes_of_one(&args) {
+        telemetry.shutdown();
+        return super::parallel::usage(&mut Process, args.json, &message);
+    }
     if let Some(pipeline) = args.pipeline.as_deref() {
         args.pipeline = Some(super::config_dir::resolve_pipeline(pipeline));
     }
@@ -283,9 +287,6 @@ pub(crate) fn hosted_run_args(
     }
 }
 
-/// `--yes` with nothing that it answers.
-pub(super) const YES_ALONE: &str = "`--yes` goes with `--all` or with a source.";
-
 impl RunArgs {
     /// A run that was asked nothing: each option as it is when it is not written.
     pub(super) fn unasked(json: bool) -> Self {
@@ -350,8 +351,6 @@ impl RunArgs {
             )
         } else if from_source && (self.all || self.stage.is_some() || self.with_enrich) {
             Some("a source read with no Pipeline takes no `--all`, `--stage` or `--with-enrich`.")
-        } else if self.yes && !self.all && !from_source {
-            Some(YES_ALONE)
         } else if !self.stream.is_empty() && !from_source {
             Some(
                 "`run` cannot run one stream alone yet: it reads every stream the Pipeline selects. `run pipeline NAME.STREAM --sample` reads one.",

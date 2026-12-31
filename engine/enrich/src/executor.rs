@@ -7,7 +7,7 @@
 //! the budget caps and the circuit breaker. It reads no file and opens no connection: the model, the
 //! cache and the clock are ports.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
@@ -36,7 +36,7 @@ mod texts;
 use call::Sink;
 use estimate::estimate_tokens;
 pub use pending::PendingCall;
-pub use plan::{OperationEstimate, PlanEstimate, UnitEstimate};
+pub use plan::{Asked, OperationEstimate, PlanEstimate, UnitEstimate};
 
 /// The failures in a row after which the run stops: the provider is down.
 pub const DEFAULT_BREAKER_THRESHOLD: u32 = 20;

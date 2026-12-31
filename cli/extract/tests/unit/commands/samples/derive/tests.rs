@@ -273,7 +273,10 @@ fn a_key_nobody_classified_is_refused_at_every_level() {
         pipeline(json!({"enrich": {"a": {"input": {}, "archive": 1}}})),
     ] {
         let refused = derive(&document, Path::new(STORE), true).expect_err("an unknown key");
-        assert!(refused.contains("archive"), "{refused}");
+        assert!(
+            matches!(&refused, Refused::UnknownKey(message) if message.contains("archive")),
+            "{refused:?}"
+        );
     }
 }
 
