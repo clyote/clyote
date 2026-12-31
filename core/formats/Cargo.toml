@@ -25,7 +25,7 @@ parquet = { version = "59.2.0", default-features = false, features = ["arrow", "
 clyote-core = { path = "../core", version = "=0.1.7" }
 serde_json = { version = "1.0.145", features = ["arbitrary_precision"] }
 snap = "1.1"
-zstd = "0.13.3"
+zstd = "0.14.5"
 
 [dev-dependencies]
 # An independent RFC 4180 reader: the CSV tests read the files back with it, not with the crate's own reader.

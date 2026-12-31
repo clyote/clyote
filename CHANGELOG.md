@@ -7,6 +7,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Changed
+
+- The reader of Avro `zstandard` blocks uses the `zstd` crate 0.14, the version the Avro writer already used. The compression library, zstd 1.6.0, is the same, and files written by 0.1.7 are read.
+
 ### Fixed
 
 - The documentation said that `clyote enrich` writes to a GCS or local destination only (a Pipeline with a `view` or `files` source reaches [more](docs/operations/enrich.md)), left the `text` decoder out of the list of [response decoders](docs/reference/native-manifest-coverage.md), and said that no release numbers [had been published](docs/operations/release-numbers.md).
