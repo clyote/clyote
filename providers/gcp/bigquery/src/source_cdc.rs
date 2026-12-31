@@ -17,7 +17,8 @@ use clyote_core::sources::{
 use serde_json::{Map, Value, json};
 
 use crate::source::{
-    limit_query, name_missing_column, run_query_job, send_json, valid_bq_ident, valid_bq_project,
+    Answer, Flow, limit_query, name_missing_column, run_query_job, send_json, valid_bq_ident,
+    valid_bq_project,
 };
 
 /// Compile a BigQuery source when `streams` is omitted from the source manifest.
@@ -446,7 +447,15 @@ pub(crate) fn execute_cdc(
                 max_results,
                 req,
                 requests_used,
-                |context, schema_fields, rows| {
+                |context, answer| {
+                    let Answer {
+                        fields: schema_fields,
+                        rows,
+                        ..
+                    } = answer;
+                    if rows.is_empty() {
+                        return Ok(Flow::Next);
+                    }
                     if pages_used >= page_limit {
                         return Err(ExecutionError::Budget);
                     }
@@ -534,13 +543,13 @@ pub(crate) fn execute_cdc(
                     )?;
                     // A page of the service can hold nothing but the old rows of updates.
                     if emitted == 0 {
-                        return Ok(());
+                        return Ok(Flow::Next);
                     }
                     context.sink.owned_page(sink_index, page_records)?;
                     outcome.report.records += emitted;
                     outcome.report.pages += 1;
                     pages_used += 1;
-                    Ok(())
+                    Ok(Flow::Next)
                 },
             );
             if let Err(error) = read {
