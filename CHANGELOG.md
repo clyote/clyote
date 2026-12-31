@@ -7,9 +7,12 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+Coming from 0.1.7? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-017-to-018) first.
+
 ### Fixed
 
 - A small number inside a JSON array or object, such as `1e-65`, was refused by a MySQL destination (`CLY-MYSQL-DESTINATION-VALUE-REFUSED`), as was one written with the exact digits of a double. A number there is now refused only when it is neither the shortest nor the exact spelling of a double.
+- `html_to_markdown` keeps the text of a `<dialog open popover>`, which a browser shows. 0.1.7 dropped it ([upgrading](docs/operations/upgrading.md)).
 
 ## [0.1.7] - 2026-12-30
 

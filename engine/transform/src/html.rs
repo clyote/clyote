@@ -473,11 +473,16 @@ fn language(attributes: &str) -> String {
 
 /// Whether the attributes of an element say that its content is not shown.
 fn is_hidden(name: &str, attributes: &str) -> bool {
-    // A popover is shown only once a script opens it, whatever the value of the attribute.
-    if attribute(attributes, "hidden").is_some_and(|v| !v.eq_ignore_ascii_case("until-found"))
-        || attribute(attributes, "popover").is_some()
+    // A dialog is shown when it is open, with `popover` or not. Another element with `popover` is
+    // shown only once a script opens it, whatever the value of the attribute.
+    let closed = if name.eq_ignore_ascii_case("dialog") {
+        attribute(attributes, "open").is_none()
+    } else {
+        attribute(attributes, "popover").is_some()
+    };
+    if closed
+        || attribute(attributes, "hidden").is_some_and(|v| !v.eq_ignore_ascii_case("until-found"))
         || attribute(attributes, "aria-hidden").is_some_and(|v| v.eq_ignore_ascii_case("true"))
-        || (name.eq_ignore_ascii_case("dialog") && attribute(attributes, "open").is_none())
     {
         return true;
     }

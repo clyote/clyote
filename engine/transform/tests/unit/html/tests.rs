@@ -252,6 +252,12 @@ fn what_a_reader_does_not_see_is_dropped() {
         "<div popover>a</div><p POPOVER=\"manual\">b</p><span popover=hint>c</span><p>seen</p>",
         "seen",
     );
+    // An open dialog is shown with `popover` too; the other attributes hide it as any element.
+    check("<p>a</p><dialog open popover>b</dialog>", "a\n\nb");
+    check("<p>a</p><DIALOG POPOVER=manual OPEN>b</DIALOG>", "a\n\nb");
+    check("<p>a</p><dialog popover>b</dialog>", "a");
+    check("<p>a</p><div open popover>b</div>", "a");
+    check("<p>a</p><dialog open popover hidden>b</dialog>", "a");
     check("<ul><li hidden>a<li>b</ul><p hidden>x<p>y", "- b\n\ny");
     check(
         "<body style=\"display:none\"><p>still read</p></body>",

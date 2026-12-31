@@ -2,6 +2,14 @@
 
 How to move a deployment to a newer Clyote and how to go back.
 
+## From 0.1.7 to 0.1.8
+
+Your Pipelines, documents, stored state and tables keep working, and no Pipeline starts over.
+
+What you can meet:
+
+- **The text of an open dialog may be missing from rows 0.1.7 derived.** `html_to_markdown` of 0.1.7 dropped a `<dialog open popover>`, which a browser shows. 0.1.8 keeps it, in the rows it derives from now on. A `full_refresh` stream is read again whole, so its pages have the text after the next run. For an incremental stream, run `clyote reset state pipeline NAME.STREAM` and then the Pipeline: the pages are read again.
+
 ## From 0.1.6 to 0.1.7
 
 Your Pipelines, documents, stored state and tables keep working, and no Pipeline starts over.
