@@ -94,7 +94,7 @@ While you work, run only what you touch. The whole `gate.sh test` step takes a l
 | Test one package | `cargo test --locked -p clyote-core` | no |
 | Test one file | `cargo test --locked -p clyote-extract --test architecture` | no |
 | Test one file of the `integration` target, where most files are merged | `cargo test --locked -p clyote-extract --test integration toolchain_agreement::` | no |
-| Run one test | the command of its file, with the test's name after it | no |
+| Run one test | the command of its file with the test's name after it; for the `integration` target, after the `::` (`toolchain_agreement::NAME`) | no |
 | Build the binary for a trial, at `target/debug/clyote` | `cargo build --locked -p clyote` | no |
 | Run the full gate | `dev/scripts/gate.sh` | yes (and `cargo-deny`) |
 

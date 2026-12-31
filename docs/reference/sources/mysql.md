@@ -79,8 +79,9 @@ To go on, run `clyote reset state pipeline <pipeline>.<stream>`: the next run ta
 
 A compressed transaction that unpacks to more than 512 MiB, or than `limits.max_total_bytes` where that is more,
 stops the run with `CLY-RUN-BUDGET` and keeps the position. The message gives its size: raise the limit above it and run
-again. No reset is needed. All the changes of the transaction count, those of other tables too. The MySQL driver unpacks a
-transaction before Clyote can read its size, so the machine needs the memory for the largest one.
+again. No reset is needed. The limit takes 16 GiB at most: to go past a larger transaction, reset the stream as above.
+All the changes of the transaction count, those of other tables too. The MySQL driver unpacks a transaction before
+Clyote can read its size, so the machine needs the memory for the largest one.
 
 The server also answers 1236 when a second reader connects with the same `server_id`, 1001 unless set. Give each capture
 pipeline its own, and then run again: no reset is needed.
