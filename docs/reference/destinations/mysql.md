@@ -120,7 +120,8 @@ A value the column cannot hold fails the run before the transaction with
 `CLY-MYSQL-DESTINATION-VALUE-REFUSED`, whose step names no column and no value: a date that does
 not exist, a decimal that would lose digits (the destination never rounds), an integer outside
 `bigint`, a record that is not an object. MySQL stores a JSON number as a double, so a number inside
-a `json` column that a double cannot hold exactly is refused too. MySQL 8.4 itself reads some numbers
+a `json` column is refused when it is neither the shortest nor the exact spelling of a double: `0.1` and
+`1e-300` are written, `0.1234567890123456789` is not. MySQL 8.4 itself reads some numbers
 one step off, such as `0.38595771669529844`, and stores the neighbouring double.
 
 ## Write modes

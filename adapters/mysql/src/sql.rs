@@ -1,6 +1,5 @@
 use chrono::{DateTime, NaiveDateTime, Utc};
 use clyote_core::commit::CommitError;
-use clyote_core::mapping::value_forms::number_of_double;
 use mysql_async::Value as Parameter;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -177,12 +176,12 @@ impl Kind {
     }
 }
 
-/// The most digits a double has before its point.
-const DOUBLE_DIGITS: u16 = f64::MAX_10_EXP as u16 + 1;
+/// The most digits a double has after its point: the least one is 2^-1074.
+const DOUBLE_DECIMALS: usize = 1074;
 
 /// `value` as it is sent to a `json` column, which keeps a number with a fraction, or past 64 bits,
-/// as a double. One that is not the number of a double is refused. The others are sent in the
-/// shortest spelling of their double: MySQL can read a long run of digits, such as 10^30 written
+/// as a double. One that is neither the shortest nor the exact spelling of its double is refused.
+/// The others are sent in the shortest: MySQL can read a long run of digits, such as 10^30 written
 /// in full, as a neighbouring double. It reads some shortest spellings one step off too, such as
 /// 0.38595771669529844, and stores those so.
 fn json_value(value: &Value) -> Result<Value, CommitError> {
@@ -197,15 +196,12 @@ fn json_value(value: &Value) -> Result<Value, CommitError> {
                 .collect::<Result<_, CommitError>>()?,
         ),
         Value::Number(number) if number.as_i64().is_none() && number.as_u64().is_none() => {
-            let exact = decimal(value, DOUBLE_DIGITS, 65)?;
+            let written = Digits::of(&number.to_string())?;
             let double = number.as_f64().ok_or(INVALID)?;
             let shortest = serde_json::Number::from_f64(double).ok_or(INVALID)?;
-            // A double is spelled its shortest way, or with every digit of its whole number
-            // where that way hides them: either one is the number a JSON column keeps.
-            let is_it = |spelled: serde_json::Number| {
-                decimal(&Value::Number(spelled), DOUBLE_DIGITS, 65).is_ok_and(|text| text == exact)
-            };
-            if !is_it(shortest.clone()) && !number_of_double(double).is_some_and(is_it) {
+            if written != Digits::of(&shortest.to_string())?
+                && written != Digits::of(&format!("{double:.DOUBLE_DECIMALS$}"))?
+            {
                 return Err(INVALID);
             }
             Value::Number(shortest)
@@ -214,44 +210,73 @@ fn json_value(value: &Value) -> Result<Value, CommitError> {
     })
 }
 
+/// A decimal number by its digits: two spellings of one number are equal, however small or large
+/// it is.
+#[derive(PartialEq, Eq)]
+struct Digits {
+    negative: bool,
+    /// Without a zero at either end; empty for zero.
+    significant: String,
+    /// How many of the digits stand before the point: less than zero where zeros follow it first.
+    point: i64,
+}
+
+impl Digits {
+    /// Reads the text of a JSON number without passing through a float.
+    fn of(token: &str) -> Result<Self, CommitError> {
+        let (negative, token) = token
+            .strip_prefix('-')
+            .map_or((false, token), |rest| (true, rest));
+        let (mantissa, exponent) = match token.split_once(['e', 'E']) {
+            Some((mantissa, exponent)) => (mantissa, exponent.parse::<i32>().map_err(|_| INVALID)?),
+            None => (token, 0),
+        };
+        let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+        let digits = format!("{whole}{fraction}");
+        let significant = digits.trim_start_matches('0');
+        if significant.is_empty() {
+            return Ok(Self {
+                negative: false,
+                significant: String::new(),
+                point: 0,
+            });
+        }
+        let point = i64::try_from(whole.len()).map_err(|_| INVALID)? + i64::from(exponent)
+            - i64::try_from(digits.len() - significant.len()).map_err(|_| INVALID)?;
+        Ok(Self {
+            negative,
+            significant: significant.trim_end_matches('0').to_owned(),
+            point,
+        })
+    }
+}
+
 /// Expand a JSON number into a decimal string without passing through a float.
 fn decimal(value: &Value, integer_digits: u16, scale: u8) -> Result<String, CommitError> {
-    let token = value.as_number().ok_or(INVALID)?.to_string();
-    let (sign, token) = token
-        .strip_prefix('-')
-        .map_or(("", token.as_str()), |rest| ("-", rest));
-    let (mantissa, exponent) = match token.split_once(['e', 'E']) {
-        Some((mantissa, exponent)) => (mantissa, exponent.parse::<i32>().map_err(|_| INVALID)?),
-        None => (token, 0),
-    };
-    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-    let digits = format!("{whole}{fraction}");
-    let significant = digits.trim_start_matches('0');
+    let Digits {
+        negative,
+        significant,
+        point,
+    } = Digits::of(&value.as_number().ok_or(INVALID)?.to_string())?;
     if significant.is_empty() {
         return Ok("0".into());
     }
-    let position = i64::try_from(whole.len()).map_err(|_| INVALID)? + i64::from(exponent)
-        - i64::try_from(digits.len() - significant.len()).map_err(|_| INVALID)?;
-    let significant = significant.trim_end_matches('0');
-    let fraction_len = i64::try_from(significant.len()).map_err(|_| INVALID)? - position;
-    if position > i64::from(integer_digits) || fraction_len > i64::from(scale) {
+    let sign = if negative { "-" } else { "" };
+    let fraction_len = i64::try_from(significant.len()).map_err(|_| INVALID)? - point;
+    if point > i64::from(integer_digits) || fraction_len > i64::from(scale) {
         return Err(INVALID);
     }
-    Ok(if position <= 0 {
-        format!("{sign}0.{}{significant}", "0".repeat((-position) as usize))
+    Ok(if point <= 0 {
+        format!("{sign}0.{}{significant}", "0".repeat((-point) as usize))
     } else {
-        let position = position as usize;
-        if position >= significant.len() {
+        let point = point as usize;
+        if point >= significant.len() {
             format!(
                 "{sign}{significant}{}",
-                "0".repeat(position - significant.len())
+                "0".repeat(point - significant.len())
             )
         } else {
-            format!(
-                "{sign}{}.{}",
-                &significant[..position],
-                &significant[position..]
-            )
+            format!("{sign}{}.{}", &significant[..point], &significant[point..])
         }
     })
 }

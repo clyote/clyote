@@ -7,6 +7,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Fixed
+
+- A small number inside a JSON array or object, such as `1e-65`, was refused by a MySQL destination (`CLY-MYSQL-DESTINATION-VALUE-REFUSED`), as was one written with the exact digits of a double. A number there is now refused only when it is neither the shortest nor the exact spelling of a double.
+
 ## [0.1.7] - 2026-12-30
 
 Coming from 0.1.6? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-016-to-017) first.
