@@ -184,11 +184,7 @@ impl Resources {
     /// to its own file ([`crate::hold_to_its_file`]) keeps the spill folder it was opened with:
     /// that is the one setting the engine takes only with external access.
     pub fn apply(&self, connection: &Connection) -> Result<(), Error> {
-        let held: bool = connection.query_row(
-            "SELECT NOT system.main.current_setting('enable_external_access')::BOOLEAN",
-            [],
-            |row| row.get(0),
-        )?;
+        let held = crate::is_held(connection)?;
         for (option, value) in self.settings() {
             if held && option == TEMP_DIRECTORY {
                 continue;

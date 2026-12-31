@@ -335,6 +335,111 @@ fn a_held_connection_spills_and_writes_its_own_file() {
     );
 }
 
+/// The files a held connection may open.
+fn allowed(connection: &Connection) -> Vec<String> {
+    let mut statement = connection
+        .prepare("SELECT unnest(current_setting('allowed_paths'))")
+        .unwrap();
+    let mut paths: Vec<String> = statement
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    paths.sort();
+    paths
+}
+
+/// Every name a file can have is written, checkpointed and read: DuckDB puts the suffix of its own
+/// files before a `?`. The connection reaches those files, and no other.
+#[test]
+fn a_held_connection_writes_a_file_of_any_name() {
+    let scratch = Scratch::new("held-names");
+    let folder = scratch.0.canonicalize().unwrap();
+    let other = folder.join("other.csv");
+    std::fs::write(&other, "a\n1\n").unwrap();
+    for (name, before, after) in [
+        ("what?.duckdb", "what", "?.duckdb"),
+        ("it's?a=1&b?.duckdb", "it's", "?a=1&b?.duckdb"),
+        ("a#b.duckdb", "a#b.duckdb", ""),
+        ("a%20b.duckdb", "a%20b.duckdb", ""),
+        ("a b.duckdb", "a b.duckdb", ""),
+        ("it's.duckdb", "it's.duckdb", ""),
+        ("a\"b.duckdb", "a\"b.duckdb", ""),
+    ] {
+        // Windows takes neither character in the name of a file.
+        if cfg!(windows) && name.contains(['?', '"']) {
+            continue;
+        }
+        let database = folder.join(name);
+        let log = folder.join(format!("{before}.wal{after}"));
+        let rows = |connection: &Connection| -> i64 {
+            connection
+                .query_row("SELECT count(*) FROM orders", [], |row| row.get(0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"))
+        };
+        let run = |connection: &Connection, sql: &str| {
+            connection
+                .execute_batch(sql)
+                .unwrap_or_else(|error| panic!("{name}: {sql}: {error}"));
+        };
+        for open in [
+            |path: &Path| DuckDbControlStore::open_with_resources(path, &Resources::default()),
+            |path: &Path| DuckDbControlStore::open(path),
+        ] {
+            let store = open(&database).unwrap_or_else(|error| panic!("{name}: {error}"));
+            // As at the start of a run, and once more for the next run of the process.
+            for _ in 0..2 {
+                store.apply_resources(&Resources::default()).unwrap();
+            }
+            assert!(store_held(&store), "{name}");
+            let shared = store.connection();
+            let connection = shared.lock().unwrap();
+            run(
+                &connection,
+                "CREATE OR REPLACE TABLE orders AS SELECT i FROM range(10) t(i)",
+            );
+            assert!(log.is_file(), "{name}: the log is {}", log.display());
+            run(&connection, "CHECKPOINT; INSERT INTO orders VALUES (10)");
+            assert_eq!(rows(&connection), 11, "{name}");
+            let reached = connection.query_row(
+                &format!("SELECT a FROM read_csv('{}')", other.display()),
+                [],
+                |row| row.get::<_, i64>(0),
+            );
+            assert!(reached.is_err(), "{name} reaches another file");
+            let mut names: Vec<String> = ["", ".wal", ".wal.checkpoint", ".wal.recovery"]
+                .iter()
+                .flat_map(|suffix| {
+                    [
+                        format!("{}{suffix}", database.display()),
+                        folder
+                            .join(format!("{before}{suffix}{after}"))
+                            .display()
+                            .to_string(),
+                    ]
+                })
+                .collect();
+            names.sort();
+            names.dedup();
+            if cfg!(unix) {
+                assert_eq!(allowed(&connection), names, "{name}");
+            }
+            // The rows stay in the log, for the next connection to read them from it.
+            run(
+                &connection,
+                "PRAGMA disable_checkpoint_on_shutdown; INSERT INTO orders VALUES (11)",
+            );
+            drop(connection);
+            drop((shared, store));
+            assert!(log.is_file(), "{name}: the log is kept");
+            let store = DuckDbControlStore::open_existing_read_only(&database)
+                .unwrap_or_else(|error| panic!("{name}: {error}"))
+                .expect("the control table");
+            assert_eq!(rows(&store.connection().lock().unwrap()), 12, "{name}");
+        }
+    }
+}
+
 /// The check of the control table asks the engine: functions and schemas that a database holds
 /// under the same names change nothing of the answer.
 #[test]
