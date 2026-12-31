@@ -769,6 +769,12 @@ pub enum BudgetLimit {
     Pages,
     Requests,
     Partitions,
+    /// The pages of a database read, which hold a fixed number of rows.
+    TablePages,
+    /// The bytes of all the rows of a run.
+    TotalBytes,
+    /// One row of a table is larger than a page may be.
+    RowBytes,
 }
 
 impl BudgetLimit {
@@ -782,6 +788,9 @@ impl BudgetLimit {
             Self::Pages => "pages",
             Self::Requests => "requests",
             Self::Partitions => "partitions",
+            Self::TablePages => "pages",
+            Self::TotalBytes => "total_bytes",
+            Self::RowBytes => "response_bytes",
         }
     }
 
@@ -810,6 +819,15 @@ impl BudgetLimit {
                 "Raise limits.max_requests (at most 10000) or raise the provider's page size"
             }
             Self::Partitions => "Raise limits.max_partitions (at most 10000) or read fewer parents",
+            Self::TablePages => {
+                "Raise limits.max_pages (at most 10000): a page of a table holds at most 512 rows"
+            }
+            Self::TotalBytes => {
+                "Raise limits.max_total_bytes (at most 17179869184) or read fewer columns"
+            }
+            Self::RowBytes => {
+                "One row is larger. Raise limits.max_response_bytes (at most 33554432) or leave its large column out"
+            }
         }
     }
 }
@@ -856,6 +874,9 @@ impl BudgetRefusal {
             BudgetLimit::Pages => "limits.max_pages",
             BudgetLimit::Requests => "limits.max_requests",
             BudgetLimit::Partitions => "limits.max_partitions",
+            BudgetLimit::TablePages => "limits.max_pages",
+            BudgetLimit::TotalBytes => "limits.max_total_bytes",
+            BudgetLimit::RowBytes => "limits.max_response_bytes",
             _ => return self.limit.remedy().to_owned(),
         };
         let Some(ceiling) = self.ceiling else {

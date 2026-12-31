@@ -275,6 +275,12 @@ pub(in crate::execution) fn status_class(status: u16) -> &'static str {
 }
 
 impl ExecutionReport {
+    /// Note that the stream at source index `stream` ends with work left for the next run.
+    pub(crate) fn leave_stream(&mut self, stream: usize) {
+        self.windows_remaining = true;
+        self.streams_left.insert(stream);
+    }
+
     /// Note that a sample left rows of the stream at source index `stream` unread.
     pub fn note_incomplete_sample(&mut self, stream: usize) {
         self.incomplete_sampling = true;

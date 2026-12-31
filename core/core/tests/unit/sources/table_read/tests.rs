@@ -1,0 +1,861 @@
+//! The read of a table in parts, over a table held in memory: every chain of runs is compared
+//! with the rows the table holds.
+
+use std::cell::Cell;
+use std::collections::BTreeMap;
+
+use chrono::{DateTime, Utc};
+
+use super::*;
+use crate::execution::{Clock, HttpPort, HttpRequest, HttpResponse, SecretPort, SecretValue};
+
+type Result<T> = std::result::Result<T, ExecutionError>;
+
+struct NoHttp;
+impl HttpPort for NoHttp {
+    fn send(&mut self, _: &HttpRequest, _: usize, _: Duration) -> Result<HttpResponse> {
+        Err(ExecutionError::Unsupported)
+    }
+}
+
+struct NoSecrets;
+impl SecretPort for NoSecrets {
+    fn access(&mut self, _: &str, _: Duration) -> Result<SecretValue> {
+        Err(ExecutionError::Unsupported)
+    }
+}
+
+/// A clock that moves by `step` each time it is asked.
+struct Ticking {
+    at: Cell<Duration>,
+    step: Duration,
+}
+impl Clock for Ticking {
+    fn now(&self) -> DateTime<Utc> {
+        DateTime::UNIX_EPOCH
+    }
+    fn elapsed(&self) -> Duration {
+        let now = self.at.get();
+        self.at.set(now + self.step);
+        now
+    }
+    fn sleep(&mut self, _: Duration) {}
+}
+
+/// What the committed state keeps beside a date cursor.
+#[derive(Default)]
+struct Lease(BTreeMap<usize, BTreeMap<String, u32>>);
+impl crate::execution::LeaseSupervisor for Lease {
+    fn take_cursor_boundary(&mut self, index: usize) -> BTreeMap<String, u32> {
+        self.0.remove(&index).unwrap_or_default()
+    }
+    fn before_effect(&mut self, _: DateTime<Utc>) -> Result<()> {
+        Ok(())
+    }
+    fn bound_timeout(&self, _: DateTime<Utc>, timeout: Duration) -> Result<Duration> {
+        Ok(timeout)
+    }
+    fn record_secret_versions(
+        &mut self,
+        _: &BTreeMap<String, String>,
+        _: DateTime<Utc>,
+    ) -> Result<()> {
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct Pages {
+    pages: Vec<(usize, Vec<Value>)>,
+    left: Vec<usize>,
+    soft: Vec<usize>,
+    refused: Vec<BudgetRefusal>,
+}
+impl RecordSink for Pages {
+    fn page(&mut self, stream: usize, records: &[Value]) -> Result<()> {
+        self.pages.push((stream, records.to_vec()));
+        Ok(())
+    }
+    fn windows_remaining(&mut self, stream: usize) {
+        self.left.push(stream);
+    }
+    fn soft_stopped(&mut self, stream: usize, _: usize) {
+        self.soft.push(stream);
+    }
+    fn budget_refused(&mut self, _: usize, refusal: &BudgetRefusal) {
+        self.refused.push(refusal.clone());
+    }
+}
+
+/// The cursor column of a table: whole numbers, or times written with nanoseconds.
+#[derive(Clone, Copy, PartialEq)]
+enum Column {
+    Integer,
+    Time,
+}
+
+/// A row as `(cursor, id)`. A time is a number of hundreds of nanoseconds.
+type Row = (i64, i64);
+
+#[derive(Clone)]
+struct Table {
+    /// `None` reads the table whole.
+    column: Option<Column>,
+    rows: Vec<Row>,
+    /// What the cursor column of every row holds instead of its value.
+    holds: Option<Value>,
+    /// The server gives the rows in another order than the one of their values.
+    unordered: bool,
+}
+
+fn time(tick: i64) -> DateTime<Utc> {
+    DateTime::from_timestamp_nanos(1_700_000_000_000_000_000 + tick * 100)
+}
+
+impl Table {
+    fn record(&self, (cursor, id): Row) -> Value {
+        let cursor = match self.column {
+            _ if self.holds.is_some() => self.holds.clone().unwrap(),
+            Some(Column::Time) => json!(time(cursor).to_rfc3339_opts(SecondsFormat::Nanos, true)),
+            _ => json!(cursor),
+        };
+        json!({"id": id, "at": cursor})
+    }
+
+    /// What the statement gives: the rows past the committed value, in order.
+    fn select(&self, state: Option<&Value>, limit: Option<usize>) -> Vec<Row> {
+        let mut rows: Vec<Row> = self
+            .rows
+            .iter()
+            .copied()
+            .filter(|(cursor, _)| match (self.column, state) {
+                (Some(Column::Integer), Some(state)) => *cursor > state.as_i64().unwrap(),
+                (Some(Column::Time), Some(state)) => {
+                    time(*cursor) >= parse_cursor_time(state.as_str().unwrap()).unwrap()
+                }
+                _ => true,
+            })
+            .collect();
+        if self.column.is_some() && !self.unordered {
+            rows.sort_by_key(|(cursor, _)| *cursor);
+        }
+        rows.truncate(limit.unwrap_or(usize::MAX));
+        rows
+    }
+}
+
+/// The committed position of a Pipeline, over its runs.
+#[derive(Clone, Default)]
+struct Committed {
+    states: BTreeMap<usize, Value>,
+    boundaries: BTreeMap<usize, BTreeMap<String, u32>>,
+    ids: Vec<(usize, i64)>,
+}
+
+struct Ran {
+    result: Result<ExecutionOutcome>,
+    sink: Pages,
+    statements: usize,
+}
+
+struct Options {
+    limits: Limits,
+    mode: Mode,
+    /// The clock when the run begins, and by how much each look at it moves it.
+    begins: Duration,
+    tick: Duration,
+    soft_stop: f64,
+    /// The rows of one answer of a service that counts its requests.
+    answer: Option<usize>,
+}
+
+impl Options {
+    fn new(limits: Limits) -> Self {
+        Self {
+            limits,
+            mode: Mode::Extract,
+            begins: Duration::ZERO,
+            tick: Duration::ZERO,
+            soft_stop: 0.8,
+            answer: None,
+        }
+    }
+}
+
+/// One run over `tables`, as an adapter reads them. `between` may change the tables before a
+/// statement that is run again.
+fn run_with(
+    tables: &mut Vec<Table>,
+    committed: &Committed,
+    options: &Options,
+    between: &mut dyn FnMut(&mut Vec<Table>),
+) -> Ran {
+    let mut pages = Pages::default();
+    let mut statements = 0;
+    let config = serde_json::Map::new();
+    let references = BTreeMap::new();
+    let pins = BTreeMap::new();
+    let mut lease = Lease(committed.boundaries.clone());
+    let mut clock = Ticking {
+        at: Cell::new(options.begins),
+        step: options.tick,
+    };
+    let mut sink = crate::protect::SourceSink::new(&mut pages, &crate::protect::UNPROTECTED);
+    sink.set_soft_stop(options.soft_stop);
+    let mut context = SourceRunContext {
+        config: &config,
+        secret_references: &references,
+        selected_streams: Vec::new(),
+        adapter_plan: None,
+        committed_cursor_states: BTreeMap::new(),
+        limits: &options.limits,
+        mode: options.mode,
+        allow_incremental: true,
+        pins: &pins,
+        http: &mut NoHttp,
+        secrets: &mut NoSecrets,
+        clock: &mut clock,
+        sink,
+        lease_supervisor: Some(&mut lease),
+        cancellation: None,
+    };
+    let mut outcome = ExecutionOutcome::new();
+    let mut read = match options.answer {
+        Some(rows) => TableRead::by_answers(&context, rows),
+        None => TableRead::new(&context),
+    };
+    let mut requests = 0;
+    let mut all = || -> Result<()> {
+        for index in 0..tables.len() {
+            let state = committed.states.get(&index);
+            read.open(
+                &mut context,
+                TableStream {
+                    index,
+                    table: "public.orders",
+                    cursor: tables[index].column.map(|column| TableCursor {
+                        field: "at",
+                        kind: match column {
+                            Column::Integer => CursorKind::Incrementing,
+                            Column::Time => CursorKind::Datetime,
+                        },
+                        committed: state.map(|state| match state.as_str() {
+                            Some(at) => CursorValue::Datetime(parse_cursor_time(at).unwrap()),
+                            None => CursorValue::Integer(state.as_i64().unwrap()),
+                        }),
+                    }),
+                },
+            );
+            'statement: loop {
+                statements += 1;
+                let mut step = None;
+                let rows = tables[index].select(state, read.row_limit());
+                let size = options.answer.unwrap_or(rows.len()).max(1);
+                let count = rows.len().div_ceil(size);
+                'answers: for (number, answer) in rows.chunks(size).enumerate() {
+                    if options.answer.is_some() {
+                        if requests >= options.limits.requests {
+                            step = Some(read.out_of_requests(&mut context, &mut outcome)?);
+                            break;
+                        }
+                        requests += 1;
+                        read.requested(requests, number + 1);
+                    }
+                    for row in answer {
+                        if read.sampled(&mut outcome) {
+                            step = Some(Step::Done);
+                            break 'answers;
+                        }
+                        let record = tables[index].record(*row);
+                        let bytes = serde_json::to_vec(&record).unwrap().len();
+                        match read.row(
+                            &mut context,
+                            &mut outcome,
+                            record,
+                            bytes,
+                            RowNulls::default(),
+                        )? {
+                            Step::More => {}
+                            other => {
+                                step = Some(other);
+                                break 'answers;
+                            }
+                        }
+                    }
+                    if options.answer.is_some() {
+                        read.answer_end(&mut context, &mut outcome)?;
+                        if read.measures()
+                            && number + 1 < count
+                            && requests + number + 3 > options.limits.requests
+                        {
+                            step = Some(read.out_of_requests(&mut context, &mut outcome)?);
+                            break;
+                        }
+                    }
+                }
+                let step = match step {
+                    Some(step) => step,
+                    None => read.end(&mut context, &mut outcome)?,
+                };
+                if step == Step::Again {
+                    between(tables);
+                    continue 'statement;
+                }
+                break;
+            }
+            read.finish(&mut context, &mut outcome)?;
+        }
+        Ok(())
+    };
+    let result = all();
+    drop(context);
+    Ran {
+        result: result.map(|()| outcome),
+        sink: pages,
+        statements,
+    }
+}
+
+fn run(tables: &[Table], committed: &Committed, options: &Options) -> Ran {
+    run_with(&mut tables.to_vec(), committed, options, &mut |_| {})
+}
+
+impl Committed {
+    /// Commit what a run that ended well read, as a destination that appends does.
+    fn commit(&mut self, ran: &Ran) -> bool {
+        let outcome = ran.result.as_ref().unwrap();
+        for (stream, rows) in &ran.sink.pages {
+            for row in rows {
+                self.ids.push((*stream, row["id"].as_i64().unwrap()));
+            }
+        }
+        for (index, state) in &outcome.next_cursor_states {
+            self.states.insert(*index, state.clone());
+            let boundary = outcome.cursor_boundary.get(index).cloned();
+            self.boundaries.insert(*index, boundary.unwrap_or_default());
+        }
+        outcome.report.windows_remaining
+    }
+}
+
+/// Run until no work remains, and give what was committed and the number of runs.
+fn chain(tables: &[Table], options: &Options) -> (Committed, usize) {
+    let mut committed = Committed::default();
+    for runs in 1..=500 {
+        let ran = run(tables, &committed, options);
+        if let Err(error) = &ran.result {
+            panic!("run {runs}: {error}");
+        }
+        if !committed.commit(&ran) {
+            return (committed, runs);
+        }
+    }
+    panic!("the chain does not end");
+}
+
+#[track_caller]
+fn assert_each_row_once(tables: &[Table], committed: &Committed) {
+    let mut held: Vec<(usize, i64)> = tables
+        .iter()
+        .enumerate()
+        .flat_map(|(index, table)| table.rows.iter().map(move |(_, id)| (index, *id)))
+        .collect();
+    let mut read = committed.ids.clone();
+    held.sort_unstable();
+    read.sort_unstable();
+    assert_eq!(read, held);
+}
+
+fn limits(records: usize) -> Limits {
+    Limits {
+        records,
+        ..Limits::default()
+    }
+}
+
+/// `groups` as `(cursor value, rows)`, numbered from 1.
+fn table(column: Column, groups: &[(i64, usize)]) -> Table {
+    let mut rows = Vec::new();
+    for (cursor, count) in groups {
+        for _ in 0..*count {
+            rows.push((*cursor, rows.len() as i64 + 1));
+        }
+    }
+    Table {
+        column: Some(column),
+        rows,
+        holds: None,
+        unordered: false,
+    }
+}
+
+/// Ticks far enough apart to be different values of a time.
+fn spread(column: Column, groups: &[(i64, usize)]) -> Table {
+    let scale = if column == Column::Time { 10 } else { 1 };
+    let groups: Vec<_> = groups
+        .iter()
+        .map(|(at, rows)| (at * scale, *rows))
+        .collect();
+    table(column, &groups)
+}
+
+fn refusal(ran: &Ran) -> &SourceRefusal {
+    match &ran.result {
+        Err(ExecutionError::SourceRefused(refusal)) => refusal,
+        Err(other) => panic!("another error: {other}"),
+        Ok(_) => panic!("the run ended well"),
+    }
+}
+
+/// A small generator of numbers, so that the tables of a test are the same on every run.
+struct Numbers(u64);
+impl Numbers {
+    fn below(&mut self, most: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % most as u64) as usize
+    }
+}
+
+#[test]
+fn a_chain_of_parts_reads_every_row_once_whatever_the_values_and_the_limits() {
+    let mut numbers = Numbers(0x5eed_1234_5678_9abc);
+    for case in 0..600 {
+        let column = if case % 2 == 0 {
+            Column::Integer
+        } else {
+            Column::Time
+        };
+        let records = 5 + numbers.below(60);
+        let mut at = 0;
+        // A time may move by less than a microsecond, which is no other value to Clyote: the
+        // rows of a microsecond must fit in a run, so a group is at most a tenth of it.
+        let most = if column == Column::Time {
+            1.max(records / 10)
+        } else {
+            records
+        };
+        let groups: Vec<(i64, usize)> = (0..numbers.below(40))
+            .map(|_| {
+                at += 1 + numbers.below(12) as i64;
+                (at, 1 + numbers.below(most))
+            })
+            .collect();
+        let tables = [table(column, &groups)];
+        let mut options = Options::new(limits(records));
+        // Half of the cases meet the limit of bytes first.
+        if case % 4 > 1 {
+            options.limits.total_bytes = 70 * records;
+        }
+        let (committed, _) = chain(&tables, &options);
+        assert_each_row_once(&tables, &committed);
+    }
+}
+
+#[test]
+fn a_run_ends_before_the_value_it_cannot_finish() {
+    // The limit falls inside the rows of 3.
+    for column in [Column::Integer, Column::Time] {
+        let tables = [spread(column, &[(1, 4), (2, 3), (3, 6), (4, 1)])];
+        let options = Options::new(limits(10));
+        let ran = run(&tables, &Committed::default(), &options);
+        let outcome = ran.result.as_ref().unwrap();
+        assert_eq!(outcome.report.records, 7);
+        assert!(outcome.report.windows_remaining);
+        assert_eq!(ran.sink.left, [0]);
+        assert!(ran.sink.refused.is_empty() && ran.sink.soft.is_empty());
+        // An integer is asked for past the last value read, a time from the first one left.
+        let expected = match column {
+            Column::Integer => json!(2),
+            Column::Time => json!(time(30).to_rfc3339_opts(SecondsFormat::Micros, true)),
+        };
+        assert_eq!(outcome.next_cursor_states[&0], expected);
+        assert!(outcome.cursor_boundary.is_empty());
+
+        let (committed, runs) = chain(&tables, &options);
+        assert_eq!(runs, 2);
+        assert_each_row_once(&tables, &committed);
+    }
+}
+
+#[test]
+fn a_run_of_exactly_the_limit_is_complete() {
+    let tables = [spread(Column::Integer, &[(1, 4), (2, 6)])];
+    let ran = run(&tables, &Committed::default(), &Options::new(limits(10)));
+    let outcome = ran.result.as_ref().unwrap();
+    assert_eq!(outcome.report.records, 10);
+    assert!(!outcome.report.windows_remaining && ran.sink.left.is_empty());
+    assert_eq!(outcome.next_cursor_states[&0], json!(2));
+}
+
+#[test]
+fn times_that_differ_below_a_microsecond_stay_together() {
+    // Ticks of 100 ns: 7 and 9 are in the first microsecond, 10 and 11 in the second.
+    let tables = [table(Column::Time, &[(7, 3), (9, 3), (10, 3), (11, 3)])];
+    let options = Options::new(limits(8));
+    let ran = run(&tables, &Committed::default(), &options);
+    assert_eq!(ran.result.as_ref().unwrap().report.records, 6);
+    let (committed, runs) = chain(&tables, &options);
+    assert_eq!(runs, 2);
+    assert_each_row_once(&tables, &committed);
+}
+
+#[test]
+fn an_instant_of_more_rows_than_the_state_remembers_is_not_read_twice() {
+    // 400 different rows of one instant: more than the digests a state keeps.
+    let tables = [spread(Column::Time, &[(1, 400), (2, 400), (3, 400)])];
+    let (committed, runs) = chain(&tables, &Options::new(limits(500)));
+    assert_eq!(runs, 3);
+    assert_each_row_once(&tables, &committed);
+}
+
+#[test]
+fn one_value_larger_than_the_limit_is_refused_and_named() {
+    for column in [Column::Integer, Column::Time] {
+        let tables = [spread(column, &[(1, 3), (2, 11), (3, 1)])];
+        let options = Options::new(limits(10));
+        let mut committed = Committed::default();
+        // The rows before it are committed first.
+        assert!(committed.commit(&run(&tables, &committed.clone(), &options)));
+        assert_eq!(committed.ids.len(), 3);
+
+        let ran = run(&tables, &committed, &options);
+        let refusal = refusal(&ran);
+        assert_eq!(refusal.code, VALUE_OVER_LIMIT_CODE);
+        for part in ["public.orders", "column at", "limits.max_records (10)"] {
+            assert!(refusal.detail.contains(part), "{part}: {}", refusal.detail);
+        }
+        assert!(ran.sink.pages.is_empty() && ran.sink.left.is_empty());
+        let [told] = ran.sink.refused.as_slice() else {
+            panic!("one refusal: {:?}", ran.sink.refused);
+        };
+        assert_eq!((told.limit, told.ceiling), (BudgetLimit::Records, Some(10)));
+        let class = crate::execution::retry_class(None, Some(refusal.code));
+        assert!(!crate::execution::is_retryable(class));
+
+        // A larger limit reads on from the same place.
+        committed.commit(&run(&tables, &committed.clone(), &Options::new(limits(12))));
+        assert_each_row_once(&tables, &committed);
+    }
+}
+
+#[test]
+fn a_value_larger_than_the_memory_it_may_wait_in_is_measured_and_read_again() {
+    // One value of more rows than are held, between two small ones.
+    let big = HELD_ROWS + 700;
+    let tables = [spread(
+        Column::Integer,
+        &[(1, 5), (2, big), (3, 5), (4, big), (5, 1)],
+    )];
+    let options = Options::new(limits(big + 100));
+    let ran = run(&tables, &Committed::default(), &options);
+    let outcome = ran.result.as_ref().unwrap();
+    assert_eq!((outcome.report.records, ran.statements), (big + 10, 2));
+    // The pages are the ones a read without a limit cuts.
+    assert_eq!(outcome.report.pages, (big + 10).div_ceil(PAGE_ROWS));
+    assert_eq!(outcome.next_cursor_states[&0], json!(3));
+    let (committed, runs) = chain(&tables, &options);
+    assert_eq!(runs, 2);
+    assert_each_row_once(&tables, &committed);
+
+    // With room for all of it nothing remains, and with less than one value nothing is read.
+    let whole = Options::new(limits(3 * big));
+    let ran = run(&tables, &Committed::default(), &whole);
+    let report = &ran.result.as_ref().unwrap().report;
+    assert_eq!(report.records, tables[0].rows.len());
+    assert!(!report.windows_remaining);
+    let tables = [spread(Column::Integer, &[(1, big)])];
+    let ran = run(
+        &tables,
+        &Committed::default(),
+        &Options::new(limits(big - 1)),
+    );
+    assert_eq!(refusal(&ran).code, VALUE_OVER_LIMIT_CODE);
+    assert!(ran.sink.pages.is_empty());
+}
+
+#[test]
+fn rows_written_while_a_large_value_is_read_twice_are_not_lost() {
+    let big = HELD_ROWS + 10;
+    let options = Options::new(limits(big + 5));
+    let table = spread(Column::Integer, &[(1, 2), (5, big), (9, 20)]);
+    // A greater value, and one between two that were measured.
+    for (cursor, read) in [(7, big + 2), (5, big + 3)] {
+        let mut tables = vec![table.clone()];
+        let mut committed = Committed::default();
+        let ran = run_with(&mut tables, &committed, &options, &mut |tables| {
+            tables[0].rows.push((cursor, 1_000_000));
+        });
+        assert_eq!(ran.result.as_ref().unwrap().report.records, read);
+        committed.commit(&ran);
+        while committed.commit(&run(&tables, &committed.clone(), &options)) {}
+        assert_each_row_once(&tables, &committed);
+    }
+    // More rows than the run has room for: it fails, commits nothing, and may be repeated.
+    let mut tables = vec![table];
+    let ran = run_with(
+        &mut tables,
+        &Committed::default(),
+        &options,
+        &mut |tables| {
+            for id in 0..10 {
+                tables[0].rows.push((5, 1_000_000 + id));
+            }
+        },
+    );
+    assert!(matches!(ran.result, Err(ExecutionError::Budget)));
+}
+
+#[test]
+fn rows_added_between_two_parts_are_read_by_the_next() {
+    for column in [Column::Integer, Column::Time] {
+        let mut tables = vec![spread(column, &[(10, 4), (20, 4), (30, 4)])];
+        let options = Options::new(limits(5));
+        let mut committed = Committed::default();
+        assert!(committed.commit(&run(&tables, &committed.clone(), &options)));
+        // Past the committed value, at the value that was left, and between the two.
+        let scale = if column == Column::Time { 10 } else { 1 };
+        for (id, cursor) in [(101, 40), (102, 20), (103, 21)] {
+            tables[0].rows.push((cursor * scale, id));
+        }
+        while committed.commit(&run(&tables, &committed.clone(), &options)) {}
+        assert_each_row_once(&tables, &committed);
+    }
+}
+
+#[test]
+fn the_pages_limit_and_the_bytes_limit_end_a_part_too() {
+    let rows: Vec<(i64, usize)> = (1..=3000).map(|at| (at, 1)).collect();
+    let tables = [spread(Column::Integer, &rows)];
+    let mut options = Options::new(limits(100_000));
+    options.limits.pages = 2;
+    let ran = run(&tables, &Committed::default(), &options);
+    let report = &ran.result.as_ref().unwrap().report;
+    assert_eq!((report.records, report.pages), (2 * PAGE_ROWS, 2));
+    let (committed, runs) = chain(&tables, &options);
+    assert_eq!(runs, 3);
+    assert_each_row_once(&tables, &committed);
+
+    let mut options = Options::new(limits(100_000));
+    options.limits.total_bytes = 20_000;
+    options.limits.response_bytes = 4_000;
+    let (committed, runs) = chain(&tables, &options);
+    assert!(runs > 3, "{runs}");
+    assert_each_row_once(&tables, &committed);
+}
+
+#[test]
+fn a_row_larger_than_a_response_may_be_ends_the_run_at_once() {
+    let tables = [spread(Column::Integer, &[(1, 5)])];
+    let mut options = Options::new(limits(3));
+    options.limits.response_bytes = 10;
+    let ran = run(&tables, &Committed::default(), &options);
+    let refusal = refusal(&ran);
+    assert_eq!(refusal.code, READ_OVER_LIMIT_CODE);
+    assert!(
+        refusal.detail.contains("limits.max_response_bytes (10)"),
+        "{}",
+        refusal.detail
+    );
+}
+
+#[test]
+fn a_table_read_whole_past_a_limit_is_refused_with_the_limit() {
+    let mut whole = spread(Column::Integer, &[(1, 11)]);
+    whole.column = None;
+    let ran = run(&[whole], &Committed::default(), &Options::new(limits(10)));
+    let refusal = refusal(&ran);
+    assert_eq!(refusal.code, READ_OVER_LIMIT_CODE);
+    assert!(
+        refusal.detail.contains("limits.max_records (10)"),
+        "{}",
+        refusal.detail
+    );
+    assert_eq!(ran.sink.refused.len(), 1);
+    assert!(ran.sink.left.is_empty());
+    let class = crate::execution::retry_class(None, Some(refusal.code));
+    assert!(!crate::execution::is_retryable(class));
+}
+
+#[test]
+fn a_sample_stops_at_its_pages_and_leaves_no_work() {
+    let rows: Vec<(i64, usize)> = (1..=2000).map(|at| (at, 1)).collect();
+    let mut options = Options::new(limits(100_000));
+    options.mode = Mode::Sample { pages: 1 };
+    let ran = run(
+        &[spread(Column::Integer, &rows)],
+        &Committed::default(),
+        &options,
+    );
+    let report = &ran.result.as_ref().unwrap().report;
+    assert_eq!((report.records, report.pages), (PAGE_ROWS, 1));
+    assert!(!report.windows_remaining);
+}
+
+#[test]
+fn streams_share_the_limit_and_each_reaches_its_end() {
+    let tables = [
+        spread(
+            Column::Integer,
+            &(1..=25).map(|at| (at, 1)).collect::<Vec<_>>(),
+        ),
+        spread(Column::Time, &[(1, 3), (2, 9), (3, 9)]),
+        spread(Column::Integer, &[(1, 2)]),
+    ];
+    let options = Options::new(limits(10));
+    // The first stream takes all of the first run: the others keep the position they had.
+    let ran = run(&tables, &Committed::default(), &options);
+    let outcome = ran.result.as_ref().unwrap();
+    assert_eq!(outcome.next_cursor_states.len(), 1);
+    assert_eq!(ran.sink.left, [0, 1, 2]);
+    let (committed, _) = chain(&tables, &options);
+    assert_each_row_once(&tables, &committed);
+}
+
+#[test]
+fn a_stream_left_without_room_keeps_the_rows_it_remembers() {
+    // Both streams are read; then the first grows, and takes the room of a whole run.
+    let mut tables = vec![
+        spread(Column::Integer, &[(1, 1)]),
+        spread(Column::Time, &[(1, 3)]),
+    ];
+    let options = Options::new(limits(10));
+    let mut committed = Committed::default();
+    assert!(!committed.commit(&run(&tables, &committed.clone(), &options)));
+    let remembered = committed.boundaries[&1].clone();
+    assert_eq!(remembered.len(), 3);
+    for at in 2..=12 {
+        tables[0].rows.push((at, 100 + at));
+    }
+    tables[1].rows.push((10, 200));
+    assert!(committed.commit(&run(&tables, &committed.clone(), &options)));
+    assert_eq!(committed.boundaries[&1], remembered);
+    while committed.commit(&run(&tables, &committed.clone(), &options)) {}
+    assert_each_row_once(&tables, &committed);
+}
+
+#[test]
+fn the_soft_stop_ends_a_part_before_the_deadline() {
+    let rows: Vec<(i64, usize)> = (1..=3000).map(|at| (at, 1)).collect();
+    let tables = [spread(Column::Integer, &rows)];
+    let mut options = Options::new(limits(100_000));
+    // Each look at the clock takes 0.1 of 60 seconds.
+    options.tick = Duration::from_millis(100);
+    let ran = run(&tables, &Committed::default(), &options);
+    let report = &ran.result.as_ref().unwrap().report;
+    assert!(report.windows_remaining);
+    assert!((400..500).contains(&report.records), "{}", report.records);
+    assert_eq!(ran.sink.soft, [0]);
+    let (committed, runs) = chain(&tables, &options);
+    assert!(runs > 2);
+    assert_each_row_once(&tables, &committed);
+}
+
+#[test]
+fn a_server_that_gives_its_first_row_late_does_not_end_the_run_after_it() {
+    let rows: Vec<(i64, usize)> = (1..=300).map(|at| (at, 1)).collect();
+    let tables = [spread(Column::Integer, &rows)];
+    let mut options = Options::new(limits(100_000));
+    options.tick = Duration::from_millis(1);
+    // Past the soft stop of 60 seconds.
+    options.begins = Duration::from_secs(50);
+    let mut committed = Committed::default();
+    let ran = run(&tables, &committed, &options);
+    assert_eq!(ran.result.as_ref().unwrap().report.records, 300);
+    assert!(!committed.commit(&ran));
+}
+
+#[test]
+fn a_null_or_a_value_of_another_kind_stops_the_read() {
+    let options = Options::new(limits(10));
+    for (column, holds, code) in [
+        (
+            Column::Integer,
+            json!(null),
+            Some(crate::execution::CURSOR_NULL_CODE),
+        ),
+        (
+            Column::Time,
+            json!(null),
+            Some(crate::execution::CURSOR_NULL_CODE),
+        ),
+        (Column::Integer, json!("7"), None),
+        (Column::Time, json!(7), None),
+    ] {
+        let mut table = spread(column, &[(1, 2)]);
+        table.holds = Some(holds);
+        let ran = run(&[table], &Committed::default(), &options);
+        match code {
+            Some(code) => assert_eq!(refusal(&ran).code, code),
+            None => assert!(matches!(ran.result, Err(ExecutionError::Response))),
+        }
+        assert!(ran.sink.pages.is_empty());
+    }
+}
+
+#[test]
+fn a_server_that_orders_the_column_otherwise_is_read_whole_or_not_at_all() {
+    // The statement of this table gives the rows as they are held.
+    let mut table = spread(Column::Integer, &[(3, 4), (1, 4), (2, 4)]);
+    table.unordered = true;
+    let ran = run(
+        &[table.clone()],
+        &Committed::default(),
+        &Options::new(limits(12)),
+    );
+    let outcome = ran.result.as_ref().unwrap();
+    assert_eq!(outcome.report.records, 12);
+    assert_eq!(outcome.next_cursor_states[&0], json!(3));
+    let ran = run(&[table], &Committed::default(), &Options::new(limits(10)));
+    assert_eq!(refusal(&ran).code, READ_OVER_LIMIT_CODE);
+}
+
+#[test]
+fn a_chain_ends_at_the_requests_a_run_may_make_and_reads_each_row_once() {
+    // Values of a few rows, then one of more than a run holds in memory, then a few again: the
+    // large one is measured first and then read again, which takes its answers twice.
+    let mut groups: Vec<(i64, usize)> = (1..=40).map(|at| (at, 100)).collect();
+    groups.push((41, 9_000));
+    groups.extend((42..=60).map(|at| (at, 100)));
+    for column in [Column::Integer, Column::Time] {
+        let tables = [spread(column, &groups)];
+        for requests in 19..=70 {
+            let options = Options {
+                answer: Some(1_000),
+                ..Options::new(Limits {
+                    requests,
+                    ..limits(100_000)
+                })
+            };
+            let ran = run(&tables, &Committed::default(), &options);
+            assert!(ran.result.is_ok(), "{requests} requests");
+            if requests < 22 {
+                continue;
+            }
+            let (committed, _) = chain(&tables, &options);
+            assert_each_row_once(&tables, &committed);
+        }
+    }
+}
+
+#[test]
+fn a_value_that_needs_more_requests_than_a_run_may_make_is_refused() {
+    let tables = [spread(Column::Integer, &[(1, 9_500)])];
+    let options = Options {
+        answer: Some(1_000),
+        ..Options::new(Limits {
+            requests: 5,
+            ..limits(100_000)
+        })
+    };
+    let ran = run(&tables, &Committed::default(), &options);
+    let refusal = refusal(&ran);
+    assert_eq!(refusal.code, VALUE_OVER_LIMIT_CODE);
+    assert!(
+        refusal.detail.contains("limits.max_requests (5)"),
+        "{}",
+        refusal.detail
+    );
+    assert!(ran.sink.pages.is_empty());
+}

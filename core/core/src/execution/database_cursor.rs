@@ -130,6 +130,8 @@ pub struct DateCursor {
     committed: Option<DateTime<Utc>>,
     /// The rows of the committed instant that were delivered, by digest, with their number.
     delivered: BTreeMap<String, u32>,
+    /// The same as it was at the start, for a read that begins again.
+    saved: BTreeMap<String, u32>,
     latest: Option<DateTime<Utc>>,
     /// The rows of `latest`, or `None` when they are too many to keep: the next run then
     /// delivers that instant again, and loses nothing.
@@ -148,6 +150,7 @@ impl DateCursor {
     ) -> Self {
         Self {
             committed,
+            saved: delivered.clone(),
             delivered,
             latest: None,
             held: None,
@@ -200,6 +203,13 @@ impl DateCursor {
             return Ok(false);
         }
         Ok(true)
+    }
+
+    /// Forget the rows met so far: the same statement is read again from its first row.
+    pub(crate) fn restart(&mut self) {
+        self.delivered.clone_from(&self.saved);
+        self.latest = None;
+        self.held = None;
     }
 
     /// Hand the position to the commit: the last instant read and the rows of it.

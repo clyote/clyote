@@ -1192,6 +1192,9 @@ pub fn retry_class(
             | super::CURSOR_NEEDS_INCREMENTING_CODE
             | super::CURSOR_NULL_CODE
             | super::CURSOR_TYPE_CODE
+            // The table and the limits stay, so another attempt meets the same limit.
+            | crate::sources::VALUE_OVER_LIMIT_CODE
+            | crate::sources::READ_OVER_LIMIT_CODE
             | crate::sources::columns::CODE_UNKNOWN
             // A position of change capture stays unusable until the stream is reset.
             | "CLY-SOURCE-CDC-COLUMNS-CHANGED"

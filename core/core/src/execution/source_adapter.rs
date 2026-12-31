@@ -32,6 +32,10 @@ impl crate::sources::SourceAdapter for ExecutionPlan {
         }
     }
 
+    fn soft_stop(&self) -> f64 {
+        ExecutionPlan::soft_stop(self)
+    }
+
     fn execute(
         &self,
         context: crate::sources::SourceRunContext<'_>,

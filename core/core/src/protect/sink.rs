@@ -34,6 +34,8 @@ pub struct SourceSink<'a> {
     columns: BTreeMap<usize, BTreeSet<String>>,
     /// What [`Self::value_forms`] answers, by stream.
     value_forms: BTreeMap<usize, ValueForms>,
+    /// The share of the run's time after which a stream that can go on in the next run ends.
+    soft_stop: f64,
 }
 
 impl<'a> SourceSink<'a> {
@@ -45,6 +47,22 @@ impl<'a> SourceSink<'a> {
             shape: RecordShape::Table,
             columns: BTreeMap::new(),
             value_forms: BTreeMap::new(),
+            soft_stop: 1.0,
+        }
+    }
+
+    /// The same sink for a shorter life, which the object bound of the one behind it must follow.
+    pub(crate) fn reborrowed<'b>(self) -> SourceSink<'b>
+    where
+        'a: 'b,
+    {
+        SourceSink {
+            inner: self.inner,
+            protection: self.protection,
+            shape: self.shape,
+            columns: self.columns,
+            value_forms: self.value_forms,
+            soft_stop: self.soft_stop,
         }
     }
 
@@ -61,6 +79,16 @@ impl<'a> SourceSink<'a> {
 
     pub(crate) fn set_shape(&mut self, shape: RecordShape) {
         self.shape = shape;
+    }
+
+    pub(crate) fn set_soft_stop(&mut self, share: f64) {
+        self.soft_stop = share;
+    }
+
+    /// The share of the run's time (`limits.soft_stop`) after which a stream that can go on in
+    /// the next run ends at its next safe point; 1 when the run has none.
+    pub(crate) fn soft_stop(&self) -> f64 {
+        self.soft_stop
     }
 
     pub(crate) fn set_value_forms(&mut self, stream_index: usize, forms: ValueForms) {
