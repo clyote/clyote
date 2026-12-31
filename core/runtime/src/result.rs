@@ -952,7 +952,7 @@ fn empty_overwrite_action(manifest: &RunManifest) -> String {
     let sample = format!(
         "See why no row came (`{} run pipeline {} --sample`)",
         clyote_core::product::command::CLI,
-        manifest.pipeline_id
+        crate::suggest::named(&manifest.pipeline_id)
     );
     match manifest.configuration.destination_type.as_str() {
         "sheets" | "redshift" | "snowflake" | "clickhouse" => {

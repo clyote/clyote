@@ -211,6 +211,34 @@ pub fn ignore() {
     state().ignored = true;
 }
 
+/// The location that a command suggested to a person has to give as this one did: the flag's, of
+/// this process or of the one that started it. The variable needs no option: it is there for the
+/// next command too.
+fn to_repeat() -> Option<String> {
+    let flag = state().flag.clone();
+    let said = |name| std::env::var(name).ok().filter(|value| !value.is_empty());
+    match flag {
+        Some(flag) => (said(env::CONFIG_LOCATION).as_ref() != Some(&flag)).then_some(flag),
+        None => said(env::CONFIG_LOCATION_OPTION),
+    }
+}
+
+/// The `--config-location` option of a command suggested to a person, with a space before it;
+/// nothing where the next command finds the location without it.
+#[must_use]
+pub fn repeated() -> String {
+    option_of(to_repeat().as_deref())
+}
+
+fn option_of(location: Option<&str>) -> String {
+    location.map_or_else(String::new, |location| {
+        format!(
+            " --config-location={}",
+            crate::pipeline_arg::shell_word(location)
+        )
+    })
+}
+
 /// The location as it was written: the flag, else the variable.
 #[must_use]
 pub fn setting() -> Option<String> {
@@ -530,6 +558,9 @@ pub fn pass_to(command: &mut Command) {
         _ => return,
     };
     pass(&loaded, command);
+    if let Some(location) = to_repeat() {
+        command.env(env::CONFIG_LOCATION_OPTION, location);
+    }
 }
 
 /// The refusal of a Pipeline of a published version that writes, or keeps its records, on this

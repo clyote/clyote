@@ -8,13 +8,13 @@ use clyote_core::ValidatedConfiguration;
 use clyote_core::commit::{SourceSyncMode, WriteMode, stream_label};
 use clyote_core::transform::Step;
 use clyote_runtime::exit::EXIT_SUCCESS;
-use clyote_runtime::pipeline_arg::Part;
+use clyote_runtime::pipeline_arg::{Part, shown};
 use clyote_runtime::result::Console;
 use serde_json::{Value, json};
 
 use super::kind::{self, Ceiling};
 use super::verbs::child;
-use super::{Stages, check, name, quoted, refuse};
+use super::{Stages, check, name, refuse};
 use crate::commands::run::{RunArgs, RunHost};
 
 /// What the plan says of one stage.
@@ -166,7 +166,7 @@ pub(super) fn plan(
         crate::commands::notify::mark(&mut value, &document, protected.as_ref());
         console.out(&value.to_string());
     } else {
-        let shown = quoted(args.shown_pipeline.as_deref().unwrap_or(pipeline));
+        let shown = shown(args.shown_pipeline.as_deref().unwrap_or(pipeline));
         for line in as_text(id, &shown, extraction, held, &planned) {
             console.out(&line);
         }
@@ -362,8 +362,9 @@ fn as_text(
                 lines.extend(text.lines().map(|line| format!("    {line}")));
             }
             Some(Err(_)) => lines.push(format!(
-                "  Its calls cannot be counted yet: see the message above, or run `{} run pipeline {shown}.extract` first.",
-                clyote_core::product::binary::CLI
+                "  Its calls cannot be counted yet: see the message above, or run `{} run pipeline {}` first.",
+                clyote_core::product::binary::CLI,
+                clyote_runtime::suggest::named(&format!("{shown}.extract"))
             )),
             None => {}
         }

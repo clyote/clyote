@@ -12,6 +12,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 - A run stopped by a signal just as it claimed its Pipeline, or an output table of a `transform` or `enrich` stage, left its lease behind: the next run was refused (`lease`) until it expired, about 90 s later. The run now ends itself as cancelled and gives the lease back, whatever moment the signal comes at. A process that is killed outright is protected by its lease as before.
 - `run pipeline --plan` of an `enrich` stage counts the output tables that are still to write, as the run does, where it warns of the time limit (`limits.deadline_seconds`). After a run that ended between two tables it counted every table, and warned of a limit that the next run commits within. `validate pipeline` reads no stored state: its warning now says that it is about a run with every output table to write.
 - `html_to_markdown` keeps the text after a `<template>` whose `<table>` has no end tag, as a browser shows it. The table no longer keeps the `</template>` from ending the template ([upgrading](docs/operations/upgrading.md)).
+- A command that Clyote suggests works when it is pasted: it repeats the `--config-location` you gave, and names a transform or enrich stage that shares its name with a stream by its step (`clyote run pipeline NAME.transform.STAGE`). Before, it was answered with `no pipeline named NAME`, or acted on the stream. The commands in `--json` output change in the same way.
 
 ## [0.1.8] - 2026-12-31
 

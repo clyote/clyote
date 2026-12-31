@@ -151,15 +151,13 @@ pub(crate) fn sample(
     if json {
         more.push("--json".into());
     }
-    let shown = super::quoted(pipeline);
     // As every process of a sample, the stage's starts no exporter.
     let quiet = &[super::NO_TELEMETRY];
     ask(pipeline, stage, |kind| kind.sample, &more, quiet, &|step| {
         format!(
-            "A sample of stage {} would call a model, which costs money. `{} run pipeline {shown}.{} --plan` says what a run would call, without calling it.",
+            "A sample of stage {} would call a model, which costs money. `{}` says what a run would call, without calling it.",
             step.id,
-            clyote_core::product::binary::CLI,
-            step.id
+            super::stage_command(&super::shown(pipeline), pipeline, step, true)
         )
     })
 }

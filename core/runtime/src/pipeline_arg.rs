@@ -18,7 +18,10 @@ use crate::source_names::{self, Known};
 use crate::suggest;
 
 mod selector;
-pub use selector::{Chosen, Part, Refused, Selector, Takes, choose, one_export_reads, part, split};
+pub use selector::{
+    Chosen, Part, Refused, Selector, Takes, choose, one_export_reads, part, split, stage_word,
+    stage_word_at,
+};
 
 /// The folder of the Pipeline documents, in a project and in a configuration bundle.
 pub const PIPELINES: &str = "pipelines";
@@ -617,11 +620,26 @@ pub fn shown_in(places: &Places, path: &Path) -> String {
 /// [`shown_in`] the places of this process: the one way a hint names a Pipeline.
 #[must_use]
 pub fn shown(path: &Path) -> String {
+    // A child that was given the folder of a version has its files there: reading it asks no store.
+    let _ = config_location::stamp_of(path);
     // A config location that nothing has read cannot hold the file, and a hint does not read it.
     if config_location::is_set() && config_location::loaded_root().is_none() {
         return path.display().to_string();
     }
     shown_in(&Places::of_process(), path)
+}
+
+/// The words that name the Pipeline at `path`, or its `part`, for a command that writes the files
+/// of its project and so takes no config location: the file, where the location is a folder. The
+/// files of a published version are not the project's: the name is the one it has there.
+#[must_use]
+pub fn in_project(path: &Path, part: Option<&str>) -> String {
+    let name = if config_location::is_set() && config_location::stamp_of(path).is_none() {
+        path.display().to_string()
+    } else {
+        shown(path)
+    };
+    shell_word(&part.map_or_else(|| name.clone(), |part| format!("{name}.{part}")))
 }
 
 /// `argument` as a shell word: bare when it needs no quoting, else in single quotes.
@@ -644,7 +662,7 @@ pub fn shell_word(argument: &str) -> String {
 #[must_use]
 pub fn never_ran(pipeline_id: &str, location: Option<&str>, pipeline: Option<&Path>) -> String {
     let cli = clyote_core::product::command::CLI;
-    let name = shell_word(&pipeline.map_or_else(|| pipeline_id.to_owned(), shown));
+    let name = crate::suggest::named(&pipeline.map_or_else(|| pipeline_id.to_owned(), shown));
     match location {
         Some(location) => format!(
             "nothing is committed yet for pipeline {pipeline_id}: no run has written to \

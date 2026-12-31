@@ -118,3 +118,17 @@ fn a_document_without_a_local_destination_passes() {
     });
     assert_eq!(local_destination(&document), None);
 }
+
+#[test]
+fn a_suggested_command_repeats_the_location_as_one_word_of_a_shell() {
+    assert_eq!(option_of(None), "");
+    assert_eq!(option_of(Some("../shop")), " --config-location=../shop");
+    assert_eq!(
+        option_of(Some("postgres://db.internal/clyote?username=reader")),
+        " --config-location='postgres://db.internal/clyote?username=reader'"
+    );
+    assert_eq!(
+        option_of(Some("../my shop")),
+        " --config-location='../my shop'"
+    );
+}

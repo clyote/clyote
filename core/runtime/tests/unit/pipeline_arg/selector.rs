@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use clyote_core::transform::Tool;
 use serde_json::json;
 
-use super::{Part, Places, Refused, Takes, choose, fill, part, split, split_after};
+use super::{Part, Places, Refused, Takes, choose, fill, part, split, split_after, stage_word};
 
 struct Scratch(PathBuf);
 
@@ -157,6 +157,30 @@ fn a_stage_named_like_a_step_is_said_in_full_unless_it_is_the_whole_step() {
                 .to_owned()
         )
     );
+}
+
+/// What a hint writes for a stage always names the stage.
+#[test]
+fn a_stage_is_written_with_its_step_where_its_name_alone_means_something_else() {
+    let document = json!({
+        "streams": [{"name": "both"}, {"name": "notes"}],
+        "transform": {"orders_clean": {}, "both": {}, "extract": {}},
+        "enrich": {"notes": {}},
+    });
+    for (id, word) in [
+        ("orders_clean", "orders_clean"),
+        ("both", "transform.both"),
+        ("extract", "transform.extract"),
+        ("notes", "enrich.notes"),
+    ] {
+        assert_eq!(stage_word(&document, id), word);
+        assert_eq!(
+            part(&document, "orders", word),
+            Ok(Part::Stage(id.to_owned()))
+        );
+    }
+    let whole_step = json!({"transform": {"transform": {}}});
+    assert_eq!(stage_word(&whole_step, "transform"), "transform.transform");
 }
 
 #[test]

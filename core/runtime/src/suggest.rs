@@ -1,9 +1,17 @@
 //! The commands that the answer to a first try tells a person to type, written here and nowhere
 //! else: a command that gets another name gets it in this one place.
 
+use crate::config_location;
 use crate::pipeline_arg::shell_word;
 
 const CLI: &str = clyote_core::product::command::CLI;
+
+/// The words that name the Pipeline or the source `name`, or a part of it, in a command: with the
+/// `--config-location` of this one, where the name is not found without it.
+#[must_use]
+pub fn named(name: &str) -> String {
+    format!("{}{}", shell_word(name), config_location::repeated())
+}
 
 /// The commands that try the source `asked`, and that load it: by `run source` when the source
 /// gives the Pipeline its name, else by a Pipeline called `name`.
@@ -42,7 +50,7 @@ pub fn name_the_kind(asked: &str, looked_in: &str) -> String {
 /// Reads a few rows of the source `asked`, with no Pipeline.
 #[must_use]
 pub fn sample_source(asked: &str) -> String {
-    format!("{CLI} run source {} --sample", shell_word(asked))
+    format!("{CLI} run source {} --sample", named(asked))
 }
 
 /// Says what the source `name` reads and asks for.
@@ -61,7 +69,7 @@ pub fn list_sources() -> String {
 #[must_use]
 pub fn run_pipeline(name: &str, sample: bool) -> String {
     let sample = if sample { " --sample" } else { "" };
-    format!("{CLI} run pipeline {}{sample}", shell_word(name))
+    format!("{CLI} run pipeline {}{sample}", named(name))
 }
 
 /// Asks `select`, already quoted, of `asked`: the words that name a Pipeline or a sample.
@@ -100,9 +108,9 @@ impl Asked<'_> {
         match self {
             Self::Pipeline { name, sample } => {
                 let sample = if sample { " --sample" } else { "" };
-                format!("pipeline {}{sample}", shell_word(name))
+                format!("pipeline {}{sample}", named(name))
             }
-            Self::Source(source) => format!("source {} --sample", shell_word(source)),
+            Self::Source(source) => format!("source {} --sample", named(source)),
         }
     }
 
@@ -118,7 +126,7 @@ impl Asked<'_> {
                     .map_or_else(|| name.to_owned(), |stage| format!("{name}.{stage}"));
                 let sample = if sample { " --sample" } else { "" };
                 let model = if enriches { " --with-enrich" } else { "" };
-                format!("{CLI} run pipeline {}{sample}{model}", shell_word(&part))
+                format!("{CLI} run pipeline {}{sample}{model}", named(&part))
             }
             Self::Source(source) => sample_source(source),
         }
@@ -144,11 +152,11 @@ impl Asked<'_> {
                 let sample = if sample { " --sample" } else { "" };
                 format!(
                     "{CLI} export pipeline {}{sample}",
-                    shell_word(&format!("{name}.{part}"))
+                    named(&format!("{name}.{part}"))
                 )
             }
             Self::Source(source) => {
-                format!("{CLI} export source {} --sample", shell_word(source))
+                format!("{CLI} export source {} --sample", named(source))
             }
         }
     }

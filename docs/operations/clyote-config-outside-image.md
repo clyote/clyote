@@ -43,6 +43,7 @@ Set `CLYOTE_CONFIG_LOCATION` once instead of writing `--config-location` on each
 | `postgres://<host>:<port>/<database>?username=<name>&password_secret=env:<VARIABLE>` | Two tables, `config_versions` and `config_files`, in the schema `clyote`, or in the one `target_schema` names. |
 
 - `--config-location` wins over `CLYOTE_CONFIG_LOCATION`, which wins over the project folder you are in.
+- A command that `run`, `status` or another command suggests repeats the `--config-location` you gave, so it works from the same folder when you paste it.
 - With a location, a name is looked up there only: the folder you are in and `~/.clyote` are not read. A pipeline given as a file is still that file.
 - A command says once, on standard error, where the config came from, with the version and its digest.
 - `create`, `remove` and `detect` write the files of a project: they refuse `--config-location` and take no notice of the variable. So do `clyote enrich propose taxonomy pipeline` and `approve`. `remove sample` writes no file of a project, so it looks a name up as `run` does.
