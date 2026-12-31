@@ -35,8 +35,8 @@ prove the file, then delete the staged part. The commit pointer does not change 
 ### 2.1 Order of a run
 
 1. Parts go to `[<prefix>/]_clyote/staging/<pipeline>/<run>/<attempt>/<stream>/[partition_date=D/]part-NNNNN.<ext>`.
-2. Each new part is verified, then one compare-and-swap of the commit pointer makes them visible
-   (`core/core/src/commit/publish.rs:240`).
+2. Each new part is verified (`core/core/src/commit/publish.rs:240`), then one compare-and-swap of the commit pointer makes
+   them visible (`:498`).
 3. The **publication** copies each part to `data/<folder>/<table>/[dt=D/]<UTC start>-<run>-<number>.<ext>`
    (`publish_flat_parts`, `core/object-store/src/flat_parts.rs:783`). Numbers are reserved in the publication
    record `pipelines/<pipeline>/flat-parts/<table>.json` before the first copy, and `verified` is saved at
@@ -55,15 +55,15 @@ All reads take the staged path from the pointer and prove generation, size and S
 |---|---|---|
 | Write: every run, stage, repair, repartition | `core/formats/src/parts.rs:275` | `part_path` |
 | Verify before the commit | `core/core/src/commit/publish.rs:240` | `verify_staged_output` |
-| `clyote query` | `cli/transform/src/query.rs:201` | `batches` |
-| `clyote export` | `cli/ops/src/commands/export.rs:1009` | `read_verified_part` |
+| `clyote query pipeline` | `cli/transform/src/query.rs:201` | `batches` |
+| `clyote export pipeline` | `cli/ops/src/commands/export.rs:1009` | `read_verified_part` |
 | `view` source | `adapters/clyote-view/src/lib.rs:1057`, `:1087` | `read_origin_rows`, `read_origin_batches` |
 | Inputs of `transform` and `enrich` stages | the same crate, through `core/runtime/src/derived/shared.rs:111`; a backfill through `cli/enrich/src/run/backfill.rs:165` | `read_output` |
 | Deduplicating run, whole table or file by file | `core/core/src/execution/execute_commit.rs:754` | `execute_and_commit_unsettled` |
 | View, checkpoints, resumed runs | `commit/view.rs:72`, `commit/checkpoint.rs:91`, `commit/continuation.rs:674` | `resolve_stream_view_inner`, `swap_active_run`, `decide` |
 | Repair | `core/core/src/execution/runner/repair_dedup.rs:543`, `runner/repair/replace.rs:192`, `runner/repair.rs:817`, `execution/repair_range.rs:495` | `read_folder`, `plan_replacement`, `read_merge_view`, `count_view_by_data` |
 | Repartition | `cli/ops/src/commands/repartition.rs:983`; proofs in `commit/repartition/provenance.rs:162`, `:591` and `commit/continuation/maintenance.rs:179`, `:398`, `:568` | `rewrite_resumable`, `prove_maintenance_batch`, `verify_producer_batch` |
-| `ops clean --files`, attachments copy | `commit/gc.rs:292`, `cli/ops/src/commands/attachments.rs:831` | `strike_file_references`, `inventory_pass` |
+| `ops clean pipeline --files`, attachments copy | `commit/gc.rs:292`, `cli/ops/src/commands/attachments.rs:831` | `strike_file_references`, `inventory_pass` |
 | Run record of an earlier run | `commit/run_manifest.rs:278`, `:396`, `:427` | `checked_run_manifest` |
 | Events: the unsent runs **and the table before them** | `core/core/src/events/publish.rs:829`, `:855` | `read_object_bytes`, `previous_table` |
 | Date partitions of a view | `core/formats/src/visible_date.rs:167` | `scan_visible_dates` |
@@ -79,7 +79,7 @@ All reads take the staged path from the pointer and prove generation, size and S
 |---|---|---|
 | The end of a run | `core/runtime/src/flat_parts.rs:671`, `publish_after_run_with_budget` | copies, retires |
 | A checkpoint inside a run | `core/runtime/src/flat_parts.rs:542`, `checkpoint_publication` | copies |
-| `clyote ops publish files` (`gcs` only) | `cli/ops/src/commands/flat_parts.rs:283`, `backend` | copies, retires; `--prune` and `--compact` delete |
+| `clyote ops publish files pipeline` (`gcs` only) | `cli/ops/src/commands/flat_parts.rs:283`, `backend` | copies, retires; `--prune` and `--compact` delete |
 | `serve` maintenance (`gcs` only) | `providers/gcp/gcs/src/maintenance.rs:734`, `collect_flat_parts` | copies, retires, prunes |
 | Prune | `core/object-store/src/flat_parts/prune.rs:46`, `prune_flat_parts_counted` | deletes names outside the current list |
 | Compaction | `core/object-store/src/flat_parts/compaction.rs:350-450`, `compact_day` | merges the files of a closed day, deletes them |
@@ -89,10 +89,10 @@ All reads take the staged path from the pointer and prove generation, size and S
 None of the four publishers holds the run lease; the compare-and-swap of the publication record orders them.
 
 Deleters of staged parts: `clyote ops clean pipeline` (`gcs` and `local`; `cli/ops/src/commands/gc.rs:197`, `gc/local.rs:95`),
-the staging collector of `serve` maintenance, `repair --dedup replace` and `repair --abandon` (`commit/repair_replace.rs:176`, `:272`). `ops clean`
+the staging collector of `serve` maintenance, `repair pipeline --dedup replace` and `repair pipeline --abandon` (`commit/repair_replace.rs:176`, `:272`). `ops clean`
 keeps whatever the view, a resumed run, a maintenance record **or the history** names (`commit/gc.rs:103-185`).
 
-The dbt example reads the output of `clyote export` and not `data/` ([dbt](../operations/dbt.md)). The orchestrator
+The dbt example reads the output of `clyote export pipeline` and not `data/` ([dbt](../operations/dbt.md)). The orchestrator
 examples start commands and read neither place.
 
 ### 2.4 Measured
@@ -220,7 +220,8 @@ The pointer, its segments and `ObjectRef` do not change. A new control record sa
   part's position in the list, which is its position in the view.
 - `name` is the whole object name in a bucket. For `local` it is relative to the destination's base folder, so that a
   project can be moved.
-- 400 entries of two names of at most 1,024 bytes stay under the 1 MiB limit of a control record. Usual entries are about 400 bytes.
+- 400 entries of two names of at most 1,024 bytes stay under the 1 MiB limit of a control record, as long as JSON escapes no character of them. Usual entries are about 400 bytes. Only `prefix` and `raw_path` can bring such a character (`"`, `\`, a control character).
+  A Pipeline that has one there keeps two copies: its publications write no places and work as today, and `--one-copy` refuses it. A run of a one-copy Pipeline whose document gets one is refused before it starts.
 - An append rewrites the last record of the list. A replaced list starts new records under its own `<base>`.
 - Every write of a places record is a compare-and-swap that keeps the entries already there: a window has 1,000 parts, so two publishers can meet in one record.
 
@@ -265,7 +266,7 @@ Reads use places only when `output-contract/v4.json` exists ([section 9](#9-olde
   demands that (`commit/store_contract.rs:330`). This design keeps it. `StoreFailure`, an unknown answer, ends the read and never leads to the other way.
 - When neither way is good, look for `v4.json` again if it was absent, read the list record and the places again, and try once more. Do this at least once, and again as long as the list record is not the one of the load before. Then read the pointer:
   - the view no longer names the part: **the table was replaced while it was read**. `query` starts again once with the new pointer. Every other reader
-    stops with `CLY-TABLE-REPLACED-WHILE-READ` and "run the command again". `export --out` removes the files it made, a stage has committed nothing, and `export` to
+    stops with `CLY-TABLE-REPLACED-WHILE-READ` and "run the command again". `export pipeline --out` removes the files it made, a stage has committed nothing, and `export` to
     standard output may have printed rows already: its exit code says that they are not the whole table.
   - the view still names it: the file is missing or changed, [section 8](#8-a-file-that-is-missing-or-changed).
 
@@ -393,18 +394,18 @@ If a request is carried out, the Pipeline keeps two copies: the command exits 1 
 | `repair` | Reads by 5.2, commits as today; a replaced part has one copy to delete, in step 4. `--abandon` is unchanged: a staged part that is gone counts as deleted |
 | `ops repartition` | Reads by 5.2, writes and commits new parts. The old ones go in step 4, once the repartition has ended |
 | `ops clean`, and the staging collector of `serve` | The history stops protecting parts only when `v4.json` exists, `table-format.json` does not, and the destination is not `table: iceberg`; when that record is read is in 5.3, condition 3. Then these still do: the view, what the pointer holds as open (5.3, condition 5), the unsent runs, and the table before the first of them. In every other Pipeline: as today. Never deletes under `data/`. Works for `s3` and `azure_blob` too, which refuse it today |
-| `ops clean --files` | Reads the parts by 5.2; one part it cannot read stops it before any deletion, as today |
+| `ops clean pipeline --files` | Reads the parts by 5.2; one part it cannot read stops it before any deletion, as today |
 | `ops publish files` | Works for all four types, not `gcs` alone: finishes a pending publication, step 6 included, and lists the folder to name missing files |
-| `ops publish files --check` | New, with one copy or two: reads each published file in full through its place, as a query of a one-copy table does, writes places that are missing and names each file that is wrong, but not the sources of a compaction. Deletes nothing |
-| `ops publish files --prune` | Unchanged; guarded as step 4 for a record with the one-copy version |
-| `ops publish files --compact` | Refused for a table whose publication record has the one-copy version, `CLY-COMPACTION-ONE-COPY`, whatever `freed` says |
-| `ops publish files --one-copy` | New: makes a Pipeline one-copy, [section 10](#10-choosing-one-copy) |
-| `serve` maintenance | As `ops publish files --prune`. It gets the contract check that it lacks today |
+| `ops publish files pipeline --check` | New, with one copy or two: reads each published file in full through its place, as a query of a one-copy table does, writes places that are missing and names each file that is wrong, but not the sources of a compaction. Deletes nothing |
+| `ops publish files pipeline --prune` | Unchanged; guarded as step 4 for a record with the one-copy version |
+| `ops publish files pipeline --compact` | Refused for a table whose publication record has the one-copy version, `CLY-COMPACTION-ONE-COPY`, whatever `freed` says |
+| `ops publish files pipeline --one-copy` | New: makes a Pipeline one-copy, [section 10](#10-choosing-one-copy) |
+| `serve` maintenance | As `ops publish files pipeline --prune`. It gets the contract check that it lacks today |
 | Landed files and their copy | Files a run lands as they are have one copy already and are not part of this |
 | `reset state` of one stream | Clears the cursor only |
-| `reset state --start-over` | See below |
+| `reset state pipeline --start-over` | See below |
 
-### `reset state --start-over`
+### `reset state pipeline --start-over`
 
 It makes a new, empty control place current. What it leaves:
 
@@ -460,7 +461,7 @@ The refusal: `CLY-PUBLISHED-FILE-MISSING` or `CLY-PUBLISHED-FILE-CHANGED`, the t
 | `run`, `append_deduped` | Refused before the commit: it must read the table | The same |
 | `repair`, `ops repartition` | Refused before the commit when they read the part | The same |
 | `ops clean` | Goes on: it compares names | The same |
-| `ops clean --files` | Stops before any deletion | The same |
+| `ops clean pipeline --files` | Stops before any deletion | The same |
 | `ops publish files` | Lists the folder, names the missing files, exits 1 | Notices only a changed size or generation; exits 1 |
 | Publication that must copy the part again | Stays pending with the code; nothing is freed or deleted | The same |
 | `status`, `reset state` | Do not look | Do not look |
@@ -491,7 +492,7 @@ The new build separates two questions that are one today: it **may read** versio
 | `v4.json` | `status` | works |
 | Record version 7 only | `run`, `append` | commits its rows; the publication is left pending with a warning (`control_state_invalid`); no write under `data/` |
 
-**Two commands of 0.1.7 look at neither lock** (read in the code). `repair --abandon` deletes only staged parts outside the view, which is harmless. `reset state --start-over` starts the Pipeline over in another control place, does not say that the former folder may hold the only copy, and 0.1.7
+**Two commands of 0.1.7 look at neither lock** (read in the code). `repair pipeline --abandon` deletes only staged parts outside the view, which is harmless. `reset state pipeline --start-over` starts the Pipeline over in another control place, does not say that the former folder may hold the only copy, and 0.1.7
 can write there again. The release warning names it.
 
 An old run that started before the conversion can fail when it reads a freed part. It commits nothing then. Old `serve` processes would fill their logs with refusals. Stop them first: one that is publishing or compacting during the conversion can leave a file in `data/`, and `--prune` does not remove a merged one.
@@ -549,9 +550,9 @@ In the gate, on `local` and on an in-memory store with stop points; the object s
 8. **After a repartition has ended:** its parts are freed, and `ops clean` collects what it replaced. The same with a long archive, counting requests: freeing reads no archive segment.
 9. **Events:** the service down for three runs, then up, in each write mode, with `ops clean` meanwhile; events turned on for a table that was freed, a stream changed to `append_deduped`, and the block removed for some runs and put back. Prune works on a table that waits for its events.
 10. **Iceberg:** `ops clean` with a snapshot pending and with older snapshots kept, with one copy chosen for another Pipeline of the bucket; files to Iceberg and back, in each order.
-11. **Older binaries:** 0.1.0, 0.1.4 and 0.1.7 against a one-copy store, each command of section 6, `repair --abandon`, `reset state --start-over`, and `serve` maintenance: no change to any object but what section 9 names. The new build on stores written by them: a list that 0.1.7 replaced and left with its old files, and prune on a table it published. First release, 0.1.7, first release, then the conversion; the same with a compacted table, whose merged files must stay.
+11. **Older binaries:** 0.1.0, 0.1.4 and 0.1.7 against a one-copy store, each command of section 6, `repair pipeline --abandon`, `reset state pipeline --start-over`, and `serve` maintenance: no change to any object but what section 9 names. The new build on stores written by them: a list that 0.1.7 replaced and left with its old files, and prune on a table it published. First release, 0.1.7, first release, then the conversion; the same with a compacted table, whose merged files must stay.
 12. **The first release on a store the second one wrote**, then the second again: each write mode, no lost part, nothing freed by the first.
-13. **Limits:** 400 places with the longest names, names that need JSON escapes included; 4,096 days in one run; 100,000 parts.
+13. **Limits:** 400 places with the longest names; a `prefix` and a `raw_path` with a character that JSON escapes, with two copies and with one; 4,096 days in one run; 100,000 parts.
 14. **Space and requests:** the loads of 2.4 again, in the pull request that turns the feature on, with the table of 5.6 replaced by measured numbers.
 15. **Start-over**, on `local` and with a `control` block, following the four steps of section 6.
 16. **A model of the protocol**, as a Rust test that the first release carries. It holds the store as single requests, tries every order of them, and checks after each one that every committed part can be read, and at the end that the folder holds each row once and nothing is pending for ever. Bounds: one stream, two or three commits, lists of one to three parts, up to three processes at once besides the one that commits, one crash.
@@ -592,7 +593,7 @@ Order for a user: upgrade every machine and `serve`; run `--check`; look at `--p
 First lines of the release notes and of the upgrade page:
 
 > **In a Pipeline you make one-copy, `data/` is the only copy of your rows.** Do not delete, move or edit files in `data/`, and remove every expiry or lifecycle rule that covers it: a rule that was harmless before now
-> deletes the table. Clyote 0.1.7 and earlier refuse such a Pipeline, and it cannot be converted back. Upgrade every machine and every `clyote serve` first, and do not use `clyote reset state --start-over` of an older version on it. Earlier versions of its tables are no longer kept, and
+> deletes the table. Clyote 0.1.7 and earlier refuse such a Pipeline, and it cannot be converted back. Upgrade every machine and every `clyote serve pipeline` first, and do not use `clyote reset state pipeline NAME --start-over` of an older version on it. Earlier versions of its tables are no longer kept, and
 > `clyote ops publish files pipeline NAME --compact` no longer works for it. Until you run `clyote ops publish files pipeline NAME --one-copy`, a Pipeline keeps two copies, and its runs that write make about 11% to 18% more requests than with 0.1.7.
 
 What the command asks before it converts:
