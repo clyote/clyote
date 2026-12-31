@@ -23,7 +23,7 @@ prove the file, then delete the staged part. The commit pointer does not change 
 - An append table takes 50% less space. A table replaced on every run stops growing with the number of runs:
   83% less after six runs in the measurement, more after sixty.
 - Each run that writes rows makes a quarter to a third more requests.
-- `data/` is no longer a copy that can be thrown away. A file deleted there is a lost part, and commands
+- `data/` (or the destination's own `path`, here and in the rest of the note) is no longer a copy that can be thrown away. A file deleted there is a lost part, and commands
   stop and name it.
 - A person chooses it for each Pipeline, with a command. Clyote up to 0.1.7 refuses such a Pipeline from then on, and there is
   no way back to two copies.
@@ -394,7 +394,7 @@ If a request is carried out, the Pipeline keeps two copies: the command exits 1 
 | `repair` | Reads by 5.2, commits as today; a replaced part has one copy to delete, in step 4. `--abandon` is unchanged: a staged part that is gone counts as deleted |
 | `ops repartition` | Reads by 5.2, writes and commits new parts. The old ones go in step 4, once the repartition has ended |
 | `ops clean`, and the staging collector of `serve` | The history stops protecting parts only when `v4.json` exists, `table-format.json` does not, and the destination is not `table: iceberg`; when that record is read is in 5.3, condition 3. Then these still do: the view, what the pointer holds as open (5.3, condition 5), the unsent runs, and the table before the first of them. In every other Pipeline: as today. Never deletes under `data/`. Works for `s3` and `azure_blob` too, which refuse it today |
-| `ops clean pipeline --files` | Reads the parts by 5.2; one part it cannot read stops it before any deletion, as today |
+| `ops clean pipeline --files` | Reads the parts by 5.2; one part it cannot read stops it before it deletes a landed file, as today. Staged objects that nothing names are collected before that |
 | `ops publish files` | Works for all four types, not `gcs` alone: finishes a pending publication, step 6 included, and lists the folder to name missing files |
 | `ops publish files pipeline --check` | New, with one copy or two: reads each published file in full through its place, as a query of a one-copy table does, writes places that are missing and names each file that is wrong, but not the sources of a compaction. Deletes nothing |
 | `ops publish files pipeline --prune` | Unchanged; guarded as step 4 for a record with the one-copy version |
@@ -422,7 +422,7 @@ Then, in this order:
 
 A run that had started before the start-over is stopped by `confirm_place` before it deletes anything.
 
-What is new: **the former folder in `data/` may be the only copy of the earlier rows.** The warning of the command becomes: "Before that run, move the published folder of each stream away, and
+What is new: **the former folder in `data/` may be the only copy of the earlier rows.** The warning of the command becomes: "Before that run, move the published folder of each stream away (`data/...`, or below the destination's `path`), and
 keep it until the new load is complete: the rows in it have no other copy." 0.1.7 does not know that warning: [section 9](#9-older-binaries). Bringing back an older backup of the control records does not bring back a table that was replaced since: its files are gone, and reads name them as missing.
 
 ## 7. Earlier versions of a table
@@ -461,7 +461,7 @@ The refusal: `CLY-PUBLISHED-FILE-MISSING` or `CLY-PUBLISHED-FILE-CHANGED`, the t
 | `run`, `append_deduped` | Refused before the commit: it must read the table | The same |
 | `repair`, `ops repartition` | Refused before the commit when they read the part | The same |
 | `ops clean` | Goes on: it compares names | The same |
-| `ops clean pipeline --files` | Stops before any deletion | The same |
+| `ops clean pipeline --files` | Stops before it deletes a landed file | The same |
 | `ops publish files` | Lists the folder, names the missing files, exits 1 | Notices only a changed size or generation; exits 1 |
 | Publication that must copy the part again | Stays pending with the code; nothing is freed or deleted | The same |
 | `status`, `reset state` | Do not look | Do not look |
@@ -506,7 +506,7 @@ nothing is there.
 
 <!-- command-check: off -->
 ```sh
-clyote ops publish files pipeline orders --one-copy --plan   # what it would free, what it cannot; changes nothing
+clyote ops publish files pipeline orders --one-copy --plan   # each published folder, what it would free, what it cannot; changes nothing
 clyote ops publish files pipeline orders --one-copy          # asks; --yes without a terminal
 ```
 <!-- command-check: on -->
@@ -588,7 +588,7 @@ lists with two copies. The second release holds P4 and nothing else. It is a `0.
 
 **The way back.** A Pipeline without `v4.json` can go back to 0.1.7 from either release. A one-copy Pipeline, converted or new, can go back from the second release to the first, and no further.
 
-Order for a user: upgrade every machine and `serve`; run `--check`; look at `--plan`; remove expiry rules from `data/`; decide on soft delete and versions; convert one Pipeline; compare counts; convert the rest.
+Order for a user: upgrade every machine and `serve`; run `--check`; look at `--plan`; remove expiry rules from every folder it lists; decide on soft delete and versions; convert one Pipeline; compare counts; convert the rest.
 
 ### The warning
 
@@ -596,7 +596,7 @@ First lines of the release notes and of the upgrade page:
 
 <!-- command-check: off -->
 
-> **In a Pipeline you make one-copy, `data/` is the only copy of your rows.** Do not delete, move or edit files in `data/`, and remove every expiry or lifecycle rule that covers it: a rule that was harmless before now
+> **In a Pipeline you make one-copy, the published files are the only copy of your rows.** They are under `data/`, or under the `path` of the destination where it has one, and `--one-copy --plan` prints each folder. Do not delete, move or edit files there, and remove every expiry or lifecycle rule that covers one of these folders: a rule that was harmless before now
 > deletes the table. Clyote 0.1.7 and earlier refuse such a Pipeline, and it cannot be converted back. Upgrade every machine and every `clyote serve pipeline` first, and do not use `clyote reset state pipeline NAME --start-over` of an older version on it. Earlier versions of its tables are no longer kept, and
 > `clyote ops publish files pipeline NAME --compact` no longer works for it. Until you run `clyote ops publish files pipeline NAME --one-copy`, a Pipeline keeps two copies, and its runs that write make about 11% to 18% more requests than with 0.1.7.
 
@@ -604,7 +604,7 @@ First lines of the release notes and of the upgrade page:
 
 What the command asks before it converts:
 
-> This frees 41.2 GB of 82.4 GB for Pipeline `orders` and its 2 stages. Afterwards the files in `data/` are the only copy of the rows, Clyote 0.1.7 and earlier can no longer read or write this Pipeline, and this cannot be undone. Earlier versions of 3 tables are removed. If any
+> This frees 41.2 GB of 82.4 GB for Pipeline `orders` and its 2 stages. Afterwards the files in `data/raw/shop/orders/` and 4 more folders (`--plan` lists them) are the only copy of the rows, Clyote 0.1.7 and earlier can no longer read or write this Pipeline, and this cannot be undone. Earlier versions of 3 tables are removed. If any
 > of these tables was ever published as Iceberg by an earlier release, stop here: its snapshots name the files this removes. Type the name of the Pipeline to go on:
 
 ### What cannot be undone
