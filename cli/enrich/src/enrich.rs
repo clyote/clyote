@@ -25,9 +25,9 @@ use arrow::json::ReaderBuilder;
 use clyote_core::execution::{CODE_OUTPUT_ROWS_INVALID, DeduplicationProgress, ExecutionError};
 use clyote_enrich::stats::{OperationRows, OperationRunStats};
 use clyote_enrich::{
-    Asked, Checkpoint, EnrichBlock, EnrichedRow, ExecItem, Executor, GlobalTokens, Level,
-    LimitReached, Model, OperationStats, OutputSpec as EnrichOutput, Period, ResultCache,
-    RetryReasons, RunContext, RunOptions, RunStats, StopReason, SystemClock,
+    Asked, CacheError, CacheKey, CachedResult, Checkpoint, EnrichBlock, EnrichedRow, ExecItem,
+    Executor, GlobalTokens, Level, LimitReached, Model, OperationStats, OutputSpec as EnrichOutput,
+    Period, ResultCache, RetryReasons, RunContext, RunOptions, RunStats, StopReason, SystemClock,
 };
 use clyote_runtime::derived::convert::batches_to_rows;
 use clyote_runtime::derived::output::OutputSpec;
@@ -46,6 +46,11 @@ use clyote_core::destinations::DestinationStore;
 
 /// How often the stage renews the lease while the model calls run.
 const TICK: Duration = Duration::from_millis(50);
+
+/// The part of the stage's time limit that the count of the calls before a run takes at most, as
+/// one in this many. The count is for a notice alone, and reads the cache one entry after another
+/// where the run reads it with every worker.
+const COUNT_SHARE: u32 = 20;
 
 /// What a run did, summed over its tables. The command prints it with the run's result.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -212,6 +217,39 @@ fn stop_with_code(stop: Stop, code: &'static str) -> ExecutionError {
 fn stop_about(stop: Stop, code: &'static str, concern: &Concern) -> ExecutionError {
     notice::stopped_about(stop, Some(code), None, concern);
     ExecutionError::Configuration
+}
+
+/// The calls a run would make, counted before the first of them.
+struct CallCount {
+    /// Each table with its calls so far.
+    tables: Vec<(Executor, u64)>,
+    /// What those calls ask: the tables share their answers.
+    asked: Asked,
+    /// What is left of the time the count may take.
+    left: Duration,
+}
+
+/// The result cache as the count of the calls reads it: it stops answering at `until` and at a
+/// cancel, so the count ends between two reads.
+struct CountingCache<'a> {
+    cache: &'a dyn ResultCache,
+    until: Instant,
+    cancel: &'a AtomicBool,
+}
+
+impl ResultCache for CountingCache<'_> {
+    fn get(&self, key: &CacheKey) -> Result<Option<CachedResult>, CacheError> {
+        if self.cancel.load(Ordering::SeqCst) || Instant::now() >= self.until {
+            return Err(CacheError("the count of the calls ended early".to_owned()));
+        }
+        self.cache.get(key)
+    }
+
+    fn put(&self, _: &CacheKey, _: &CachedResult) -> Result<(), CacheError> {
+        Err(CacheError(
+            "the count of the calls keeps nothing".to_owned(),
+        ))
+    }
 }
 
 /// The producer of the rows of each output table.
@@ -494,21 +532,27 @@ impl EnrichProducer {
                 // Validate the entire input before the first charge, without retaining it, and
                 // count the items the window will ask about.
                 let pace = deadline_seconds.map(|seconds| Pace::of(&self.block, seconds));
-                let mut counted =
-                    pace.map_or_else(Vec::new, |pace| self.tables_to_count(count, pace));
-                let mut asked = Asked::default();
+                let mut counted = pace.map(|pace| self.calls_to_count(count, pace));
                 for window in chunks() {
                     if cancel.load(Ordering::SeqCst) {
                         return Err(ExecutionError::Cancelled);
                     }
                     let items = window?.items;
-                    self.count_calls(&mut counted, &mut asked, &items);
+                    if let Some(count) = &mut counted
+                        && self.count_calls(count, &items, cancel).is_err()
+                    {
+                        counted = None;
+                    }
                     window_items += self.backfill_items(&executor, items)?.len() as u64;
                 }
                 if window_items > 0 {
                     self.check_time_limit()?;
                 }
-                let calls: Vec<u64> = counted.iter().map(|(_, calls)| *calls).collect();
+                let calls: Vec<u64> = counted
+                    .iter()
+                    .flat_map(|count| &count.tables)
+                    .map(|(_, calls)| *calls)
+                    .collect();
                 if let Some(overrun) = pace.and_then(|pace| Overrun::of(pace, &calls)) {
                     eprintln!(
                         "Notice: {} {}",
@@ -697,6 +741,16 @@ impl EnrichProducer {
         Ok(output_batches)
     }
 
+    /// The count of the calls over the `rows` of the input, still to be made; over no table where
+    /// the calls cannot be too many for the time limit.
+    fn calls_to_count(&self, rows: u64, pace: Pace) -> CallCount {
+        CallCount {
+            tables: self.tables_to_count(rows, pace),
+            asked: Asked::default(),
+            left: Duration::from_secs(pace.deadline_seconds) / COUNT_SHARE,
+        }
+    }
+
     /// An executor for each table the run writes, to count its calls over the rows of the input
     /// before the first of them; none where they cannot be too many for the time limit.
     fn tables_to_count(&self, rows: u64, pace: Pace) -> Vec<(Executor, u64)> {
@@ -732,32 +786,37 @@ impl EnrichProducer {
             .collect()
     }
 
-    /// Adds to each table of `counted` the calls it would make over `items`, less what the cache
-    /// holds and what an earlier call, which `asked` knows, asks. This is for a notice alone: a cache that does not answer counts nothing and stops
-    /// nothing, and the run meets the cause itself.
+    /// Adds to each table of `count` the calls it would make over `items`, less what the cache
+    /// holds and what an earlier call of the run asks. This is for a notice alone, so it fails, and
+    /// the run goes on without it, when its share of the time limit is used, when the run is
+    /// cancelled and when the cache does not answer: the run meets the cause itself.
     fn count_calls(
         &self,
-        counted: &mut [(Executor, u64)],
-        asked: &mut Asked,
+        count: &mut CallCount,
         items: &[ExecItem],
-    ) {
-        for (executor, calls) in counted {
-            let visited = self.backfill.is_some().then(|| {
-                let needed = executor
-                    .backfill_visits(items, self.cache.as_ref())
-                    .unwrap_or_default();
-                items
-                    .iter()
-                    .zip(needed)
-                    .filter(|(_, needed)| *needed)
-                    .map(|(item, _)| item.clone())
-                    .collect::<Vec<_>>()
-            });
+        cancel: &AtomicBool,
+    ) -> Result<(), CacheError> {
+        let started = Instant::now();
+        let cache = CountingCache {
+            cache: self.cache.as_ref(),
+            until: started + count.left,
+            cancel,
+        };
+        for (executor, calls) in &mut count.tables {
+            let visited = match &self.backfill {
+                None => None,
+                Some(_) => {
+                    let needed = executor.backfill_visits(items, &cache)?;
+                    let needed = items.iter().zip(needed).filter(|(_, needed)| *needed);
+                    Some(needed.map(|(item, _)| item.clone()).collect::<Vec<_>>())
+                }
+            };
             let items = visited.as_deref().unwrap_or(items);
-            if let Ok(estimate) = executor.estimate_among(items, self.cache.as_ref(), None, asked) {
-                *calls = calls.saturating_add(estimate.distinct_calls());
-            }
+            let estimate = executor.estimate_among(items, &cache, None, &mut count.asked)?;
+            *calls = calls.saturating_add(estimate.distinct_calls());
         }
+        count.left = count.left.saturating_sub(started.elapsed());
+        Ok(())
     }
 
     /// Records the stop at a token total and prints it. Nothing of the window is published: the

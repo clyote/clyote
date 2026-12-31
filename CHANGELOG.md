@@ -11,6 +11,7 @@ Coming from 0.1.7? Read [what you can meet](https://github.com/clyote/clyote/blo
 
 ### Fixed
 
+- An `enrich` run counted its calls before the first of them, for the `Notice` about its time limit, by reading the result cache one entry after another. Over a large window, or a slow store, that alone could use up the time limit. The count now takes a twentieth of the limit at most and ends at a cancel; the run then goes on without the notice.
 - A small number inside a JSON array or object, such as `1e-65`, was refused by a MySQL destination (`CLY-MYSQL-DESTINATION-VALUE-REFUSED`), as was one written with the exact digits of a double. A number there is now refused only when it is neither the shortest nor the exact spelling of a double.
 - `html_to_markdown` keeps the text of a `<dialog open popover>`, which a browser shows. 0.1.7 dropped it ([upgrading](docs/operations/upgrading.md)).
 - What `run pipeline --plan`, the `Notice` of `run pipeline --with-enrich` and the MCP `run` plan say about the time of an `enrich` stage's calls is worded as the estimate it is, and a question that several rows or tables ask alike counts once in it. Before, a run whose rows share answers could be told that it would commit nothing when it would have.

@@ -197,7 +197,8 @@ there. The line names a `deadline_seconds` with room for the run; where none up 
 
 It is an estimate. The count is of the calls the cache does not hold, up to `limits.max_calls_per_run`, and a question
 that several rows or tables ask alike counts once. The run can still make fewer calls, as where an answer leaves the next
-operation nothing to read, and a slow model takes longer than the rate alone.
+operation nothing to read, and a slow model takes longer than the rate alone. The count before a run takes a twentieth
+of the time limit at most (30 seconds of 600); where the cache is too slow for that, the run starts without the notice.
 
 With `--json` the plan of the stage has `over_deadline`, only when it
 applies: `least_seconds`, `held_back_seconds`, `deadline_seconds`, `suggested_deadline_seconds` (`null` when none fits)

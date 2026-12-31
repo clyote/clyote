@@ -397,6 +397,133 @@ fn backfill_renews_lease_during_slow_cache_lookup() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Every row is answered in a cache whose reads take `delay`; the calls are over the time limit of
+/// `deadline_seconds` at the stage's rate, had each row to be asked.
+fn over_a_slow_cache(
+    name: &str,
+    rows: usize,
+    delay: Duration,
+    deadline_seconds: u64,
+    progress: &mut dyn DeduplicationProgress,
+) -> (Result<Vec<RecordBatch>, ExecutionError>, usize) {
+    let dir = fixture_dir(name);
+    let pipeline = analysis_documents(&dir, "online");
+    let valid = check(&ValidateArgs {
+        pipeline: Some(pipeline),
+        ..ValidateArgs::default()
+    })
+    .unwrap();
+    let units =
+        clyote_enrich::analysis_units(&valid.block.model, &valid.block.outputs[0].operations[0])
+            .unwrap();
+    let cache = Arc::new(SlowCache {
+        delay,
+        hit: Some(CachedResult {
+            output: json!({
+                "digest": units[0].digest,
+                "stored_at": "2026-11-22T00:00:00Z",
+                "values": {"summary": "done"},
+            }),
+            model_version: "gemini-3.5-flash-lite".to_owned(),
+            usage: clyote_enrich::Usage::default(),
+            cost_usd: 0.0,
+        }),
+        checkpoints: Arc::new(AtomicUsize::new(0)),
+        seen_during_get: Mutex::new(Vec::new()),
+    });
+    let models: Arc<ModelFactory> = Arc::new(|| Box::new(UnusedModel));
+    let mut producer = EnrichProducer::new(
+        valid.block.clone(),
+        "surveys-test".to_owned(),
+        crate::run::tables(&valid),
+        cache.clone(),
+        models,
+        SharedTotals::default(),
+    );
+    producer.deadline_seconds = Some(deadline_seconds);
+    let spec = output_spec(
+        &valid.block,
+        "memo_analysis",
+        json!({
+            "type": "object",
+            "required": ["memo_id", "_clyote_enrich_status"],
+            "properties": {
+                "memo_id": {"type": "string"},
+                "analysis_summary": {"type": ["string", "null"]},
+                "_clyote_enrich_status": {"type": "string"},
+                "_clyote_enrich_errors_json": {"type": "string"},
+                "_clyote_enrich_enriched_at": {"type": "string", "format": "date-time"}
+            }
+        }),
+    );
+    producer.prepare(std::slice::from_ref(&spec)).unwrap();
+    let result = producer.produce_supervised(
+        &input_relations(rows),
+        &spec,
+        Duration::from_secs(10),
+        progress,
+    );
+    let reads = cache.seen_during_get.lock().unwrap().len();
+    std::fs::remove_dir_all(dir).unwrap();
+    (result, reads)
+}
+
+/// The count of the calls before a run is for a notice: it takes a small share of the time limit,
+/// and the run then has the rest to read its answers.
+#[test]
+fn the_count_of_calls_leaves_the_time_limit_to_the_run() {
+    let mut progress = CountingProgress {
+        checkpoints: Arc::new(AtomicUsize::new(0)),
+    };
+    // A twentieth of 6 s is 300 ms, which is 30 reads of the 100.
+    let (result, reads) = over_a_slow_cache(
+        "count-share",
+        100,
+        Duration::from_millis(10),
+        6,
+        &mut progress,
+    );
+    assert_eq!(
+        result
+            .unwrap()
+            .iter()
+            .map(RecordBatch::num_rows)
+            .sum::<usize>(),
+        100
+    );
+    assert!((100..=135).contains(&reads), "{reads} reads for 100 rows");
+}
+
+/// Stops a run at its second checkpoint, as a lost lease or a time limit does.
+struct StopsSoon(usize);
+
+impl DeduplicationProgress for StopsSoon {
+    fn checkpoint(&mut self) -> Result<(), ExecutionError> {
+        self.0 += 1;
+        if self.0 > 1 {
+            return Err(ExecutionError::Cancelled);
+        }
+        Ok(())
+    }
+
+    fn bound_write_timeout(&mut self, requested: Duration) -> Result<Duration, ExecutionError> {
+        Ok(requested)
+    }
+}
+
+#[test]
+fn the_count_of_calls_stops_at_a_cancel_and_not_after_its_rows() {
+    let (result, reads) = over_a_slow_cache(
+        "count-cancel",
+        100,
+        Duration::from_millis(20),
+        60,
+        &mut StopsSoon(0),
+    );
+    assert!(matches!(result, Err(ExecutionError::Cancelled)));
+    assert!(reads < 50, "{reads} reads after the cancel");
+}
+
 #[test]
 fn an_unfit_column_is_named_with_the_type_found_and_never_the_value() {
     let target = Arc::new(Schema::new(vec![
