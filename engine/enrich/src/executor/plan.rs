@@ -89,10 +89,22 @@ pub struct UnitEstimate {
 #[derive(Debug, Default)]
 pub struct Asked(HashSet<String>);
 
+impl Asked {
+    /// Whether every result of a call was asked for before. Each result is kept alone, so a call
+    /// for some of what an earlier one gives asks nothing new.
+    fn again(&mut self, source: Option<&str>, results: &[&str]) -> bool {
+        let mut again = true;
+        for result in results {
+            again &= !self.0.insert(identity(source, &[result]));
+        }
+        again
+    }
+}
+
 /// What a call asks: the ids of the results it would give and, where the text it reads is an answer
 /// that is not there yet, the call that gives that one.
-fn identity<'a>(source: Option<&'a str>, results: impl Iterator<Item = &'a str>) -> String {
-    let asked: Vec<&str> = source.into_iter().chain(results).collect();
+fn identity(source: Option<&str>, results: &[&str]) -> String {
+    let asked: Vec<&str> = source.into_iter().chain(results.iter().copied()).collect();
     crate::digest::text_digest(&asked.join("\n"))
 }
 
@@ -285,10 +297,11 @@ impl Executor {
                             .iter()
                             .map(|&unit| analysis::field_key(&units[unit].digest, &input_key))
                             .collect();
-                        let ids = keys.iter().map(|key| key.result_id.as_str());
-                        let call = identity(source_call.as_deref(), ids);
-                        calls[index] = Some(call.clone());
-                        estimate.repeated_calls += u64::from(!asked.0.insert(call));
+                        let ids: Vec<&str> =
+                            keys.iter().map(|key| key.result_id.as_str()).collect();
+                        let source = source_call.as_deref();
+                        estimate.repeated_calls += u64::from(asked.again(source, &ids));
+                        calls[index] = Some(identity(source, &ids));
                     }
                     continue;
                 }
@@ -353,12 +366,10 @@ impl Executor {
                 row.max_output_tokens += max_output;
                 row.usd += priced.usd;
                 if known || source_call.is_some() {
-                    let call = identity(
-                        source_call.as_deref(),
-                        std::iter::once(key.result_id.as_str()),
-                    );
-                    calls[index] = Some(call.clone());
-                    estimate.repeated_calls += u64::from(!asked.0.insert(call));
+                    let ids = [key.result_id.as_str()];
+                    let source = source_call.as_deref();
+                    estimate.repeated_calls += u64::from(asked.again(source, &ids));
+                    calls[index] = Some(identity(source, &ids));
                 }
             }
             if skipped {

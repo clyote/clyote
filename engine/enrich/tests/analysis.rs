@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use std::sync::atomic::AtomicBool;
 
 use clyote_enrich::{
-    EnrichBlock, ExecItem, Executor, MemoryCache, ResultCache, RunContext, RunOptions, RunOutcome,
-    StopReason, VirtualClock, parse_enrich,
+    Asked, EnrichBlock, ExecItem, Executor, MemoryCache, ResultCache, RunContext, RunOptions,
+    RunOutcome, StopReason, VirtualClock, parse_enrich,
 };
 use common::fake::{Call, Fake, block_with, items, plans, response_for};
 use serde_json::{Map, Value, json};
@@ -645,4 +645,26 @@ fn a_backfill_reads_the_entries_a_run_kept_under_its_metadata() {
         executor.backfill_visits(&items, &cache).unwrap(),
         [false, false]
     );
+}
+
+/// A table that asks for some of the fields another one asks for makes no call of its own; one
+/// that asks for more does.
+#[test]
+fn a_call_for_some_fields_of_an_earlier_one_is_a_repeated_one() {
+    let every = block(analysis());
+    let some = block(with_fields(&["tone"]));
+    let repeated = |blocks: [&EnrichBlock; 2]| {
+        let mut asked = Asked::default();
+        blocks.map(|block| {
+            let options = RunOptions::new("herbarium-memos-enriched", ENRICHED_AT);
+            let executor =
+                Executor::new(block, "memo_enrichment", plans(block), options).expect("a plan");
+            let estimate = executor
+                .estimate_among(&items(2), &MemoryCache::new(), None, &mut asked)
+                .expect("an estimate");
+            (estimate.calls(), estimate.repeated_calls)
+        })
+    };
+    assert_eq!(repeated([&every, &some]), [(2, 0), (2, 2)]);
+    assert_eq!(repeated([&some, &every]), [(2, 0), (2, 0)]);
 }
