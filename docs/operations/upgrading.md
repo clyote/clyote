@@ -14,7 +14,7 @@ Your Pipelines, documents, stored state and tables keep working, and no Pipeline
 What you can meet:
 
 - **A very large compressed transaction stops a MySQL change capture.** One that unpacks to more than 512 MiB, or than `limits.max_total_bytes` where that is more, ends the run with `CLY-RUN-BUDGET`. The message gives its size: raise `max_total_bytes` above it (16 GiB at most) and run again. The position is kept, and no reset is needed.
-- **The text of an open dialog may be missing from rows 0.1.7 derived.** `html_to_markdown` of 0.1.7 dropped a `<dialog open popover>`, which a browser shows. 0.1.8 keeps it, in the rows it derives from now on. A `full_refresh` stream is read again whole, so its pages have the text after the next run. For an incremental stream with `append_deduped`, run `clyote reset state pipeline NAME.STREAM` and then the Pipeline: the pages are read again and replace the rows. With `append`, a reset adds every page a second time, after the old rows.
+- **The text of an open dialog may be missing from rows 0.1.7 derived.** `html_to_markdown` of 0.1.7 dropped a `<dialog open popover>`, which a browser shows. 0.1.8 keeps it, in the rows it derives from now on. A `full_refresh` stream is read again whole, so its pages have the text after the next run. For an incremental stream with `append_deduped`, run `clyote reset state pipeline NAME.STREAM` and then the Pipeline: the pages are read again, and each replaces its row unless its cursor is lower than the stored one. With `append`, a reset adds every page a second time, after the old rows.
 
 ## From 0.1.6 to 0.1.7
 
