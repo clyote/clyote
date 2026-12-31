@@ -7,6 +7,8 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-31
+
 Coming from 0.1.7? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-017-to-018) first.
 
 ### Changed
