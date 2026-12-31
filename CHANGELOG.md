@@ -14,6 +14,7 @@ Coming from 0.1.7? Read [what you can meet](https://github.com/clyote/clyote/blo
 - A small number inside a JSON array or object, such as `1e-65`, was refused by a MySQL destination (`CLY-MYSQL-DESTINATION-VALUE-REFUSED`), as was one written with the exact digits of a double. A number there is now refused only when it is neither the shortest nor the exact spelling of a double.
 - `html_to_markdown` keeps the text of a `<dialog open popover>`, which a browser shows. 0.1.7 dropped it ([upgrading](docs/operations/upgrading.md)).
 - `html_to_markdown` keeps a hidden element hidden past 256 open elements where an end tag of another part of the table, such as `</td>` in a caption, stands inside it.
+- `run --sample` of a Pipeline it cannot take a sample of (`CLY-SAMPLE-UNSAFE`) says to correct the Pipeline, for every such refusal, not to change the folder of samples.
 
 ## [0.1.7] - 2026-12-30
 

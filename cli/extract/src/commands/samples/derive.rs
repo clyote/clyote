@@ -7,6 +7,7 @@
 //! Pipeline schema and fails on a key that is in none of the tables below.
 
 use clyote_core::transform::Tool;
+use clyote_runtime::samples as area;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -203,24 +204,50 @@ impl LeftOut {
     }
 }
 
-/// How the refusal of a key that is in none of the tables starts.
-const UNKNOWN_KEY: &str = "The Pipeline has a key a sample does not know";
-
-/// What to do about the refusal `message` of [`derive`] where the action of its code, which is
-/// about the folder of samples, does not fit.
-pub(super) fn action(message: &str) -> Option<&'static str> {
-    message
-        .starts_with(UNKNOWN_KEY)
-        .then_some("Correct or remove that key in the Pipeline, then sample again.")
+/// Why no sample can be taken of a Pipeline, by what is to be put right.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Refused {
+    /// A key that is in none of the tables.
+    UnknownKey(String),
+    /// Anything else of the Pipeline.
+    Pipeline(String),
+    /// The folder of samples, whatever the Pipeline is.
+    Folder(String),
 }
+
+impl Refused {
+    /// What to do about it: the action of the code is about the folder of samples.
+    pub(super) fn action(&self) -> Option<&'static str> {
+        match self {
+            Self::UnknownKey(_) => {
+                Some("Correct or remove that key in the Pipeline, then sample again.")
+            }
+            Self::Pipeline(_) => Some(CORRECT_PIPELINE),
+            Self::Folder(_) => clyote_core::diagnostic_registry::hint(area::UNSAFE),
+        }
+    }
+
+    pub(super) fn into_message(self) -> String {
+        match self {
+            Self::UnknownKey(message) | Self::Pipeline(message) | Self::Folder(message) => message,
+        }
+    }
+}
+
+/// What to do about a Pipeline that no sample can be taken of as it is written.
+pub(super) const CORRECT_PIPELINE: &str = "Correct the Pipeline, then sample again.";
 
 /// The derived Pipeline of `document`, writing to `store`. The error says why no sample can be
 /// taken of it.
-pub(super) fn derive(document: &Value, store: &Path, with_enrich: bool) -> Result<Derived, String> {
+pub(super) fn derive(
+    document: &Value,
+    store: &Path,
+    with_enrich: bool,
+) -> Result<Derived, Refused> {
     let written = object(document, "")?;
-    let store = store
-        .to_str()
-        .ok_or("The path of the sample folder is not valid UTF-8.")?;
+    let store = store.to_str().ok_or_else(|| {
+        Refused::Folder("The path of the sample folder is not valid UTF-8.".to_owned())
+    })?;
     let left_out = left_out(document, with_enrich)?;
     let mut derived = block(written, PIPELINE, "")?;
     if let Some(extract) = written.get("extract") {
@@ -270,10 +297,10 @@ pub(super) fn derive(document: &Value, store: &Path, with_enrich: bool) -> Resul
     })
 }
 
-fn object<'a>(value: &'a Value, pointer: &str) -> Result<&'a Map<String, Value>, String> {
+fn object<'a>(value: &'a Value, pointer: &str) -> Result<&'a Map<String, Value>, Refused> {
     value
         .as_object()
-        .ok_or_else(|| format!("The Pipeline is not a mapping at `{pointer}`."))
+        .ok_or_else(|| Refused::Pipeline(format!("The Pipeline is not a mapping at `{pointer}`.")))
 }
 
 /// The keys of `map` that are kept, and those below the entered keys of a Pipeline. What is
@@ -282,14 +309,14 @@ fn block(
     map: &Map<String, Value>,
     keys: &[(&str, Fate)],
     pointer: &str,
-) -> Result<Map<String, Value>, String> {
+) -> Result<Map<String, Value>, Refused> {
     let mut kept = Map::new();
     for (key, value) in map {
         let here = format!("{pointer}/{key}");
         let Some((_, fate)) = keys.iter().find(|(name, _)| name == key) else {
-            return Err(format!(
-                "{UNKNOWN_KEY}, `{here}`, so it cannot tell that the key leads nowhere real."
-            ));
+            return Err(Refused::UnknownKey(format!(
+                "The Pipeline has a key a sample does not know, `{here}`, so it cannot tell that the key leads nowhere real."
+            )));
         };
         match fate {
             Fate::Kept => {
@@ -310,7 +337,7 @@ fn block(
                 "streams" => {
                     let streams = value
                         .as_array()
-                        .ok_or_else(|| format!("`{here}` is not a list."))?;
+                        .ok_or_else(|| Refused::Pipeline(format!("`{here}` is not a list.")))?;
                     let mut taken = Vec::new();
                     for (index, stream) in streams.iter().enumerate() {
                         let here = format!("{here}/{index}");
@@ -391,9 +418,10 @@ pub(super) fn open_schema(derived: &mut Value) {
 }
 
 /// The stages a sample of `document` does not run, in the order a run takes them.
-fn left_out(document: &Value, with_enrich: bool) -> Result<Vec<LeftOut>, String> {
-    let steps = clyote_core::transform::run_order(document)
-        .map_err(|_| "Stages of the Pipeline read each other in a circle.".to_owned())?;
+fn left_out(document: &Value, with_enrich: bool) -> Result<Vec<LeftOut>, Refused> {
+    let steps = clyote_core::transform::run_order(document).map_err(|_| {
+        Refused::Pipeline("Stages of the Pipeline read each other in a circle.".to_owned())
+    })?;
     let own = document.get("id").and_then(Value::as_str);
     let ids: Vec<&str> = steps.iter().map(|step| step.id.as_str()).collect();
     let mut left: BTreeMap<String, bool> = BTreeMap::new();
