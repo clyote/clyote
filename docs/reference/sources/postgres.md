@@ -246,7 +246,8 @@ where the rows already delivered at that instant are left out
 comparisons support the entire signed 64-bit state range, also for smaller integer
 columns, and imported decimal-string states retain the same int64 bounds. Updates
 must move the cursor forward, deletes are not detected, and a cursor is not change
-capture. A full-refresh snapshot does not advance an incremental cursor.
+capture. A full-refresh snapshot does not advance an incremental cursor. A cursor read that
+reaches a limit of the run commits the values it read in full, and the next run goes on.
 
 The response-byte limit caps each server-encoded record and the sum of encoded
 record bytes in a batch. The total-byte budget spans all selected streams.

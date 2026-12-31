@@ -1087,7 +1087,10 @@ windows it read in full, ends that stream at the end of the last of them and suc
 the window being read when the soft stop is passed is read to its end, except in a stream marked
 `oldest_first`, which may end between two pages ([When a run commits](delivery-guarantees.md#when-a-run-commits)). A child stream of an incremental
 parent stops between two partitions of a parent window, commits the ones it read and reads the rest on the
-next run. See [delivery guarantees](delivery-guarantees.md#exit-codes-and-windows_remaining).
+next run. A database stream read by its cursor ends between two values of the cursor, at
+that share of the deadline or when it has used its records, pages or bytes, so `--max-runs` loads a
+table larger than one run may read ([database cursor columns](sources/README.md#cursor-columns-of-database-sources)).
+See [delivery guarantees](delivery-guarantees.md#exit-codes-and-windows_remaining).
 
 With `--max-runs` above 1 and `--json`, one object is printed for the whole chain: the result of the
 last run, with `runs` (how many ran) and `run_ids` (the id of each, in order). A chain that fails

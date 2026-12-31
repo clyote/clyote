@@ -7,6 +7,18 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+Coming from 0.1.8? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-018-to-019) first.
+
+### Changed
+
+- A PostgreSQL, MySQL, SQL Server, BigQuery or DuckDB stream with a `cursor_field` loads a table larger than the limits of a run in parts. A run that reaches `limits.max_records`, `max_pages` or `max_total_bytes`, or the `soft_stop` share of its deadline, commits the cursor values it read in full and succeeds with `windows_remaining: true`; `clyote run pipeline NAME --max-runs N` goes on to the end. Before, such a run failed with exit code 3 and committed nothing. A `full_refresh` that does not fit still fails and commits nothing ([sources](docs/reference/sources/README.md#cursor-columns-of-database-sources)).
+- A database read that a limit stops is not marked `retryable`, prints `clyote_run_budget_refused` with the limit and the setting (with a directory or bucket destination), and has a code: `CLY-SOURCE-READ-OVER-LIMIT` for a table or a row, and `CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT` for one cursor value of more rows than a run may read.
+
+### Fixed
+
+- A `--max-runs` chain over a database source counted the time of all its runs against the deadline of each, so a chain longer than `limits.deadline_seconds` failed. Each run now has the whole deadline.
+- With a DuckDB, PostgreSQL or BigQuery destination, a run that a source refused reports the code of the refusal, such as `CLY-SOURCE-CURSOR-NULL`, instead of `execution_failed`.
+
 ## [0.1.8] - 2026-12-31
 
 Coming from 0.1.7? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-017-to-018) first.

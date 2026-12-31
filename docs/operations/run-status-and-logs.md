@@ -90,11 +90,13 @@ extraction) emits one `clyote_run_budget_refused` event at `ERROR` severity befo
 `code: CLY-RUN-BUDGET`, `run_id`, `pipeline_id`, `stream_sha256` and `stream_index`, and the `limit`
 that stopped the run: `memory` (the run's retained-memory budget refused an admission), `record` (one
 record is larger than `resources.record_bytes`, or a page passed the record or response limit while it was read),
-`records`, `pages`, `requests` or `partitions` (a quota at its ceiling). `remedy` names the setting that
+`records`, `pages`, `requests` or `partitions` (a quota at its ceiling), and for a table also `total_bytes`
+(`limits.max_total_bytes`) or `response_bytes` (one row is larger than `limits.max_response_bytes`). `remedy` names the setting that
 raises it. The event also carries `page_size` (the provider page size the manifest sets, or `null`),
 `memory_limit_bytes`, `memory_held_bytes`, `memory_peak_bytes`, `batch_bytes`, `record_bytes` and what the run had read
 (`records`, `pages`, `requests`). The figures are estimates of retained heap, not process memory. Only a
-stream read one window at a time reports it, and so does a fan-out refused at `limits.max_partitions` before its first partition is read; a stream read by parallel windows or by a pool of partitions fails with the generic outcome.
+stream read one window at a time reports it, and so does a table of a database source (the run then ends with
+`CLY-SOURCE-READ-OVER-LIMIT` or `CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT`, which another attempt does not help), and a fan-out refused at `limits.max_partitions` before its first partition is read; a stream read by parallel windows or by a pool of partitions fails with the generic outcome.
 A run whose budget cannot hold the destination's writer buffer and the 2 x (`resources.batch_bytes` + `resources.record_bytes`)
 kept free for the reader stops before its first request with the same event and `limit: "destination_buffer"`:
 it has no `stream_sha256` or `stream_index`, and carries `destination_buffer_bytes`, `head_reserve_bytes` and

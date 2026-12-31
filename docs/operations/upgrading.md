@@ -2,6 +2,21 @@
 
 How to move a deployment to a newer Clyote and how to go back.
 
+## From 0.1.8 to 0.1.9
+
+Your Pipelines, documents, stored state and tables keep working, and no Pipeline starts over.
+
+**To do, for a scheduler that runs a Pipeline with a database source and a `cursor_field`:**
+
+- **A run that used to fail can now end well with work remaining.** In 0.1.8 a stream with more new rows than a limit of the Pipeline (`max_records`, `max_pages`, `max_total_bytes`) failed with exit code 3 and committed nothing. In 0.1.9 it commits the part it read and ends with exit code 0 and `windows_remaining: true`. Exit code 0 alone no longer says that the whole table is loaded. Check `windows_remaining` in the `--json` result or in the run record, and run again while it is `true`, or add `--max-runs N` to the command, which does so up to N runs. A step that needs the whole table waits until `windows_remaining` is absent.
+
+What you can meet:
+
+- **A slow read of a database ends a part before its deadline.** From the `limits.soft_stop` share of the deadline (0.8 by default) the stream commits what it read, between two values of the cursor. To read up to the deadline, set `limits.soft_stop: 1`.
+- **A table over a limit has a code of its own.** A `full_refresh` that does not fit fails with `CLY-SOURCE-READ-OVER-LIMIT` instead of `execution_failed`, commits nothing as before, and `retryable` is now `false`: the next attempt meets the same limit. One cursor value with more rows than a run may read fails with `CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT`. An alert that matches `execution_failed` needs the two codes.
+- **More refusals of a source keep their code.** With a DuckDB, PostgreSQL or BigQuery destination, a run that a database source refused (a NULL in the cursor column, a column that is not there) ended with `execution_failed`. It now ends with the code of the refusal, such as `CLY-SOURCE-CURSOR-NULL`, as with the other destinations. The run record keeps `execution_failed`, which older releases read.
+- **A Pipeline that reads one table whole and another by a cursor.** Each run of a `--max-runs` chain reads the whole table again. With `write_mode: append` that adds its rows again in each run, so give the large table a Pipeline of its own.
+
 ## From 0.1.7 to 0.1.8
 
 Your Pipelines, documents, stored state and tables keep working, and no Pipeline starts over.

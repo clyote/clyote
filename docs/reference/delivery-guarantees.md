@@ -426,6 +426,16 @@ it fails the run at once, commits or not. Going back needs one selected
 stream and, when rows were read since, a destination that can leave them out: a directory, a bucket,
 DuckDB, PostgreSQL, MySQL or SQL Server. `clyote run pipeline` then says `More to read: the next run goes on from here.`
 
+**A table read by its cursor.** A stream of a database source with a `cursor_field` also commits in
+parts, one for each run, on every destination. A run that reaches `limits.max_records`, `max_pages`,
+`max_total_bytes` or, on BigQuery, `max_requests` commits the values of the cursor it read in full
+and succeeds with `windows_remaining: true`. These four are used up to the limit itself; only the
+deadline has the `limits.soft_stop` share. A value is never cut: one with more rows than the run may
+read fails the run with `CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT`. Tests
+`a_chain_of_parts_reads_every_row_once_whatever_the_values_and_the_limits` and
+`rows_that_share_a_value_across_the_stop_stay_together`;
+see [database cursor columns](sources/README.md#cursor-columns-of-database-sources).
+
 **A window too large for the run.** A stream that reads datetime request windows and sends both their
 ends may find that one window takes too much of a run. When a window has used a quarter of the run's
 requests, pages or records and is not at its end, the run goes back to the stream's last commit, or
@@ -494,6 +504,10 @@ Exit code 0 with `windows_remaining: true` means that the run committed
 progress and that more windows remain to read. It does not mean that the
 pipeline has caught up. Run the pipeline again to continue. Test
 `hitting_a_run_limit_keeps_only_complete_parent_windows`.
+
+A scheduler that must know whether the data is complete reads `windows_remaining` in the `--json`
+result, not the exit code alone: start the Pipeline again while it is `true`, or give the command
+`--max-runs`. The last run of a chain that used up its `--max-runs` says `true` too.
 
 A run also ends this way at its soft stop. `limits.soft_stop` is the share of the run's deadline
 (`limits.deadline_seconds`), requests, pages or records after which a stream that reads datetime

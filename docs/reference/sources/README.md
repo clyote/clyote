@@ -68,11 +68,21 @@ output:
 
 **NULL.** A comparison never matches NULL, so a cursor would silently leave such rows out. Every incremental run counts them first and refuses with `CLY-SOURCE-CURSOR-NULL` and the number of rows. Read the table whole, read a view that fills the column (`COALESCE(updated_at, created_at) AS updated_at`), or fill the column in the database. The count reads the table unless the column is `NOT NULL`, or the database can answer it from an index.
 
+**A table larger than one run may read.** A stream read by its cursor loads in parts. A run that reaches a limit of the Pipeline (`limits.max_records`, `max_pages`, `max_total_bytes`, or `max_requests` for BigQuery) commits the rows it read and succeeds with `windows_remaining: true`, and the next run goes on from there. `clyote run pipeline orders --max-runs 20` runs until nothing is left, up to 20 runs. A run also ends a part at the `limits.soft_stop` share of its deadline (0.8 by default).
+
+A part ends only between two values of the cursor. The rows come in the order of the cursor, so the first row of a greater value shows that all the rows of the value before it were read; the rows of a value that is not complete are left for the next run. So no row is lost and none is written twice, whatever number of rows share a value.
+
+- **One value with more rows than a run may read** cannot be cut, and no row is skipped: the run fails with `CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT`, which names the table, the column, the limit and its setting. The parts before that value stay committed. Raise the limit, or use a cursor with more different values.
+- **Rows written between two parts** are read when their value is one the load has not passed. A lower value is not read, as in every read by a cursor (see "A limit of every cursor" below).
+- **A stream read whole (`full_refresh`) has no parts.** One that does not fit in the limits fails with `CLY-SOURCE-READ-OVER-LIMIT` and commits nothing. In a Pipeline that has both kinds, each run of a chain reads the whole tables first and again, so with `write_mode: append` each run adds their rows again. Keep a large incremental table in a Pipeline of its own.
+
+**The order of a cursor.** The database orders the rows, and Clyote compares the values, so a cursor takes only types that both order alike: whole numbers, dates and times. Text, decimal and floating-point columns are refused with `CLY-SOURCE-CURSOR-TYPE-UNSUPPORTED`. Times that differ by less than a microsecond count as one value.
+
 **A limit of every cursor.** A transaction that commits after a run, with a date (or number) older than the committed one, is not seen by any later run. This happens with long transactions and with a column filled by the application. When that matters, use [change capture](../change-capture.md), which follows the order of commits, or read the table whole.
 
 **SQL Server without row versioning.** When `READ_COMMITTED_SNAPSHOT` is off, which is the default of an installed server, a read sees each row at its own moment. A row that another transaction updates while the read goes on can be missed, and the cursor can pass it. Turn the option on for the database (`ALTER DATABASE shop SET READ_COMMITTED_SNAPSHOT ON`), or read when nothing writes.
 
-**Memory.** PostgreSQL tables are read a row at a time. MySQL and SQL Server hold the rows that a run asks for in memory before they are written, and so does the first snapshot of change capture in all three, so a large table needs memory for all of them. Select fewer columns, or read views that each hold a part of the table.
+**Memory.** PostgreSQL tables are read a row at a time. MySQL and SQL Server hold the rows that a run asks for in memory before they are written, and so does the first snapshot of change capture in all three. A stream read by its cursor asks for no more than `limits.max_records` rows and one, so a lower limit with `--max-runs` takes less memory. A table read whole needs memory for all of it: select fewer columns, or read views that each hold a part of the table.
 
 Put an index on the cursor column of a large table: the bound is sent with the type of the column, so the database can use it.
 
