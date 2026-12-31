@@ -48,12 +48,12 @@ fn a_plan_says_the_least_time_the_calls_take_at_the_rate() {
     assert_eq!(pace().least_time(&[60]), None);
     assert_eq!(
         pace().least_time(&[826]).as_deref(),
-        Some("The calls take at least 12 min: 60 calls a minute (rate.requests_per_minute).")
+        Some("The calls may take at least 12 min: 60 calls a minute (rate.requests_per_minute).")
     );
     // Each table has a rate of its own.
     assert_eq!(
         pace().least_time(&[90, 90]).as_deref(),
-        Some("The calls take at least 60 s: 60 calls a minute (rate.requests_per_minute).")
+        Some("The calls may take at least 60 s: 60 calls a minute (rate.requests_per_minute).")
     );
     // A run makes no more calls than `limits.max_calls_per_run`, which its tables share.
     let capped = |cap| Pace {
@@ -63,7 +63,7 @@ fn a_plan_says_the_least_time_the_calls_take_at_the_rate() {
     assert_eq!(capped(60).least_time(&[826]), None);
     assert_eq!(
         capped(150).least_time(&[90, 90]).as_deref(),
-        Some("The calls take at least 30 s: 60 calls a minute (rate.requests_per_minute).")
+        Some("The calls may take at least 30 s: 60 calls a minute (rate.requests_per_minute).")
     );
     // A call whose tokens are counted first is two requests.
     let counted = Pace {
@@ -73,7 +73,7 @@ fn a_plan_says_the_least_time_the_calls_take_at_the_rate() {
     assert_eq!(
         counted.least_time(&[90]).as_deref(),
         Some(
-            "The calls take at least 2 min: 60 requests a minute (rate.requests_per_minute), two for each call, as budget.max_input_tokens_per_item counts its tokens first."
+            "The calls may take at least 2 min: 60 requests a minute (rate.requests_per_minute), two for each call, as budget.max_input_tokens_per_item counts its tokens first."
         )
     );
 }
@@ -113,11 +113,11 @@ fn an_overrun_names_a_time_limit_with_room_for_the_calls() {
     let overrun = Overrun::of(pace(), &[1351]).expect("over the limit");
     assert_eq!(
         overrun.least_time(),
-        "The calls take at least 21 min: 60 calls a minute (rate.requests_per_minute)."
+        "The calls may take at least 21 min: 60 calls a minute (rate.requests_per_minute)."
     );
     assert_eq!(
         overrun.said("sort"),
-        "With the 30 s a run holds back to end, that is over the stage's time limit of 600 s (enrich.sort.limits.deadline_seconds): the run would stop at the limit and commit nothing. The answers received are kept, so running again goes on. To give it room, set enrich.sort.limits.deadline_seconds to 1800."
+        "With the 30 s a run holds back to end, that is over the stage's time limit of 600 s (enrich.sort.limits.deadline_seconds): the run may stop at the limit and commit nothing. The answers received are kept, so running again goes on. To give it room, set enrich.sort.limits.deadline_seconds to 1800."
     );
     let told = overrun.json("sort");
     assert_eq!(told["least_seconds"], 1291);

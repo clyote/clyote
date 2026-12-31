@@ -5,7 +5,7 @@ mod common;
 
 use std::sync::atomic::AtomicBool;
 
-use clyote_enrich::{Executor, MemoryCache, RunContext, RunOptions, VirtualClock};
+use clyote_enrich::{Asked, Executor, MemoryCache, RunContext, RunOptions, VirtualClock};
 use common::fake::{self, Fake, INPUT_TOKENS, items};
 
 fn executor(block: &clyote_enrich::EnrichBlock) -> Executor {
@@ -214,4 +214,27 @@ fn a_run_cap_does_not_count_the_rows_that_are_cached_or_have_no_call() {
         estimate.over_run_cap, 1,
         "only item 4 waits: 2 and 3 fit the cap"
     );
+}
+
+/// What two rows, or two tables, ask alike is asked once: the estimate says which of its calls
+/// repeat an earlier one, over all that it counts together.
+#[test]
+fn a_call_that_repeats_an_earlier_question_is_counted_apart() {
+    let block = fake::only_operations(&["transcript", "summary"]);
+    let exec = executor(&block);
+    let cache = MemoryCache::new();
+    let mut window = items(3);
+    window[2].audio = window[0].audio.clone();
+    let mut asked = Asked::default();
+    let first = exec
+        .estimate_among(&window, &cache, None, &mut asked)
+        .expect("an estimate");
+    assert_eq!(first.calls(), 6);
+    assert_eq!(first.repeated_calls, 2, "a transcript and its summary");
+    let again = exec
+        .estimate_among(&window, &cache, None, &mut asked)
+        .expect("an estimate");
+    assert_eq!((again.calls(), again.repeated_calls), (6, 6));
+    let alone = exec.estimate(&items(3), &cache, None).expect("an estimate");
+    assert_eq!((alone.calls(), alone.repeated_calls), (6, 0));
 }

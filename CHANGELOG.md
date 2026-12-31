@@ -13,6 +13,7 @@ Coming from 0.1.7? Read [what you can meet](https://github.com/clyote/clyote/blo
 
 - A small number inside a JSON array or object, such as `1e-65`, was refused by a MySQL destination (`CLY-MYSQL-DESTINATION-VALUE-REFUSED`), as was one written with the exact digits of a double. A number there is now refused only when it is neither the shortest nor the exact spelling of a double.
 - `html_to_markdown` keeps the text of a `<dialog open popover>`, which a browser shows. 0.1.7 dropped it ([upgrading](docs/operations/upgrading.md)).
+- What `run pipeline --plan`, the `Notice` of `run pipeline --with-enrich` and the MCP `run` plan say about the time of an `enrich` stage's calls is worded as the estimate it is, and a question that several rows or tables ask alike counts once in it. Before, a run whose rows share answers could be told that it would commit nothing when it would have.
 - `html_to_markdown` keeps a hidden element hidden past 256 open elements where an end tag of another part of the table, such as `</td>` in a caption, stands inside it.
 - `run --sample` of a Pipeline it cannot take a sample of (`CLY-SAMPLE-UNSAFE`) says to correct the Pipeline, for every such refusal, not to change the folder of samples.
 - `run pipeline --yes` of a Pipeline or a stage with an `enrich` stage to run names `--with-enrich`, with the command. `--yes` alone never ran it ([#45](https://github.com/clyote/clyote/issues/45)).

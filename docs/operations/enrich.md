@@ -187,13 +187,19 @@ anything, so the least that works is 31 for one table and 51 for two, plus the t
 
 Online calls are made at `rate.requests_per_minute` (60) at most, a minute's calls at once and then the rest at that
 rate, so 1,351 calls take at least 21 minutes. With `budget.max_input_tokens_per_item` each call is two requests, as
-its tokens are counted first. The end of the limit is not for calls, but for what is held back. Where the least time and what is held back are over the limit, `run pipeline --plan` says so on the
-line after the least time, and `run pipeline --with-enrich` says it as a `Notice` before the first call. The run is not
-stopped then: it would stop at the limit and commit nothing. The answers it received are in the result cache, so running
-again goes on from there. The line names a `deadline_seconds` with room for the run; where none up to 86400 has it,
-raise `rate.requests_per_minute` as far as your provider allows, or run it more than once. It is an estimate: rows with
-the same text share one answer, and a slow model takes longer than the rate alone. The count is of the calls the cache
-does not hold, up to `limits.max_calls_per_run`. With `--json` the plan of the stage has `over_deadline`, only when it
+its tokens are counted first. The end of the limit is not for calls, but for what is held back.
+
+Where the least time and what is held back are over the limit, `run pipeline --plan` says so on the line after the least
+time, and `run pipeline --with-enrich` says it as a `Notice` before the first call. The run is not stopped then: it may
+stop at the limit and commit nothing. The answers it received are in the result cache, so running again goes on from
+there. The line names a `deadline_seconds` with room for the run; where none up to 86400 has it, raise
+`rate.requests_per_minute` as far as your provider allows, or run it more than once.
+
+It is an estimate. The count is of the calls the cache does not hold, up to `limits.max_calls_per_run`, and a question
+that several rows or tables ask alike counts once. The run can still make fewer calls, as where an answer leaves the next
+operation nothing to read, and a slow model takes longer than the rate alone.
+
+With `--json` the plan of the stage has `over_deadline`, only when it
 applies: `least_seconds`, `held_back_seconds`, `deadline_seconds`, `suggested_deadline_seconds` (`null` when none fits)
 and `message`. A `mode: batch` stage is sent as jobs, which this rate does not hold.
 

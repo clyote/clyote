@@ -25,9 +25,9 @@ use arrow::json::ReaderBuilder;
 use clyote_core::execution::{CODE_OUTPUT_ROWS_INVALID, DeduplicationProgress, ExecutionError};
 use clyote_enrich::stats::{OperationRows, OperationRunStats};
 use clyote_enrich::{
-    Checkpoint, EnrichBlock, EnrichedRow, ExecItem, Executor, GlobalTokens, Level, LimitReached,
-    Model, OperationStats, OutputSpec as EnrichOutput, Period, ResultCache, RetryReasons,
-    RunContext, RunOptions, RunStats, StopReason, SystemClock,
+    Asked, Checkpoint, EnrichBlock, EnrichedRow, ExecItem, Executor, GlobalTokens, Level,
+    LimitReached, Model, OperationStats, OutputSpec as EnrichOutput, Period, ResultCache,
+    RetryReasons, RunContext, RunOptions, RunStats, StopReason, SystemClock,
 };
 use clyote_runtime::derived::convert::batches_to_rows;
 use clyote_runtime::derived::output::OutputSpec;
@@ -496,12 +496,13 @@ impl EnrichProducer {
                 let pace = deadline_seconds.map(|seconds| Pace::of(&self.block, seconds));
                 let mut counted =
                     pace.map_or_else(Vec::new, |pace| self.tables_to_count(count, pace));
+                let mut asked = Asked::default();
                 for window in chunks() {
                     if cancel.load(Ordering::SeqCst) {
                         return Err(ExecutionError::Cancelled);
                     }
                     let items = window?.items;
-                    self.count_calls(&mut counted, &items);
+                    self.count_calls(&mut counted, &mut asked, &items);
                     window_items += self.backfill_items(&executor, items)?.len() as u64;
                 }
                 if window_items > 0 {
@@ -732,9 +733,14 @@ impl EnrichProducer {
     }
 
     /// Adds to each table of `counted` the calls it would make over `items`, less what the cache
-    /// holds. This is for a notice alone: a cache that does not answer counts nothing and stops
+    /// holds and what an earlier call, which `asked` knows, asks. This is for a notice alone: a cache that does not answer counts nothing and stops
     /// nothing, and the run meets the cause itself.
-    fn count_calls(&self, counted: &mut [(Executor, u64)], items: &[ExecItem]) {
+    fn count_calls(
+        &self,
+        counted: &mut [(Executor, u64)],
+        asked: &mut Asked,
+        items: &[ExecItem],
+    ) {
         for (executor, calls) in counted {
             let visited = self.backfill.is_some().then(|| {
                 let needed = executor
@@ -748,8 +754,8 @@ impl EnrichProducer {
                     .collect::<Vec<_>>()
             });
             let items = visited.as_deref().unwrap_or(items);
-            if let Ok(estimate) = executor.estimate(items, self.cache.as_ref(), None) {
-                *calls = calls.saturating_add(estimate.calls());
+            if let Ok(estimate) = executor.estimate_among(items, self.cache.as_ref(), None, asked) {
+                *calls = calls.saturating_add(estimate.distinct_calls());
             }
         }
     }

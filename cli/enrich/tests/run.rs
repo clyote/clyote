@@ -763,7 +763,7 @@ fn calls_that_cannot_be_made_within_the_time_limit_are_said_before_they_are_paid
     let lines: Vec<&str> = shown.lines().collect();
     let least = lines
         .iter()
-        .position(|line| line.contains("The calls take at least 40 s"))
+        .position(|line| line.contains("The calls may take at least 40 s"))
         .unwrap_or_else(|| panic!("no least time: {shown}"));
     assert!(
         lines[least + 1].contains("over the stage's time limit of 60 s"),
@@ -781,8 +781,9 @@ fn calls_that_cannot_be_made_within_the_time_limit_are_said_before_they_are_paid
         result["code"], "CLY-EXECUTION-DEADLINE",
         "{result} {stderr}"
     );
-    let notice = stderr.find("Notice: The calls take at least 40 s");
+    let notice = stderr.find("Notice: The calls may take at least 40 s");
     assert!(notice.is_some(), "{stderr}");
+    assert!(stderr.contains("the run may stop at the limit"), "{stderr}");
     assert!(notice < stderr.find("deadline_exceeded"), "{stderr}");
 
     // What was answered is kept: with the limit that was named, the run says nothing and ends well.
@@ -792,7 +793,7 @@ fn calls_that_cannot_be_made_within_the_time_limit_are_said_before_they_are_paid
     assert!(rest.get("over_deadline").is_none(), "{rest}");
     let (code, result, stderr) = world.run(&pipeline, "second");
     assert_eq!(code, Some(0), "{result} {stderr}");
-    assert!(!stderr.contains("Notice: The calls take"), "{stderr}");
+    assert!(!stderr.contains("Notice: The calls"), "{stderr}");
     assert_eq!(generate_calls(&fake), 10);
 }
 
@@ -845,6 +846,77 @@ fn a_time_limit_within_what_a_run_holds_back_is_refused_before_the_first_call() 
     let (code, result, stderr) = world.run(&pipeline, "third");
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert_eq!(generated.load(Ordering::SeqCst), paid);
+}
+
+/// A plan of ten rows at six calls a minute, with `limit` seconds and after `edit` of the Pipeline.
+fn slow_plan(world: &World, pipeline: &Path, limit: u64, tables: &str) -> Value {
+    let text = std::fs::read_to_string(pipeline)
+        .unwrap()
+        .replace("requests_per_minute: 6000", "requests_per_minute: 6")
+        .replace(
+            "    outputs:\n",
+            &format!("    limits:\n      deadline_seconds: {limit}\n    outputs:\n"),
+        );
+    std::fs::write(pipeline, text + tables).unwrap();
+    let output = world
+        .enrich(&["plan", "--json"], pipeline)
+        .output()
+        .expect("run clyote enrich plan");
+    let (code, plan, stderr) = parsed(output);
+    assert_eq!(code, Some(0), "{plan} {stderr}");
+    plan
+}
+
+/// Rows with the same content share one answer: ten of them ask once, and neither the plan nor the
+/// run says that ten calls are too many for the time limit.
+#[test]
+fn rows_that_share_an_answer_count_as_one_call_against_the_time_limit() {
+    let world = World::new("shared-answer");
+    let memos = survey_memos(10);
+    for memo in &memos {
+        std::fs::write(
+            world.dir.join("audio").join(format!("{}.wav", memo.id)),
+            "RIFF-the-same-audio",
+        )
+        .unwrap();
+    }
+    world.publish_origin("origin-1", &memos);
+    let (fake, _) = responder::start(Script::default());
+    let mut settings = Settings::new("surveys-shared", &fake.endpoint);
+    settings.ops = Ops::TranscriptOnly;
+    let pipeline = world.write_pipeline(&settings);
+    let plan = slow_plan(&world, &pipeline, 60, "");
+    assert!(plan.get("over_deadline").is_none(), "{plan}");
+
+    let (code, result, stderr) = world.run(&pipeline, "first");
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert!(!stderr.contains("Notice:"), "{stderr}");
+    assert!(generate_calls(&fake) < 6, "{result}");
+}
+
+/// Two tables with the same operation share their answers: the second one makes no call.
+#[test]
+fn tables_that_share_their_answers_count_them_once_against_the_time_limit() {
+    let world = World::new("shared-tables");
+    world.publish_origin("origin-1", &survey_memos(10));
+    let (fake, _) = responder::start(Script::default());
+    let mut settings = Settings::new("surveys-twice", &fake.endpoint);
+    settings.ops = Ops::TranscriptOnly;
+    let same = SECOND_TABLE.replace("heard:", "transcript:");
+    let same = same.replace("memo_transcript:", "memo_heard:");
+    for (limit, over) in [(120, false), (80, true)] {
+        let pipeline = world.write_pipeline(&settings);
+        let plan = slow_plan(&world, &pipeline, limit, &same);
+        assert_eq!(plan["tables"].as_array().unwrap().len(), 2, "{plan}");
+        assert_eq!(plan["over_deadline"].is_object(), over, "{limit}: {plan}");
+        if over {
+            assert_eq!(plan["over_deadline"]["least_seconds"], 40, "{plan}");
+        }
+    }
+    // Another operation asks something else: its calls are counted too.
+    let pipeline = world.write_pipeline(&settings);
+    let plan = slow_plan(&world, &pipeline, 120, SECOND_TABLE);
+    assert_eq!(plan["over_deadline"]["least_seconds"], 80, "{plan}");
 }
 
 #[test]

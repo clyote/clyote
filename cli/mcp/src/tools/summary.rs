@@ -700,8 +700,10 @@ fn any_stage(body: &Value, status: &str) -> bool {
         .is_some_and(|stages| stages.iter().any(|stage| stage["status"] == status))
 }
 
-/// What `next` adds where the plan says a stage's calls do not fit its time limit.
-const OVER_DEADLINE: &str = "Tell the person the `message` of `over_deadline` in the stage's `estimate` too: that run would stop at its time limit and commit nothing.";
+/// What `next` adds where the plan estimates that a stage's calls do not fit its time limit. The
+/// message says what that means, and this no more than where it is.
+const OVER_DEADLINE: &str =
+    "Tell the person the `message` of `over_deadline` in the stage's `estimate` too.";
 
 fn over_deadline(body: &Value) -> bool {
     body["output"]["stages"].as_array().is_some_and(|stages| {
@@ -1649,6 +1651,11 @@ mod tests {
         let next = result["next"].as_str().unwrap();
         assert!(next.starts_with("Nothing ran."), "{result}");
         assert!(next.contains("`over_deadline`"), "{result}");
+        // The message is an estimate in words of its own: nothing is claimed beside it.
+        assert!(next.contains("`message`"), "{result}");
+        for claim in ["would", "will stop", "commit nothing"] {
+            assert!(!next.contains(claim), "{claim}: {result}");
+        }
 
         let mut estimated = plan;
         estimated["output"]["stages"][0]["ceiling"]["approximate"] = json!(true);

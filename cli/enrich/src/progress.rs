@@ -1,7 +1,10 @@
 //! What is said about the time the model calls take: how far a run is and, when one of the stage's
 //! rates is what it waits for, which; before a run, the least time at that rate; and, where the
-//! stage's time limit does not cover that, what a run would do and what to change. A program gets no
+//! stage's time limit does not cover that, what a run may do and what to change. A program gets no
 //! line about how far a run is.
+//!
+//! What is said before a run is an estimate, and its words say so: an answer can spare a later call,
+//! as one that leaves an operation nothing to read does.
 
 use std::time::{Duration, Instant};
 
@@ -155,7 +158,7 @@ impl Pace {
             ("calls", "")
         };
         format!(
-            "The calls take at least {time}: {} {unit} a minute (rate.requests_per_minute){counted}.",
+            "The calls may take at least {time}: {} {unit} a minute (rate.requests_per_minute){counted}.",
             self.rate()
         )
     }
@@ -207,7 +210,7 @@ impl Overrun {
         self.pace.sentence(self.least_seconds)
     }
 
-    /// What a run of `stage` would do, and what to change.
+    /// What a run of `stage` may do, and what to change.
     pub(crate) fn said(&self, stage: &str) -> String {
         let key = format!("enrich.{stage}.limits.deadline_seconds");
         if self.pace.deadline_seconds <= self.held_back_seconds {
@@ -231,7 +234,7 @@ impl Overrun {
             ),
         };
         format!(
-            "With the {} s a run holds back to end, that is over the stage's time limit of {} s ({key}): the run would stop at the limit and commit nothing. The answers received are kept, so running again goes on. {change}",
+            "With the {} s a run holds back to end, that is over the stage's time limit of {} s ({key}): the run may stop at the limit and commit nothing. The answers received are kept, so running again goes on. {change}",
             self.held_back_seconds, self.pace.deadline_seconds
         )
     }
