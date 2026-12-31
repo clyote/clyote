@@ -94,7 +94,7 @@ because no row was read) or `Engine`.
   [prepare web pages for search](../../docs/operations/rag-web-pages.md).
   SQL that calls either one reads its tables at most 64 rows at a time (and about a sixteenth of the memory limit of
   text), and one call makes at most a quarter of that limit or refuses: the memory pool does not count what a function
-  makes, because DataFusion 55.3.0 gives a scalar function no access to it.
+  makes, because DataFusion gives a scalar function no access to it.
 - The hashing functions `md5`, `sha224`, `sha256`, `sha384`, `sha512` and `digest` work (DataFusion's
   `crypto_expressions`). `md5` and `sha224` to `sha512` give lower-case hex text for `md5` and bytes for the SHA family:
   write `encode(sha256(x), 'hex')` for text. The dbt models build surrogate keys with `md5`.
@@ -130,9 +130,9 @@ The example queries in `sql/` (`survey_readings.sql`, `surveys.sql`) show the ru
 
 ## Engine
 
-The engine is DataFusion 52.5.0, the newest release that uses Arrow 57. It is pinned in
-`Cargo.toml`, together with `datafusion-functions-json` 0.52.0 and `object_store` 0.12.5. A newer
-DataFusion moves the Arrow line to 58 or later, so the pins change only with the Arrow upgrade.
+The engine is DataFusion. [`Cargo.toml`](Cargo.toml) pins the exact versions of `arrow`, `datafusion`,
+`datafusion-functions-json` and `object_store`. A DataFusion release is built against one Arrow major
+version, so the pins change together.
 
 The engine is internal. It lives in `src/engine.rs` and the public interface does not name it. The
 safety rules are enforced in two layers:

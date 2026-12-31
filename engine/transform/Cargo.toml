@@ -8,9 +8,9 @@ rust-version.workspace = true
 autotests = false
 description = "Turns named Arrow batches and one SQL query per output table into Arrow batches. The library reads no file and opens no connection."
 
-# DataFusion 52.5.0 is the newest DataFusion that uses Arrow 57 (see the engine spike report,
-# spike-transform-engine-2026-11-16.md). Keep the DataFusion, JSON-function and object_store pins
-# together: a newer DataFusion moves Arrow to 58 or later.
+# A DataFusion release is built against one Arrow major version, so keep the Arrow, DataFusion,
+# JSON-function and object_store pins together (why this engine: the engine spike report,
+# spike-transform-engine-2026-11-16.md).
 [dependencies]
 arrow = "=59.3.3"
 # `unicode_expressions` and `datetime_expressions` register the planners for the standard SQL forms
