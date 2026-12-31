@@ -410,12 +410,13 @@ pub(super) fn claim_once(
     if bytes.len() > MAX_POINTER_BYTES {
         return Err(CommitError::PointerTooLarge);
     }
-    match history.complete(store.compare_and_swap(
-        &path,
-        generation,
-        bytes.clone(),
-        history.timeout(timeout)?,
-    )) {
+    // From here the pointer may hold this run's lease, so what the write did is settled whatever the
+    // cancellation and the phase's deadline say. A claim that landed is given to the run, which then
+    // stops at its own next check and gives the lease back: refused here, it would stay in the
+    // pointer, with no run to end it, until it expires.
+    let written =
+        store.compare_and_swap(&path, generation, bytes.clone(), history.timeout(timeout)?);
+    match written {
         Ok(CasResult::Written { generation }) => Ok(Ok((generation, fence))),
         // The observed pointer was stale: the caller claims again from a fresh read.
         Ok(CasResult::Conflict) if from_observed => {
@@ -428,7 +429,7 @@ pub(super) fn claim_once(
             Err(lost_claim_race(current.as_ref(), now, store)?)
         }
         Err(_) => {
-            let current = history.complete(store.read(&path, history.timeout(timeout)?))?;
+            let current = settle_claim(store, &path, timeout, history)?;
             if let Some(current) = &current
                 && current.bytes == bytes
             {
@@ -441,15 +442,12 @@ pub(super) fn claim_once(
                 }
                 return Err(lost_claim_race(current.as_ref(), now, store)?);
             }
-            match history.complete(store.compare_and_swap(
-                &path,
-                generation,
-                bytes.clone(),
-                history.timeout(timeout)?,
-            )) {
+            let again =
+                store.compare_and_swap(&path, generation, bytes.clone(), history.timeout(timeout)?);
+            match again {
                 Ok(CasResult::Written { generation }) => Ok(Ok((generation, fence))),
                 Ok(CasResult::Conflict) | Err(_) => {
-                    let current = history.complete(store.read(&path, history.timeout(timeout)?))?;
+                    let current = settle_claim(store, &path, timeout, history)?;
                     if let Some(current) = current.filter(|value| value.bytes == bytes) {
                         Ok(Ok((current.generation, fence)))
                     } else {
@@ -460,6 +458,19 @@ pub(super) fn claim_once(
             }
         }
     }
+}
+
+/// The pointer after a claim's write whose answer was lost. The read has the whole `timeout`,
+/// cancelled or not: it says whether this run holds the lease.
+fn settle_claim(
+    store: &mut impl CommitControlPort,
+    path: &str,
+    timeout: std::time::Duration,
+    history: &super::HistoryReadContext<'_>,
+) -> Result<Option<super::VersionedObject>, CommitError> {
+    store
+        .read(path, timeout)
+        .map_err(|error| history.storage_error(error))
 }
 
 /// The answer to a claim whose pointer write lost to another writer, given the pointer that writer
