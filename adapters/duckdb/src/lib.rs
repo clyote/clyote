@@ -70,6 +70,20 @@ pub(crate) fn connection_config() -> Result<Config, Error> {
     Config::default().enable_autoload_extension(false)
 }
 
+/// Holds an open connection to its own database: it reaches no other file and no host. Run it
+/// before the first query, so nothing the database holds, such as a view, is read without it.
+///
+/// It is set on the open database and not with the open flag: what stays allowed (the file, its
+/// write-ahead log and the spill folder) is then what the engine opened, also behind a symbolic
+/// link. The engine does not turn it on again, nor change the spill folder after it. The proxy
+/// settings start from the environment of the machine, password included, and are emptied.
+pub(crate) fn hold_to_its_file(connection: &Connection) -> Result<(), Error> {
+    connection.execute_batch(
+        "SET enable_external_access = false; SET http_proxy = ''; \
+         SET http_proxy_username = ''; SET http_proxy_password = ''",
+    )
+}
+
 /// Open a DuckDB database at a caller-selected local path.
 ///
 /// The caller is responsible for validating and resolving the path before
@@ -89,7 +103,9 @@ pub fn open_in_memory() -> Result<Connection, Error> {
 /// therefore addressed through the default catalog explicitly.
 fn durable_schema(connection: &Connection) -> Result<String, Error> {
     let catalog: String =
-        connection.query_row("SELECT current_database()", [], |row| row.get(0))?;
+        connection.query_row("SELECT system.main.current_database()", [], |row| {
+            row.get(0)
+        })?;
     Ok(format!("{}.main", quote_identifier(&catalog)))
 }
 

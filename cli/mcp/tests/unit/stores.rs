@@ -164,6 +164,61 @@ fn an_entry_without_a_port_allows_the_default_port_alone() {
     assert!(allowed(Some(6432), "db.internal:6432/shop", false));
 }
 
+/// Every type whose block has a `port`, as the destination manifests declare it, keeps one rule:
+/// an entry without a port names the default port of its type.
+#[test]
+fn an_entry_without_a_port_names_the_default_port_of_its_type() {
+    let project = Project::new("typed-ports", WAREHOUSE, &[], "");
+    let manifests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../destinations");
+    let mut types = Vec::new();
+    for folder in std::fs::read_dir(manifests).unwrap() {
+        let file = folder.unwrap().path().join("manifest.yaml");
+        let Ok(manifest) = clyote_core::read_document_value(&file, "destination") else {
+            continue;
+        };
+        let kind = manifest["destination_type"].as_str().unwrap().to_owned();
+        let Some(port) = manifest.pointer("/config_schema/properties/port") else {
+            continue;
+        };
+        let default = u16::try_from(port["default"].as_u64().unwrap()).unwrap();
+        let allowed = |port: Option<u16>, entry: &str| {
+            let mut fields = json!({"host": "db.internal", "database": "shop"});
+            if let Some(port) = port {
+                fields["port"] = json!(port);
+            }
+            destination_allowed(
+                &project.server.workdir,
+                &[entry.to_owned()],
+                project.server.workdir.root(),
+                &kind,
+                &json!({"manifest": kind, "config": fields}),
+            )
+            .is_ok()
+        };
+        let (bare, named, other) = (
+            "db.internal/shop",
+            format!("db.internal:{default}/shop"),
+            format!("db.internal:{}/shop", default + 1),
+        );
+        for (port, entry, expected) in [
+            (None, bare, true),
+            (None, named.as_str(), true),
+            (None, other.as_str(), false),
+            (Some(default), bare, true),
+            (Some(default), named.as_str(), true),
+            (Some(default), other.as_str(), false),
+            (Some(default + 1), bare, false),
+            (Some(default + 1), named.as_str(), false),
+            (Some(default + 1), other.as_str(), true),
+        ] {
+            assert_eq!(allowed(port, entry), expected, "{kind} {port:?} {entry}");
+        }
+        types.push(kind);
+    }
+    types.sort();
+    assert_eq!(types, ["mssql", "mysql", "postgres"]);
+}
+
 /// The last group of an IPv6 address is not a port: an entry writes the address in brackets, and
 /// one written without them names no server.
 #[test]
@@ -213,13 +268,27 @@ fn an_ipv6_address_is_never_taken_for_another_with_a_port() {
     ));
 }
 
-/// A tool that writes says the entry to add for a PostgreSQL server that no entry names, which
-/// for a port that is not 5432 holds the port.
+/// A tool that writes says the entry to add for a database server that no entry names, which for
+/// a port that is not the default of its type holds the port.
 #[test]
-fn the_refusal_of_a_postgres_place_on_another_port_says_the_entry() {
+fn the_refusal_of_a_database_on_another_port_says_the_entry() {
     let control = "destination:\n  manifest: gcs\n  config:\n    bucket: rows\n    control: {type: postgres, host: db.internal, port: 6432, database: ctl, target_schema: state}\n";
     let own = "destination:\n  manifest: postgres\n  config: {host: db.internal, port: 6432, database: shop, user: writer}\n  secrets: {password_secret: \"env:PGPASS\"}\n";
+    let mysql = "destination:\n  manifest: mysql\n  config: {host: db.internal, port: 3307, database: shop, username: writer}\n";
+    let mssql = "destination:\n  manifest: mssql\n  config: {host: db.internal, port: 1434, database: shop, target_schema: sales, username: writer}\n";
     for (name, document, short, entry) in [
+        (
+            "mysql-port",
+            mysql,
+            "db.internal/shop",
+            "db.internal:3307/shop",
+        ),
+        (
+            "mssql-port",
+            mssql,
+            "db.internal/sales",
+            "db.internal:1434/sales",
+        ),
         (
             "control-port",
             control,
@@ -243,6 +312,12 @@ fn the_refusal_of_a_postgres_place_on_another_port_says_the_entry() {
                 .ends_with(&format!("--allow-destination-location {entry}.")),
             "{name}: {}",
             refusal.message
+        );
+        // A call that reads says the same entry.
+        let message = listed.refused();
+        assert!(
+            message.ends_with(&format!("--allow-destination-location {entry}.")),
+            "{name}: {message}"
         );
         let allowed = Project::new(
             &format!("{name}-added"),
@@ -683,9 +758,10 @@ fn the_sample_of_a_stage_is_given_the_google_login_for_a_source_in_cloud_storage
 
 /// A `view` source whose `origin` has a `control_secret` sends it where `origin.control` says:
 /// the sample of a stage and a run are held to the list for that place alone, and of the secrets
-/// the server may read the sample is given that one. An origin without a secret is not judged.
+/// the server may read the sample is given that one. With a list, the place is held to it without
+/// a secret too. The bucket of the rows is a source, and no entry names it.
 #[test]
-fn the_records_of_a_view_that_sign_in_are_a_place_of_the_list() {
+fn the_records_of_a_view_are_a_place_of_the_list() {
     const SECRET: &str = "projects/p/secrets/ctl/versions/1";
     const PLACE: &str = "cp.internal/ctl/clyote";
     let listed = [SECRET, "projects/p/secrets/other/versions/1"].join("\n");
@@ -747,20 +823,65 @@ fn the_records_of_a_view_that_sign_in_are_a_place_of_the_list() {
     let stores = ask(&mut signed, "query", &[]).expect("the origin is not opened");
     assert!(stores.allowed_references(&signed.server).is_empty());
 
-    // Without a secret nothing of the origin is judged.
-    for (name, origin) in [
-        ("origin-bucket", "{pipeline_id: raw, bucket: raw-bucket}"),
+    // Without a `control` block the records are with the rows, which are not judged.
+    let mut plain = project("origin-bucket", "{pipeline_id: raw, bucket: raw-bucket}");
+    let root = plain.server.workdir.root().display().to_string();
+    let stores = ask(&mut plain, "sample", &[&root]).expect("nothing of the origin is judged");
+    assert!(stores.google && !stores.aws);
+    assert!(run(&mut plain, &[&root]).is_ok());
+
+    // The place of the records is judged by a list also where no secret signs in.
+    for (name, control, entry, others) in [
         (
-            "origin-records",
-            "{pipeline_id: raw, bucket: raw-bucket, control: {type: s3, bucket: records}}",
+            "origin-s3",
+            "{type: s3, bucket: records}",
+            "s3://records",
+            &["gs://records", "s3://record", "gs://raw-bucket"][..],
+        ),
+        (
+            "origin-endpoint",
+            "{type: s3, bucket: records, endpoint: \"https://objects.internal\"}",
+            "https://objects.internal/records",
+            &["s3://records", "https://objects.internal/other"],
+        ),
+        (
+            "origin-postgres",
+            "{type: postgres, host: cp.internal, port: 6432, database: ctl}",
+            "cp.internal:6432/ctl/clyote",
+            &["cp.internal/ctl/clyote", "cp.internal:6432/other"],
         ),
     ] {
-        let mut open = project(name, origin);
+        let origin = format!("{{pipeline_id: raw, bucket: raw-bucket, control: {control}}}");
+        let mut open = project(name, &origin);
         let root = open.server.workdir.root().display().to_string();
-        let stores = ask(&mut open, "sample", &[&root]).expect(name);
-        assert_eq!(stores.aws, name == "origin-records", "{name}");
-        assert!(run(&mut open, &[&root]).is_ok(), "{name}");
+        for other in std::iter::once(root.as_str()).chain(others.iter().copied()) {
+            for refusal in [
+                ask(&mut open, "sample", &[&root, other]).expect_err(name),
+                run(&mut open, &[&root, other]).expect_err(name),
+            ] {
+                assert_eq!(refusal.code, NOT_ALLOWED);
+                assert!(
+                    refusal
+                        .message
+                        .ends_with(&format!("--allow-destination-location {entry}.")),
+                    "{name}: {}",
+                    refusal.message
+                );
+                assert!(!refusal.message.contains("secret"), "{}", refusal.message);
+            }
+        }
+        // Started with that entry, the server takes the call.
+        ask(&mut open, "sample", &[&root, entry]).expect(name);
+        assert!(run(&mut open, &[&root, entry]).is_ok(), "{name}");
+        // A server without a list judges no place that no secret signs in to.
+        ask(&mut open, "sample", &[]).expect(name);
+        assert!(run(&mut open, &[]).is_ok(), "{name}");
     }
+    let origin = "{pipeline_id: raw, bucket: raw-bucket, control: {type: s3, bucket: records}}";
+    let mut records = project("origin-records", origin);
+    let root = records.server.workdir.root().display().to_string();
+    let stores = ask(&mut records, "sample", &[&root, "s3://records"]).expect("listed");
+    assert!(stores.aws);
 }
 
 /// The sample of a stage that reads a `files` or `view` source writes nothing and opens no

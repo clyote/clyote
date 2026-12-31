@@ -29,8 +29,8 @@ use crate::confine::{
 #[cfg(test)]
 use crate::places::within;
 use crate::places::{
-    destination_allowed, destination_kind, locations_allowed, postgres_entry, records_allowed,
-    records_entry, unlisted_destination, unlisted_records,
+    destination_allowed, destination_kind, locations_allowed, records_allowed, records_entry,
+    server_entry, unlisted_destination, unlisted_records,
 };
 use crate::stores::Stores;
 use crate::tools::{Arguments, Kind, Server, Tool, WRITE, pointer};
@@ -397,19 +397,19 @@ pub(crate) fn listed(server: &Server, path: &Path, argument: &str) -> Result<(),
             let workdir = &server.workdir;
             destination_allowed(workdir, &policy.locations, directory, &kind, block).map_err(
                 |setting| {
-                    let entry = postgres_entry(workdir, directory, &kind, block, setting);
+                    let entry = server_entry(workdir, directory, &kind, block, setting);
                     unlisted(setting, entry)
                 },
             )?;
         }
-        // A view that signs in to its records sends that secret where its manifest says. The
-        // view a stage builds over the Pipeline's own rows is the destination judged above.
-        if let Some(records) = crate::stores::view_records(path, &document) {
+        // The records of a view are opened where its manifest says. The view a stage builds over the
+        // Pipeline's own rows is the destination judged above.
+        if let Some(records) = crate::stores::view_records(server, path, &document) {
             let directory = path.parent().unwrap_or(server.workdir.root());
             clyote_runtime::composition::register_secret_syntaxes();
             if !records_allowed(&server.workdir, &policy.locations, directory, &records) {
                 let entries = records_entry(&server.workdir, directory, &records);
-                return Err(unlisted_records(argument, entries));
+                return Err(unlisted_records(argument, &records, entries));
             }
         }
     }
@@ -933,7 +933,7 @@ fn create_paths(
         let block = &holder["destination"];
         destination_allowed(workdir, &server.policy.locations, directory, &kind, block).map_err(
             |setting| {
-                let entry = postgres_entry(workdir, directory, &kind, block, setting);
+                let entry = server_entry(workdir, directory, &kind, block, setting);
                 unlisted_destination(
                     at,
                     setting,

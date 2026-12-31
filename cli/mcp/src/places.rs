@@ -97,9 +97,16 @@ pub(crate) fn destination_allowed(
     }
 }
 
-/// The port PostgreSQL is reached on when a block names none, and the one that an entry without
-/// a port names.
-const POSTGRES_PORT: u64 = 5432;
+/// The port a database of the type `kind` is reached on when its block names none, and the one
+/// that an entry without a port names. `None` for a type whose block has no `port`.
+fn default_port(kind: &str) -> Option<u64> {
+    match kind {
+        "postgres" => Some(5432),
+        "mysql" => Some(3306),
+        "mssql" => Some(1433),
+        _ => None,
+    }
+}
 
 /// How an entry writes `host`: an IPv6 address in brackets, so that its last group is never read
 /// as a port.
@@ -111,22 +118,25 @@ fn host_entry(host: &str) -> String {
     }
 }
 
-/// How an entry writes the server a PostgreSQL block names: `host:port`, and `host` alone for
-/// the port [`POSTGRES_PORT`] only. `None` for a port that is not a number.
-fn postgres_hosts(host: &str, port: Option<&Value>) -> Option<Vec<String>> {
+/// How an entry writes the server a database block of the type `kind` names: `host:port`, and
+/// `host` alone for the [`default_port`] of the type only. The last one is written as the block
+/// is, with its port when it names one. `None` for a port that is not a number.
+fn server_hosts(kind: &str, host: &str, port: Option<&Value>) -> Option<Vec<String>> {
     let alone = host_entry(host);
     let with = |port: u64| format!("{}:{port}", host_entry(host));
+    let default = default_port(kind);
     Some(match port {
-        None => vec![with(POSTGRES_PORT), alone],
-        Some(port) => match port.as_u64()? {
-            POSTGRES_PORT => vec![alone, with(POSTGRES_PORT)],
-            other => vec![with(other)],
-        },
+        None => default.map(with).into_iter().chain([alone]).collect(),
+        Some(port) => {
+            let port = port.as_u64()?;
+            let alone = (default == Some(port)).then_some(alone);
+            alone.into_iter().chain([with(port)]).collect()
+        }
     })
 }
 
-/// The whole places of a PostgreSQL destination: `host:port/database/schema` and, on the port
-/// [`POSTGRES_PORT`], `host/database/schema`.
+/// The whole places of a PostgreSQL destination: `host:port/database/schema` and, on its default
+/// port, `host/database/schema`.
 fn whole_places(fields: &Value) -> Option<Vec<String>> {
     let part = |value: &str| (!value.is_empty() && !value.contains('/')).then(|| value.to_owned());
     let text = |name: &str| fields.get(name).and_then(Value::as_str).and_then(part);
@@ -135,7 +145,7 @@ fn whole_places(fields: &Value) -> Option<Vec<String>> {
         None => "public".to_owned(),
         Some(schema) => part(schema.as_str()?)?,
     };
-    let hosts = postgres_hosts(&host, fields.get("port"))?;
+    let hosts = server_hosts("postgres", &host, fields.get("port"))?;
     Some(
         hosts
             .into_iter()
@@ -219,8 +229,11 @@ pub(crate) fn entries_for(
             add.extend(if kind == "postgres" {
                 whole_places(fields)?.pop().into_iter().collect()
             } else {
-                // An address of its own, and a container, come with their prefix first.
-                let narrowest_last = kind == "azure_blob" || fields.get("endpoint").is_some();
+                // An address of its own, and a container, come with their prefix first. The place
+                // of a database that is written as its block is comes last.
+                let narrowest_last = kind == "azure_blob"
+                    || default_port(kind).is_some()
+                    || fields.get("endpoint").is_some();
                 entry_of(
                     location_values(workdir, directory, kind, fields)?,
                     narrowest_last,
@@ -239,9 +252,9 @@ pub(crate) fn entries_for(
     Some(add)
 }
 
-/// Whether the list lets a call send the secret of `records`, the `control` and `control_secret`
-/// of a view: the place of its records is judged, and an address of its own. The rows of the view
-/// are not.
+/// Whether the list lets a call open `records`, the `control` and `control_secret` of a view: the
+/// place of its records is judged, and an address of its own. The rows of the view are not: they
+/// are a source, in Cloud Storage or in the working directory, as those of a `files` source are.
 pub(crate) fn records_allowed(
     workdir: &Workdir,
     entries: &[String],
@@ -270,9 +283,18 @@ pub(crate) fn records_entry(
     ))
 }
 
-/// The refusal of a call that would send the secret of a view to a place the list does not name.
-pub(crate) fn unlisted_records(argument: &str, entries: Option<Vec<String>>) -> Refusal {
-    let why = "The view this Pipeline reads signs in with a secret to where it keeps its control records, and no --allow-destination-location entry names that place.";
+/// The refusal of a call that would open the `records` of a view at a place the list does not
+/// name.
+pub(crate) fn unlisted_records(
+    argument: &str,
+    records: &Value,
+    entries: Option<Vec<String>>,
+) -> Refusal {
+    let why = if records.get("control_secret").is_some() {
+        "The view this Pipeline reads signs in with a secret to where it keeps its control records, and no --allow-destination-location entry names that place."
+    } else {
+        "The `control` block of the view this Pipeline reads names a place for its control records that no --allow-destination-location entry names."
+    };
     let add = match entries.filter(|entries| !entries.is_empty()) {
         Some(entries) => format!(
             " An operator can start the server with --allow-destination-location {}.",
@@ -355,8 +377,8 @@ fn control_places(
     location_values(workdir, directory, kind, &Value::Object(place)).map(Some)
 }
 
-/// The places of a `control` block in PostgreSQL: `host:port/database/schema` and, on the port
-/// [`POSTGRES_PORT`], `host/database/schema`. So the entry `host/database` allows every schema of that database
+/// The places of a `control` block in PostgreSQL: `host:port/database/schema` and, on its default
+/// port, `host/database/schema`. So the entry `host/database` allows every schema of that database
 /// and no other database. `fields` is the destination block that holds `control`.
 fn database_places(fields: &Value) -> Option<Vec<String>> {
     let location = ControlLocation::parse(fields).ok()??;
@@ -365,7 +387,7 @@ fn database_places(fields: &Value) -> Option<Vec<String>> {
     let text = |name: &str| control.get(name).and_then(Value::as_str).and_then(part);
     let (host, database) = (text("host")?, text("database")?);
     let schema = part(location.database_schema())?;
-    let hosts = postgres_hosts(&host, control.get("port"))?;
+    let hosts = server_hosts("postgres", &host, control.get("port"))?;
     Some(
         hosts
             .into_iter()
@@ -450,15 +472,7 @@ fn location_values(
     }
     if let Some(host) = text("host") {
         let schema = text("target_schema").or_else(|| text("database"))?;
-        let hosts = if kind == "postgres" {
-            postgres_hosts(host, fields.get("port"))?
-        } else {
-            let port = fields.get("port").and_then(Value::as_u64);
-            let host = host_entry(host);
-            std::iter::once(host.clone())
-                .chain(port.map(|port| format!("{host}:{port}")))
-                .collect()
-        };
+        let hosts = server_hosts(kind, host, fields.get("port"))?;
         places.extend(hosts.into_iter().map(|host| format!("{host}/{schema}")));
     }
     (!places.is_empty()).then_some(places)
@@ -471,10 +485,10 @@ pub(crate) fn destination_kind(pipeline: &Path, holder: &Value) -> String {
         .unwrap_or_default()
 }
 
-/// The entry that names the PostgreSQL server of the part of `block` that was refused for
+/// The entry that names the database server of the part of `block` that was refused for
 /// `setting`, as [`destination_allowed`] gives it: the control records, else the destination.
-/// `None` where that part reaches no such server, or its place cannot be told.
-pub(crate) fn postgres_entry(
+/// `None` where that part reaches no server with a port, or its place cannot be told.
+pub(crate) fn server_entry(
     workdir: &Workdir,
     directory: &Path,
     kind: &str,
@@ -491,6 +505,9 @@ pub(crate) fn postgres_entry(
             control_places(workdir, directory, block)??.pop()
         }
         None if kind == "postgres" => whole_places(fields)?.pop(),
+        None if default_port(kind).is_some() => {
+            location_values(workdir, directory, kind, fields)?.pop()
+        }
         _ => None,
     }
 }

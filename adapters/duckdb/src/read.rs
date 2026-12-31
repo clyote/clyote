@@ -221,9 +221,10 @@ impl Tables {
     /// Opens the database at `path` for reading. `None` when no run wrote it.
     pub(crate) fn open(path: &str, resources: &Resources) -> Result<Option<Self>, String> {
         let file = Path::new(path);
-        let store = DuckDbControlStore::open_existing_read_only(file).map_err(|error| {
-            unreachable(path).unwrap_or_else(|| open_reason(file, &error.to_string()))
-        })?;
+        let store =
+            DuckDbControlStore::open_existing_to_read(file, resources).map_err(|error| {
+                unreachable(path).unwrap_or_else(|| open_reason(file, &error.to_string()))
+            })?;
         let Some(store) = store else {
             return Ok(None);
         };
@@ -232,18 +233,7 @@ impl Tables {
             let held = connection
                 .lock()
                 .map_err(|_| "the database connection was lost".to_owned())?;
-            resources
-                .apply(&held)
-                .and_then(|()| {
-                    // A table replaced by a view reads no other file and reaches no host, and
-                    // cannot copy the proxy of the machine, password included, into its rows.
-                    held.execute_batch(
-                        "SET enable_external_access = false; SET http_proxy = ''; \
-                         SET http_proxy_username = ''; SET http_proxy_password = ''",
-                    )
-                })
-                .and_then(|()| durable_schema(&held))
-                .map_err(|error| open_reason(file, &error.to_string()))?
+            durable_schema(&held).map_err(|error| open_reason(file, &error.to_string()))?
         };
         Ok(Some(Self {
             store: DestinationStore::control_only(store),
