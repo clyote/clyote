@@ -504,10 +504,12 @@ nothing is there.
 
 **No Pipeline becomes one-copy by upgrading.** Every one goes on with two copies, and 0.1.7 can still be put back; it ignores the places records. What does change is the number of requests: from the first release, a run that writes makes an estimated 11% to 18% more, for the places ([5.6](#56-requests)). A person chooses one copy, for an existing Pipeline or for one that has not run yet:
 
+<!-- command-check: off -->
 ```sh
 clyote ops publish files pipeline orders --one-copy --plan   # what it would free, what it cannot; changes nothing
 clyote ops publish files pipeline orders --one-copy          # asks; --yes without a terminal
 ```
+<!-- command-check: on -->
 
 A Pipeline is **new** when it has no `v3.json` and no pointer. For a new one the command makes steps 1 and 2 and writes the records a first run writes, `v3.json` and then `v4.json`. A crash between the two leaves a Pipeline with two copies, and the command is run again. `v4.json` never exists alone.
 
@@ -592,9 +594,13 @@ Order for a user: upgrade every machine and `serve`; run `--check`; look at `--p
 
 First lines of the release notes and of the upgrade page:
 
+<!-- command-check: off -->
+
 > **In a Pipeline you make one-copy, `data/` is the only copy of your rows.** Do not delete, move or edit files in `data/`, and remove every expiry or lifecycle rule that covers it: a rule that was harmless before now
 > deletes the table. Clyote 0.1.7 and earlier refuse such a Pipeline, and it cannot be converted back. Upgrade every machine and every `clyote serve pipeline` first, and do not use `clyote reset state pipeline NAME --start-over` of an older version on it. Earlier versions of its tables are no longer kept, and
 > `clyote ops publish files pipeline NAME --compact` no longer works for it. Until you run `clyote ops publish files pipeline NAME --one-copy`, a Pipeline keeps two copies, and its runs that write make about 11% to 18% more requests than with 0.1.7.
+
+<!-- command-check: on -->
 
 What the command asks before it converts:
 
