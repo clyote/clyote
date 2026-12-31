@@ -87,16 +87,13 @@ pub struct UnitEstimate {
 
 /// What the calls of one or more estimates ask, so that a question asked again is known.
 #[derive(Debug, Default)]
-pub struct Asked(HashSet<[u8; 32]>);
+pub struct Asked(HashSet<String>);
 
 /// What a call asks: the ids of the results it would give and, where the text it reads is an answer
 /// that is not there yet, the call that gives that one.
-fn identity<'a>(source: Option<[u8; 32]>, results: impl Iterator<Item = &'a str>) -> [u8; 32] {
-    let mut asked = source.map(Vec::from).unwrap_or_default();
-    for id in results {
-        asked.extend_from_slice(id.as_bytes());
-    }
-    Sha256::digest(asked).into()
+fn identity<'a>(source: Option<&'a str>, results: impl Iterator<Item = &'a str>) -> String {
+    let asked: Vec<&str> = source.into_iter().chain(results).collect();
+    crate::digest::text_digest(&asked.join("\n"))
 }
 
 /// The items a run cap leaves for later runs, given the calls of each item in window order: the first
@@ -181,7 +178,7 @@ impl Executor {
             // The text each operation of this item produces, where it is known (a cache hit).
             let mut texts: Vec<Option<String>> = vec![None; self.plans.len()];
             // What the call of each operation of this item asks, where it makes one.
-            let mut calls: Vec<Option<[u8; 32]>> = vec![None; self.plans.len()];
+            let mut calls: Vec<Option<String>> = vec![None; self.plans.len()];
             let mut skipped = false;
             for (index, plan) in self.plans.iter().enumerate() {
                 let text = match (&plan.operation.from, self.source[index]) {
@@ -202,7 +199,7 @@ impl Executor {
                     _ => true,
                 };
                 let source_call = match self.source[index] {
-                    Some(source) if !known => calls[source],
+                    Some(source) if !known => calls[source].clone(),
                     _ => None,
                 };
                 let audio = item.audio.as_ref();
@@ -289,8 +286,8 @@ impl Executor {
                             .map(|&unit| analysis::field_key(&units[unit].digest, &input_key))
                             .collect();
                         let ids = keys.iter().map(|key| key.result_id.as_str());
-                        let call = identity(source_call, ids);
-                        calls[index] = Some(call);
+                        let call = identity(source_call.as_deref(), ids);
+                        calls[index] = Some(call.clone());
                         estimate.repeated_calls += u64::from(!asked.0.insert(call));
                     }
                     continue;
@@ -356,8 +353,11 @@ impl Executor {
                 row.max_output_tokens += max_output;
                 row.usd += priced.usd;
                 if known || source_call.is_some() {
-                    let call = identity(source_call, std::iter::once(key.result_id.as_str()));
-                    calls[index] = Some(call);
+                    let call = identity(
+                        source_call.as_deref(),
+                        std::iter::once(key.result_id.as_str()),
+                    );
+                    calls[index] = Some(call.clone());
                     estimate.repeated_calls += u64::from(!asked.0.insert(call));
                 }
             }

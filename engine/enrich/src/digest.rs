@@ -60,7 +60,7 @@ pub fn canonical_json(value: &Value) -> String {
     out
 }
 
-fn text_digest(text: &str) -> String {
+pub(crate) fn text_digest(text: &str) -> String {
     hex::encode(Sha256::digest(text.as_bytes()))
 }
 
