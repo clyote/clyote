@@ -50,7 +50,8 @@ A refusal comes with the first row of the table that cannot be placed; a run tha
 the table passes. A change made while a run reads the log also ends the run without a new position.
 
 To go on after a refusal, run `clyote reset state pipeline <pipeline>.<stream>`: the next run takes
-a new snapshot.
+a new snapshot. It sends no delete for the rows deleted in between: see
+[what a reset does not send](#what-a-reset-does-not-send).
 
 One limit: with `MINIMAL` the columns are compared at two runs. A change that was made and undone between
 them, and that keeps the number of values in a row (two columns swapped and swapped back), is not seen.
@@ -76,6 +77,7 @@ delivered as a marker row with `_clyote_cdc_op` set to `t`, as PostgreSQL does. 
   the log was reset.
 
 To go on, run `clyote reset state pipeline <pipeline>.<stream>`: the next run takes a new snapshot.
+It sends no delete for the rows deleted in between: see [what a reset does not send](#what-a-reset-does-not-send).
 
 A compressed transaction that unpacks to more than 512 MiB, or than `limits.max_total_bytes` where that is more,
 stops the run with `CLY-RUN-BUDGET` and keeps the position. The message gives its size: raise the limit above it and run
@@ -98,6 +100,14 @@ may concern the table is refused too. Four changes are not seen:
   point of another log. Reset the stream then.
 
 The rows of an XA transaction are delivered when it is prepared, also when it is rolled back later.
+
+### What a reset does not send
+
+The snapshot that follows a reset holds the rows that exist when it is taken. The changes between the saved position
+and the snapshot are not read, so a row deleted in that span gets no row with `_clyote_cdc_op` set to `d`, and what the
+destination has of it stays as it was. After the run that follows a reset, compare the keys of the table with the
+keys whose newest row in the destination is not a `d`, and handle there the ones the table no longer has. An `append`
+table keeps the older rows of a key, so its newest row says whether the key is still there.
 
 ## Column selection
 
