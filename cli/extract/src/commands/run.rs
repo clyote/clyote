@@ -911,6 +911,16 @@ pub(super) fn extract(
                 .clone()
                 .unwrap_or_else(|| clyote_core::sources::failure::unrecorded(error_code))
         });
+        if args.json
+            && !is_reused
+            && let Some(failure) = &emitted_step_failure
+            && let Some(line) = refused_source
+                .as_ref()
+                .filter(|line| explains(line, &failure.code, error_code))
+        {
+            // Standard output holds the code; what it is about is a line of the log.
+            console.err(line);
+        }
         if !args.json
             && !is_reused
             && let Some(failure) = &emitted_step_failure

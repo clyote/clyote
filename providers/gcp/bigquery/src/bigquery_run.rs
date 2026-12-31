@@ -371,6 +371,9 @@ where
                 {
                     return Err(RunFailure::Execution(code));
                 }
+                if let Some(code) = clyote_core::commit::source_refusal(&error) {
+                    return Err(RunFailure::Execution(code));
+                }
                 return Ok((manifest, false));
             }
             let mut intent_timeout = publisher_started_elapsed

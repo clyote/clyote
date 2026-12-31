@@ -382,6 +382,9 @@ fn run_unnoted(
                 && !(clyote_core::commit::ended_by_expiry(&manifest)
                     && manifest.attempt_id != attempt_id)
             {
+                if let Some(code) = clyote_core::commit::source_refusal(&error) {
+                    return Err(RunFailure::Execution(code));
+                }
                 return Ok((*manifest, false));
             }
             if let Some(mut receipt) = crate::read_durable_receipt(

@@ -500,6 +500,13 @@ impl ExecutionPlan {
                 if let Ok(outcome) = &mut result {
                     source_sink.report_nulled(&mut outcome.report);
                 }
+                // The line of a refusal names the table, the column or the limit, which the code
+                // alone does not. The destination notes the other failures under its own steps.
+                if let Err(error) = &result
+                    && matches!(error.primary_error(), ExecutionError::SourceRefused(_))
+                {
+                    crate::sources::failure::note_failure("source", "extract", error);
+                }
                 result
             }
         };
