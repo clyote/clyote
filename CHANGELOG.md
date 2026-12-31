@@ -15,6 +15,7 @@ Coming from 0.1.7? Read [what you can meet](https://github.com/clyote/clyote/blo
 - `html_to_markdown` keeps the text of a `<dialog open popover>`, which a browser shows. 0.1.7 dropped it ([upgrading](docs/operations/upgrading.md)).
 - `html_to_markdown` keeps a hidden element hidden past 256 open elements where an end tag of another part of the table, such as `</td>` in a caption, stands inside it.
 - `run --sample` of a Pipeline it cannot take a sample of (`CLY-SAMPLE-UNSAFE`) says to correct the Pipeline, for every such refusal, not to change the folder of samples.
+- `run pipeline --yes` of a Pipeline or a stage with an `enrich` stage to run names `--with-enrich`, with the command. `--yes` alone never ran it ([#45](https://github.com/clyote/clyote/issues/45)).
 
 ## [0.1.7] - 2026-12-30
 

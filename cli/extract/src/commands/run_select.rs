@@ -3,6 +3,7 @@
 //! run ID, idempotency key, report and exit status.
 
 use std::ffi::OsString;
+use std::path::Path;
 use std::process::{Command, ExitCode};
 use std::time::Duration;
 
@@ -18,7 +19,7 @@ use clyote_runtime::result::Process;
 use clyote_runtime::suggest::Asked;
 use serde_json::Value;
 
-use super::run::{RunArgs, YES_ALONE};
+use super::run::RunArgs;
 
 const CLI: &str = clyote_core::product::command::CLI;
 
@@ -86,7 +87,15 @@ pub(super) fn settle(name: &PipelineName, args: &mut RunArgs) -> Result<(), Exit
         if chosen.len() > 1 {
             // Each child is run without `--yes`, so none of them can refuse it.
             if args.yes && !args.all {
-                return Err(super::parallel::usage(&mut Process, json, YES_ALONE));
+                let targets: Vec<(&Path, Vec<Part>)> = chosen
+                    .iter()
+                    .map(|one| {
+                        let parts = one.parts.iter().map(|(part, _)| part.clone()).collect();
+                        (one.path.as_path(), parts)
+                    })
+                    .collect();
+                let message = yes_alone(&targets, args);
+                return Err(super::parallel::usage(&mut Process, json, &message));
             }
             return Err(several(&chosen, args));
         }
@@ -169,6 +178,71 @@ fn refuse_streams(one: &Chosen, sample: bool) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The refusal of `--yes` with nothing that it answers. Where one of `targets`, each a Pipeline
+/// and the parts named of it, has an enrich stage to run, it gives the command that runs it.
+pub(super) fn yes_alone(targets: &[(&Path, Vec<Part>)], args: &RunArgs) -> String {
+    const ALONE: &str = "`--yes` goes with `--all` or with a source.";
+    // A plan calls no model.
+    if args.plan || !targets.iter().any(|(path, parts)| enriches(path, parts)) {
+        return ALONE.to_owned();
+    }
+    let words: Vec<String> = targets
+        .iter()
+        // `--with-enrich` is refused beside these alone.
+        .filter(|(_, parts)| {
+            parts.is_empty()
+                || !parts
+                    .iter()
+                    .all(|part| matches!(part, Part::Extract | Part::Tool(Tool::Transform)))
+        })
+        .flat_map(|(path, parts)| {
+            let name = pipeline_arg::shown(path);
+            // A sample takes no part.
+            if parts.is_empty() || args.sample {
+                return vec![shell_word(&name)];
+            }
+            parts
+                .iter()
+                .map(|part| shell_word(&format!("{name}.{}", word_of(part))))
+                .collect()
+        })
+        .collect();
+    let select = if words.len() > 1 { "-s " } else { "" };
+    let sample = if args.sample { " --sample" } else { "" };
+    format!(
+        "{ALONE} An enrich stage runs with `--with-enrich`: {CLI} run pipeline {select}{}{sample} --with-enrich",
+        words.join(" ")
+    )
+}
+
+/// Whether `parts` of the Pipeline at `path`, or all of it when none is named, have an enrich
+/// stage. A Pipeline that cannot be read has none to tell of.
+fn enriches(path: &Path, parts: &[Part]) -> bool {
+    let path = super::config_dir::resolve_pipeline(path);
+    let document =
+        clyote_core::documents::read_document_value(&path, "pipeline").unwrap_or(Value::Null);
+    let enrich = stages(&document, Tool::Enrich);
+    if parts.is_empty() {
+        return !enrich.is_empty();
+    }
+    parts.iter().any(|part| match part {
+        Part::Extract => false,
+        Part::Tool(tool) => *tool == Tool::Enrich && !enrich.is_empty(),
+        Part::Stage(id) | Part::Stream(id) | Part::Word(id) => {
+            enrich.iter().any(|stage| stage.id == id)
+        }
+    })
+}
+
+/// How `part` is written after the name of its Pipeline.
+fn word_of(part: &Part) -> &str {
+    match part {
+        Part::Extract => "extract",
+        Part::Tool(tool) => tool.key(),
+        Part::Stage(id) | Part::Stream(id) | Part::Word(id) => id,
+    }
 }
 
 /// The refusal of `raw`, `transformed` or `enriched`: SQL names tables by these, and `run` takes
