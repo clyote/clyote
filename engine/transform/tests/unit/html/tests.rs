@@ -468,6 +468,38 @@ fn a_table_directly_in_a_table_ends_it_under_and_past_the_depth_limit() {
     );
 }
 
+/// Only the end of the cell or the caption that is open leaves it: a `table` after any other end
+/// tag is still a table of its own, whose end does not leave the hidden element early.
+#[test]
+fn an_end_tag_of_another_part_leaves_no_cell_or_caption_past_the_depth_limit() {
+    for depth in [0, 253, 254, 255, 256] {
+        let deep = "<div>".repeat(depth);
+        for hidden in [
+            "<caption></td>",
+            "<caption></th></tr></tbody>",
+            "<tr><td></caption>",
+            "<tr><td></th>",
+            "<tr><th></td>",
+        ] {
+            let page = format!(
+                "{deep}<div hidden><table>{hidden}<table></table></div>LEAKED</table></div>seen"
+            );
+            assert_eq!(to_markdown(&page), "seen", "{depth} and {hidden:?}");
+        }
+        // The end of the part itself, or of the row around a cell, does leave it.
+        for hidden in [
+            "<caption></caption>",
+            "<tr><td></td>",
+            "<tr><th></th>",
+            "<tr><td></tr>",
+            "<tbody><tr><td></tbody>",
+        ] {
+            let page = format!("{deep}<div hidden><table>{hidden}<table></table></div>seen");
+            assert_eq!(to_markdown(&page), "seen", "{depth} and {hidden:?}");
+        }
+    }
+}
+
 /// Code is held until its element ends, and grows where it is written: both stop at the limit,
 /// not after it.
 #[test]
