@@ -5704,6 +5704,7 @@ fn succeeded_object_manifest(
 #[test]
 fn runtime_describes_gcs_outputs_as_the_cli_prints_and_returns_them() {
     use clyote_core::destinations::DestinationRuntime;
+    crate::register_destinations().unwrap();
     let runtime = clyote_destinations::GcsRuntime;
     let manifest = succeeded_object_manifest(
         "gcs",
