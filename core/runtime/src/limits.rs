@@ -22,13 +22,13 @@ pub fn time_held_back(tables: usize) -> Duration {
     tail.saturating_add(OUTPUT_RUN_MIN.saturating_mul(tables))
 }
 
-/// Why a stage that writes `tables` tables cannot commit what it derives within a time limit of
+/// Why a run that has `tables` tables to write cannot commit what it derives within a time limit of
 /// `deadline_seconds`; `None` when the limit leaves it time. The words follow "the field is".
 pub fn time_limit_too_short(deadline_seconds: u64, tables: usize) -> Option<String> {
     let held = time_held_back(tables).as_secs();
     (deadline_seconds <= held).then(|| {
         format!(
-            "{deadline_seconds} s, and a run holds {held} s back to end (10 s, and 20 s for each output table; this stage writes {tables}), so it cannot commit. Set it to at least {}; reading the rows and the calls need their time on top of that.",
+            "{deadline_seconds} s, and a run holds {held} s back to end (10 s, and 20 s for each output table it has to write, {tables} here), so it cannot commit. Set it to at least {}; reading the rows and the calls need their time on top of that.",
             held.saturating_add(1)
         )
     })

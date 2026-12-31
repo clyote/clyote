@@ -180,8 +180,9 @@ parts hold up to 512 rows.
 ## Run time
 
 A run of the stage lasts 600 seconds unless `enrich.<stage>.limits.deadline_seconds` (20 to 86400) says otherwise.
-Of those, a run holds back 10 seconds to commit and 20 for each output table. A limit at or under that cannot commit
-anything, so the least that works is 31 for one table and 51 for two, plus the time of the reading and the calls:
+Of those, a run holds back 10 seconds to commit and 20 for each output table it has to write. A limit at or under that
+cannot commit anything, so the least that works is 31 for one table and 51 for two, plus the time of the reading and the
+calls. A run again after one that ended between two tables holds back only the time of the tables still to write:
 `validate pipeline` and `--plan` warn of it, and a run with rows to ask about is refused before the first call
 (`ENR-FIELD-INVALID`).
 

@@ -11,6 +11,7 @@ mod fixture;
 mod responder;
 
 use clyote_core::destinations::DestinationStore;
+use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::Ordering;
@@ -845,6 +846,81 @@ fn a_time_limit_within_what_a_run_holds_back_is_refused_before_the_first_call() 
     std::fs::write(&pipeline, &short).unwrap();
     let (code, result, stderr) = world.run(&pipeline, "third");
     assert_eq!(code, Some(0), "{result} {stderr}");
+    assert_eq!(generated.load(Ordering::SeqCst), paid);
+}
+
+/// A run that committed its first table and stopped before the second one has only that one left to
+/// write, so it needs the time of one table: with 40 s it commits, and pays for nothing.
+#[cfg(unix)]
+#[test]
+fn a_run_again_needs_the_time_of_the_tables_still_to_write() {
+    let world = World::new("one-table-left");
+    world.publish_origin("origin-1", &survey_memos(2));
+    let (fake, generated) = responder::start(Script::default());
+    let mut settings = Settings::new("surveys-left", &fake.endpoint);
+    settings.ops = Ops::TranscriptOnly;
+    let pipeline = world.write_pipeline(&settings);
+    let text = std::fs::read_to_string(&pipeline).unwrap() + SECOND_TABLE;
+    let limit = |seconds: u64| {
+        let limited = text.replace(
+            "    outputs:\n",
+            &format!("    limits:\n      deadline_seconds: {seconds}\n    outputs:\n"),
+        );
+        assert_ne!(limited, text);
+        std::fs::write(&pipeline, limited).unwrap();
+    };
+
+    // With both tables to write, 40 s are too short.
+    limit(40);
+    let (code, refused, stderr) = world.run(&pipeline, "first");
+    assert_ne!(code, Some(0), "{refused} {stderr}");
+    assert_eq!(refused["code"], "ENR-FIELD-INVALID", "{refused} {stderr}");
+    assert!(stderr.contains("Set it to at least 51"), "{stderr}");
+    assert_eq!(generated.load(Ordering::SeqCst), 0);
+
+    // A run that is told to stop as soon as its first table is committed.
+    limit(600);
+    let mut child = world
+        .enrich(&["run", "--json", "--idempotency-key", "second"], &pipeline)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start clyote enrich");
+    let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
+    let first = lines
+        .by_ref()
+        .map_while(Result::ok)
+        .any(|line| line.contains("memo_enrichment: committed by run"));
+    assert!(first, "the first table is committed");
+    let signalled = std::process::Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .expect("send SIGTERM");
+    assert!(signalled.success());
+    let rest: Vec<String> = lines.map_while(Result::ok).collect();
+    let ended = child.wait().expect("wait for clyote enrich");
+    assert!(!ended.success(), "{rest:?}");
+    let heard = "memo_heard: committed by run";
+    assert!(rest.iter().all(|line| !line.contains(heard)), "{rest:?}");
+    let paid = generated.load(Ordering::SeqCst);
+
+    // Within what one table holds back too, the refusal says what this run did, not that no table
+    // was ever committed.
+    limit(30);
+    let (code, refused, stderr) = world.run(&pipeline, "third");
+    assert_ne!(code, Some(0), "{refused} {stderr}");
+    assert!(stderr.contains("Set it to at least 31"), "{stderr}");
+    assert!(stderr.contains("The run committed nothing"), "{stderr}");
+    assert!(!stderr.contains("Nothing was committed"), "{stderr}");
+
+    limit(40);
+    let (code, result, stderr) = world.run(&pipeline, "fourth");
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert!(
+        stderr.contains("memo_enrichment: already committed by run"),
+        "{stderr}"
+    );
+    assert!(stderr.contains(heard), "{stderr}");
     assert_eq!(generated.load(Ordering::SeqCst), paid);
 }
 

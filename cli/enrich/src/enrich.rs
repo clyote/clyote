@@ -280,6 +280,9 @@ pub struct EnrichProducer {
     /// Why the run cannot commit within the stage's time limit: it is refused before the first
     /// call, where it would have one to make.
     pub too_short: Option<String>,
+    /// The output tables the run has to write: fewer than the stage has where a run before it
+    /// committed the first ones.
+    pending: usize,
     /// The installation's total (`CLYOTE_TOKEN_LIMIT`), when one is set.
     global: Option<Arc<dyn GlobalTokens>>,
     /// Where a stop at a token total is reported.
@@ -298,6 +301,7 @@ impl EnrichProducer {
         totals: SharedTotals,
     ) -> Self {
         Self {
+            pending: block.outputs.len(),
             block,
             skip_base: std::path::PathBuf::from("."),
             pipeline,
@@ -531,7 +535,10 @@ impl EnrichProducer {
             if self.batch.is_none() {
                 // Validate the entire input before the first charge, without retaining it, and
                 // count the items the window will ask about.
-                let pace = deadline_seconds.map(|seconds| Pace::of(&self.block, seconds));
+                let pace = deadline_seconds.map(|seconds| Pace {
+                    tables: self.pending,
+                    ..Pace::of(&self.block, seconds)
+                });
                 let mut counted = pace.map(|pace| self.calls_to_count(count, pace));
                 for window in chunks() {
                     if cancel.load(Ordering::SeqCst) {
@@ -937,6 +944,23 @@ impl OutputProducer for EnrichProducer {
                     notice::stopped(Stop::REFUSED, None, Some("output_schema"));
                 })?;
             self.targets.insert(output.table.clone(), target);
+        }
+        Ok(())
+    }
+
+    /// A run after one that ended between two output commits writes the other tables only, so it
+    /// holds back the time of those. One table alone is asked about only where the limit is short.
+    fn count_pending(
+        &mut self,
+        pending: &mut dyn FnMut() -> Result<usize, ExecutionError>,
+    ) -> Result<(), ExecutionError> {
+        let Some(deadline_seconds) = self.deadline_seconds else {
+            return Ok(());
+        };
+        if self.too_short.is_some() || self.targets.len() > 1 {
+            self.pending = pending()?;
+            self.too_short =
+                clyote_runtime::limits::time_limit_too_short(deadline_seconds, self.pending);
         }
         Ok(())
     }

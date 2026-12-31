@@ -40,6 +40,7 @@ fn pace() -> Pace {
         max_calls_per_run: None,
         requests_per_call: 1,
         deadline_seconds: 600,
+        tables: 1,
     }
 }
 
@@ -86,6 +87,13 @@ fn the_time_a_run_holds_back_counts_against_the_time_limit() {
     // 630 calls take 570 s: with 30 s held back, at the limit and not over it.
     assert!(Overrun::of(pace(), &[630]).is_none());
     assert!(Overrun::of(pace(), &[631]).is_some());
+    // Each table still to write holds its own time back.
+    let two = Pace {
+        tables: 2,
+        ..pace()
+    };
+    assert!(Overrun::of(two, &[610, 0]).is_none());
+    assert!(Overrun::of(two, &[611, 0]).is_some());
     // A rate that holds no call is not what stops a run.
     assert!(Overrun::of(pace(), &[0]).is_none());
     assert!(

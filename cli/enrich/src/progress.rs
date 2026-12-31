@@ -99,6 +99,8 @@ pub(crate) struct Pace {
     /// Two where the tokens of a call are counted first, which is a request of the same rate.
     pub(crate) requests_per_call: u64,
     pub(crate) deadline_seconds: u64,
+    /// The tables the run has to write, each of which holds back time of the limit.
+    pub(crate) tables: usize,
 }
 
 impl Pace {
@@ -115,6 +117,7 @@ impl Pace {
                 .and_then(|limits| limits.max_calls_per_run),
             requests_per_call: if counted { 2 } else { 1 },
             deadline_seconds,
+            tables: block.outputs.len(),
         }
     }
 
@@ -183,7 +186,7 @@ impl Overrun {
     /// under what a run holds back covers no call.
     pub(crate) fn of(pace: Pace, calls_of_tables: &[u64]) -> Option<Self> {
         let seconds = pace.waiting(calls_of_tables).saturating_mul(60);
-        let held = time_held_back(calls_of_tables.len()).as_secs();
+        let held = time_held_back(pace.tables).as_secs();
         // Rounded up, so a part of a second over the limit is over it.
         let needed = seconds.div_ceil(pace.rate()).saturating_add(held);
         let none_fit =
