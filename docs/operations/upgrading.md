@@ -2,6 +2,14 @@
 
 How to move a deployment to a newer Clyote and how to go back.
 
+## From 0.1.8 to 0.1.9
+
+Your Pipelines, documents, stored state and tables keep working, and no Pipeline starts over.
+
+What you can meet:
+
+- **The end of a page may be missing from rows 0.1.8 derived.** `html_to_markdown` dropped what follows a `<template>` with a `<table>` that has no end tag in it, which a browser shows. 0.1.9 keeps it, in the rows it derives from now on. A `full_refresh` stream is read again whole, so its pages have the text after the next run. For an incremental stream with `append_deduped`, run `clyote reset state pipeline NAME.STREAM` and then the Pipeline: the pages are read again, and each replaces its row unless its cursor is lower than the stored one. With `append`, a reset adds every page a second time, after the old rows.
+
 ## From 0.1.7 to 0.1.8
 
 Your Pipelines, documents, stored state and tables keep working, and no Pipeline starts over.

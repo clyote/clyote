@@ -7,6 +7,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Fixed
+
+- `html_to_markdown` keeps the text after a `<template>` whose `<table>` has no end tag, as a browser shows it. The table no longer keeps the `</template>` from ending the template ([upgrading](docs/operations/upgrading.md)).
+
 ## [0.1.8] - 2026-12-31
 
 Coming from 0.1.7? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-017-to-018) first.
