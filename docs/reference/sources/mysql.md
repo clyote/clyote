@@ -105,8 +105,9 @@ The rows of an XA transaction are delivered when it is prepared, also when it is
 
 The snapshot that follows a reset holds the rows that exist when it is taken. The changes between the saved position
 and the snapshot are not read, so a row deleted in that span gets no row with `_clyote_cdc_op` set to `d`, and what the
-destination has of it stays as it was. After a reset, compare the keys of the table with those of the destination, and
-handle there the ones the table no longer has.
+destination has of it stays as it was. After the run that follows a reset, compare the keys of the table with the
+keys whose newest row in the destination is not a `d`, and handle there the ones the table no longer has. An `append`
+table keeps the older rows of a key, so its newest row says whether the key is still there.
 
 ## Column selection
 
