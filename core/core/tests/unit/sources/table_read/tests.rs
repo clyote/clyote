@@ -714,6 +714,25 @@ fn streams_share_the_limit_and_each_reaches_its_end() {
 }
 
 #[test]
+fn the_tables_read_whole_come_before_the_ones_that_can_go_on() {
+    let stream = |source_index, source_mode| SelectedStreamDescriptor {
+        source_index,
+        stream_key: format!("stream_{source_index}"),
+        source_mode,
+        primary_key_paths: Vec::new(),
+        cursor_field: None,
+    };
+    let ordered = TableRead::order(&[
+        stream(0, SourceSyncMode::Incremental),
+        stream(1, SourceSyncMode::FullRefresh),
+        stream(2, SourceSyncMode::Incremental),
+        stream(3, SourceSyncMode::FullRefresh),
+    ]);
+    let indexes: Vec<usize> = ordered.iter().map(|stream| stream.source_index).collect();
+    assert_eq!(indexes, [1, 3, 0, 2]);
+}
+
+#[test]
 fn a_stream_left_without_room_keeps_the_rows_it_remembers() {
     // Both streams are read; then the first grows, and takes the room of a whole run.
     let mut tables = vec![
@@ -836,6 +855,31 @@ fn a_chain_ends_at_the_requests_a_run_may_make_and_reads_each_row_once() {
             let (committed, _) = chain(&tables, &options);
             assert_each_row_once(&tables, &committed);
         }
+    }
+}
+
+#[test]
+fn a_run_without_the_requests_to_read_again_ends_before_the_large_value() {
+    // The large value passes what a run holds in memory and ends within one answer, the
+    // thirteenth: reading all of them again takes 26 requests.
+    let mut groups: Vec<(i64, usize)> = (1..=40).map(|at| (at, 100)).collect();
+    groups.push((41, 8_500));
+    groups.extend((42..=60).map(|at| (at, 100)));
+    let tables = [spread(Column::Integer, &groups)];
+    for requests in 19..=25 {
+        let options = Options {
+            answer: Some(1_000),
+            ..Options::new(Limits {
+                requests,
+                ..limits(100_000)
+            })
+        };
+        let ran = run(&tables, &Committed::default(), &options);
+        let outcome = ran.result.as_ref().unwrap();
+        assert_eq!(outcome.next_cursor_states[&0], json!(40), "{requests}");
+        assert_eq!(ran.statements, 1);
+        let (committed, _) = chain(&tables, &options);
+        assert_each_row_once(&tables, &committed);
     }
 }
 

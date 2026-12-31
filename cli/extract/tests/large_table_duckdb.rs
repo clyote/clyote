@@ -49,7 +49,7 @@ impl Project {
     }
 
     fn source(&self, sql: &str) {
-        clyote_duckdb::open(&self.0.join("source.duckdb"))
+        clyote_duckdb::open(self.0.join("source.duckdb"))
             .expect("open the source")
             .execute_batch(sql)
             .expect("write the source");
