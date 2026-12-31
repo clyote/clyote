@@ -777,14 +777,17 @@ fn pull_paths(
 }
 
 /// Put a `NAME=VALUE` destination value where `create pipeline` puts it: a dotted name makes
-/// nested objects, and a JSON object is read as one. False when the name is taken.
+/// nested objects, a JSON object is read as one, and a `port` is the number it is written as: the
+/// one setting of a place that is no text. False when the name is taken.
 fn insert_value(map: &mut serde_json::Map<String, Value>, name: &str, text: &str) -> bool {
     match name.split_once('.') {
         None if map.contains_key(name) => false,
         None => {
-            let value = serde_json::from_str::<Value>(text)
-                .ok()
-                .filter(Value::is_object)
+            let port = (name == "port").then(|| text.trim().parse::<u64>().ok());
+            let value = port
+                .flatten()
+                .map(Value::from)
+                .or_else(|| serde_json::from_str(text).ok().filter(Value::is_object))
                 .unwrap_or_else(|| Value::from(text));
             map.insert(name.to_owned(), value);
             true
@@ -1849,6 +1852,10 @@ mod tests {
             "https://c.example"
         ));
         assert!(insert_value(&mut config, "decimal", r#"{"precision": 38}"#));
+        assert!(insert_value(&mut config, "port", " 3307 "));
+        assert!(insert_value(&mut config, "control.port", "6432"));
+        // Every other setting of a place is a text, also one that is all digits.
+        assert!(insert_value(&mut config, "target_schema", "2026"));
         assert!(!insert_value(
             &mut config,
             "iceberg.catalog.uri",
@@ -1858,7 +1865,10 @@ mod tests {
             Value::Object(config),
             serde_json::json!({
                 "iceberg": {"catalog": {"uri": "https://c.example"}},
-                "decimal": {"precision": 38}
+                "decimal": {"precision": 38},
+                "port": 3307,
+                "control": {"port": 6432},
+                "target_schema": "2026"
             })
         );
     }
