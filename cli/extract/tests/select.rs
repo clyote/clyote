@@ -263,7 +263,8 @@ fn yes_alone_names_the_option_that_runs_an_enrich_stage() {
         (&["orders.enrich"], Some("orders.enrich")),
         (&["orders"], Some("orders")),
         // Of two pipelines, one has the stage.
-        (&["-s", "orders", "customers"], Some("-s orders customers")),
+        (&["orders", "customers"], Some("orders customers")),
+        (&["-s", "orders", "customers"], Some("orders customers")),
         (
             &["-s", "orders.classify", "customers.extract"],
             Some("orders.classify"),

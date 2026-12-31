@@ -180,9 +180,18 @@ fn refuse_streams(one: &Chosen, sample: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// [`yes_alone`] for a run of one Pipeline, or of none, that has `--yes` and no `--all`.
+pub(super) fn yes_of_one(args: &RunArgs) -> Option<String> {
+    let named = args
+        .pipeline
+        .as_deref()
+        .map(|path| (path, args.parts.clone()));
+    (args.yes && !args.all).then(|| yes_alone(named.as_slice(), args))
+}
+
 /// The refusal of `--yes` with nothing that it answers. Where one of `targets`, each a Pipeline
 /// and the parts named of it, has an enrich stage to run, it gives the command that runs it.
-pub(super) fn yes_alone(targets: &[(&Path, Vec<Part>)], args: &RunArgs) -> String {
+fn yes_alone(targets: &[(&Path, Vec<Part>)], args: &RunArgs) -> String {
     const ALONE: &str = "`--yes` goes with `--all` or with a source.";
     // A plan calls no model.
     if args.plan || !targets.iter().any(|(path, parts)| enriches(path, parts)) {
@@ -209,10 +218,9 @@ pub(super) fn yes_alone(targets: &[(&Path, Vec<Part>)], args: &RunArgs) -> Strin
                 .collect()
         })
         .collect();
-    let select = if words.len() > 1 { "-s " } else { "" };
     let sample = if args.sample { " --sample" } else { "" };
     format!(
-        "{ALONE} An enrich stage runs with `--with-enrich`: {CLI} run pipeline {select}{}{sample} --with-enrich",
+        "{ALONE} An enrich stage runs with `--with-enrich`: {CLI} run pipeline {}{sample} --with-enrich",
         words.join(" ")
     )
 }

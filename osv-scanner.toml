@@ -1,6 +1,6 @@
 # Exceptions for OSV-Scanner and the OpenSSF Scorecard. The same advisories as in deny.toml and
 # .cargo/audit.toml: keep the three in step. See docs/operations/supply-chain.md before changing an entry.
-# Reviewed 2026-12-31. Each says that a crate is unmaintained; none reports a vulnerability.
+# Reviewed 2026-12-31. Each says only that a crate is unmaintained.
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2024-0436"
@@ -20,4 +20,4 @@ reason = "chrono is unmaintained and has no fixed release; Arrow, DataFusion, ob
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0555"
 effectiveUntil = 2027-01-30
-reason = "chrono-tz is unmaintained and has no fixed release; Arrow, DataFusion and orc-rust depend on it"
+reason = "chrono-tz is unmaintained and has no fixed release; Arrow, DataFusion, orc-rust and clyote-core depend on it"

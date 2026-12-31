@@ -177,13 +177,8 @@ pub(crate) fn run(name: PipelineName, mut args: RunArgs) -> ExitCode {
         telemetry.shutdown();
         return super::parallel::usage(&mut Process, args.json, message);
     }
-    if args.yes && !args.all {
+    if let Some(message) = super::run_select::yes_of_one(&args) {
         telemetry.shutdown();
-        let named = args
-            .pipeline
-            .as_deref()
-            .map(|path| (path, args.parts.clone()));
-        let message = super::run_select::yes_alone(named.as_slice(), &args);
         return super::parallel::usage(&mut Process, args.json, &message);
     }
     if let Some(pipeline) = args.pipeline.as_deref() {

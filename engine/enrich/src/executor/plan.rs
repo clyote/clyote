@@ -92,14 +92,11 @@ pub struct Asked(HashSet<[u8; 32]>);
 /// What a call asks: the ids of the results it would give and, where the text it reads is an answer
 /// that is not there yet, the call that gives that one.
 fn identity<'a>(source: Option<[u8; 32]>, results: impl Iterator<Item = &'a str>) -> [u8; 32] {
-    let mut hash = Sha256::new();
-    if let Some(source) = source {
-        hash.update(source);
-    }
+    let mut asked = source.map(Vec::from).unwrap_or_default();
     for id in results {
-        hash.update(id);
+        asked.extend_from_slice(id.as_bytes());
     }
-    hash.finalize().into()
+    Sha256::digest(asked).into()
 }
 
 /// The items a run cap leaves for later runs, given the calls of each item in window order: the first
