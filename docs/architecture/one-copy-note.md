@@ -1,6 +1,6 @@
 # One copy of each committed row
 
-Status: proposed, not approved. Only the owner changes this line.
+Status: approved on 2026-12-31, not started. No release has it. Nothing is freed before the races of [section 11](#11-tests) pass against a real store.
 
 Written on 2026-12-31 against commit `f229eac6` (0.1.7). Line numbers are of that commit. No product code
 exists for this note. Marks: **measured** is a number the released 0.1.7 binary gave, **read** is a fact
@@ -633,5 +633,6 @@ A store that ignores conditional requests keeps two copies ([5.8](#58-the-condit
 - No code was written. The races and crashes were followed in the code and searched in the [model](#what-a-model-has-checked), not provoked on a store. The numbers of A to D are estimates; only section 2.4 and the table of section 9 are measurements, of one shape of data on one machine.
 - The loopback server is not Amazon S3. Its counts are requests the binary sent, not latency, cost or proof of the service's behaviour. The other two object stores were not counted; their clients make the same steps with other calls.
 - What the services do atomically comes from their documentation, read on 2026-12-31. That a rename on Azure is atomic for one blob was not found stated on the page cited, and nothing here depends on it.
+- Today a marker that claims a folder is written before the publication record. The model leaves it out. Whoever implements 5.1 has to say on which side of the list record it goes, and add it to the model of test 16.
 - Whether old Iceberg snapshots exist cannot be known from the control records; the conversion can only ask.
 - Of the older releases, only the contract check was read (0.1.0, 0.1.2 and 0.1.5 look one version ahead, as 0.1.7 does). None but 0.1.7 was run. Test 11 covers them.
