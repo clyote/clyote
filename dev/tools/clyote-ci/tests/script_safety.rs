@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::{
     fs,
     os::unix::fs::{PermissionsExt, symlink},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Output},
 };
 const DISPOSABLE: &str = r#"{"labels":{"clyote-smoke":"disposable"}}"#;
@@ -47,7 +47,7 @@ impl Fixture {
         for name in if kind == "postgres" || kind == "mysql" || kind == "features" {
             vec!["docker", "podman", "cargo", "nc", "sleep", "uname"]
         } else if kind == "memory" {
-            vec!["docker", "uname"]
+            vec!["docker", "sudo", "uname"]
         } else {
             vec!["gcloud", "bq", "clyote"]
         } {
@@ -1181,10 +1181,9 @@ fn the_memory_gate_workflow_pulls_the_pinned_image_before_it_starts_a_container(
     );
 }
 
-#[test]
-fn a_hung_memory_workload_is_described_then_fails_by_name_and_the_others_run() {
-    let f = Fixture::new("memory");
-    // The script runs from a copy, so that the table and the binaries are this test's.
+/// A copy of the memory gate below the fixture, so that the table of workloads and the binaries are
+/// the test's. Returns its folder and the script.
+fn memory_gate_copy(f: &Fixture, table: &str) -> (PathBuf, PathBuf) {
     let repo = f.temp.0.join("repo");
     let scripts = repo.join("dev/scripts");
     fs::create_dir_all(&scripts).unwrap();
@@ -1196,18 +1195,26 @@ fn a_hung_memory_workload_is_described_then_fails_by_name_and_the_others_run() {
         )
         .unwrap();
     }
-    fs::write(
-        scripts.join("memory-gate-workloads.tsv"),
-        "gate_json_items_page\tsingle\textracted\ttest-binary\n\
-         gate_dense_json_page\tsingle\textracted\ttest-binary\n",
-    )
-    .unwrap();
+    fs::write(scripts.join("memory-gate-workloads.tsv"), table).unwrap();
     for binary in ["memory-workloads", "clyote"] {
         let path = repo.join("target/memory-gate").join(binary);
         fs::write(&path, "").unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
     }
     let script = scripts.join("memory-cgroup-gate.sh");
+    (repo, script)
+}
+
+/// What the script reads of a hung workload is under `/proc`, which only Linux has.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_hung_memory_workload_is_described_then_fails_by_name_and_the_others_run() {
+    let f = Fixture::new("memory");
+    let (repo, script) = memory_gate_copy(
+        &f,
+        "gate_json_items_page\tsingle\textracted\ttest-binary\n\
+         gate_dense_json_page\tsingle\textracted\ttest-binary\n",
+    );
     let r = f
         .hosted(script.to_str().unwrap())
         .args(["run", "512"])
@@ -1256,6 +1263,65 @@ fn a_hung_memory_workload_is_described_then_fails_by_name_and_the_others_run() {
             .unwrap()
     };
     assert!(first("top") < first("rm"), "{calls:?}");
+}
+
+const TWO_WORKLOADS: &str = "gate_json_items_page\tscaled\textracted\ttest-binary\n\
+                             gate_dense_json_page\tsingle\textracted\ttest-binary\n";
+
+#[test]
+fn a_memory_container_that_cannot_be_removed_stops_the_gate() {
+    // The first workload hangs, or ends: neither container can be removed.
+    for hung in [true, false] {
+        let f = Fixture::new("memory");
+        let (_, script) = memory_gate_copy(&f, TWO_WORKLOADS);
+        let mut command = f.hosted(script.to_str().unwrap());
+        command
+            .args(["run", "512"])
+            .env("GATE_WORKLOAD_SECONDS", "2")
+            .env("FAKE_RM_FAILS", "gate_json_items_page");
+        if hung {
+            command.env("FAKE_HANG", "gate_json_items_page");
+        }
+        let r = command.output().unwrap();
+        code(&r, 2);
+        contains(&r, "could not remove the container memory-gate-");
+        let calls = f.calls();
+        let docker = |verb: &str| -> Vec<&Value> {
+            calls
+                .iter()
+                .filter(|c| c["name"] == "docker" && c["args"][0] == verb)
+                .collect()
+        };
+        assert_eq!(docker("run").len(), 1, "no later workload starts");
+        let removals = docker("rm");
+        assert_eq!(removals.len(), 2, "the exit trap tries again: {calls:?}");
+        assert_eq!(removals[0]["args"], removals[1]["args"]);
+    }
+}
+
+#[test]
+fn what_the_memory_gate_reads_as_root_is_bounded_by_a_timeout_that_runs_as_root() {
+    let f = Fixture::new("memory");
+    let (_, script) = memory_gate_copy(&f, TWO_WORKLOADS);
+    let r = f
+        .hosted(script.to_str().unwrap())
+        .args(["run", "512"])
+        .env("GATE_WORKLOAD_SECONDS", "2")
+        .env("FAKE_HANG", "gate_json_items_page")
+        .output()
+        .unwrap();
+    code(&r, 1);
+    let commands: Vec<Vec<String>> = f
+        .calls()
+        .iter()
+        .filter(|c| c["name"] == "sudo")
+        .map(|c| serde_json::from_value(c["args"].clone()).unwrap())
+        .filter(|args: &Vec<String>| args != &["-n", "true"])
+        .collect();
+    assert!(!commands.is_empty());
+    for args in commands {
+        assert_eq!(args[..4], ["-n", "timeout", "-k", "5"], "{args:?}");
+    }
 }
 
 #[test]

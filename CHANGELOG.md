@@ -15,6 +15,7 @@ Coming from 0.1.7? Read [what you can meet](https://github.com/clyote/clyote/blo
 - Over MCP, a server with an `--allow-destination-location` list holds the `control` place of a `view` source's `origin` to it, with or without a `control_secret`. The refusal prints the entry to add.
 - A MySQL change capture reads a compressed transaction that unpacks to at most 512 MiB, or to `limits.max_total_bytes` where that is more. A larger one stops the run with `CLY-RUN-BUDGET`, which gives its size, and the position is kept.
 - Every connection to a DuckDB destination file, one that only reads its control records too, reaches no other file and no host, as `query`, `export` and the DuckDB source do. Where two Pipelines of one process write the same file at once, both spill in the `temp_directory` of the first.
+- The reader of Avro `zstandard` blocks uses the `zstd` crate 0.14, the version the Avro writer already used. The compression library, zstd 1.6.0, is the same, and files written by 0.1.7 are read.
 
 ### Fixed
 
@@ -26,6 +27,7 @@ Coming from 0.1.7? Read [what you can meet](https://github.com/clyote/clyote/blo
 - `html_to_markdown` keeps a hidden element hidden past 256 open elements where an end tag of another part of the table, such as `</td>` in a caption, stands inside it.
 - `run --sample` of a Pipeline it cannot take a sample of (`CLY-SAMPLE-UNSAFE`) says to correct the Pipeline, for every such refusal, not to change the folder of samples.
 - `run pipeline --yes` of a Pipeline or a stage with an `enrich` stage to run names `--with-enrich`, with the command. `--yes` alone never ran it ([#45](https://github.com/clyote/clyote/issues/45)).
+- The documentation said that `clyote enrich` writes to a GCS or local destination only (a Pipeline with a `view` or `files` source reaches [more](docs/operations/enrich.md)), left the `text` decoder out of the list of [response decoders](docs/reference/native-manifest-coverage.md), and said that no release numbers [had been published](docs/operations/release-numbers.md).
 
 ## [0.1.7] - 2026-12-30
 

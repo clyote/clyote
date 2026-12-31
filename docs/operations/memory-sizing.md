@@ -658,7 +658,8 @@ A workload has a time limit: 120 s, and 420 s for `gate_cli_run_gcs` (`GATE_WORK
 for all). One that is still running then is stopped and fails by name, and the run goes on with the
 others. `<workload>-<pages>.hang` in the evidence says what it looked like: its processes and threads
 (state, processor time, `wchan`, kernel stack), the cgroup's memory and pressure files, its open files
-and sockets and the end of the kernel log.
+and sockets and the end of the kernel log. A container that `docker rm -f` does not remove stops the
+gate, since the next workload would run beside it; the script tries the removal once more as it exits.
 
 A workload passes only if all of these hold, **with no exemption for any workload**:
 

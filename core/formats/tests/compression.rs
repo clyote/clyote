@@ -783,3 +783,33 @@ fn a_snappy_part_is_read_beside_a_default_part() {
         expected[2..]
     );
 }
+
+/// An Avro object compressed with zstandard that the 0.1.7 release wrote to a local directory,
+/// with the schema document and the identity that its store holds.
+#[test]
+fn a_zstandard_object_written_by_0_1_7_is_read() {
+    let object = include_bytes!("fixtures/zstd-0.1.7/object.avro");
+    let document: Value =
+        serde_json::from_str(include_str!("fixtures/zstd-0.1.7/schema.json")).unwrap();
+    let identity = serde_json::from_str(include_str!("fixtures/zstd-0.1.7/identity.json")).unwrap();
+    assert!(object.windows(9).any(|bytes| bytes == b"zstandard"));
+    let records = clyote_formats::decode_committed_records(
+        DestinationFormat::Avro,
+        object,
+        &document,
+        &identity,
+        object.len(),
+        3,
+        16 << 20,
+    )
+    .unwrap();
+    let orders: Vec<i64> = records
+        .iter()
+        .map(|row| row["order_id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(orders, [1, 2, 3]);
+    assert_eq!(
+        records[1]["note"],
+        "second order, repeated text repeated text repeated text"
+    );
+}

@@ -1,9 +1,14 @@
 # `clyote enrich`: enrich what Clyote committed
 
 `clyote enrich` is the enrichment tool. It reads the committed rows of a Clyote pipeline (a `view` source) or
-Parquet under a storage prefix (a `files` source), calls a model for each row, and writes each output table to a GCS
-or local destination. The `enrich` stages of a Pipeline document say what runs and which columns come out; see
-`cli/enrich/examples/herbarium-memos` for a complete project and `clyote validate` for the offline check.
+Parquet under a storage prefix (a `files` source), calls a model for each row, and writes each output table to a
+destination. In a Pipeline whose source is a `view` or a `files` source it is that Pipeline's destination: a bucket or a
+directory (`gcs`, `s3`, `azure_blob`, `local`) or a table of `duckdb`, `postgres`, `mysql`, `snowflake` or `redshift`,
+in a build that holds the destination type. `clyote validate` refuses any other type
+(`CLY-DESTINATION-OPERATION-UNSUPPORTED`). A stage of a Pipeline that extracts, and a stage that names a `destination`
+of its own, write to `gcs` or `local` only (`CLY-STAGE-DESTINATION-UNSUPPORTED`), and so does
+[batch mode](#batch-mode-mode-batch). The `enrich` stages of a Pipeline document say what runs and which columns come
+out; see `cli/enrich/examples/herbarium-memos` for a complete project and `clyote validate` for the offline check.
 
 ## Commands
 

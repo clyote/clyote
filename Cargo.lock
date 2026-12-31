@@ -1462,7 +1462,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "snap",
- "zstd 0.13.6",
+ "zstd 0.14.5",
 ]
 
 [[package]]
@@ -1741,7 +1741,6 @@ dependencies = [
  "clyote-formats",
  "clyote-gcp-auth",
  "clyote-object-store",
- "fallible-iterator 0.2.0",
  "hex",
  "jsonschema",
  "postgres",

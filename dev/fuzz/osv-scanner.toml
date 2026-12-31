@@ -3,10 +3,10 @@
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0543"
-effectiveUntil = 2027-01-21
+effectiveUntil = 2027-01-30
 reason = "chrono is unmaintained and has no fixed release; the parsers under test depend on it"
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0555"
-effectiveUntil = 2027-01-21
+effectiveUntil = 2027-01-30
 reason = "chrono-tz is unmaintained and has no fixed release; the parsers under test depend on it"

@@ -30,7 +30,8 @@
 # nonzero on any failure; `run` returns its status.
 #
 # A workload has a time limit (`time_limit` below). One that is still running when it passes is
-# stopped and fails by name, and the run goes on with the others. Before its container is removed,
+# stopped and fails by name, and the run goes on with the others. A container that cannot be removed
+# stops the gate: the next workload would run beside it. Before the container of a hung one is removed,
 # NAME-PAGES.hang in the evidence says what it looked like: `docker top`, each thread's state,
 # name, `wchan` and kernel stack (twice, to tell waiting from spinning), the cgroup's memory and
 # pressure files and the open sockets, all read from the host. The output so far is its log. What
@@ -163,8 +164,13 @@ inner='
   exit $status'
 
 container=
+# Removes the workload's container. The name is kept when that fails, so that the gate stops and the
+# exit trap tries again.
+remove_container() {
+  if timeout -k 5 60 docker rm -f "$container" >/dev/null 2>&1; then container=; fi
+}
 # An interrupted run must not leave its container, and so its memory, behind.
-trap '[[ -z $container ]] || docker rm -f "$container" >/dev/null 2>&1' EXIT
+trap '[[ -z $container ]] || remove_container' EXIT
 
 # Seconds one workload may take before the gate calls it hung. In a good run each takes under 10 s,
 # except `gate_cli_run_gcs`, which takes about 130 s.
@@ -178,17 +184,24 @@ time_limit() {
 # is short of memory, must not stop the evidence or the gate.
 as_root=()
 
-# The content of a file, or that it could not be read.
-peek() {
-  timeout 10 ${as_root[@]+"${as_root[@]}"} cat "$1" 2>/dev/null || echo unreadable
+# Runs a command with a time limit, as root where `as_root` says so. The limit goes inside sudo: only
+# a timeout that runs as root is sure to be allowed to end a command of root's.
+bounded() {
+  ${as_root[@]+"${as_root[@]}"} timeout -k 5 "$@"
 }
 
-# A titled section holding what a command printed, or that it failed.
+# The content of a file, or that it could not be read.
+peek() {
+  bounded 10 cat "$1" 2>/dev/null || echo unreadable
+}
+
+# A titled section holding what a command printed, or that it failed. The command brings its own
+# time limit.
 section() {
   echo
   echo "== $1"
   shift
-  timeout 30 "$@" 2>&1 || echo "failed with status $?"
+  "$@" 2>&1 || echo "failed with status $?"
 }
 
 # Each thread of the processes given: state, processor time used, name, wchan and kernel stack.
@@ -217,7 +230,7 @@ record_hang() {
     top=$(timeout 30 docker top "$container" -eo pid,ppid,stat,wchan:32,comm 2>&1) || true
     printf '\n== docker top\n%s\n' "$top"
     for pid in $(awk 'NR > 1 && $1 ~ /^[0-9]+$/ { print $1 }' <<<"$top"); do pids+=("$pid"); done
-    section "docker state" docker inspect -f '{{json .State}}' "$container"
+    section "docker state" timeout -k 5 30 docker inspect -f '{{json .State}}' "$container"
     if ((${#pids[@]} == 0)); then
       pid=$(timeout 30 docker inspect -f '{{.State.Pid}}' "$container" 2>/dev/null) || pid=
       [[ $pid =~ ^[1-9][0-9]*$ ]] && pids=("$pid")
@@ -237,17 +250,17 @@ record_hang() {
       printf '\n== threads 5 s later\n'
       hang_threads "${pids[@]}"
       for pid in "${pids[@]}"; do
-        section "open files of process $pid" ${as_root[@]+"${as_root[@]}"} ls -l "/proc/$pid/fd"
+        section "open files of process $pid" bounded 30 ls -l "/proc/$pid/fd"
       done
-      section "sockets" ${as_root[@]+"${as_root[@]}"} nsenter -t "${pids[0]}" -n ss -tuanpoe
+      section "sockets" bounded 30 nsenter -t "${pids[0]}" -n ss -tuanpoe
       for file in tcp tcp6; do
         printf '\n== /proc/net/%s\n' "$file"
         peek "/proc/${pids[0]}/net/$file"
       done
     fi
-    section "host memory" head -5 /proc/meminfo
+    section "host memory" timeout -k 5 30 head -5 /proc/meminfo
     printf '\n== kernel log\n'
-    timeout 30 ${as_root[@]+"${as_root[@]}"} dmesg 2>&1 | tail -60 || true
+    bounded 30 dmesg 2>&1 | tail -60 || true
   } >"$out" 2>&1 || true
 }
 
@@ -275,7 +288,7 @@ run_workload() {
     record_hang "$container" "$stem.hang" "$seconds"
     oom=$(timeout 30 docker inspect -f '{{.State.OOMKilled}}' "$container" 2>/dev/null) || oom=
     echo "exit_code=timeout oom_killed=${oom:-unknown} timed_out_after_s=$seconds" >"$stem.docker"
-    timeout 60 docker rm -f "$container" >/dev/null 2>&1 || true
+    remove_container
     # The client ends with its container; one that does not is not waited for.
     kill -KILL "$client" 2>/dev/null || true
     wait "$client" 2>/dev/null || true
@@ -284,10 +297,11 @@ run_workload() {
     # A container that never started has no record: the verifier then fails that workload.
     docker inspect -f 'exit_code={{.State.ExitCode}} oom_killed={{.State.OOMKilled}}' \
       "$container" >"$stem.docker" 2>/dev/null || echo "exit_code=none oom_killed=unknown" >"$stem.docker"
-    docker rm -f "$container" >/dev/null 2>&1 || true
+    remove_container
   fi
-  container=
   echo "ran $workload at $pages pages: $(cat "$stem.docker")"
+  [[ -z $container ]] ||
+    die "could not remove the container $container; the gate stops, since the next workload would run beside it"
 }
 
 run() {
