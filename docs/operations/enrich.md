@@ -187,9 +187,12 @@ parts hold up to 512 rows.
 A run of the stage lasts 600 seconds unless `enrich.<stage>.limits.deadline_seconds` (20 to 86400) says otherwise.
 Of those, a run holds back 10 seconds to commit and 20 for each output table it has to write. A limit at or under that
 cannot commit anything, so the least that works is 31 for one table and 51 for two, plus the time of the reading and the
-calls. A run again after one that ended between two tables holds back only the time of the tables still to write:
-`validate pipeline` and `--plan` warn of it, and a run with rows to ask about is refused before the first call
+calls: `validate pipeline` and `--plan` warn of it, and a run with rows to ask about is refused before the first call
 (`ENR-FIELD-INVALID`).
+
+A run again after one that ended between two tables holds back only the time of the tables still to write.
+`validate pipeline` and `--plan` count every output table of the stage, so they can warn of a limit that such a run
+commits within.
 
 Online calls are made at `rate.requests_per_minute` (60) at most, a minute's calls at once and then the rest at that
 rate, so 1,351 calls take at least 21 minutes. With `budget.max_input_tokens_per_item` each call is two requests, as
@@ -206,9 +209,8 @@ that several rows or tables ask alike counts once. The run can still make fewer 
 operation nothing to read, and a slow model takes longer than the rate alone. The count before a run takes a twentieth
 of the time limit at most (30 seconds of 600); where the cache is too slow for that, the run starts without the notice.
 
-With `--json` the plan of the stage has `over_deadline`, only when it
-applies: `least_seconds`, `held_back_seconds`, `deadline_seconds`, `suggested_deadline_seconds` (`null` when none fits)
-and `message`. A `mode: batch` stage is sent as jobs, which this rate does not hold.
+With `--json` the plan of the stage has `over_deadline`, only when it applies: `least_seconds`, `held_back_seconds`,
+`deadline_seconds`, `suggested_deadline_seconds` (`null` when none fits) and `message`. A `mode: batch` stage is sent as jobs, which this rate does not hold.
 
 ## What a sample costs
 
