@@ -166,3 +166,54 @@ fn only_an_address_without_a_credential_is_repeated_and_passed_on() {
         assert_eq!(option_given(said), Some(repeated));
     }
 }
+
+#[test]
+fn a_store_error_names_no_address_that_can_hold_a_credential() {
+    let error = StoreError::Unavailable("no answer".to_owned());
+    for (text, said) in [
+        ("gs://bucket/shop", "gs://bucket/shop: no answer"),
+        (
+            "s3://AKIAIOSFODNN7EXAMPLE/hunter2",
+            "the config location: no answer",
+        ),
+        (
+            "s3://bucket/a&sig=hunter2",
+            "the config location: no answer",
+        ),
+        (
+            "postgres://db/x%3Fpassword%3Dhunter2",
+            "the config location: no answer",
+        ),
+    ] {
+        let at = Location::parse(text).unwrap();
+        assert_eq!(refusal_of(&error, &at).message, said);
+    }
+}
+
+#[test]
+fn a_wrong_path_is_named_and_an_address_without_its_scheme_is_not() {
+    for path in [
+        "../shpo",
+        "/srv/my shop/config",
+        "C:\\shop",
+        "~/shop",
+        "$SHOP/config",
+    ] {
+        let said = no_folder(Path::new(path)).message;
+        assert_eq!(said, format!("the config location {path} is not a folder."));
+    }
+    for text in [
+        "me:hunter2@db/x",
+        "bucket/x?sig=hunter2",
+        "AccountName=a;AccountKey=hunter2",
+        "postgres%3A%2F%2Fme%3Ahunter2%40db",
+    ] {
+        let said = no_folder(Path::new(text)).message;
+        assert!(said.ends_with("s3://, az:// or postgres://."), "{said}");
+        assert!(!said.contains("hunter2"), "{said}");
+        assert_eq!(
+            Location::parse(text).unwrap().to_string(),
+            "the config location"
+        );
+    }
+}

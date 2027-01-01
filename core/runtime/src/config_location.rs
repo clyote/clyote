@@ -18,7 +18,9 @@ use serde_json::{Value, json};
 mod address;
 pub use address::{
     BucketLocation, DEFAULT_SCHEMA, Location, POSTGRES_PARAMETERS, PostgresLocation,
+    can_be_a_folder,
 };
+pub(crate) use address::{is_reference, names_a_credential};
 
 use crate::exit::EXIT_NOT_STARTED;
 
@@ -82,9 +84,42 @@ impl Refusal {
     }
 }
 
+/// That `--config-location` names no folder. The text is named when it can be a path.
+#[must_use]
+pub fn no_folder(path: &Path) -> Refusal {
+    let message = if can_be_a_folder(path) {
+        format!("the config location {} is not a folder.", path.display())
+    } else {
+        "the config location is not a folder: an address starts with gs://, s3://, az:// or \
+         postgres://."
+            .to_owned()
+    };
+    Refusal::new(LOCATION_INVALID, message)
+}
+
+/// `text`, a location as it was written, as a command that is printed gives it: a placeholder
+/// stands for one that can hold a credential.
+#[must_use]
+pub fn shown(text: &str) -> &str {
+    if can_be_repeated(text) {
+        text
+    } else {
+        "LOCATION"
+    }
+}
+
+fn can_be_repeated(text: &str) -> bool {
+    Location::parse(text).is_ok_and(|location| location.can_be_repeated())
+}
+
 /// The refusal of what a store of versions answered, about the location `at`.
 #[must_use]
 pub fn refusal_of(error: &StoreError, at: &Location) -> Refusal {
+    let at = if at.can_be_repeated() {
+        at.to_string()
+    } else {
+        "the config location".to_owned()
+    };
     let cli = clyote_core::product::command::CLI;
     match error {
         StoreError::NotPublished => Refusal::new(
@@ -236,7 +271,7 @@ fn repeatable(
         Some(flag) => (variable != Some(flag.as_str())).then_some(flag),
         None => passed,
     }
-    .filter(|text| Location::parse(text).is_ok_and(|location| location.can_be_repeated()))
+    .filter(|text| can_be_repeated(text))
 }
 
 /// The `--config-location` option of a command suggested to a person, with a space before it;
@@ -438,21 +473,18 @@ pub fn short(digest: &str) -> &str {
 }
 
 fn folder_at(folder: &Path) -> Result<Loaded, Refusal> {
-    let refused = |what: &str| {
-        Refusal::new(
-            LOCATION_INVALID,
-            format!("the config location {} {what}", folder.display()),
-        )
-    };
-    let root = folder
-        .canonicalize()
-        .map_err(|_| refused("is not a folder."))?;
+    let root = folder.canonicalize().map_err(|_| no_folder(folder))?;
     if !root.is_dir() {
-        return Err(refused("is not a folder."));
+        return Err(no_folder(folder));
     }
     if !root.join("pipelines").is_dir() && !root.join("manifests").is_dir() {
-        return Err(refused(
-            "holds no pipelines/ and no manifests/: give the folder of a project.",
+        return Err(Refusal::new(
+            LOCATION_INVALID,
+            format!(
+                "the config location {} holds no pipelines/ and no manifests/: give the folder of \
+                 a project.",
+                folder.display()
+            ),
         ));
     }
     Ok(Loaded {

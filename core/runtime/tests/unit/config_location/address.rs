@@ -55,6 +55,9 @@ fn a_password_in_an_address_is_refused_without_being_repeated() {
         "gs://hunter2@bucket",
         "az://container?sig=hunter2",
         "s3://bucket/a?X-Amz-Signature=hunter2",
+        "s3://bucket/a%3fX-Amz-Signature=hunter2",
+        "s3://bucket/a%253FX-Amz-Signature=hunter2",
+        "postgres://db/clyote?username=me&password_secret=hunter2",
     ] {
         let refusal = Location::parse(text).unwrap_err();
         assert!(!refusal.contains("hunter2"), "{text}: {refusal}");

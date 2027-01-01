@@ -214,7 +214,7 @@ fn next_command(location: &str, variable: Option<&str>) -> String {
     } else {
         format!(
             "{cli} run pipeline <name> --config-location={}",
-            shell_word(location)
+            shell_word(config_location::shown(location))
         )
     }
 }
