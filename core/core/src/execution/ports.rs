@@ -820,7 +820,7 @@ impl BudgetLimit {
             }
             Self::Partitions => "Raise limits.max_partitions (at most 10000) or read fewer parents",
             Self::TablePages => {
-                "Raise limits.max_pages (at most 10000): a page of a table holds at most 512 rows"
+                "Raise limits.max_pages (at most 10000), or the rows of one page where the source has a setting for them"
             }
             Self::TotalBytes => {
                 "Raise limits.max_total_bytes (at most 17179869184) or read fewer columns"

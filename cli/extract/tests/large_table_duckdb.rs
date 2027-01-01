@@ -87,6 +87,19 @@ extract:
         .unwrap();
     }
 
+    /// Write the Pipeline's rows as JSON lines into the directory `written` instead.
+    #[cfg(feature = "localfs")]
+    fn into_a_directory(&self) {
+        let path = self.0.join("pipelines/orders.yaml");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let written = self.0.join("written.duckdb").display().to_string();
+        let directory = format!("{}\n      format: jsonl", self.0.join("written").display());
+        let text = text
+            .replace("manifest: duckdb", "manifest: local")
+            .replace(&written, &directory);
+        std::fs::write(&path, text).unwrap();
+    }
+
     fn command(&self, key: &str, arguments: &[&str]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_clyote-extract"));
         command
@@ -365,21 +378,12 @@ fn a_run_killed_between_two_parts_loses_and_repeats_nothing() {
     assert_each_once(&project.written(), 5000);
 }
 
+#[cfg(feature = "localfs")]
 #[test]
 fn a_directory_also_gets_a_part_and_the_event_names_the_limit() {
     let project = Project::new(FIVE_THOUSAND);
     project.pipeline("incremental", "append", A_THOUSAND);
-    let path = project.0.join("pipelines/orders.yaml");
-    let text = std::fs::read_to_string(&path).unwrap();
-    let written = project.0.join("written.duckdb").display().to_string();
-    let directory = format!(
-        "{}\n      format: jsonl",
-        project.0.join("written").display()
-    );
-    let text = text
-        .replace("manifest: duckdb", "manifest: local")
-        .replace(&written, &directory);
-    std::fs::write(&path, text).unwrap();
+    project.into_a_directory();
     let loaded = ended(&project.run("load", &["--max-runs", "20"]), 0);
     assert_eq!(loaded["runs"], 5, "{loaded}");
 
