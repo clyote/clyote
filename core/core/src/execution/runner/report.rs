@@ -284,6 +284,18 @@ impl ExecutionReport {
         self.streams_left.insert(stream);
     }
 
+    /// Whether the stream at source index `stream` ended with work left for the next run.
+    #[must_use]
+    pub fn stream_left(&self, stream: usize) -> bool {
+        self.streams_left.contains(&stream) || self.soft_stops.contains_key(&stream)
+    }
+
+    /// Whether the run read the table of the stream at source index `stream` to its end.
+    #[must_use]
+    pub fn stream_ended(&self, stream: usize) -> bool {
+        self.streams_ended.contains(&stream)
+    }
+
     /// The streams of `selected` whose table the run read to its end, by stream key, when it left
     /// work in another: what a destination stores as
     /// [`ended_streams`](crate::commit::RunManifest::ended_streams).
@@ -297,7 +309,7 @@ impl ExecutionReport {
         }
         selected
             .iter()
-            .filter(|stream| self.streams_ended.contains(&stream.source_index))
+            .filter(|stream| self.stream_ended(stream.source_index))
             .map(|stream| stream.stream_key.clone())
             .collect()
     }

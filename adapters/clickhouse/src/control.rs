@@ -59,6 +59,28 @@ pub struct CursorRecord {
     pub checkpoint: CursorCheckpoint,
 }
 
+/// How the read of a published stream ended, where its source says so.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StreamEnd {
+    /// With work left for the next run.
+    Left,
+    /// At the end of its table.
+    Ended,
+}
+
+/// What the `succeeded` record of a run says beside its status: `{}` for a run that left no work.
+/// Release 0.1.8 reads the status only.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalRecord {
+    /// See [`clyote_core::commit::RunManifest::windows_remaining`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub windows_remaining: bool,
+    /// See [`clyote_core::commit::RunManifest::ended_streams`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ended_streams: Vec<String>,
+}
+
 /// What a publication marker records about one stream of one attempt. It is written to the
 /// control table once before the visibility statement (`publishing`) and once after the server
 /// confirmed it (`published`), so a later attempt of the same run can tell what happened.
@@ -72,6 +94,9 @@ pub struct PublicationMarker {
     /// The cursor the rows of this publication end at, for an incremental stream.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor: Option<Box<CursorRecord>>,
+    /// How the read behind these rows ended. Release 0.1.8 writes none and ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<StreamEnd>,
 }
 
 /// What earlier attempts of this run left behind for one stream.
@@ -316,27 +341,33 @@ impl ClickHouseControlStore {
         Ok(running > 0)
     }
 
-    pub fn has_terminal_record(
+    /// The `succeeded` record of a run, when it has one.
+    ///
+    /// # Errors
+    /// `control_state_invalid` when it does not read, or the code of the statement that failed.
+    pub fn terminal_record(
         &self,
         client: &ClickHouseClient,
         http: &mut (impl HttpPort + ?Sized),
         pipeline_id: &str,
         run_id: &str,
-    ) -> Result<bool, &'static str> {
+    ) -> Result<Option<TerminalRecord>, &'static str> {
         let mut params = BTreeMap::new();
         params.insert("conn".to_owned(), pipeline_id.to_owned());
         params.insert("run".to_owned(), run_id.to_owned());
         let sql = format!(
-            "SELECT count() FROM {} WHERE pipeline_id = {{conn:String}} AND run_id = {{run:String}} AND status = '{STATUS_SUCCEEDED}' FORMAT TabSeparated",
+            "SELECT payload FROM {} WHERE pipeline_id = {{conn:String}} AND run_id = {{run:String}} AND status = '{STATUS_SUCCEEDED}' ORDER BY recorded_at LIMIT 1 FORMAT JSONEachRow",
             self.control_table()
         );
-        let resp = client.execute_sql(http, &sql, &params, None)?;
-        let count: u64 = resp
-            .body
-            .trim()
-            .parse()
-            .map_err(|_| "clickhouse_response_invalid")?;
-        Ok(count > 0)
+        let rows = client.query_json_rows(http, &sql, &params)?;
+        let Some(row) = rows.first() else {
+            return Ok(None);
+        };
+        row.get("payload")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|payload| serde_json::from_str(payload).ok())
+            .map(Some)
+            .ok_or("control_state_invalid")
     }
 
     /// The generation a run gives a stream: one more than the number of other runs of the

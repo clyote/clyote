@@ -4,7 +4,8 @@
 use clyote_clickhouse::client::ClickHouseClient;
 use clyote_clickhouse::config::{CLICKHOUSE_MODE_PAIRS, DestinationConfig};
 use clyote_clickhouse::control::{
-    ClickHouseControlStore, PriorPublication, PublicationMarker, prior_publication,
+    ClickHouseControlStore, PriorPublication, PublicationMarker, StreamEnd, TerminalRecord,
+    prior_publication,
 };
 use clyote_clickhouse::publish::{PublishedStream, Publisher, StreamRows};
 use clyote_clickhouse::sink::staging_table_name;
@@ -98,6 +99,16 @@ fn publish(
     attempt: &str,
     rows: &[Value],
 ) -> Result<Vec<PublishedStream>, &'static str> {
+    publish_read(wire, mode, attempt, rows, None)
+}
+
+fn publish_read(
+    wire: &mut Wire,
+    mode: WriteMode,
+    attempt: &str,
+    rows: &[Value],
+    end: Option<StreamEnd>,
+) -> Result<Vec<PublishedStream>, &'static str> {
     let client = ClickHouseClient::with_credentials("https://ch.invalid", "db", "u", "p").unwrap();
     let control = ClickHouseControlStore::new("db", "clyote");
     let columns = columns();
@@ -120,6 +131,7 @@ fn publish(
             primary_key: &key,
             rows,
             cursor: None,
+            end,
         }],
     )
 }
@@ -136,6 +148,7 @@ fn marker_row(status: &str, attempt: &str, rows: u64) -> String {
         target_table: "clyote_users".to_owned(),
         rows,
         cursor: None,
+        end: None,
     })
     .unwrap();
     format!("{}\n", json!({"status": status, "payload": payload}))
@@ -326,6 +339,7 @@ fn markers_reduce_to_the_state_of_one_stream() {
         target_table: "clyote_users".to_owned(),
         rows: 2,
         cursor: None,
+        end: None,
     };
     let intent = ("publishing".to_owned(), marker("a1"));
     let confirmed = ("published".to_owned(), marker("a1"));
@@ -452,6 +466,62 @@ fn an_unconfirmed_append_is_counted_in_the_target_before_anything_is_replayed() 
     let (result, wire) = run("1");
     assert_eq!(result, Err("append_publication_incomplete"));
     assert_eq!(appends(&wire), 0);
+}
+
+/// The rows of a stream that an earlier attempt published stand, so how that attempt read the
+/// stream to its end, or not, stands too, whatever this attempt read.
+#[test]
+fn a_published_stream_ends_as_the_attempt_that_published_it_read_it() {
+    use StreamEnd::{Ended, Left};
+    let marker = |status: &str, end: Option<StreamEnd>| {
+        let mut row: Value = serde_json::from_str(&marker_row(status, "a1", 2)).unwrap();
+        let mut payload: Value = serde_json::from_str(row["payload"].as_str().unwrap()).unwrap();
+        // A marker of release 0.1.8 has no such field.
+        assert!(payload.get("end").is_none());
+        if let Some(end) = end {
+            payload["end"] = serde_json::to_value(end).unwrap();
+        }
+        row["payload"] = Value::String(payload.to_string());
+        format!("{row}\n")
+    };
+    for status in ["publishing", "published"] {
+        for (published, read) in [(Some(Left), Ended), (Some(Ended), Left), (None, Ended)] {
+            let mut wire = Wire::default()
+                .reply("SELECT status, payload", marker(status, published))
+                .reply(IN_FLIGHT, "0\n")
+                .reply("WHERE JSONExtractString", "2\n");
+            let mut streams =
+                publish_read(&mut wire, WriteMode::Append, "a2", &rows(), Some(read)).unwrap();
+            assert_eq!(streams[0].end, published, "{status}");
+
+            // The record of the run names the ended streams when another was left.
+            streams.push(PublishedStream {
+                stream_key: "orders".to_owned(),
+                end: Some(Left),
+                ..streams[0].clone()
+            });
+            let ended = if published == Some(Ended) {
+                vec!["users".to_owned()]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(
+                TerminalRecord::of(&streams),
+                TerminalRecord {
+                    windows_remaining: true,
+                    ended_streams: ended,
+                }
+            );
+        }
+    }
+    // The marker of a stream that this attempt publishes says how it read it.
+    let mut wire = Wire::default().reply("SELECT count() FROM `db`.`clyote_stg_", "2\n");
+    let streams = publish_read(&mut wire, WriteMode::Append, "a1", &rows(), Some(Ended)).unwrap();
+    let marked = |body: &&String| body.contains(r#"\"end\":\"ended\""#);
+    assert_eq!(wire.bodies.iter().filter(marked).count(), 2);
+    // Nothing is left, so the record is the one that every release writes.
+    let record = serde_json::to_string(&TerminalRecord::of(&streams)).unwrap();
+    assert_eq!(record, "{}");
 }
 
 // overwrite_deduped publishes a complete staged replacement.
@@ -734,6 +804,7 @@ fn the_lease_is_renewed_and_checked_before_a_stream_becomes_visible() {
                 primary_key: &key,
                 rows: &rows(),
                 cursor: None,
+                end: None,
             }],
         );
         (result, wire)

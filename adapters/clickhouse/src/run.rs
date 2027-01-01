@@ -3,8 +3,8 @@
 use crate::client::ClickHouseClient;
 use crate::config::destination_config;
 use crate::control::{
-    ClickHouseControlStore, CursorRecord, Lease, PriorPublication, STATUS_SUCCEEDED,
-    prior_publication,
+    ClickHouseControlStore, CursorRecord, Lease, PriorPublication, STATUS_SUCCEEDED, StreamEnd,
+    TerminalRecord, prior_publication,
 };
 use crate::publish::{PublishedStream, Publisher, StreamRows};
 use crate::sink::{contract_columns, encode_clickhouse_row};
@@ -212,20 +212,20 @@ impl ClickHouseRuntime {
 
         // The values of each stream whose year the server does not hold, by column.
         let mut unheld_dates = BTreeMap::new();
-        // What the read says is left for the next run.
-        let mut windows_remaining = false;
+        // What the published rows leave for the next run.
+        let mut terminal = TerminalRecord::default();
         let mut partition_states_evicted = 0;
-        let mut ended_streams = Vec::new();
         let outcome = (|| -> Result<Vec<PublishedStream>, RunFailure> {
-            let has_terminal = control
-                .has_terminal_record(&client, http, &loaded.pipeline_id, run_id)
+            let recorded = control
+                .terminal_record(&client, http, &loaded.pipeline_id, run_id)
                 .map_err(RunFailure::Execution)?;
-            if has_terminal {
+            if let Some(recorded) = recorded {
                 // A run that already recorded its success published every stream: nothing is
                 // read again, and the streams it published are read from its markers.
                 let markers = control
                     .publication_markers(&client, http, &loaded.pipeline_id, run_id)
                     .map_err(RunFailure::Execution)?;
+                terminal = recorded;
                 // Nothing was read, so there is no batch to answer or to give up.
                 *committed = Some(BTreeMap::new());
                 return selected
@@ -236,6 +236,7 @@ impl ClickHouseRuntime {
                                 stream_key: stream.stream_key.clone(),
                                 target_table: marker.target_table,
                                 records: marker.rows,
+                                end: marker.end,
                                 left_staging: None,
                             }),
                             _ => Err(RunFailure::Execution("control_state_invalid")),
@@ -351,9 +352,7 @@ impl ClickHouseRuntime {
                         },
                     )
                 })?;
-            windows_remaining = outcome.report.windows_remaining;
             partition_states_evicted = outcome.report.partition_states_evicted;
-            ended_streams = outcome.report.ended_streams(&selected);
             // The cursor each stream proposes, with the generation of this run. It is written
             // with the stream's marker and takes effect only when that stream is published.
             let checkpoints = loaded
@@ -417,6 +416,14 @@ impl ClickHouseRuntime {
                                 checkpoint.clone(),
                             ),
                         }),
+                    end: if outcome.report.stream_left(stream.source_index) {
+                        Some(StreamEnd::Left)
+                    } else {
+                        outcome
+                            .report
+                            .stream_ended(stream.source_index)
+                            .then_some(StreamEnd::Ended)
+                    },
                 })
                 .collect();
             let publisher = Publisher {
@@ -434,6 +441,9 @@ impl ClickHouseRuntime {
                 .map_err(RunFailure::Execution)?;
             // The rows are visible and their cursors stored, even if the final record fails.
             *committed = Some(outcome.next_cursor_states);
+            terminal = TerminalRecord::of(&published);
+            let payload = serde_json::to_string(&terminal)
+                .map_err(|_| RunFailure::Execution("json_serialize_failed"))?;
             control
                 .record_terminal(
                     &client,
@@ -441,7 +451,7 @@ impl ClickHouseRuntime {
                     &loaded.pipeline_id,
                     run_id,
                     STATUS_SUCCEEDED,
-                    "{}",
+                    &payload,
                 )
                 .map_err(RunFailure::Execution)?;
             // Whether the run moved anything, noted for `clyote run` to report: the cursor each
@@ -545,11 +555,11 @@ impl ClickHouseRuntime {
             memory_estimate: None,
             continuation: BTreeMap::new(),
             ended_by_expiry: false,
-            windows_remaining,
+            windows_remaining: terminal.windows_remaining,
             partition_states_evicted,
             checkpoint_outputs: Vec::new(),
             dedup_deltas: false,
-            ended_streams,
+            ended_streams: terminal.ended_streams,
             run_progress: None,
             idle: None,
             publication_warnings,

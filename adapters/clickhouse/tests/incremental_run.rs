@@ -244,13 +244,12 @@ impl Server {
                     )
                 })
                 .collect()
-        } else if statement.contains("status = 'succeeded'") {
-            let count = self
-                .control
+        } else if statement.starts_with("SELECT payload FROM `db`.`clyote_control`") {
+            self.control
                 .iter()
-                .filter(|row| row.run_id == param("run") && row.status == "succeeded")
-                .count();
-            format!("{count}\n")
+                .find(|row| row.run_id == param("run") && row.status == "succeeded")
+                .map(|row| format!("{}\n", json!({ "payload": row.payload })))
+                .unwrap_or_default()
         } else if statement.starts_with("SELECT toString(toDate") {
             let year = if self.clamps { 2299 } else { 2500 };
             format!("{year}-01-01\n")
@@ -628,32 +627,69 @@ impl HttpPort for SlowSource {
     }
 }
 
-/// A run that stops opening request windows at its soft limit says that windows remain, so the
-/// next run of a chain reads them; the run that reads the rest says that none do.
-#[test]
-fn a_run_stopped_by_its_time_limit_says_that_windows_remain() {
-    let (_documents, loaded) = setup("clickhouse-soft-stop");
-    let state = Arc::new(Mutex::new(Server::default()));
+/// The first attempt of `run-1`, which the soft limit stops after one window of several.
+fn stopped_run(
+    loaded: &clyote_core::ValidatedConfiguration,
+    state: &Arc<Mutex<Server>>,
+) -> RunResult {
     let lag = Arc::new(AtomicU64::new(0));
     let mut http = SlowSource {
-        inner: SourceHttp::new(vec![record(1, "2024-01-01")], answering(&state)),
+        inner: SourceHttp::new(vec![record(1, "2024-01-01")], answering(state)),
         lag: lag.clone(),
     };
-
-    let stopped = succeeded(run_attempt_with(
+    let result = run_attempt_with(
         &ClickHouseRuntime,
-        &loaded,
+        loaded,
         "run-1",
         "attempt-1",
         &mut LaggingClock::new(FIRST, lag),
         &NotCancelled,
         &mut http,
-    ));
-    assert!(stopped.windows_remaining, "windows were left unread");
+    );
     assert_eq!(http.inner.source_urls.lock().unwrap().len(), 1);
+    result
+}
+
+/// A run that stops opening request windows at its soft limit says that windows remain, so the
+/// next run of a chain reads them; the run that reads the rest says that none do. The stored run
+/// says the same when its key comes again, so a chain that was stopped goes on.
+#[test]
+fn a_run_stopped_by_its_time_limit_says_that_windows_remain() {
+    let (_documents, loaded) = setup("clickhouse-soft-stop");
+    let state = Arc::new(Mutex::new(Server::default()));
+
+    let stopped = succeeded(stopped_run(&loaded, &state));
+    assert!(stopped.windows_remaining, "windows were left unread");
+
+    let again = go(&loaded, &state, "run-1", "attempt-2", LATER, Vec::new());
+    assert!(again.http.source_urls.lock().unwrap().is_empty());
+    assert!(succeeded(again.result).windows_remaining);
 
     let rest = go(&loaded, &state, "run-2", "attempt-2", LATER, Vec::new());
     assert!(!succeeded(rest.result).windows_remaining);
+}
+
+/// The rows of a stopped run are published and its last record is not written. The retry reads
+/// every window, but the rows and the cursor of the first attempt stand, so windows remain.
+#[test]
+fn a_retry_whose_rows_are_put_aside_says_what_the_published_ones_left() {
+    let (_documents, loaded) = setup("clickhouse-retry-put-aside");
+    let state = Arc::new(Mutex::new(Server::default()));
+    state.lock().unwrap().faults.push(Fault {
+        needle: "\"status\":\"succeeded\"",
+        status: 500,
+        applied: false,
+    });
+    assert_ne!(failure_code(&stopped_run(&loaded, &state)), "");
+
+    state.lock().unwrap().now_ms += 3_600_000;
+    let records = vec![record(1, "2024-01-01"), record(2, "2024-01-01")];
+    let retried = go(&loaded, &state, "run-1", "attempt-2", LATER, records);
+    assert!(retried.http.source_urls.lock().unwrap().len() > 1);
+    assert!(succeeded(retried.result).windows_remaining);
+    let server = state.lock().unwrap();
+    assert_eq!(server.target.len(), 1, "the retry published nothing");
+    assert_eq!(server.cursors().len(), 1);
 }
 
 /// A run notes whether it moved anything, as the core's commit path does for every other
