@@ -52,7 +52,7 @@ A Job runs one batch:
 clyote run pipeline <path> [--max-runs <n>]
 ```
 
-`--max-runs` takes 1 to 1000 and defaults to 1 (`cli/extract/src/commands/run.rs:64-65`). A larger value lets one Job execution chain runs, each leaving windows for the next. Terraform passes the flag only when its value is above 1 (`gcp/variables.tf:348-352`). The path is the deployment's Pipeline document (which holds its source and destination blocks): a `gs://`, `s3://` or `az://` bundle address or a file under the mounted configuration directory.
+`--max-runs` takes 1 to 1000 and defaults to 1 (`cli/extract/src/commands/run.rs:77-78`). A larger value lets one Job execution chain runs, each leaving windows for the next. Terraform passes the flag only when its value is above 1 (`gcp/variables.tf:348-352`). The path is the deployment's Pipeline document (which holds its source and destination blocks): a `gs://`, `s3://` or `az://` bundle address or a file under the mounted configuration directory.
 
 A Service serves runs over HTTP:
 

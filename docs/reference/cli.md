@@ -1093,7 +1093,9 @@ table larger than one run may read ([database cursor columns](sources/README.md#
 See [delivery guarantees](delivery-guarantees.md#exit-codes-and-windows_remaining).
 
 With `--max-runs` above 1 and `--json`, one object is printed for the whole chain: the result of the
-last run, with `runs` (how many ran) and `run_ids` (the id of each, in order). A chain that fails
+last run, with `runs` (how many ran) and `run_ids` (the id of each, in order). Over a database, a stream
+that one run read to its end is left out of the runs after it, so the last result counts and lists
+only the streams that its run still read. A chain that fails
 prints the error object of the failing run with the same `run_ids`, so the runs before it are named.
 
 `--idempotency-key <key>` names a run: a run started again with the same key returns the outcome of

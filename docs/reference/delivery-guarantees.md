@@ -431,7 +431,10 @@ parts, one for each run, on every destination. A run that reaches `limits.max_re
 `max_total_bytes` or, on BigQuery, `max_requests` commits the values of the cursor it read in full
 and succeeds with `windows_remaining: true`. These four are used up to the limit itself; only the
 deadline has the `limits.soft_stop` share. A value is never cut: one with more rows than the run may
-read fails the run with `CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT`. Tests
+read fails the run with `CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT`. A stream that one run of a `--max-runs`
+chain read to its end is left out of the later runs of the chain, also when its table is read whole,
+so the chain writes its rows once; the results of those runs do not list it. Tests
+`a_chain_reads_again_no_stream_that_it_read_to_its_end`,
 `a_chain_of_parts_reads_every_row_once_whatever_the_values_and_the_limits` and
 `rows_that_share_a_value_across_the_stop_stay_together`;
 see [database cursor columns](sources/README.md#cursor-columns-of-database-sources).

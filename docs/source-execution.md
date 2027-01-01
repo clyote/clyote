@@ -166,7 +166,8 @@ starts there, so a backfill finishes over
 several runs, each succeeding. A run that reaches its deadline or its request,
 page or record limit after a commit succeeds in the same way, and before its
 first commit it fails ([When a run commits](reference/delivery-guarantees.md#when-a-run-commits)).
-A table read by its cursor loads in parts in the same way
+A table read by its cursor also loads in parts, but needs no earlier commit: a run that
+reaches a limit, its first run too, commits the cursor values it read in full and succeeds
 ([database cursor columns](reference/sources/README.md#cursor-columns-of-database-sources)).
 On BigQuery, Snowflake and Redshift, which commit a run's windows only with the
 run, a run that reaches one of those limits keeps nothing: size `max_partitions`
