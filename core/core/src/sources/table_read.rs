@@ -344,6 +344,10 @@ impl TableRead {
             let at = reading.at(&record)?;
             if let Phase::Deliver { after, through, .. } = &reading.phase {
                 if after.as_ref().is_some_and(|after| at <= *after) {
+                    // No page is handed over, so nothing else asks whether the run may go on.
+                    if reading.seen.is_multiple_of(PAGE_ROWS) {
+                        check_control(context)?;
+                    }
                     return Ok(Step::More);
                 }
                 if at > *through {

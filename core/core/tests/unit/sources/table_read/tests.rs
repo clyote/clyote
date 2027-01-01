@@ -44,12 +44,17 @@ impl Clock for Ticking {
 
 /// What the committed state keeps beside a date cursor.
 #[derive(Default)]
-struct Lease(BTreeMap<usize, BTreeMap<String, u32>>);
+struct Lease {
+    boundaries: BTreeMap<usize, BTreeMap<String, u32>>,
+    /// How many times the run asked whether it may go on.
+    looks: usize,
+}
 impl crate::execution::LeaseSupervisor for Lease {
     fn take_cursor_boundary(&mut self, index: usize) -> BTreeMap<String, u32> {
-        self.0.remove(&index).unwrap_or_default()
+        self.boundaries.remove(&index).unwrap_or_default()
     }
     fn before_effect(&mut self, _: DateTime<Utc>) -> Result<()> {
+        self.looks += 1;
         Ok(())
     }
     fn bound_timeout(&self, _: DateTime<Utc>, timeout: Duration) -> Result<Duration> {
@@ -163,6 +168,7 @@ struct Ran {
     result: Result<ExecutionOutcome>,
     sink: Pages,
     statements: usize,
+    looks: usize,
 }
 
 struct Options {
@@ -208,7 +214,10 @@ fn run_with(
     let config = serde_json::Map::new();
     let references = BTreeMap::new();
     let pins = BTreeMap::new();
-    let mut lease = Lease(committed.boundaries.clone());
+    let mut lease = Lease {
+        boundaries: committed.boundaries.clone(),
+        looks: 0,
+    };
     let mut clock = Ticking {
         at: Cell::new(options.begins),
         step: options.tick,
@@ -335,6 +344,7 @@ fn run_with(
         result: result.map(|()| outcome),
         sink: pages,
         statements,
+        looks: lease.looks,
     }
 }
 
@@ -965,4 +975,21 @@ fn rows_deleted_while_a_large_value_is_read_twice_repeat_none_of_the_others() {
         while committed.commit(&run(&tables, &committed.clone(), &options)) {}
         assert_each_row_once(&tables, &committed);
     }
+}
+
+#[test]
+fn a_run_asks_whether_it_may_go_on_while_it_passes_rows_it_has_handed_over() {
+    let mut groups: Vec<(i64, usize)> = (1..=20_000).map(|at| (at, 1)).collect();
+    groups.push((20_001, HELD_ROWS + 800));
+    let tables = [spread(Column::Integer, &groups)];
+    let ran = run(
+        &tables,
+        &Committed::default(),
+        &Options::new(limits(100_000)),
+    );
+    assert_eq!((ran.result.is_ok(), ran.statements), (true, 2));
+    // Both statements give 28,992 rows. But for the ones held in memory, no 512 of them pass
+    // without a look.
+    let looks = (2 * 28_992 - HELD_ROWS) / PAGE_ROWS;
+    assert!(ran.looks >= looks, "{} of {looks}", ran.looks);
 }
