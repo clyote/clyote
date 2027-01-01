@@ -190,7 +190,8 @@ impl ClickHouseRuntime {
             &config.password_secret,
             &mut dyn_secrets,
         )
-        .map_err(RunFailure::Execution)?;
+        .map_err(RunFailure::Execution)?
+        .allow_insecure_loopback(config.allow_insecure_loopback);
 
         let control = ClickHouseControlStore::new(&config.database, &config.table_prefix);
         control

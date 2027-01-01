@@ -31,13 +31,13 @@
 
 ## Configuration
 
-- `url`: ClickHouse HTTP endpoint (`https://` required by default; `http://` is permitted only for loopback hosts when `allow_insecure_loopback: true`).
+- `url`: ClickHouse HTTP endpoint (`https://` required by default; `http://` is permitted only for loopback hosts when `allow_insecure_loopback: true`), such as `https://clickhouse.example:8443`, or `http://127.0.0.1:8123` or `http://[::1]:8123` on this machine.
 - `database`: Target database name. It must use the `Atomic` database engine, because both overwrite modes publish with `EXCHANGE TABLES`.
 - `table_prefix`: Prefix for target, staging, and control tables (default: `clyote`).
 - `write_mode`: `overwrite`, `append`, or `overwrite_deduped` (default: `overwrite`). An incremental stream takes `append` only.
 - `user_secret` / `password_secret`: Secret references resolved through Clyote's secret port.
 - `use_json_type`: Map object/array fields to `JSON` (ClickHouse >= 24.8) instead of `String` (default: `false`).
-- `allow_insecure_loopback`: Allow plain HTTP only to `127.0.0.1`, `::1`, or `localhost` (default: `false`).
+- `allow_insecure_loopback`: Allow plain HTTP only to `127.0.0.1`, `::1`, or `localhost` (default: `false`). It is for the host and port of `url` alone, whatever the source is: a request of the source keeps the rules of its own [`network`](../../operations/egress.md) block, and a redirect is never followed.
 - `reject_empty_overwrite`: Accepted only as `true`, which is also the default. An overwrite of a table with rows by a stream with none is always refused.
 - `require_strict_lease`: Refused (`true` is unsupported). A fenced lease needs a conditional write, which ClickHouse does not have; the run lease described below is best effort.
 
@@ -114,7 +114,7 @@ Nothing else. The control rows are separate statements.
 
 ## When a run fails
 
-A run that fails prints one line beside its outcome, `Failure: clickhouse step=<step> code=<diagnostic>`, and carries the same pair, as `component`, `step` and `diagnostic`, in its terminal event. The step is one of a closed list: `invalid_url`, `secret_resolution_failed`, `http_transport_failed` (the call was lost or timed out), `clickhouse_http_error` (the server answered an error), `clickhouse_response_invalid`, `json_serialize_failed`, `destination_invalid`, `control_state_invalid`, `lease_held` (another run holds the claim), `lease_lost`, `staging_incomplete`, `append_layout_mismatch`, `append_in_flight`, `append_publication_incomplete`. No statement, table, value or server message is in it.
+A run that fails prints one line beside its outcome, `Failure: clickhouse step=<step> code=<diagnostic>`, and carries the same pair, as `component`, `step` and `diagnostic`, in its terminal event. The step is one of a closed list: `invalid_url`, `secret_resolution_failed`, `http_transport_failed` (the call was lost or timed out), `clickhouse_http_error` (the server answered an error, or a redirect), `clickhouse_response_invalid`, `json_serialize_failed`, `destination_invalid`, `control_state_invalid`, `lease_held` (another run holds the claim), `lease_lost`, `staging_incomplete`, `append_layout_mismatch`, `append_in_flight`, `append_publication_incomplete`. No statement, table, value or server message is in it.
 
 | Diagnostic | Meaning |
 | --- | --- |

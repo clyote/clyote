@@ -173,8 +173,7 @@ pub fn validate_clickhouse_url(
             if !allow_insecure_loopback {
                 return Err("tls_required");
             }
-            let host = parsed.host_str().ok_or("missing_host")?;
-            if host == "127.0.0.1" || host == "::1" || host == "localhost" {
+            if crate::client::is_loopback_http(&parsed) {
                 Ok(parsed)
             } else {
                 Err("insecure_http_non_loopback")
