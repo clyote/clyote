@@ -1107,3 +1107,204 @@ fn a_large_value_after_others_is_read_once_when_the_rest_of_the_rows_is_known_to
         }
     }
 }
+
+#[test]
+fn a_large_value_read_twice_leaves_out_the_rows_the_last_run_delivered() {
+    // The second stream goes on at the instant its last run ended with, which has grown large,
+    // and the first has something to commit, so the instant is measured first.
+    let mut tables = vec![
+        spread(Column::Integer, &[(1, 1)]),
+        spread(Column::Time, &[(1, 3)]),
+    ];
+    let options = Options::new(limits(100_000));
+    let mut committed = Committed::default();
+    assert!(!committed.commit(&run(&tables, &committed.clone(), &options)));
+    assert_eq!(committed.boundaries[&1].len(), 3);
+    tables[0].rows.push((2, 100));
+    for id in 0..HELD_ROWS as i64 + 10 {
+        tables[1].rows.push((10, 1_000 + id));
+    }
+    let ran = run(&tables, &committed, &options);
+    assert_eq!(ran.statements, 3);
+    assert!(!committed.commit(&ran));
+    assert_each_row_once(&tables, &committed);
+}
+
+#[test]
+fn rows_that_push_a_measured_value_out_of_the_statement_fail_the_run() {
+    let big = HELD_ROWS + 10;
+    let mut tables = vec![spread(Column::Integer, &[(1, 2), (5, big)])];
+    let options = Options::new(limits(big + 5));
+    // The second statement has the room of the first: ten rows more before the value take the
+    // place of its last ones.
+    let ran = run_with(
+        &mut tables,
+        &Committed::default(),
+        &options,
+        &mut |tables| {
+            for id in 0..10 {
+                tables[0].rows.push((1, 1_000_000 + id));
+            }
+        },
+    );
+    assert_eq!(ran.result.err(), Some(ExecutionError::Budget));
+}
+
+#[test]
+fn a_value_is_not_measured_for_longer_than_it_takes_to_read_it_again() {
+    // The clock moves with each look at it, and a run has 60 seconds. The large value fits in a
+    // run of its own, and is not read to its end even once in what the first rows leave.
+    let tables = [spread(
+        Column::Integer,
+        &[(1, 23 * PAGE_ROWS), (2, 30 * PAGE_ROWS)],
+    )];
+    let mut options = Options::new(limits(100_000));
+    options.tick = Duration::from_millis(800);
+    let ran = run(&tables, &Committed::default(), &options);
+    let outcome = ran.result.as_ref().unwrap();
+    assert_eq!((outcome.report.records, ran.statements), (11_776, 1));
+    assert_eq!(outcome.next_cursor_states[&0], json!(1));
+    assert_eq!((&ran.sink.left, &ran.sink.soft), (&vec![0], &vec![0]));
+    // The next run begins with the value, and reads it once.
+    let (committed, runs) = chain(&tables, &options);
+    assert_eq!(runs, 2);
+    assert_each_row_once(&tables, &committed);
+
+    // A value can end before the run looks at the time once more.
+    let tables = [spread(Column::Integer, &[(1, 1), (2, 20)])];
+    options.small = true;
+    options.tick = Duration::from_secs(10);
+    let ran = run(&tables, &Committed::default(), &options);
+    let outcome = ran.result.as_ref().unwrap();
+    assert_eq!((outcome.report.records, ran.statements), (1, 1));
+    assert_eq!((&ran.sink.left, &ran.sink.soft), (&vec![0], &vec![0]));
+}
+
+/// Nothing came twice, and no row lies before the committed position without having been read.
+fn check_passed(tables: &[Table], committed: &Committed, what: &str) {
+    let read: std::collections::BTreeSet<_> = committed.ids.iter().copied().collect();
+    assert_eq!(read.len(), committed.ids.len(), "{what}: a row came twice");
+    for (index, table) in tables.iter().enumerate() {
+        let Some(state) = committed.states.get(&index) else {
+            continue;
+        };
+        for (cursor, id) in &table.rows {
+            let passed = match state.as_str() {
+                None => *cursor <= state.as_i64().unwrap(),
+                Some(at) => time(*cursor) < parse_cursor_time(at).unwrap(),
+            };
+            assert!(
+                !passed || read.contains(&(index, *id)),
+                "{what}: row {id} of stream {index} was passed and not read"
+            );
+        }
+    }
+}
+
+/// Three rows, the first at the last time of the table or after its last number.
+fn write_after_the_last(table: &mut Table, id: &mut i64) {
+    let after = i64::from(table.column == Some(Column::Integer));
+    let last = table.rows.iter().map(|row| row.0).max().unwrap_or(0);
+    for more in 0..3 {
+        *id += 1;
+        table.rows.push((last + after + more * 10, *id));
+    }
+}
+
+#[test]
+fn chains_of_every_shape_read_each_row_once_and_what_fits_in_one_run() {
+    let mut numbers = Numbers(0x9e37_79b9_7f4a_7c15);
+    let (mut complete, mut twice) = (0, 0);
+    for case in 0..4_000 {
+        let n = &mut numbers;
+        let records = 4 + n.below(60);
+        let mut id = 0;
+        let mut tables: Vec<Table> = (0..=n.below(3))
+            .map(|_| {
+                let column = [Column::Integer, Column::Time][n.below(2)];
+                let scale = if column == Column::Time { 10 } else { 1 };
+                let mut at = 0;
+                let mut groups = Vec::new();
+                for _ in 0..n.below(25) {
+                    at += scale * (1 + n.below(4) as i64);
+                    let most = [records, 1 + records / 2, 4, 4][n.below(4)];
+                    groups.push((at, 1 + n.below(most)));
+                }
+                let mut table = table(column, &groups);
+                for row in &mut table.rows {
+                    id += 1;
+                    row.1 = id;
+                }
+                table
+            })
+            .collect();
+        let mut options = Options::new(limits(records));
+        options.small = true;
+        options.totals = n.below(2) == 0;
+        let plain = n.below(3) == 0;
+        if n.below(2) == 0 {
+            options.answer = Some(1 + n.below(9));
+            options.limits.requests = 3 + n.below(60);
+        }
+        if !plain {
+            match n.below(4) {
+                0 => options.limits.total_bytes = 70 * (1 + n.below(2 * records)),
+                1 => options.limits.response_bytes = 75 * (1 + n.below(30)),
+                2 => options.limits.pages = 1 + n.below(20),
+                _ => options.tick = Duration::from_millis(1 + n.below(1_500) as u64),
+            }
+        }
+        // Rows are written to one table while a value is read twice, and between two runs.
+        let writes = n.below(3) == 0;
+        let mut committed = Committed::default();
+        for turn in 0.. {
+            let what = format!("case {case}, run {turn}");
+            assert!(turn < 2_000, "{what}: the chain does not end");
+            let left: Vec<usize> = (0..tables.len())
+                .map(|index| {
+                    let state = committed.states.get(&index);
+                    tables[index].select(state, None).len()
+                })
+                .collect();
+            let which = n.below(tables.len());
+            let before = id;
+            let ran = run_with(&mut tables, &committed, &options, &mut |tables| {
+                if writes && turn < 5 {
+                    write_after_the_last(&mut tables[which], &mut id);
+                }
+            });
+            twice += usize::from(ran.statements > tables.len());
+            let changed = id > before;
+            let fits = plain
+                && left.iter().sum::<usize>() <= records
+                && options.answer.is_none_or(|size| {
+                    left.iter().map(|rows| rows.div_ceil(size)).sum::<usize>()
+                        <= options.limits.requests
+                });
+            let outcome = match &ran.result {
+                Ok(outcome) => outcome,
+                // A limit that one value or the first row does not fit in.
+                Err(ExecutionError::SourceRefused(_)) if !fits => break,
+                // The time of a run that had nothing to commit, or a table that changed.
+                Err(ExecutionError::Deadline) if !options.tick.is_zero() => break,
+                Err(ExecutionError::Budget) if changed => continue,
+                Err(error) => panic!("{what}: {error}"),
+            };
+            if fits && options.totals && !changed {
+                assert!(!outcome.report.windows_remaining, "{what}: it all fits");
+            }
+            let more = committed.commit(&ran);
+            check_passed(&tables, &committed, &what);
+            if !more && !changed {
+                assert_each_row_once(&tables, &committed);
+                complete += 1;
+                if !writes || turn >= 5 {
+                    break;
+                }
+                write_after_the_last(&mut tables[which], &mut id);
+            }
+        }
+    }
+    // The shapes are not all refused, and the rules of the second reading are met.
+    assert!(complete > 2_000 && twice > 300, "{complete}, {twice}");
+}
