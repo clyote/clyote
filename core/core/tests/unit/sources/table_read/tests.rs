@@ -993,3 +993,16 @@ fn a_run_asks_whether_it_may_go_on_while_it_passes_rows_it_has_handed_over() {
     let looks = (2 * 28_992 - HELD_ROWS) / PAGE_ROWS;
     assert!(ran.looks >= looks, "{} of {looks}", ran.looks);
 }
+
+#[test]
+fn a_stream_without_room_after_a_table_read_whole_is_not_told_that_its_values_are_large() {
+    let mut whole = spread(Column::Integer, &[(1, 10)]);
+    whole.column = None;
+    let tables = [whole, spread(Column::Integer, &[(1, 7), (2, 7)])];
+    let ran = run(&tables, &Committed::default(), &Options::new(limits(10)));
+    let refusal = refusal(&ran);
+    assert_eq!(refusal.code, READ_OVER_LIMIT_CODE);
+    for part in ["left it no room", "limits.max_records (10)"] {
+        assert!(refusal.detail.contains(part), "{part}: {}", refusal.detail);
+    }
+}

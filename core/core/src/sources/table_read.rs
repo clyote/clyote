@@ -521,7 +521,7 @@ impl TableRead {
             // between, and the next attempt measures it again.
             Phase::Deliver { .. } => Err(ExecutionError::Budget),
             // The run had no room for the first row.
-            Phase::Hold if reading.value.is_none() => {
+            Phase::Hold if self.used.records == reading.began.records => {
                 Err(self.refuse(reading, context, limit, READ_OVER_LIMIT_CODE))
             }
             Phase::Hold => Err(self.refuse(reading, context, limit, VALUE_OVER_LIMIT_CODE)),
@@ -804,6 +804,9 @@ impl TableRead {
                 format!(
                     "Table {table}, column {field}: more rows hold one value than the run has room for{others}. {remedy}."
                 )
+            }
+            _ if reading.began.records > 0 && self.used.records == reading.began.records => {
+                format!("Table {table}: the streams read before it left it no room. {remedy}.")
             }
             _ => format!("Table {table}. {remedy}."),
         };
