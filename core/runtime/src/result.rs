@@ -1161,8 +1161,6 @@ fn commit_failure_outcome(code: &str) -> Option<(&'static str, &'static str)> {
     }
 }
 
-/// Adds `retryable` and `retry_class` to a failed run's JSON, so a scheduler reads one field
-/// instead of inferring from the exit code. Output only: nothing is stored.
 /// The code a source refused the recorded run with. The record of such a run has the outcome code
 /// `execution_failed`, which says nothing of whether another attempt can succeed.
 fn refused_with(manifest: &RunManifest) -> Option<&str> {
@@ -1171,6 +1169,8 @@ fn refused_with(manifest: &RunManifest) -> Option<&str> {
         .then_some(failure.diagnostic_code.as_deref())?
 }
 
+/// Adds `retryable` and `retry_class` to a failed run's JSON, so a scheduler reads one field
+/// instead of inferring from the exit code. Output only: nothing is stored.
 fn add_retry_class(
     value: &mut Value,
     http_error: Option<&SourceHttpDiagnostic>,
