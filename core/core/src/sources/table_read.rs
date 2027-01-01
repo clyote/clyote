@@ -442,8 +442,10 @@ impl TableRead {
                 }
                 if at > *through {
                     if !goes_on {
-                        reading.complete = Some(through.clone());
-                        reading.value = Some(at);
+                        // The last value that came again, and not `through`: its rows can be gone.
+                        if let Some(last) = reading.value.replace(at) {
+                            reading.complete = Some(last);
+                        }
                         reading.safe = self.used;
                         return self.end_early(reading, context, outcome);
                     }

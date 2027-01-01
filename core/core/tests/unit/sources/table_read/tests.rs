@@ -1053,6 +1053,29 @@ fn a_value_that_was_only_counted_is_not_passed_when_its_rows_are_gone() {
 }
 
 #[test]
+fn a_second_reading_that_stops_early_passes_no_value_that_was_only_counted() {
+    // 5 and 9 are counted, and 10 does not fit. The second reading stops at 10 and does not meet
+    // the rows that were deleted: it ends after 5, or after 1 when those of 5 are gone too.
+    for gone in [vec![9], vec![5, 9]] {
+        let groups = [(1, 1), (5, 10), (9, 1), (10, 14)];
+        let mut tables = vec![spread(Column::Integer, &groups)];
+        let mut options = Options::new(limits(15));
+        options.small = true;
+        let mut committed = Committed::default();
+        let ran = run_with(&mut tables, &committed, &options, &mut |tables| {
+            tables[0].rows.retain(|(at, _)| !gone.contains(at));
+        });
+        assert_eq!(ran.statements, 2);
+        assert!(committed.commit(&ran));
+        for (id, at) in gone.iter().enumerate() {
+            tables[0].rows.push((*at, 100_000 + id as i64));
+        }
+        while committed.commit(&run(&tables, &committed.clone(), &options)) {}
+        assert_each_row_once(&tables, &committed);
+    }
+}
+
+#[test]
 fn a_run_asks_whether_it_may_go_on_while_it_passes_rows_it_has_handed_over() {
     let mut groups: Vec<(i64, usize)> = (1..=20_000).map(|at| (at, 1)).collect();
     groups.push((20_001, HELD_ROWS + 800));
