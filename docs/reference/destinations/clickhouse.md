@@ -47,6 +47,36 @@ Cluster deployments (`ON CLUSTER`, replicated tables) are out of scope for this 
 
 Each stream has a table of its own with its own columns: the ones its manifest declares, or the `schema` of its item of `streams`. A Pipeline with `output.schema` writes every stream with it (except a stream with a `schema` of its own), as before. A table that exists keeps its columns.
 
+## Table names
+
+The table of a stream is named `<table_prefix>_["<namespace>","<stream>"]`: the prefix, an underscore, and the namespace and the name of the stream as a JSON list. The brackets, the quotes and the comma are part of the name. A stream without a namespace, as an API source has, shows `null` in its place.
+
+| Stream | Table, with the default `table_prefix` |
+|---|---|
+| `orders` of the schema `main` of a database source | `clyote_["main","orders"]` |
+| `orders` of an API source | `clyote_[null,"orders"]` |
+
+Write such a name between backticks in SQL, and quote the whole command for a shell:
+
+```sql
+SELECT count() FROM analytics.`clyote_["main","orders"]`;
+```
+
+To list the tables of a prefix, in the database of the destination:
+
+```sql
+SELECT name, total_rows FROM system.tables
+WHERE database = 'analytics' AND startsWith(name, 'clyote_');
+```
+
+The list also shows `clyote_control` and `clyote_lease_log`, which are Clyote's own, and for a moment a `clyote_stg_…` table of a run. The result of a run names the table of each stream, in `clickhouse_outputs`. For a name that is easier to type, make a view:
+
+```sql
+CREATE VIEW analytics.orders AS SELECT * FROM analytics.`clyote_["main","orders"]`;
+```
+
+A view of a table that `overwrite` or `overwrite_deduped` exchanges reads the new one, because it refers to it by name. Other destinations name this table `<table_prefix>_main_orders`. The ClickHouse name stays as it is, so that a table that exists goes on receiving its rows.
+
 ## Sync modes
 
 Full refresh selections take `append`, `overwrite` or `overwrite_deduped`. Incremental selections take `write_mode: append`: a replacement would drop the rows an earlier run kept. An incremental selection with another write mode is refused before the run starts with `CLY-SYNC-DESTINATION-INCOMPATIBLE`, and the message names `write_mode append`. `write_mode: append_deduped` needs a merge this destination does not implement and is refused with the configuration.
