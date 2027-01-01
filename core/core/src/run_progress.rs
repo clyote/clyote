@@ -291,6 +291,24 @@ pub fn take_since() -> BTreeMap<String, String> {
 }
 
 thread_local! {
+    static ENDED: RefCell<BTreeSet<usize>> = const { RefCell::new(BTreeSet::new()) };
+}
+
+/// Note that the run this thread is executing read the table of a stream to its end, by source
+/// index, for [`take_ended`]. Only a database source says it.
+pub fn note_ended(stream: usize) {
+    ENDED.with(|ended| {
+        ended.borrow_mut().insert(stream);
+    });
+}
+
+/// The streams of [`note_ended`], taken. `clyote run` takes them as it takes [`take`], and leaves
+/// them out of the later runs of a `--max-runs` chain.
+pub fn take_ended() -> BTreeSet<usize> {
+    ENDED.with(|ended| std::mem::take(&mut *ended.borrow_mut()))
+}
+
+thread_local! {
     static COMMITTED_ROWS: Cell<bool> = const { Cell::new(false) };
 }
 

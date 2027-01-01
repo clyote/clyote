@@ -1164,6 +1164,35 @@ impl ExecutionPlan {
         })
     }
 
+    /// Leave the selected streams `ended`, by source index, out of the runs that follow. What the
+    /// other streams write was settled for the whole selection and stays as it is. A plan that
+    /// would be left without a stream keeps them all.
+    pub fn leave_out(&mut self, ended: &BTreeSet<usize>) {
+        fn keep<T>(items: &mut Vec<T>, kept: &[bool]) {
+            let mut kept = kept.iter();
+            items.retain(|_| kept.next().copied().unwrap_or(true));
+        }
+        let kept: Vec<bool> = self
+            .selected
+            .iter()
+            .map(|index| !ended.contains(index))
+            .collect();
+        if !kept.contains(&true) {
+            return;
+        }
+        keep(&mut self.selected, &kept);
+        keep(&mut self.selected_modes, &kept);
+        keep(&mut self.selected_stream_keys, &kept);
+        keep(&mut self.destination_write_modes, &kept);
+        if let Some(plan) = self.source_document_plan.as_mut() {
+            keep(&mut plan.selected_streams, &kept);
+        }
+        self.manifest_inputs.selected_streams = self.selected.len();
+        if !self.manifest_inputs.selected_stream_names.is_empty() {
+            keep(&mut self.manifest_inputs.selected_stream_names, &kept);
+        }
+    }
+
     /// Stream keys selected by the validated pipeline configuration.
     pub fn selected_stream_keys(&self) -> &[String] {
         &self.selected_stream_keys

@@ -424,3 +424,60 @@ fn streams_that_share_the_limit_each_reach_their_end() {
     assert_each_once(&project.written(), 5000);
     assert_each_once(&project.written_in("events"), 2500);
 }
+
+/// The Pipeline `orders` with two more streams that one run reads to their end: `visits`, 300
+/// rows read by a cursor, and `kinds`, 7 rows read whole.
+fn beside_two_small_tables(limits: &str) -> Project {
+    let project = Project::new(FIVE_THOUSAND);
+    project.source(
+        "CREATE TABLE kinds AS FROM orders WHERE id <= 7;
+         CREATE TABLE visits AS FROM orders WHERE id <= 300;",
+    );
+    let (head, stream) = MANIFEST.split_once("  - name: orders").unwrap();
+    let streams = ["orders", "visits", "kinds"].map(|name| format!("  - name: {name}{stream}"));
+    std::fs::write(
+        project.0.join("manifests/shop/manifest.yaml"),
+        format!("{head}{}", streams.concat()),
+    )
+    .unwrap();
+    project.pipeline("incremental", "append", limits);
+    let path = project.0.join("pipelines/orders.yaml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let orders = "    - name: orders\n";
+    let first = "    - name: visits\n      sync_mode: incremental\n    - name: kinds\n      sync_mode: full_refresh\n";
+    std::fs::write(&path, text.replace(orders, &format!("{first}{orders}"))).unwrap();
+    project
+}
+
+#[track_caller]
+fn assert_three_tables_once(project: &Project) {
+    assert_each_once(&project.written_in("kinds"), 7);
+    assert_each_once(&project.written_in("visits"), 300);
+    assert_each_once(&project.written(), 5000);
+}
+
+#[test]
+fn a_chain_reads_again_no_stream_that_it_read_to_its_end() {
+    let project = beside_two_small_tables(A_THOUSAND);
+    let result = ended(&project.run("load", &["--max-runs", "20"]), 0);
+    assert_eq!(result["runs"], 6, "{result}");
+    assert!(result["windows_remaining"].is_null(), "{result}");
+    assert_three_tables_once(&project);
+    // The same command again finds its runs, and writes nothing.
+    let again = ended(&project.run("load", &["--max-runs", "20"]), 0);
+    assert_eq!(
+        (&again["runs"], &again["reused"]),
+        (&result["runs"], &Value::Bool(true))
+    );
+    assert_three_tables_once(&project);
+}
+
+#[test]
+fn a_chain_started_again_with_its_key_leaves_out_what_its_stored_runs_ended() {
+    let project = beside_two_small_tables(A_THOUSAND);
+    let part = ended(&project.run("load", &["--max-runs", "3"]), 0);
+    assert_eq!(part["windows_remaining"], true, "{part}");
+    let result = ended(&project.run("load", &["--max-runs", "20"]), 0);
+    assert_eq!(result["runs"], 6, "{result}");
+    assert_three_tables_once(&project);
+}

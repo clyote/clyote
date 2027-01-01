@@ -2,7 +2,7 @@
 //! with the rows the table holds.
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Utc};
 
@@ -162,6 +162,8 @@ struct Committed {
     states: BTreeMap<usize, Value>,
     boundaries: BTreeMap<usize, BTreeMap<String, u32>>,
     ids: Vec<(usize, i64)>,
+    /// The streams that the next runs of the chain leave out.
+    left_out: BTreeSet<usize>,
 }
 
 struct Ran {
@@ -169,6 +171,8 @@ struct Ran {
     sink: Pages,
     statements: usize,
     looks: usize,
+    /// The streams the run read to their end.
+    ended: BTreeSet<usize>,
 }
 
 struct Options {
@@ -260,7 +264,7 @@ fn run_with(
     }
     let mut requests = 0;
     let mut all = || -> Result<()> {
-        for index in 0..tables.len() {
+        for index in (0..tables.len()).filter(|index| !committed.left_out.contains(index)) {
             let state = committed.states.get(&index);
             read.open(
                 &mut context,
@@ -359,6 +363,7 @@ fn run_with(
         sink: pages,
         statements,
         looks: lease.looks,
+        ended: crate::run_progress::take_ended(),
     }
 }
 
@@ -1307,4 +1312,31 @@ fn chains_of_every_shape_read_each_row_once_and_what_fits_in_one_run() {
     }
     // The shapes are not all refused, and the rules of the second reading are met.
     assert!(complete > 2_000 && twice > 300, "{complete}, {twice}");
+}
+
+#[test]
+fn a_chain_ends_beside_a_stream_that_always_has_rows_to_read() {
+    // The state of a date cursor remembers 256 rows of an instant. The first table ends with more
+    // rows of one, which fill a run and come again in each run that reads the table.
+    let tables = [
+        spread(Column::Time, &[(1, 300)]),
+        spread(
+            Column::Integer,
+            &(1..=3_000).map(|at| (at, 1)).collect::<Vec<_>>(),
+        ),
+    ];
+    let options = Options::new(limits(300));
+    let mut committed = Committed::default();
+    for runs in 1..=20 {
+        let ran = run(&tables, &committed, &options);
+        assert!(ran.result.is_ok(), "run {runs}");
+        if !committed.commit(&ran) {
+            assert_eq!(runs, 11);
+            assert_each_row_once(&tables, &committed);
+            return;
+        }
+        // As `clyote run pipeline NAME --max-runs` does.
+        committed.left_out.extend(&ran.ended);
+    }
+    panic!("the chain does not end");
 }

@@ -928,6 +928,9 @@ impl TableRead {
         let reading = self.reading.take().ok_or(ExecutionError::Configuration)?;
         let delivered = self.used.records > reading.began.records;
         self.moved |= delivered && self.in_parts && reading.field.is_some();
+        if self.in_parts && !reading.early {
+            crate::run_progress::note_ended(reading.index);
+        }
         if !reading.early {
             if let Some(dates) = reading.dates {
                 return dates.finish(reading.index, outcome);

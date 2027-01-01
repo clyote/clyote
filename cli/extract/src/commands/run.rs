@@ -43,6 +43,7 @@ use clyote_runtime::pipeline_arg::{Part, PipelineName};
 use clyote_runtime::view;
 use std::collections::BTreeMap;
 
+mod chain;
 mod ending;
 #[cfg(test)]
 use ending::from_here;
@@ -701,6 +702,7 @@ pub(super) fn extract(
     let mut since = BTreeMap::new();
     // Every run of the chain, in order: `--json` prints one object for the chain, which lists them.
     let mut run_ids: Vec<String> = Vec::new();
+    let mut chain = chain::Chain::default();
     loop {
         runs += 1;
         let run_id = chained_run_id(&loaded.pipeline_id, &idempotency_key, runs);
@@ -783,6 +785,7 @@ pub(super) fn extract(
         let _ = clyote_core::run_progress::take();
         let _ = clyote_core::run_progress::take_read();
         let _ = clyote_core::run_progress::take_since();
+        let _ = clyote_core::run_progress::take_ended();
         let _ = clyote_core::more_pages::take();
         let _ = clyote_core::sources::warnings::take();
         let _ = clyote_core::cursor_notes::take();
@@ -893,6 +896,7 @@ pub(super) fn extract(
             )
         });
         let read = clyote_core::run_progress::take_read();
+        let ended = clyote_core::run_progress::take_ended();
         for (stream, from) in clyote_core::run_progress::take_since() {
             since.entry(stream).or_insert(from);
         }
@@ -1089,6 +1093,7 @@ pub(super) fn extract(
                             },
                         );
                     }
+                    chain.goes_on(&mut loaded.plan, &manifest, reused, &ended);
                     continue;
                 }
                 if args.json && runs > 1 {
