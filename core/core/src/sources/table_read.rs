@@ -110,6 +110,8 @@ enum Phase {
     Deliver {
         after: Option<CursorValue>,
         through: CursorValue,
+        /// The first value after `after` when the rows were measured.
+        left: Option<CursorValue>,
     },
 }
 
@@ -340,7 +342,7 @@ impl TableRead {
         reading.seen += 1;
         if reading.field.is_some() {
             let at = reading.at(&record)?;
-            if let Phase::Deliver { after, through } = &reading.phase {
+            if let Phase::Deliver { after, through, .. } = &reading.phase {
                 if after.as_ref().is_some_and(|after| at <= *after) {
                     return Ok(Step::More);
                 }
@@ -544,7 +546,11 @@ impl TableRead {
             reading.value = left;
             return self.at_limit(reading, context, outcome, BudgetLimit::Requests);
         }
-        reading.phase = Phase::Deliver { after, through };
+        reading.phase = Phase::Deliver {
+            after,
+            through,
+            left,
+        };
         reading.seen = 0;
         reading.value = None;
         if let Some(dates) = reading.dates.as_mut() {
@@ -660,6 +666,16 @@ impl TableRead {
                 if reading.row_limit.is_some_and(|limit| reading.seen >= limit) =>
             {
                 return Err(ExecutionError::Budget);
+            }
+            // Every row after `after` was deleted since it was measured. The rows up to there are
+            // with the sink, so the stream ends after them and not where the run began.
+            Phase::Deliver {
+                after: Some(_),
+                left,
+                ..
+            } if reading.value.is_none() => {
+                reading.value = left;
+                return self.end_early(reading, context, outcome);
             }
             _ => {}
         }

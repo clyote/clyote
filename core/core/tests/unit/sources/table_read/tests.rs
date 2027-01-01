@@ -948,3 +948,21 @@ fn no_error_of_the_destination_lets_a_stream_end() {
         }
     }
 }
+
+#[test]
+fn rows_deleted_while_a_large_value_is_read_twice_repeat_none_of_the_others() {
+    for column in [Column::Integer, Column::Time] {
+        let mut tables = vec![spread(column, &[(1, 5), (2, 7), (3, HELD_ROWS + 10)])];
+        let options = Options::new(limits(100_000));
+        let mut committed = Committed::default();
+        let ran = run_with(&mut tables, &committed, &options, &mut |tables| {
+            tables[0].rows.truncate(12);
+        });
+        assert_eq!(ran.result.as_ref().unwrap().report.records, 12);
+        committed.commit(&ran);
+        let scale = if column == Column::Time { 10 } else { 1 };
+        tables[0].rows.push((3 * scale, 100));
+        while committed.commit(&run(&tables, &committed.clone(), &options)) {}
+        assert_each_row_once(&tables, &committed);
+    }
+}
