@@ -124,6 +124,8 @@ struct Table {
     holds: Option<Value>,
     /// The server gives the rows in another order than the one of their values.
     unordered: bool,
+    /// The bytes of a row up to a value of the cursor, and of one after it, instead of its own.
+    sizes: Option<(i64, usize, usize)>,
 }
 
 fn time(tick: i64) -> DateTime<Utc> {
@@ -331,7 +333,11 @@ fn run_with(
                             break;
                         }
                         let record = tables[index].record(*row);
-                        let bytes = serde_json::to_vec(&record).unwrap().len();
+                        let bytes = match tables[index].sizes {
+                            Some((last, size, _)) if row.0 <= last => size,
+                            Some((_, _, size)) => size,
+                            None => serde_json::to_vec(&record).unwrap().len(),
+                        };
                         let nulls = RowNulls::default();
                         step = read.row(&mut context, &mut outcome, record, bytes, nulls)?;
                         if step != Step::More {
@@ -456,6 +462,7 @@ fn table(column: Column, groups: &[(i64, usize)]) -> Table {
         rows,
         holds: None,
         unordered: false,
+        sizes: None,
     }
 }
 
@@ -1132,6 +1139,80 @@ fn a_large_value_after_others_is_read_once_when_the_rest_of_the_rows_is_known_to
     }
 }
 
+/// Rows of `before.1` bytes with a value each, `before.0` of them, and then one value of `large.0`
+/// rows of `large.1` bytes.
+fn larger_rows_after(before: (i64, usize), large: (usize, usize)) -> Table {
+    let mut groups: Vec<(i64, usize)> = (1..=before.0).map(|at| (at, 1)).collect();
+    groups.push((before.0 + 1, large.0));
+    Table {
+        sizes: Some((before.0, before.1, large.1)),
+        ..spread(Column::Integer, &groups)
+    }
+}
+
+#[test]
+fn a_large_value_with_larger_rows_than_the_ones_before_it_is_read_by_the_next_run() {
+    let wide = || Limits {
+        pages: 1_000,
+        ..limits(100_000)
+    };
+    for (before, large, limited) in [
+        ((32_000, 160), (18_000, 3_500), Limits::default()),
+        ((32_000, 160), (18_000, 3_600), Limits::default()),
+        ((25_000, 160), (18_000, 3_650), Limits::default()),
+        (
+            (40_000, 60),
+            (15_000, 840),
+            Limits {
+                total_bytes: 13_000_000,
+                ..wide()
+            },
+        ),
+        // The pages end at their bytes, before they have all their rows.
+        (
+            (30_000, 60),
+            (12_000, 9_040),
+            Limits {
+                pages: 85,
+                response_bytes: 2_000_000,
+                total_bytes: 400_000_000,
+                ..wide()
+            },
+        ),
+    ] {
+        let tables = [larger_rows_after(before, large)];
+        for totals in [false, true] {
+            let options = Options {
+                totals,
+                ..Options::new(limited.clone())
+            };
+            let (committed, runs) = chain(&tables, &options);
+            assert_eq!(runs, 2, "{before:?} {large:?} {totals}");
+            assert_each_row_once(&tables, &committed);
+        }
+    }
+}
+
+#[test]
+fn a_large_value_that_a_slow_destination_cannot_take_in_time_is_read_by_the_next_run() {
+    // The value takes 48 or 56 of the 60 seconds, after others that took 16 pages.
+    let mut groups: Vec<(i64, usize)> = (1..=HELD_ROWS as i64).map(|at| (at, 1)).collect();
+    groups.push((9_000, 40 * PAGE_ROWS));
+    let tables = [spread(Column::Integer, &groups)];
+    for (write, expected) in [(100, 1), (1_200, 2), (1_400, 2)] {
+        for totals in [false, true] {
+            let options = Options {
+                totals,
+                write: Duration::from_millis(write),
+                ..Options::new(limits(100_000))
+            };
+            let (committed, runs) = chain(&tables, &options);
+            assert_eq!(runs, expected, "{write} {totals}");
+            assert_each_row_once(&tables, &committed);
+        }
+    }
+}
+
 #[test]
 fn a_large_value_read_twice_leaves_out_the_rows_the_last_run_delivered() {
     // The second stream goes on at the instant its last run ended with, which has grown large,
@@ -1183,7 +1264,7 @@ fn a_value_is_not_measured_for_longer_than_it_takes_to_read_it_again() {
         &[(1, 23 * PAGE_ROWS), (2, 30 * PAGE_ROWS)],
     )];
     let mut options = Options::new(limits(100_000));
-    options.tick = Duration::from_millis(800);
+    options.tick = Duration::from_millis(600);
     let ran = run(&tables, &Committed::default(), &options);
     let outcome = ran.result.as_ref().unwrap();
     assert_eq!((outcome.report.records, ran.statements), (11_776, 1));
@@ -1213,7 +1294,7 @@ fn a_value_that_is_slow_to_write_is_left_when_only_reading_it_again_is_in_time()
         &[(1, 2 * PAGE_ROWS), (2, 18 * PAGE_ROWS)],
     )];
     let mut options = Options::new(limits(100_000));
-    options.tick = Duration::from_millis(500);
+    options.tick = Duration::from_millis(400);
     options.write = Duration::from_millis(1_500);
     for (deadline, expected) in [(60, 2), (120, 1)] {
         options.limits.elapsed = Duration::from_secs(deadline);

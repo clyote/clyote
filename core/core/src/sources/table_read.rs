@@ -27,7 +27,8 @@
 //! - While nothing of the run is safe yet, its rows go straight to the sink. A limit then fails
 //!   the run, which commits nothing, and would have committed nothing either way.
 //! - So they do when the source knows how many rows its statement gave, and the rest of them fits
-//!   in the run.
+//!   in the run with a clear margin. Their size and the time they take are guesses from the rows
+//!   before them, and a wrong one fails the run.
 //! - Otherwise the source goes on reading only to measure the value, and then reads it again
 //!   ([`Step::Again`]), this time knowing where to stop. A server runs the statement again. A
 //!   service that keeps the result gives its answers again from the one where the value began.
@@ -175,6 +176,8 @@ struct Reading {
     /// When the stream began, and when its first row came.
     opened_at: Duration,
     first_at: Duration,
+    /// The time the sink had taken when the stream began.
+    wrote: Duration,
     /// The answers of a service so far, and the fewest rows of one that is not the last.
     answers: Vec<Began>,
     answer_rows: Option<usize>,
@@ -214,6 +217,9 @@ pub struct TableRead {
     moved: bool,
     /// The most rows of an unfinished value held in memory.
     held_rows: usize,
+    /// The rows the sink has, and the time it took for them.
+    written: usize,
+    writing: Duration,
     /// The requests the source made, when it counts them.
     requests: usize,
     /// The answer a service gives again, and whether the present one is its last.
@@ -240,6 +246,8 @@ impl TableRead {
             used: Used::default(),
             moved: false,
             held_rows: HELD_ROWS,
+            written: 0,
+            writing: Duration::ZERO,
             requests: 0,
             again_from: 0,
             last_answer: false,
@@ -319,6 +327,7 @@ impl TableRead {
             total: None,
             opened_at: now,
             first_at: now,
+            wrote: self.writing,
             answers: Vec::new(),
             answer_rows: None,
             began: self.used,
@@ -513,8 +522,11 @@ impl TableRead {
         self.moved || reading.safe.records > reading.began.records
     }
 
-    /// Whether the rows the statement has yet to give fit in what is left of the run. Without
-    /// their number, or near a limit their number does not settle, they do not.
+    /// Whether the rows the statement has yet to give surely fit in what is left of the run, so
+    /// that they need not be counted first. Their number is known, and what follows from it is
+    /// used as it is. Their size and the time they take are guesses, and the run fails when one is
+    /// wrong: those must fit in half of what is left. In doubt the rows are counted, which costs a
+    /// second reading.
     fn rest_fits(&self, reading: &Reading, context: &SourceRunContext<'_>) -> bool {
         let Some(rest) = reading
             .total
@@ -522,45 +534,69 @@ impl TableRead {
         else {
             return false;
         };
-        let read = self
-            .used
-            .records
-            .saturating_sub(reading.began.records)
-            .max(1);
-        // As large as the rows so far, and a quarter more.
-        let bytes = self.used.bytes.saturating_sub(reading.began.bytes);
-        let bytes = bytes as f64 * rest as f64 / read as f64 * 1.25;
-        let (pages, requests) = match reading.answers.last() {
+        let fits = |need: f64, left: usize| need * 2.0 <= left as f64;
+        // As large as the rows of the stream so far, or as those of the last value when they are
+        // larger.
+        let row_bytes = |since: &Used| {
+            let rows = self.used.records.saturating_sub(since.records).max(1);
+            self.used.bytes.saturating_sub(since.bytes) as f64 / rows as f64
+        };
+        let bytes = row_bytes(&reading.began).max(row_bytes(&reading.safe)) * rest as f64;
+        let pages_left = self.page_limit.saturating_sub(self.used.pages);
+        let pages_fit = match reading.answers.last() {
             // The pages are the answers: the present one, and the ones after it.
             Some(answer) => {
                 let rows = reading.answer_rows.unwrap_or(self.page_rows).max(1);
                 let given = reading.seen.saturating_sub(answer.seen);
-                let after = rest.saturating_sub(answer.rows.saturating_sub(given));
-                let answers = after.div_ceil(rows);
+                let answers = rest
+                    .saturating_sub(answer.rows.saturating_sub(given))
+                    .div_ceil(rows);
                 // Some requests of a service bring no rows.
                 let first = reading.answers.first().map_or(0, |first| first.requests);
                 let made = self.requests.saturating_sub(first);
                 let brought = (reading.answers.len() - 1).max(1);
-                (
-                    answers + 1,
-                    answers.saturating_mul(made.div_ceil(brought).max(1)),
-                )
+                let requests = answers.saturating_mul(made.div_ceil(brought).max(1));
+                let requests_left = self.limits.requests.saturating_sub(self.requests);
+                if rows >= self.page_rows && made <= brought {
+                    // Every answer was full, and every request brought one.
+                    answers < pages_left && requests <= requests_left
+                } else {
+                    fits(answers as f64 + 1.0, pages_left) && fits(requests as f64, requests_left)
+                }
             }
             None => {
-                let rows = self.used.open_rows.saturating_add(rest);
-                let by_bytes = (bytes / self.page_bytes as f64).ceil() as usize;
-                (rows.div_ceil(self.page_rows).max(by_bytes), 0)
+                let by_rows = self
+                    .used
+                    .open_rows
+                    .saturating_add(rest)
+                    .div_ceil(self.page_rows);
+                // The pages that end before they have all their rows, because of their bytes.
+                let by_bytes =
+                    ((self.used.open_bytes as f64 + bytes) / self.page_bytes as f64).floor();
+                by_rows <= pages_left && fits(by_bytes, pages_left - by_rows)
             }
         };
         let now = context.clock.elapsed();
-        let given = reading.seen.max(1) as f64;
-        let time = now.saturating_sub(reading.first_at).as_secs_f64() * rest as f64 / given;
+        let held = self.used.records.saturating_sub(reading.safe.records);
+        let write = self.time_to_write(held.saturating_add(rest));
+        let since = now.saturating_sub(reading.first_at);
+        let read = since.saturating_sub(self.writing.saturating_sub(reading.wrote));
+        let read = read.as_secs_f64() * rest as f64 / reading.seen.max(1) as f64;
+        let ends_at = reading.ends_at.unwrap_or(self.limits.elapsed);
         self.used.records.saturating_add(rest) <= self.limits.records
-            && self.used.bytes as f64 + bytes <= self.limits.total_bytes as f64
-            && self.used.pages.saturating_add(pages) <= self.page_limit
-            && self.requests.saturating_add(requests) <= self.limits.requests
-            && now.as_secs_f64() + time
-                <= reading.ends_at.unwrap_or(self.limits.elapsed).as_secs_f64()
+            && fits(
+                bytes,
+                self.limits.total_bytes.saturating_sub(self.used.bytes),
+            )
+            && pages_fit
+            && (read + write) * 2.0 <= ends_at.saturating_sub(now).as_secs_f64()
+    }
+
+    /// The seconds the sink takes for `rows` rows, as long as for the ones it has. Before it has
+    /// any nothing is known and this is 0: then less than a page came before the present value,
+    /// so the value has nearly all the time that a run of its own would give it.
+    fn time_to_write(&self, rows: usize) -> f64 {
+        self.writing.as_secs_f64() * rows as f64 / self.written.max(1) as f64
     }
 
     /// The row at `at` is the next one: when its value is greater than the last, the last is
@@ -736,11 +772,18 @@ impl TableRead {
         Ok(Step::Again)
     }
 
-    /// Whether the time that the measured rows took until `now` is there twice more: the second
-    /// reading also writes them, and a run that began it can no longer end before them.
+    /// Whether the time is there to read the measured rows again and to write them: as long as
+    /// they took until `now`, and for the writing as long again, or what the rows written so far
+    /// took when that is more. A run that began the second reading can no longer end before them.
     fn time_to_repeat(&self, reading: &Reading, now: Duration) -> bool {
+        let Phase::Measure(measured) = &reading.phase else {
+            return true;
+        };
         let ends_at = reading.ends_at.unwrap_or(self.limits.elapsed);
-        now.saturating_add(reading.took(now) * 2) < ends_at
+        let took = reading.took(now).as_secs_f64();
+        let rows = self.used.records.saturating_sub(measured.from.records);
+        let write = self.time_to_write(rows).max(took);
+        now.as_secs_f64() + took + write < ends_at.as_secs_f64()
     }
 
     /// The requests of the run after a service gives its answers again from the one that holds
@@ -1078,12 +1121,14 @@ impl TableRead {
             let Some(mut page) = reading.queue.pop_front() else {
                 break;
             };
-            check_control(context)?;
+            let began = check_control(context)?;
             let rows = page.rows.len();
             context
                 .sink
                 .note_replaced(&mut outcome.report, reading.index, &mut page.nulls);
             context.sink.owned_page(reading.index, page.rows)?;
+            self.writing += context.clock.elapsed().saturating_sub(began);
+            self.written += rows;
             reading.ready -= rows;
             outcome.report.records += rows;
             outcome.report.pages += 1;
@@ -1162,21 +1207,23 @@ impl Reading {
     }
 }
 
-/// Whether the run may go on: it is not cancelled, has time left and holds its lease.
-fn check_control(context: &mut SourceRunContext<'_>) -> Result<(), ExecutionError> {
+/// Whether the run may go on: it is not cancelled, has time left and holds its lease. Gives the
+/// time it is.
+fn check_control(context: &mut SourceRunContext<'_>) -> Result<Duration, ExecutionError> {
     if context
         .cancellation
         .is_some_and(|signal| signal.is_cancelled())
     {
         return Err(ExecutionError::Cancelled);
     }
-    if context.clock.elapsed() >= context.limits.elapsed {
+    let now = context.clock.elapsed();
+    if now >= context.limits.elapsed {
         return Err(ExecutionError::Deadline);
     }
     if let Some(lease) = context.lease_supervisor.as_deref_mut() {
         lease.before_effect(context.clock.now())?;
     }
-    Ok(())
+    Ok(now)
 }
 
 #[cfg(test)]
