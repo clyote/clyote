@@ -180,6 +180,10 @@ struct Options {
     soft_stop: f64,
     /// The rows of one answer of a service that counts its requests.
     answer: Option<usize>,
+    /// The source says how many rows its statement gave.
+    totals: bool,
+    /// Pages of 4 rows, and 8 rows held at most, so that few rows meet every rule.
+    small: bool,
     /// The page the destination refuses, and its error.
     fails: Option<(usize, ExecutionError)>,
 }
@@ -193,13 +197,15 @@ impl Options {
             tick: Duration::ZERO,
             soft_stop: 0.8,
             answer: None,
+            totals: false,
+            small: false,
             fails: None,
         }
     }
 }
 
-/// One run over `tables`, as an adapter reads them. `between` may change the tables before a
-/// statement that is run again.
+/// One run over `tables`, as an adapter reads them. `between` may change the tables before the
+/// rows of a statement come again: a server runs it again, and a service keeps what it gave.
 fn run_with(
     tables: &mut Vec<Table>,
     committed: &Committed,
@@ -246,6 +252,12 @@ fn run_with(
         Some(rows) => TableRead::by_answers(&context, rows),
         None => TableRead::new(&context),
     };
+    if options.small {
+        read.held_rows = 8;
+        if options.answer.is_none() {
+            read.page_rows = 4;
+        }
+    }
     let mut requests = 0;
     let mut all = || -> Result<()> {
         for index in 0..tables.len() {
@@ -268,62 +280,63 @@ fn run_with(
                     }),
                 },
             );
-            'statement: loop {
-                statements += 1;
-                let mut step = None;
-                let rows = tables[index].select(state, read.row_limit());
+            let mut rows = Vec::new();
+            // The answer a service begins with.
+            let mut first = None;
+            loop {
+                if first.is_none() {
+                    statements += 1;
+                    rows = tables[index].select(state, read.row_limit());
+                    if options.totals {
+                        read.gave(rows.len());
+                    }
+                }
                 let size = options.answer.unwrap_or(rows.len()).max(1);
                 let count = rows.len().div_ceil(size);
-                'answers: for (number, answer) in rows.chunks(size).enumerate() {
+                let mut step = Step::More;
+                for (number, answer) in rows.chunks(size).enumerate().skip(first.unwrap_or(0)) {
                     if options.answer.is_some() {
                         if requests >= options.limits.requests {
-                            step = Some(read.out_of_requests(&mut context, &mut outcome)?);
+                            step = read.out_of_requests(&mut context, &mut outcome, requests)?;
                             break;
                         }
                         requests += 1;
-                        read.requested(requests, number + 1);
+                        let answer = TableAnswer {
+                            requests,
+                            rows: answer.len(),
+                            last: number + 1 == count,
+                            total: options.totals.then_some(rows.len()),
+                        };
+                        read.answer(&context, answer);
                     }
                     for row in answer {
                         if read.sampled(&mut outcome) {
-                            step = Some(Step::Done);
-                            break 'answers;
+                            step = Step::Done;
+                            break;
                         }
                         let record = tables[index].record(*row);
                         let bytes = serde_json::to_vec(&record).unwrap().len();
-                        match read.row(
-                            &mut context,
-                            &mut outcome,
-                            record,
-                            bytes,
-                            RowNulls::default(),
-                        )? {
-                            Step::More => {}
-                            other => {
-                                step = Some(other);
-                                break 'answers;
-                            }
-                        }
-                    }
-                    if options.answer.is_some() {
-                        read.answer_end(&mut context, &mut outcome)?;
-                        if read.measures()
-                            && number + 1 < count
-                            && requests + number + 3 > options.limits.requests
-                        {
-                            step = Some(read.out_of_requests(&mut context, &mut outcome)?);
+                        let nulls = RowNulls::default();
+                        step = read.row(&mut context, &mut outcome, record, bytes, nulls)?;
+                        if step != Step::More {
                             break;
                         }
                     }
+                    if options.answer.is_some() && step == Step::More {
+                        step = read.answer_end(&mut context, &mut outcome)?;
+                    }
+                    if step != Step::More {
+                        break;
+                    }
                 }
-                let step = match step {
-                    Some(step) => step,
-                    None => read.end(&mut context, &mut outcome)?,
-                };
-                if step == Step::Again {
-                    between(tables);
-                    continue 'statement;
+                if step == Step::More {
+                    step = read.end(&mut context, &mut outcome)?;
                 }
-                break;
+                if step == Step::Done {
+                    break;
+                }
+                between(tables);
+                first = options.answer.map(|_| read.answer_again());
             }
             read.finish(&mut context, &mut outcome)?;
         }
@@ -333,7 +346,8 @@ fn run_with(
     if result.is_err() {
         // Whatever the error was, and whatever an adapter does after it, nothing is committed.
         assert!(
-            read.out_of_requests(&mut context, &mut outcome).is_err()
+            read.out_of_requests(&mut context, &mut outcome, requests)
+                .is_err()
                 && read.end(&mut context, &mut outcome).is_err()
                 && read.finish(&mut context, &mut outcome).is_err(),
             "the stream went on after {result:?}"
@@ -604,7 +618,6 @@ fn a_value_larger_than_the_memory_it_may_wait_in_is_measured_and_read_again() {
         &Options::new(limits(big - 1)),
     );
     assert_eq!(refusal(&ran).code, VALUE_OVER_LIMIT_CODE);
-    assert!(ran.sink.pages.is_empty());
 }
 
 #[test]
@@ -881,9 +894,6 @@ fn a_chain_ends_at_the_requests_a_run_may_make_and_reads_each_row_once() {
             };
             let ran = run(&tables, &Committed::default(), &options);
             assert!(ran.result.is_ok(), "{requests} requests");
-            if requests < 22 {
-                continue;
-            }
             let (committed, _) = chain(&tables, &options);
             assert_each_row_once(&tables, &committed);
         }
@@ -892,13 +902,13 @@ fn a_chain_ends_at_the_requests_a_run_may_make_and_reads_each_row_once() {
 
 #[test]
 fn a_run_without_the_requests_to_read_again_ends_before_the_large_value() {
-    // The large value passes what a run holds in memory and ends within one answer, the
-    // thirteenth: reading all of them again takes 26 requests.
+    // The large value begins with the fifth answer and ends in the thirteenth: to measure it and
+    // read it again takes 22 requests, and 2 more the rest of the table.
     let mut groups: Vec<(i64, usize)> = (1..=40).map(|at| (at, 100)).collect();
     groups.push((41, 8_500));
     groups.extend((42..=60).map(|at| (at, 100)));
     let tables = [spread(Column::Integer, &groups)];
-    for requests in 19..=25 {
+    for requests in 19..=24 {
         let options = Options {
             answer: Some(1_000),
             ..Options::new(Limits {
@@ -908,7 +918,15 @@ fn a_run_without_the_requests_to_read_again_ends_before_the_large_value() {
         };
         let ran = run(&tables, &Committed::default(), &options);
         let outcome = ran.result.as_ref().unwrap();
-        assert_eq!(outcome.next_cursor_states[&0], json!(40), "{requests}");
+        let reached = match requests {
+            ..22 => 40,
+            // The thirteenth answer also holds the five values after the large one. That the
+            // last of them is complete is not known yet.
+            22 => 45,
+            23 => 55,
+            _ => 60,
+        };
+        assert_eq!(outcome.next_cursor_states[&0], json!(reached), "{requests}");
         assert_eq!(ran.statements, 1);
         let (committed, _) = chain(&tables, &options);
         assert_each_row_once(&tables, &committed);
@@ -1004,5 +1022,88 @@ fn a_stream_without_room_after_a_table_read_whole_is_not_told_that_its_values_ar
     assert_eq!(refusal.code, READ_OVER_LIMIT_CODE);
     for part in ["left it no room", "limits.max_records (10)"] {
         assert!(refusal.detail.contains(part), "{part}: {}", refusal.detail);
+    }
+}
+
+#[test]
+fn a_large_value_goes_straight_to_the_sink_while_nothing_else_is_read() {
+    for column in [Column::Integer, Column::Time] {
+        for answer in [None, Some(1_000)] {
+            let tables = [spread(column, &[(1, 90_000)])];
+            let options = Options {
+                answer,
+                ..Options::new(Limits {
+                    pages: 200,
+                    requests: 90,
+                    ..limits(90_000)
+                })
+            };
+            let ran = run(&tables, &Committed::default(), &options);
+            let report = &ran.result.as_ref().unwrap().report;
+            assert_eq!((report.records, ran.statements), (90_000, 1));
+            assert!(!report.windows_remaining);
+
+            // One row less than the value has: the run fails, as it has nothing to commit.
+            let options = Options {
+                limits: Limits {
+                    records: 89_999,
+                    ..options.limits
+                },
+                ..options
+            };
+            let ran = run(&tables, &Committed::default(), &options);
+            assert_eq!(refusal(&ran).code, VALUE_OVER_LIMIT_CODE);
+        }
+    }
+}
+
+#[test]
+fn a_large_value_after_others_is_read_once_when_the_rest_of_the_rows_is_known_to_fit() {
+    let tables = [spread(
+        Column::Time,
+        &[(1, 30_000), (2, 30_000), (3, 30_000)],
+    )];
+    for (answer, totals, statements) in [(None, true, 1), (None, false, 2), (Some(1_000), true, 1)]
+    {
+        let options = Options {
+            answer,
+            totals,
+            ..Options::new(Limits {
+                pages: 200,
+                requests: 90,
+                ..limits(90_000)
+            })
+        };
+        let ran = run(&tables, &Committed::default(), &options);
+        let report = &ran.result.as_ref().unwrap().report;
+        assert_eq!((report.records, ran.statements), (90_000, statements));
+        assert!(!report.windows_remaining);
+    }
+    // With less room than that the run ends before the value that does not fit.
+    for answer in [None, Some(1_000)] {
+        for (records, requests, pages) in [
+            (89_999, 1_000, 200),
+            (100_000, 89, 200),
+            (100_000, 1_000, 89),
+        ] {
+            let options = Options {
+                answer,
+                totals: true,
+                ..Options::new(Limits {
+                    requests,
+                    pages,
+                    ..limits(records)
+                })
+            };
+            let (committed, runs) = chain(&tables, &options);
+            // A server makes no requests, and each date takes 59 of its smaller pages.
+            let expected = match (answer, requests, pages) {
+                (None, 89, _) => 1,
+                (None, _, 89) => 3,
+                _ => 2,
+            };
+            assert_eq!(runs, expected);
+            assert_each_row_once(&tables, &committed);
+        }
     }
 }

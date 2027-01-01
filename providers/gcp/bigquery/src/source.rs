@@ -19,7 +19,8 @@ use clyote_core::sources::columns::refuse_missing;
 use clyote_core::sources::row_filter;
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
-    SourceRunContext, SourceStreamDefinition, Step, TableCursor, TableRead, TableStream,
+    SourceRunContext, SourceStreamDefinition, Step, TableAnswer, TableCursor, TableRead,
+    TableStream,
 };
 use clyote_gcp_auth::{GOOGLE_IDENTITY, GoogleAdcTokenProvider, GoogleTokenPort};
 use serde_json::{Value, json};
@@ -899,8 +900,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                         },
                     );
                 }
-                read.requested(requests_used, 1);
-                let _ = read.out_of_requests(&mut context, &mut outcome)?;
+                let _ = read.out_of_requests(&mut context, &mut outcome, requests_used)?;
             }
             done => done?,
         }
@@ -1069,8 +1069,6 @@ fn read_stream(
         },
     );
     limit_query(&mut body, read.row_limit());
-    // The pages a second reading of the result asks for.
-    let mut pages = 0usize;
     let job = run_query_job(
         context,
         api_root,
@@ -1080,25 +1078,31 @@ fn read_stream(
         max_results,
         body,
         requests_used,
-        |context, answer| {
-            pages += 1;
-            read.requested(answer.requests, pages);
-            if !answer.rows.is_empty() {
+        |context, page| {
+            read.answer(
+                context,
+                TableAnswer {
+                    requests: page.requests,
+                    rows: page.rows.len(),
+                    last: page.last,
+                    total: page.total,
+                },
+            );
+            if !page.rows.is_empty() {
                 context.sink.columns(
                     selected.source_index,
-                    answer
-                        .fields
+                    page.fields
                         .iter()
                         .filter_map(|field| field.get("name").and_then(Value::as_str)),
                 )?;
             }
             let mut step = Step::More;
-            for wire_row in answer.rows {
+            for wire_row in page.rows {
                 if read.sampled(outcome) {
                     step = Step::Done;
                     break;
                 }
-                let record = decode_bq_row(wire_row, answer.fields)?;
+                let record = decode_bq_row(wire_row, page.fields)?;
                 let bytes = serde_json::to_vec(&record)
                     .map_err(|_| ExecutionError::Response)?
                     .len();
@@ -1108,24 +1112,12 @@ fn read_stream(
                 }
             }
             if step == Step::More {
-                read.answer_end(context, outcome)?;
-                if answer.last {
-                    step = read.end(context, outcome)?;
-                } else if read.measures()
-                    // The next page, and then all of them again.
-                    && answer.requests.saturating_add(pages).saturating_add(2)
-                        > context.limits.requests
-                {
-                    step = read.out_of_requests(context, outcome)?;
-                }
+                step = read.answer_end(context, outcome)?;
             }
             Ok(match step {
                 Step::More => Flow::Next,
                 Step::Done => Flow::Stop,
-                Step::Again => {
-                    pages = 0;
-                    Flow::Again
-                }
+                Step::Again => Flow::Again(read.answer_again()),
             })
         },
     );
@@ -1951,6 +1943,8 @@ mod tests {
         size: usize,
         /// An answer says how many rows the whole result has, as the service does.
         totals: bool,
+        /// Each answer with rows comes after one without, which names it.
+        gaps: bool,
     }
 
     impl TableHttp {
@@ -1970,6 +1964,7 @@ mod tests {
                 requests: 0,
                 size: 100,
                 totals: false,
+                gaps: false,
             }
         }
 
@@ -2054,14 +2049,18 @@ mod tests {
                         query
                             .split('&')
                             .find_map(|part| part.strip_prefix(name))
-                            .map(|value| value.parse::<u64>().unwrap())
+                            .map(|value| value.trim_start_matches("gap-").parse::<u64>().unwrap())
                     };
                     let from = part("pageToken=").unwrap_or(0);
                     (job, from, part("maxResults=").unwrap())
                 };
                 let rows = &self.jobs[job];
                 let from = usize::try_from(from).unwrap();
-                let to = (from + usize::try_from(size).unwrap()).min(rows.len());
+                let mut to = (from + usize::try_from(size).unwrap()).min(rows.len());
+                let gap = self.gaps && request.url.contains("pageToken=gap-");
+                if gap {
+                    to = from;
+                }
                 let mut answer = json!({
                     "jobComplete": true,
                     "jobReference": { "jobId": format!("job-{job}"), "location": "US" },
@@ -2069,7 +2068,8 @@ mod tests {
                     "rows": rows[from..to],
                 });
                 if to < rows.len() {
-                    answer["pageToken"] = json!(to.to_string());
+                    let gap = if self.gaps && !gap { "gap-" } else { "" };
+                    answer["pageToken"] = json!(format!("{gap}{to}"));
                 }
                 if self.totals {
                     answer["totalRows"] = json!(rows.len().to_string());
@@ -2339,6 +2339,73 @@ mod tests {
                 let (ids, _) = load(&mut http, &limits, |_, _| {});
                 assert!(ids.iter().copied().eq(1..=17_820), "{pages} pages");
             }
+        }
+    }
+    /// The rows one run gives, its requests, and whether work remains.
+    fn one_run(http: &mut TableHttp, state: &mut Option<Value>) -> (usize, usize, bool) {
+        let mut sink = CollectSink::default();
+        let outcome = read_part(http, &Limits::default(), state.as_ref(), &mut sink)
+            .unwrap_or_else(|error| panic!("{} rows: {error}", http.rows.len()));
+        *state = outcome.next_cursor_states.get(&0).cloned();
+        let rows = sink.0.remove(&0).map_or(0, |rows| rows.len());
+        (rows, http.requests, outcome.report.windows_remaining)
+    }
+
+    #[test]
+    fn one_date_that_fits_the_default_limits_is_read_once() {
+        for totals in [false, true] {
+            for rows in [40_000, 60_000, 90_000] {
+                let mut http = TableHttp::new(&[(1, rows)], true);
+                (http.size, http.totals) = (1_000, totals);
+                // The metadata of the table, and one request for each answer.
+                let expected = (rows, 1 + rows / 1_000, false);
+                assert_eq!(one_run(&mut http, &mut None), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn a_daily_load_with_a_date_cursor_has_each_day_after_its_run() {
+        // The last day is asked for again with `>=`, and it has more rows than a state remembers.
+        for (each, totals) in [(30_000, false), (30_000, true), (49_000, true)] {
+            let mut http = TableHttp::new(&[], true);
+            (http.size, http.totals) = (1_000, totals);
+            let mut state = None;
+            for day in 0..3 {
+                let last = http.rows.len() as i64;
+                let date = day * 86_400_000_000;
+                http.rows
+                    .extend((1..=each as i64).map(|row| (last + row, date)));
+                let (rows, requests, remaining) = one_run(&mut http, &mut state);
+                let expected = if day == 0 { each } else { 2 * each };
+                assert_eq!((rows, remaining), (expected, false), "day {day}");
+                assert!(requests <= 100, "{requests}");
+            }
+        }
+    }
+
+    #[test]
+    fn answers_without_rows_count_when_a_value_is_read_again() {
+        // Ten rows, a value of ten answers and ten rows more, each answer but the first after one
+        // without rows: 22 requests with the table's metadata, and 21 more to read them again.
+        let groups = [(1, 10), (2, 9_990), (3, 10)];
+        for requests in 12..=50 {
+            let mut http = TableHttp::new(&groups, false);
+            (http.size, http.gaps) = (1_000, true);
+            let limits = Limits {
+                requests,
+                ..records(100_000)
+            };
+            let mut sink = CollectSink::default();
+            let outcome = read_part(&mut http, &limits, None, &mut sink)
+                .unwrap_or_else(|error| panic!("{requests} requests: {error}"));
+            assert!(http.requests <= requests);
+            let (cursor, rows) = match requests {
+                ..43 => (1, 10),
+                _ => (3, 10_010),
+            };
+            assert_eq!(outcome.next_cursor_states[&0], json!(cursor), "{requests}");
+            assert_eq!(sink.0[&0].len(), rows, "{requests}");
         }
     }
 }

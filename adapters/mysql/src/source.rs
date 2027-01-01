@@ -978,6 +978,7 @@ fn hand_over(
     context: &mut SourceRunContext<'_>,
     outcome: &mut ExecutionOutcome,
 ) -> Result<Step, ExecutionError> {
+    read.gave(rows.len());
     for row in rows {
         if read.sampled(outcome) {
             return Ok(Step::Done);

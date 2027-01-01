@@ -41,6 +41,8 @@ pub(crate) struct Answer<'a> {
     pub(crate) fields: &'a [Value],
     pub(crate) rows: &'a [Value],
     pub(crate) last: bool,
+    /// The rows of all the pages, when the service says it.
+    pub(crate) total: Option<usize>,
     /// The requests the run made so far.
     pub(crate) requests: usize,
 }
@@ -52,8 +54,9 @@ pub(crate) enum Flow {
     Next,
     /// Leave the rest of the result.
     Stop,
-    /// Give the result again from its first page. The job keeps it, so no query runs again.
-    Again,
+    /// Give the result again from this page, counted from 0 in the order they were given. The job
+    /// keeps the result, so no query runs again.
+    Again(usize),
 }
 
 /// Runs one query job through to its last result page.
@@ -131,11 +134,15 @@ pub(crate) fn run_query_job(
         .cloned()
         .unwrap_or_default();
 
+    // The token each page given so far was asked for with, and the one of the present page.
+    let mut given: Vec<Option<String>> = Vec::new();
+    let mut asked: Option<String> = None;
     loop {
         let next_page = response
             .get("pageToken")
             .and_then(Value::as_str)
-            .filter(|t| !t.is_empty());
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned);
         let rows = response
             .get("rows")
             .and_then(Value::as_array)
@@ -143,21 +150,34 @@ pub(crate) fn run_query_job(
         let flow = if rows.is_empty() && next_page.is_some() {
             Flow::Next
         } else {
+            given.push(asked);
             on_page(
                 context,
                 Answer {
                     fields: &schema_fields,
                     rows,
                     last: next_page.is_none(),
+                    total: response
+                        .get("totalRows")
+                        .and_then(Value::as_str)
+                        .and_then(|total| total.parse().ok()),
                     requests: *requests_used,
                 },
             )?
         };
-        let page = match (flow, next_page) {
-            (Flow::Stop, _) | (Flow::Next, None) => return Ok(()),
-            (Flow::Next, Some(token)) => format!("&pageToken={}", query_component(token)),
-            (Flow::Again, _) => String::new(),
+        asked = match flow {
+            Flow::Stop => return Ok(()),
+            Flow::Next if next_page.is_none() => return Ok(()),
+            Flow::Next => next_page,
+            Flow::Again(page) => {
+                let token = given.get(page).cloned().ok_or(ExecutionError::Response)?;
+                given.truncate(page);
+                token
+            }
         };
+        let page = asked.as_deref().map_or_else(String::new, |token| {
+            format!("&pageToken={}", query_component(token))
+        });
         let jid = job_id.as_deref().ok_or(ExecutionError::Response)?;
         let mut next_url = format!(
             "{api_root}/projects/{project}/queries/{jid}?maxResults={max_results}&{INT64_TIMESTAMPS}{page}"

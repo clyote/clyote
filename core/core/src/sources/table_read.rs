@@ -4,7 +4,7 @@
 //! A run that extracts a stream by its cursor and meets a limit ends the stream at the last safe
 //! point instead of failing. A safe point lies only between two values of the cursor: the rows
 //! come in the order of the cursor, so the first row of a greater value shows that every row of
-//! the value before it was read. The rows of a value not known to be complete never reach the
+//! the value before it was read. The rows of a value not known to be complete are kept from the
 //! sink, because no sink can give them back. The run then commits the rows and the cursor of the
 //! safe point together, as any run does, and says that work remains; the next run, or the next of
 //! a `--max-runs` chain, reads the rest:
@@ -19,9 +19,16 @@
 //! A stream ends early only when it, or a stream read before it, moved forward, so a chain always
 //! ends. One value that no run can hold is refused with [`VALUE_OVER_LIMIT_CODE`].
 //!
-//! The rows of an unfinished value are held in memory up to a page of bytes. When a value is
-//! larger, the source goes on reading only to measure it, and then reads the same statement again
-//! ([`Step::Again`]), this time knowing where to stop.
+//! The rows of an unfinished value are held in memory up to a number of rows and of bytes. What
+//! happens to a larger value depends on what the run would lose:
+//!
+//! - While nothing of the run is safe yet, its rows go straight to the sink. A limit then fails
+//!   the run, which commits nothing, and would have committed nothing either way.
+//! - So they do when the source knows how many rows its statement gave, and the rest of them fits
+//!   in the run.
+//! - Otherwise the source goes on reading only to measure the value, and then reads it again
+//!   ([`Step::Again`]), this time knowing where to stop. A server runs the statement again. A
+//!   service that keeps the result gives its answers again from the one where the value began.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -54,8 +61,20 @@ pub enum Step {
     More,
     /// Leave the rest of the rows: the stream is at its end for this run.
     Done,
-    /// Run the same statement again from its first row, and hand its rows over once more.
+    /// Run the same statement again from its first row, and hand its rows over once more. A
+    /// service goes back to the answer [`TableRead::answer_again`] names instead.
     Again,
+}
+
+/// One answer of a service that cuts the rows of a statement into answers itself.
+#[derive(Clone, Copy, Debug)]
+pub struct TableAnswer {
+    /// The requests the run made so far, this answer's among them.
+    pub requests: usize,
+    pub rows: usize,
+    pub last: bool,
+    /// The rows of all the answers of the statement, when the service says it.
+    pub total: Option<usize>,
 }
 
 /// The stream a source is about to read.
@@ -98,21 +117,42 @@ enum Phase {
     Whole,
     /// The rows of the last value wait until a greater one shows that it is complete.
     Hold,
-    /// Rows are only counted. `after` is the last value whose rows the sink gets without the
-    /// second reading, `from` the use at its end, and `left` the value that began after it.
-    Measure {
-        after: Option<CursorValue>,
-        from: Used,
-        left: Option<CursorValue>,
-    },
-    /// The statement runs again: the rows up to `after` were handed over, and the ones up to
-    /// `through` are known to fit.
+    /// The rows of the last value go to the sink as they come, so the stream cannot end before a
+    /// greater one.
+    Pass,
+    /// Rows are only counted.
+    Measure(Measured),
+    /// The rows come again: the ones up to `after` were handed over, and the ones up to `through`
+    /// are known to fit. With `goes_on`, the reading goes on after them.
     Deliver {
         after: Option<CursorValue>,
         through: CursorValue,
-        /// The first value after `after` when the rows were measured.
         left: Option<CursorValue>,
+        goes_on: bool,
     },
+}
+
+/// Where the measuring of a value began.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Measured {
+    /// The last value whose rows the sink gets without a second reading, the use at its end, and
+    /// the rows the statement gave up to there.
+    after: Option<CursorValue>,
+    from: Used,
+    seen: usize,
+    /// The value that began after it.
+    left: Option<CursorValue>,
+}
+
+/// Where an answer of a service began.
+#[derive(Clone, Copy, Debug)]
+struct Began {
+    /// The rows the statement gave before it.
+    seen: usize,
+    rows: usize,
+    /// The requests the run had made when it came.
+    requests: usize,
+    at: Duration,
 }
 
 /// The read of one stream.
@@ -127,12 +167,20 @@ struct Reading {
     phase: Phase,
     /// The rows the statement asks for at most.
     row_limit: Option<usize>,
-    /// The rows this statement gave.
+    /// The rows this statement gave, and the ones it has in all, when the source knows.
     seen: usize,
+    total: Option<usize>,
+    /// When the stream began, and when its first row came.
+    opened_at: Duration,
+    first_at: Duration,
+    /// The answers of a service so far, and the fewest rows of one that is not the last.
+    answers: Vec<Began>,
+    answer_rows: Option<usize>,
     /// The use when the stream began.
     began: Used,
-    /// The use at the last safe point.
+    /// The use at the last safe point, and the rows the statement gave up to there.
     safe: Used,
+    safe_seen: usize,
     /// The value of the last row, and the one before it: the last complete one.
     value: Option<CursorValue>,
     complete: Option<CursorValue>,
@@ -162,10 +210,13 @@ pub struct TableRead {
     used: Used,
     /// A stream read by its cursor delivered rows, so this run has something to commit.
     moved: bool,
+    /// The most rows of an unfinished value held in memory.
+    held_rows: usize,
     /// The requests the source made, when it counts them.
     requests: usize,
-    /// Whether the requests left are enough to read the statement again.
-    repeats: bool,
+    /// The answer a service gives again, and whether the present one is its last.
+    again_from: usize,
+    last_answer: bool,
     reading: Option<Reading>,
 }
 
@@ -186,8 +237,10 @@ impl TableRead {
             row_bytes: context.limits.response_bytes,
             used: Used::default(),
             moved: false,
+            held_rows: HELD_ROWS,
             requests: 0,
-            repeats: true,
+            again_from: 0,
+            last_answer: false,
             reading: None,
         }
     }
@@ -250,6 +303,7 @@ impl TableRead {
             sample.row_limit()
         };
         let soft = context.sink.soft_stop();
+        let now = context.clock.elapsed();
         self.reading = Some(Reading {
             index: stream.index,
             table: stream.table.to_owned(),
@@ -260,8 +314,14 @@ impl TableRead {
             phase: if in_parts { Phase::Hold } else { Phase::Whole },
             row_limit,
             seen: 0,
+            total: None,
+            opened_at: now,
+            first_at: now,
+            answers: Vec::new(),
+            answer_rows: None,
             began: self.used,
             safe: self.used,
+            safe_seen: 0,
             value: None,
             complete: None,
             highest: None,
@@ -289,6 +349,13 @@ impl TableRead {
             }
             full
         })
+    }
+
+    /// The statement gave `rows` rows, which the source has before it hands the first one over.
+    pub fn gave(&mut self, rows: usize) {
+        if let Some(reading) = self.reading.as_mut() {
+            reading.total = Some(rows);
+        }
     }
 
     /// One row. `bytes` is its size as JSON text, and `nulls` what the source replaced in it.
@@ -329,32 +396,47 @@ impl TableRead {
         bytes: usize,
         nulls: RowNulls,
     ) -> Result<Step, ExecutionError> {
-        if reading.seen == 0
-            && !self.moved
-            && let Some(ends_at) = reading.ends_at.as_mut()
-        {
-            // A server that took most of the time to give its first row leaves half of the rest to
-            // this stream, so that a run does not end after one row.
-            let now = context.clock.elapsed();
-            let half = now.saturating_add(self.limits.elapsed.saturating_sub(now) / 2);
-            *ends_at = (*ends_at).max(half);
+        if reading.seen == 0 {
+            reading.first_at = context.clock.elapsed();
+            if !self.moved
+                && let Some(ends_at) = reading.ends_at.as_mut()
+            {
+                // A server that took most of the time to give its first row leaves half of the
+                // rest to this stream, so that a run does not end after one row.
+                let now = reading.first_at;
+                let half = now.saturating_add(self.limits.elapsed.saturating_sub(now) / 2);
+                *ends_at = (*ends_at).max(half);
+            }
         }
         reading.seen += 1;
+        if reading.seen.is_multiple_of(PAGE_ROWS) {
+            // Rows that are counted or left out reach no sink, so nothing else asks whether the
+            // run may go on.
+            check_control(context)?;
+            if let Some(step) = self.measured_for_long(reading, context, outcome)? {
+                return Ok(step);
+            }
+        }
         if reading.field.is_some() {
             let at = reading.at(&record)?;
-            if let Phase::Deliver { after, through, .. } = &reading.phase {
+            if let Phase::Deliver {
+                after,
+                through,
+                goes_on,
+                ..
+            } = &reading.phase
+            {
                 if after.as_ref().is_some_and(|after| at <= *after) {
-                    // No page is handed over, so nothing else asks whether the run may go on.
-                    if reading.seen.is_multiple_of(PAGE_ROWS) {
-                        check_control(context)?;
-                    }
                     return Ok(Step::More);
                 }
                 if at > *through {
-                    reading.complete = Some(through.clone());
-                    reading.value = Some(at);
-                    reading.safe = self.used;
-                    return self.end_early(reading, context, outcome);
+                    if !goes_on {
+                        reading.complete = Some(through.clone());
+                        reading.value = Some(at);
+                        reading.safe = self.used;
+                        return self.end_early(reading, context, outcome);
+                    }
+                    reading.phase = Phase::Hold;
                 }
             }
             let new = match &mut reading.dates {
@@ -386,12 +468,7 @@ impl TableRead {
         self.used.bytes = self.used.bytes.saturating_add(bytes);
         self.used.open_rows += 1;
         self.used.open_bytes = self.used.open_bytes.saturating_add(bytes);
-        if matches!(reading.phase, Phase::Measure { .. }) {
-            // Nothing is handed over, so nothing else asks whether the run may go on.
-            if self.used.records.is_multiple_of(PAGE_ROWS) {
-                check_control(context)?;
-            }
-        } else {
+        if !matches!(reading.phase, Phase::Measure(_)) {
             if reading.queue.is_empty() {
                 reading.queue.push_back(Page::default());
             }
@@ -409,17 +486,79 @@ impl TableRead {
             self.flush(reading, context, outcome)?;
         }
         if reading.phase == Phase::Hold
-            && (self.used.records - reading.safe.records > HELD_ROWS.max(self.page_rows)
+            && (self.used.records - reading.safe.records > self.held_rows.max(self.page_rows)
                 || self.used.bytes - reading.safe.bytes > self.limits.response_bytes)
         {
-            reading.phase = Phase::Measure {
-                after: reading.complete.clone(),
-                from: reading.safe,
-                left: reading.value.clone(),
-            };
-            reading.keep_ready();
+            if !self.progress(reading) || self.rest_fits(reading, context) {
+                reading.phase = Phase::Pass;
+                reading.ready = reading.held();
+                self.flush(reading, context, outcome)?;
+            } else {
+                reading.phase = Phase::Measure(Measured {
+                    after: reading.complete.clone(),
+                    from: reading.safe,
+                    seen: reading.safe_seen,
+                    left: reading.value.clone(),
+                });
+                reading.keep_ready();
+            }
         }
         Ok(Step::More)
+    }
+
+    /// Whether the run would lose something by failing now: a part that can be committed.
+    fn progress(&self, reading: &Reading) -> bool {
+        self.moved || reading.safe.records > reading.began.records
+    }
+
+    /// Whether the rows the statement has yet to give fit in what is left of the run. Without
+    /// their number, or near a limit their number does not settle, they do not.
+    fn rest_fits(&self, reading: &Reading, context: &SourceRunContext<'_>) -> bool {
+        let Some(rest) = reading
+            .total
+            .and_then(|total| total.checked_sub(reading.seen))
+        else {
+            return false;
+        };
+        let read = self
+            .used
+            .records
+            .saturating_sub(reading.began.records)
+            .max(1);
+        // As large as the rows so far, and a quarter more.
+        let bytes = self.used.bytes.saturating_sub(reading.began.bytes);
+        let bytes = bytes as f64 * rest as f64 / read as f64 * 1.25;
+        let (pages, requests) = match reading.answers.last() {
+            // The pages are the answers: the present one, and the ones after it.
+            Some(answer) => {
+                let rows = reading.answer_rows.unwrap_or(self.page_rows).max(1);
+                let given = reading.seen.saturating_sub(answer.seen);
+                let after = rest.saturating_sub(answer.rows.saturating_sub(given));
+                let answers = after.div_ceil(rows);
+                // Some requests of a service bring no rows.
+                let first = reading.answers.first().map_or(0, |first| first.requests);
+                let made = self.requests.saturating_sub(first);
+                let brought = (reading.answers.len() - 1).max(1);
+                (
+                    answers + 1,
+                    answers.saturating_mul(made.div_ceil(brought).max(1)),
+                )
+            }
+            None => {
+                let rows = self.used.open_rows.saturating_add(rest);
+                let by_bytes = (bytes / self.page_bytes as f64).ceil() as usize;
+                (rows.div_ceil(self.page_rows).max(by_bytes), 0)
+            }
+        };
+        let now = context.clock.elapsed();
+        let given = reading.seen.max(1) as f64;
+        let time = now.saturating_sub(reading.first_at).as_secs_f64() * rest as f64 / given;
+        self.used.records.saturating_add(rest) <= self.limits.records
+            && self.used.bytes as f64 + bytes <= self.limits.total_bytes as f64
+            && self.used.pages.saturating_add(pages) <= self.page_limit
+            && self.requests.saturating_add(requests) <= self.limits.requests
+            && now.as_secs_f64() + time
+                <= reading.ends_at.unwrap_or(self.limits.elapsed).as_secs_f64()
     }
 
     /// The row at `at` is the next one: when its value is greater than the last, the last is
@@ -442,26 +581,54 @@ impl TableRead {
         }
         reading.complete = Some(last.clone());
         reading.safe = self.used;
-        if reading.phase == Phase::Hold {
-            reading.ready = reading.held();
-            self.flush(reading, context, outcome)?;
+        reading.safe_seen = reading.seen - 1;
+        match reading.phase {
+            Phase::Hold | Phase::Pass => {
+                reading.phase = Phase::Hold;
+                reading.ready = reading.held();
+                self.flush(reading, context, outcome)?;
+            }
+            // A service gives the value again at once, so no more than it comes twice.
+            Phase::Measure(_) if !reading.answers.is_empty() => {
+                return self.again(reading, context, outcome, last, true).map(Some);
+            }
+            Phase::Measure(_) => return Ok(None),
+            Phase::Whole | Phase::Deliver { .. } => {}
+        }
+        if reading.safe.records == reading.began.records {
+            return Ok(None);
         }
         let Some(ends_at) = reading.ends_at else {
             return Ok(None);
         };
-        let now = context.clock.elapsed();
-        // What was only measured has yet to be read again, which takes about as long.
-        let due = match reading.phase {
-            Phase::Measure { .. } => now.saturating_mul(2) >= ends_at,
-            _ => now >= ends_at,
-        };
-        if !due || reading.safe.records == reading.began.records {
+        if context.clock.elapsed() < ends_at {
             return Ok(None);
         }
         reading.timed = true;
-        match reading.phase {
-            Phase::Measure { .. } => self.again(reading, context, outcome, last),
-            _ => self.end_early(reading, context, outcome),
+        self.end_early(reading, context, outcome).map(Some)
+    }
+
+    /// When a value is measured and the time left is what the second reading takes, the measuring
+    /// ends: at the last value it completed, or where it began.
+    fn measured_for_long(
+        &mut self,
+        reading: &mut Reading,
+        context: &mut SourceRunContext<'_>,
+        outcome: &mut ExecutionOutcome,
+    ) -> Result<Option<Step>, ExecutionError> {
+        let Phase::Measure(measured) = &reading.phase else {
+            return Ok(None);
+        };
+        let from = measured.from;
+        if self.time_to_repeat(reading, context.clock.elapsed()) {
+            return Ok(None);
+        }
+        reading.timed = true;
+        match reading.complete.clone() {
+            Some(through) if reading.safe != from => {
+                self.again(reading, context, outcome, through, false)
+            }
+            _ => self.leave(reading, context, outcome),
         }
         .map(Some)
     }
@@ -470,12 +637,12 @@ impl TableRead {
     /// another way than Clyote does. No point of such a read is safe: it is read whole, or not.
     fn out_of_order(&mut self, reading: &mut Reading) -> Result<(), ExecutionError> {
         match reading.phase {
-            Phase::Hold => {
+            Phase::Hold | Phase::Pass => {
                 reading.phase = Phase::Whole;
                 reading.ready = reading.held();
                 Ok(())
             }
-            // The rows of the last value are gone, or were left out on purpose.
+            // The rows of the last value were counted only, or left out on purpose.
             _ => Err(ExecutionError::Response),
         }
     }
@@ -502,21 +669,14 @@ impl TableRead {
         outcome: &mut ExecutionOutcome,
         limit: BudgetLimit,
     ) -> Result<Step, ExecutionError> {
-        let progress = self.moved || reading.safe.records > reading.began.records;
         match reading.phase.clone() {
-            Phase::Hold if progress => self.end_early(reading, context, outcome),
-            Phase::Measure { from, .. } => {
-                if reading.safe != from
-                    && let Some(through) = reading.complete.clone()
-                {
-                    return self.again(reading, context, outcome, through);
+            Phase::Hold if self.progress(reading) => self.end_early(reading, context, outcome),
+            Phase::Measure(measured) => match reading.complete.clone() {
+                Some(through) if reading.safe != measured.from => {
+                    self.again(reading, context, outcome, through, false)
                 }
-                if progress {
-                    reading.phase = Phase::Hold;
-                    return self.end_early(reading, context, outcome);
-                }
-                Err(self.refuse(reading, context, limit, VALUE_OVER_LIMIT_CODE))
-            }
+                _ => self.leave(reading, context, outcome),
+            },
             // The rows that fitted when they were measured no longer do: the table changed in
             // between, and the next attempt measures it again.
             Phase::Deliver { .. } => Err(ExecutionError::Budget),
@@ -524,43 +684,88 @@ impl TableRead {
             Phase::Hold if self.used.records == reading.began.records => {
                 Err(self.refuse(reading, context, limit, READ_OVER_LIMIT_CODE))
             }
-            Phase::Hold => Err(self.refuse(reading, context, limit, VALUE_OVER_LIMIT_CODE)),
+            Phase::Hold | Phase::Pass => {
+                Err(self.refuse(reading, context, limit, VALUE_OVER_LIMIT_CODE))
+            }
             Phase::Whole => Err(self.refuse(reading, context, limit, READ_OVER_LIMIT_CODE)),
         }
     }
 
-    /// Read the statement again and deliver the measured rows up to `through`. Without the
-    /// requests to do so, the stream ends where the measuring began.
+    /// Give the measured rows up to `through` again, this time to the sink. Without the requests
+    /// or the time to do so, the stream ends where the measuring began.
     fn again(
         &mut self,
         reading: &mut Reading,
         context: &mut SourceRunContext<'_>,
         outcome: &mut ExecutionOutcome,
         through: CursorValue,
+        goes_on: bool,
     ) -> Result<Step, ExecutionError> {
-        let Phase::Measure { after, from, left } =
-            std::mem::replace(&mut reading.phase, Phase::Hold)
-        else {
+        let Phase::Measure(measured) = reading.phase.clone() else {
             return Err(ExecutionError::Response);
         };
-        self.used = from;
-        reading.safe = from;
-        reading.complete.clone_from(&after);
-        if !self.repeats {
-            reading.value = left;
-            return self.at_limit(reading, context, outcome, BudgetLimit::Requests);
+        let in_time = self.time_to_repeat(reading, context.clock.elapsed());
+        if !in_time {
+            reading.timed = true;
         }
-        reading.phase = Phase::Deliver {
-            after,
-            through,
-            left,
-        };
-        reading.seen = 0;
+        if !in_time || self.requests_to_repeat(reading, measured.seen) > self.limits.requests {
+            return self.leave(reading, context, outcome);
+        }
+        self.again_from = reading.answer_of(measured.seen);
+        reading.seen = reading
+            .answers
+            .get(self.again_from)
+            .map_or(0, |answer| answer.seen);
+        reading.answers.truncate(self.again_from);
+        self.used = measured.from;
+        reading.safe = measured.from;
+        reading.safe_seen = measured.seen;
+        reading.complete.clone_from(&measured.after);
         reading.value = None;
+        reading.phase = Phase::Deliver {
+            after: measured.after,
+            through,
+            left: measured.left,
+            goes_on,
+        };
         if let Some(dates) = reading.dates.as_mut() {
             dates.restart();
         }
         Ok(Step::Again)
+    }
+
+    /// Whether the time that the measured rows took until `now` is there once more.
+    fn time_to_repeat(&self, reading: &Reading, now: Duration) -> bool {
+        let ends_at = reading.ends_at.unwrap_or(self.limits.elapsed);
+        now.saturating_add(reading.took(now)) < ends_at
+    }
+
+    /// The requests of the run after a service gives its answers again from the one that holds
+    /// row `seen` up to the present one.
+    fn requests_to_repeat(&self, reading: &Reading, seen: usize) -> usize {
+        // An answer without rows is a request too, so the requests are counted and not the answers.
+        let answer = reading.answers.get(reading.answer_of(seen));
+        self.requests.saturating_add(answer.map_or(0, |answer| {
+            self.requests.saturating_sub(answer.requests) + 1
+        }))
+    }
+
+    /// End the stream where the measuring began. Measuring begins only when the run has something
+    /// to commit there.
+    fn leave(
+        &mut self,
+        reading: &mut Reading,
+        context: &mut SourceRunContext<'_>,
+        outcome: &mut ExecutionOutcome,
+    ) -> Result<Step, ExecutionError> {
+        let Phase::Measure(measured) = std::mem::replace(&mut reading.phase, Phase::Hold) else {
+            return Err(ExecutionError::Response);
+        };
+        reading.safe = measured.from;
+        reading.safe_seen = measured.seen;
+        reading.complete = measured.after;
+        reading.value = measured.left;
+        self.end_early(reading, context, outcome)
     }
 
     /// End the stream at its last safe point. The value of the row just met is the first one left.
@@ -579,7 +784,33 @@ impl TableRead {
         Ok(Step::Done)
     }
 
-    /// The rows of one answer of the service are handed over ([`Self::by_answers`]).
+    /// The rows of one answer of the service come next ([`Self::by_answers`]).
+    pub fn answer(&mut self, context: &SourceRunContext<'_>, answer: TableAnswer) {
+        self.requests = answer.requests;
+        self.last_answer = answer.last;
+        if let Some(reading) = self.reading.as_mut() {
+            reading.total = answer.total;
+            reading.answers.push(Began {
+                seen: reading.seen,
+                rows: answer.rows,
+                requests: answer.requests,
+                at: context.clock.elapsed(),
+            });
+            if !answer.last {
+                let rows = reading.answer_rows.unwrap_or(answer.rows);
+                reading.answer_rows = Some(rows.min(answer.rows));
+            }
+        }
+    }
+
+    /// The answer the service gives again after [`Step::Again`], counted from 0 in the order of
+    /// [`Self::answer`].
+    #[must_use]
+    pub fn answer_again(&self) -> usize {
+        self.again_from
+    }
+
+    /// The rows of the answer are handed over. After the last one this is [`Self::end`].
     ///
     /// # Errors
     /// The sink refused a page, or the run may not go on.
@@ -587,27 +818,27 @@ impl TableRead {
         &mut self,
         context: &mut SourceRunContext<'_>,
         outcome: &mut ExecutionOutcome,
-    ) -> Result<(), ExecutionError> {
-        if matches!(context.mode, Mode::Sample { .. }) {
-            return Ok(());
-        }
-        let mut reading = self.reading.take().ok_or(ExecutionError::Configuration)?;
-        // The open page holds the rows before the measured value until the first row of that value
-        // comes again, so the second reading has the pages the first counted.
-        if !matches!(reading.phase, Phase::Deliver { .. }) || self.used != reading.safe {
+    ) -> Result<Step, ExecutionError> {
+        if !matches!(context.mode, Mode::Sample { .. }) {
+            let mut reading = self.reading.take().ok_or(ExecutionError::Configuration)?;
             self.close(&mut reading);
+            self.flush(&mut reading, context, outcome)?;
+            if let Phase::Measure(measured) = &reading.phase
+                && !self.last_answer
+                // The next answer, and then the measured ones and that one again.
+                && self.requests_to_repeat(&reading, measured.seen).saturating_add(2)
+                    > self.limits.requests
+            {
+                let step = self.leave(&mut reading, context, outcome)?;
+                self.reading = Some(reading);
+                return Ok(step);
+            }
+            self.reading = Some(reading);
         }
-        self.flush(&mut reading, context, outcome)?;
-        self.reading = Some(reading);
-        Ok(())
-    }
-
-    /// Whether the rows are only measured, and the statement will be read again.
-    #[must_use]
-    pub fn measures(&self) -> bool {
-        self.reading
-            .as_ref()
-            .is_some_and(|reading| matches!(reading.phase, Phase::Measure { .. }))
+        if self.last_answer {
+            return self.end(context, outcome);
+        }
+        Ok(Step::More)
     }
 
     /// Whether a stream is being read.
@@ -616,14 +847,8 @@ impl TableRead {
         self.reading.is_some()
     }
 
-    /// The source made `requests` requests so far, and reading the statement again would take
-    /// `again` more.
-    pub fn requested(&mut self, requests: usize, again: usize) {
-        self.requests = requests;
-        self.repeats = requests.saturating_add(again) <= self.limits.requests;
-    }
-
-    /// The run has no request left for the rest of the rows: what [`Self::row`] does at a limit.
+    /// The run made `requests` requests and has none left for the rest of the rows: what
+    /// [`Self::row`] does at a limit.
     ///
     /// # Errors
     /// The stream cannot end here.
@@ -631,7 +856,9 @@ impl TableRead {
         &mut self,
         context: &mut SourceRunContext<'_>,
         outcome: &mut ExecutionOutcome,
+        requests: usize,
     ) -> Result<Step, ExecutionError> {
+        self.requests = requests;
         let mut reading = self.reading.take().ok_or(ExecutionError::Configuration)?;
         let step = self.at_limit(&mut reading, context, outcome, BudgetLimit::Requests)?;
         self.reading = Some(reading);
@@ -661,9 +888,9 @@ impl TableRead {
         outcome: &mut ExecutionOutcome,
     ) -> Result<Step, ExecutionError> {
         match reading.phase.clone() {
-            Phase::Measure { .. } => {
+            Phase::Measure(_) => {
                 let through = reading.value.clone().ok_or(ExecutionError::Response)?;
-                return self.again(reading, context, outcome, through);
+                return self.again(reading, context, outcome, through, false);
             }
             // Rows written meanwhile took the place of the ones that were measured.
             Phase::Deliver { .. }
@@ -796,7 +1023,9 @@ impl TableRead {
         let table = &reading.table;
         let detail = match &reading.field {
             Some(field) if code == VALUE_OVER_LIMIT_CODE => {
-                let others = if reading.began.records > 0 {
+                let others = if reading.safe.records > reading.began.records {
+                    " after the rows read before it"
+                } else if reading.began.records > 0 {
                     " after the streams read before it"
                 } else {
                     ""
@@ -821,7 +1050,7 @@ impl TableRead {
         self.used.pages += 1;
         self.used.open_rows = 0;
         self.used.open_bytes = 0;
-        if !matches!(reading.phase, Phase::Measure { .. }) {
+        if !matches!(reading.phase, Phase::Measure(_)) {
             reading.queue.push_back(Page::default());
         }
     }
@@ -859,6 +1088,24 @@ impl TableRead {
 }
 
 impl Reading {
+    /// The answer of a service that holds row `seen`, counted from 0: the last that began before
+    /// it or with it.
+    fn answer_of(&self, seen: usize) -> usize {
+        self.answers
+            .partition_point(|answer| answer.seen <= seen)
+            .saturating_sub(1)
+    }
+
+    /// How long it took until `now` to read what a second reading reads: the statement, or the
+    /// answers of a service since the measured value began.
+    fn took(&self, now: Duration) -> Duration {
+        let began = match &self.phase {
+            Phase::Measure(measured) => self.answers.get(self.answer_of(measured.seen)),
+            _ => None,
+        };
+        now.saturating_sub(began.map_or(self.opened_at, |answer| answer.at))
+    }
+
     /// The rows of the queue.
     fn held(&self) -> usize {
         self.queue.iter().map(|page| page.rows.len()).sum()

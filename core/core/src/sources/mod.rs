@@ -20,7 +20,8 @@ mod sample;
 pub use sample::TableSample;
 mod table_read;
 pub use table_read::{
-    READ_OVER_LIMIT_CODE, Step, TableCursor, TableRead, TableStream, VALUE_OVER_LIMIT_CODE,
+    READ_OVER_LIMIT_CODE, Step, TableAnswer, TableCursor, TableRead, TableStream,
+    VALUE_OVER_LIMIT_CODE,
 };
 pub mod warnings;
 

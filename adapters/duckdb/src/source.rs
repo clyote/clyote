@@ -895,6 +895,8 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                     return Err(unreadable_column(schema, table, column, kind));
                 }
             }
+            // The library gives its rows from a result it has whole.
+            read.gave(statement.row_count());
             context.sink.columns(selected.source_index, &column_names)?;
 
             let mut step = Step::More;
