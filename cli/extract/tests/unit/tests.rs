@@ -131,6 +131,8 @@ pub(crate) type StagedObjects = std::sync::Arc<std::sync::Mutex<Vec<(String, Vec
 pub(crate) struct Store {
     pub(crate) objects: StagedObjects,
     pub(crate) control: std::sync::Arc<std::sync::Mutex<ControlObjects>>,
+    /// The objects a checkpoint published beside the staged ones, for other tools to read.
+    pub(crate) published: std::sync::Arc<std::sync::Mutex<PublishedObjects>>,
     pub(crate) fail_output_read: bool,
     pub(crate) fail_verify_output: bool,
     pub(crate) fail_bigquery_success_once: bool,
@@ -213,6 +215,22 @@ impl Store {
             }
         }
         Some(Err(clyote_core::commit::CommitError::StoreFailure))
+    }
+}
+
+/// Published objects by path, each with its generation.
+#[derive(Default)]
+pub(crate) struct PublishedObjects {
+    pub(crate) objects: std::collections::BTreeMap<String, (u64, Vec<u8>)>,
+    last_generation: u64,
+}
+
+impl PublishedObjects {
+    pub(crate) fn insert(&mut self, path: &str, bytes: Vec<u8>) -> u64 {
+        self.last_generation += 1;
+        self.objects
+            .insert(path.to_owned(), (self.last_generation, bytes));
+        self.last_generation
     }
 }
 

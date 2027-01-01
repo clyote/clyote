@@ -1228,8 +1228,12 @@ fn start_failed(
 #[cfg(test)]
 #[path = "../../tests/unit/commands/run/tests.rs"]
 mod tests;
+// The runs of these tests stay on this computer: `offline_run` says why they have their own entry.
 #[cfg(all(test, feature = "gcs", feature = "http"))]
-use clyote_runtime::object::run_with_ports;
+#[path = "../../tests/unit/commands/run/offline_run.rs"]
+mod offline_run;
+#[cfg(all(test, feature = "gcs", feature = "http"))]
+use offline_run::run_with_ports;
 
 #[cfg(test)]
 #[path = "../../tests/unit/commands/run/event_tests.rs"]
