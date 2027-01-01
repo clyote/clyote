@@ -133,8 +133,8 @@ pub struct ClickHouseRuntime;
 
 impl ClickHouseRuntime {
     /// The run, before a failure is noted under its step; see [`DestinationRuntime::run`].
-    /// `committed` is set once the rows are published: the states a streaming source settles its
-    /// batch against.
+    /// `committed` is set once the rows this attempt read are published: the states a streaming
+    /// source settles its batch against.
     fn run_unnoted(
         invocation: RunInvocation<'_>,
         committed: &mut Option<BTreeMap<usize, Value>>,
@@ -237,6 +237,7 @@ impl ClickHouseRuntime {
                                 target_table: marker.target_table,
                                 records: marker.rows,
                                 end: marker.end,
+                                earlier: true,
                                 left_staging: None,
                             }),
                             _ => Err(RunFailure::Execution("control_state_invalid")),
@@ -439,8 +440,12 @@ impl ClickHouseRuntime {
             let published = publisher
                 .publish(http, &streams)
                 .map_err(RunFailure::Execution)?;
-            // The rows are visible and their cursors stored, even if the final record fails.
-            *committed = Some(outcome.next_cursor_states);
+            // The rows are visible and their cursors stored, even if the final record fails. Not
+            // the rows put aside for a stream that an earlier attempt published: a batch of them
+            // is in no table, so nothing is confirmed and the senders give their batches again.
+            if !published.iter().any(|stream| stream.earlier) {
+                *committed = Some(outcome.next_cursor_states);
+            }
             terminal = TerminalRecord::of(&published);
             let payload = serde_json::to_string(&terminal)
                 .map_err(|_| RunFailure::Execution("json_serialize_failed"))?;

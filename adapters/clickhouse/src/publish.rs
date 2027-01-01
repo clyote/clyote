@@ -56,6 +56,9 @@ pub struct PublishedStream {
     /// How the read behind the published rows ended: of the attempt that published them, which
     /// may be an earlier one that read less, or more, than this one.
     pub end: Option<StreamEnd>,
+    /// An earlier attempt of the run published the rows, so those this attempt read are put
+    /// aside: they are in no table.
+    pub earlier: bool,
     /// The staging table that could not be dropped after the publication.
     pub left_staging: Option<String>,
 }
@@ -150,7 +153,7 @@ impl Publisher<'_> {
 
         let mut published = Vec::with_capacity(plans.len());
         for (stream, target, prior) in plans {
-            let ((records, left_staging), end) = match prior {
+            let ((records, left_staging), end, earlier) = match prior {
                 PriorPublication::Published(marker) => {
                     // Visible already: only the staging tables of this stream are left to remove.
                     for (_, stale) in &markers {
@@ -158,7 +161,7 @@ impl Publisher<'_> {
                             self.drop_table(http, &stale.staging_table)?;
                         }
                     }
-                    ((marker.rows, None), marker.end)
+                    ((marker.rows, None), marker.end, true)
                 }
                 PriorPublication::Unconfirmed(intents) => {
                     let landed = if exchanges {
@@ -172,17 +175,26 @@ impl Publisher<'_> {
                         self.drop_table(http, &intent.staging_table)?;
                     }
                     match landed {
-                        Some(intent) => ((intent.rows, None), intent.end),
-                        None => (self.publish_stream(http, stream, &target)?, stream.end),
+                        Some(intent) => ((intent.rows, None), intent.end, true),
+                        None => (
+                            self.publish_stream(http, stream, &target)?,
+                            stream.end,
+                            false,
+                        ),
                     }
                 }
-                PriorPublication::None => (self.publish_stream(http, stream, &target)?, stream.end),
+                PriorPublication::None => (
+                    self.publish_stream(http, stream, &target)?,
+                    stream.end,
+                    false,
+                ),
             };
             published.push(PublishedStream {
                 stream_key: stream.stream_key.to_owned(),
                 target_table: target,
                 records,
                 end,
+                earlier,
                 left_staging,
             });
         }

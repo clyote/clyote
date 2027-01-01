@@ -449,7 +449,8 @@ fn an_unconfirmed_append_is_counted_in_the_target_before_anything_is_replayed() 
 
     // Every row of the run is in the target: the append landed and is only confirmed.
     let (result, wire) = run("2");
-    assert_eq!(result.unwrap()[0].records, 2);
+    let published = result.unwrap();
+    assert_eq!((published[0].records, published[0].earlier), (2, true));
     assert_eq!(appends(&wire), 0);
     assert!(
         wire.bodies
@@ -459,7 +460,8 @@ fn an_unconfirmed_append_is_counted_in_the_target_before_anything_is_replayed() 
 
     // No row of the run is in the target: the append is sent, once.
     let (result, wire) = run("0");
-    assert_eq!(result.unwrap()[0].records, 2);
+    let published = result.unwrap();
+    assert_eq!((published[0].records, published[0].earlier), (2, false));
     assert_eq!(appends(&wire), 1);
 
     // Part of the rows are in the target: replaying would duplicate them, so the run stops.
@@ -493,6 +495,7 @@ fn a_published_stream_ends_as_the_attempt_that_published_it_read_it() {
             let mut streams =
                 publish_read(&mut wire, WriteMode::Append, "a2", &rows(), Some(read)).unwrap();
             assert_eq!(streams[0].end, published, "{status}");
+            assert!(streams[0].earlier, "{status}");
 
             // The record of the run names the ended streams when another was left.
             streams.push(PublishedStream {
