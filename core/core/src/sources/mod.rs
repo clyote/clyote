@@ -8,6 +8,8 @@ use crate::mapping::value_forms::ValueForms;
 use crate::secrets::SecretRef;
 
 pub mod columns;
+mod cursor_value;
+pub use cursor_value::{CursorKind, CursorValue};
 pub mod failure;
 pub mod failure_class;
 mod objects;
@@ -88,7 +90,7 @@ pub struct SourceRunContext<'a> {
     /// Secret references keyed by pipeline config field.
     /// This contains reference identifiers only, never resolved secret values.
     pub secret_references: &'a BTreeMap<String, SecretRef>,
-    pub selected_streams: Vec<crate::execution::SelectedStreamDescriptor>,
+    pub selected_streams: Vec<SelectedStreamDescriptor>,
     /// Adapter-owned, bounded compiled source-document payload. It carries
     /// family-specific query metadata from offline loading into this run; it
     /// must not contain resolved credentials or unbounded source data.
@@ -172,6 +174,16 @@ pub enum SourceCursorKind {
     Incrementing,
     /// An opaque token the family owns, committed as a `sync_token` state.
     SyncToken,
+}
+
+/// Destination-neutral description of one pipeline-selected source stream.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SelectedStreamDescriptor {
+    pub source_index: usize,
+    pub stream_key: String,
+    pub source_mode: crate::commit::SourceSyncMode,
+    pub primary_key_paths: Vec<Vec<String>>,
+    pub cursor_field: Option<String>,
 }
 
 /// One source stream selected by the pipeline document.
@@ -498,10 +510,7 @@ pub trait SourceAdapter: Send + Sync {
     /// durable state changes to the shared destination commit path. Resolve only
     /// declared `secrets`; validate the fully resolved configuration
     /// with [`validate_resolved_configuration`] before the first source request.
-    fn execute(
-        &self,
-        context: SourceRunContext<'_>,
-    ) -> Result<crate::execution::ExecutionOutcome, crate::execution::ExecutionError>;
+    fn execute(&self, context: SourceRunContext<'_>) -> Executed;
 }
 
 /// Shareable runtime handle used by adapter registries and composition roots.

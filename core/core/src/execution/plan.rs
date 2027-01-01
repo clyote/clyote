@@ -7,6 +7,7 @@ use super::pagination::Pagination;
 use super::request::{BodyValue, QueryParameter};
 use super::retry::Rule;
 use super::{DestinationFormat, ExecutionError, ExecutionOutcome, HttpMethod, Result};
+use crate::sources::SelectedStreamDescriptor;
 use crate::transform::Replacement;
 use crate::{expression::Template, mapping::Mapper, secrets::SecretRef};
 use chrono::{DateTime, Utc};
@@ -18,16 +19,6 @@ use std::{
 
 /// The source sync mode is the persisted commit-pointer mode; it has one definition.
 pub type SyncMode = crate::commit::SourceSyncMode;
-
-/// Destination-neutral description of one pipeline-selected source stream.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SelectedStreamDescriptor {
-    pub source_index: usize,
-    pub stream_key: String,
-    pub source_mode: crate::commit::SourceSyncMode,
-    pub primary_key_paths: Vec<Vec<String>>,
-    pub cursor_field: Option<String>,
-}
 
 /// A selected stream's manifest catalog entry. `schema` is absent only when
 /// the manifest declares a runtime-discovered schema loader.

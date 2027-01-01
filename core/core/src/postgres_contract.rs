@@ -1,8 +1,8 @@
 //! Native PostgreSQL contracts shared with the source adapter.
 
-use chrono::{DateTime, Utc};
 use serde_json::Value;
 
+pub use crate::sources::{CursorKind, CursorValue};
 pub use crate::time::parse_datetime;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -32,12 +32,6 @@ pub fn valid_identifier(value: &str) -> bool {
         && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CursorKind {
-    Incrementing,
-    Datetime,
-}
-
 impl CursorKind {
     /// The parameter type for the lower bound of a native incremental query.
     pub fn sql_parameter_type(self, column_type: &str) -> Option<&'static str> {
@@ -47,33 +41,6 @@ impl CursorKind {
             (Self::Datetime, "timestamptz") => Some("timestamptz"),
             (Self::Datetime, "date") => Some("date"),
             _ => None,
-        }
-    }
-
-    pub fn parse_bound(self, value: &Value) -> Option<CursorValue> {
-        match self {
-            Self::Incrementing => value
-                .as_i64()
-                .or_else(|| value.as_str()?.parse().ok())
-                .map(CursorValue::Integer),
-            Self::Datetime => parse_datetime(value.as_str()?).map(CursorValue::Datetime),
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum CursorValue {
-    Integer(i64),
-    Datetime(DateTime<Utc>),
-}
-
-impl CursorValue {
-    /// The committed lower bound is exclusive. Values of different kinds cannot share a window.
-    pub fn follows(&self, lower: &Self) -> bool {
-        match (self, lower) {
-            (Self::Integer(value), Self::Integer(lower)) => value > lower,
-            (Self::Datetime(value), Self::Datetime(lower)) => value > lower,
-            _ => false,
         }
     }
 }

@@ -29,14 +29,12 @@ use std::time::Duration;
 use chrono::{SecondsFormat, SubsecRound};
 use serde_json::{Value, json};
 
-use super::{SourceRunContext, TableSample};
+use super::{CursorKind, CursorValue, SelectedStreamDescriptor, SourceRunContext, TableSample};
 use crate::commit::{CursorStateKind, SourceSyncMode};
 use crate::execution::{
     BudgetLimit, BudgetRefusal, DateCursor, ExecutionError, ExecutionOutcome, Limits, Mode,
-    RecordSink, RowNulls, SelectedStreamDescriptor, SourceRefusal, check_cursor_nulls,
-    parse_cursor_time,
+    RecordSink, RowNulls, SourceRefusal, check_cursor_nulls, parse_cursor_time,
 };
-use crate::postgres_contract::{CursorKind, CursorValue};
 
 /// The rows of one value of the cursor do not fit in a run.
 pub const VALUE_OVER_LIMIT_CODE: &str = "CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT";

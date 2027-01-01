@@ -16,10 +16,8 @@ use clyote_core::sources::{
 };
 use serde_json::{Map, Value, json};
 
-use crate::source::{
-    Answer, Flow, limit_query, name_missing_column, run_query_job, send_json, valid_bq_ident,
-    valid_bq_project,
-};
+use crate::query_job::{Answer, Flow, run_query_job, send_json};
+use crate::source::{limit_query, name_missing_column, valid_bq_ident, valid_bq_project};
 
 /// Compile a BigQuery source when `streams` is omitted from the source manifest.
 pub(crate) fn compile_dynamic_document(
