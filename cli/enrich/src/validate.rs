@@ -768,9 +768,8 @@ pub fn execute(args: &ValidateArgs, console: &mut dyn Console) -> u8 {
     }
 }
 
-/// Says before a plan or a run that the stage's time limit is too short to commit within.
-/// Says that the time limit of the stage is too short for a run that has `to_write` tables to write,
-/// or all of the stage's where that is not known.
+/// Says before a plan or a run that the stage's time limit is too short to commit the `to_write`
+/// tables the run has to write, or all of the stage's where that is not known.
 pub(crate) fn warn_if_time_is_short(
     block: &EnrichBlock,
     to_write: Option<usize>,
