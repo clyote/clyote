@@ -1352,6 +1352,7 @@ impl ExecutionPlan {
                 Some(outcome.report.memory),
                 outcome.continuation.streams.clone(),
                 run_progress,
+                outcome.report.ended_streams(&descriptors),
                 // A sample with no rows still commits, so that each of its tables is there.
                 allow_idle
                     && !checkpoints_published

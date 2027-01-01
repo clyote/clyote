@@ -932,7 +932,7 @@ impl TableRead {
         let delivered = self.used.records > reading.began.records;
         self.moved |= delivered && self.in_parts && reading.field.is_some();
         if self.in_parts && !reading.early {
-            crate::run_progress::note_ended(reading.index);
+            outcome.report.streams_ended.insert(reading.index);
         }
         if !reading.early {
             if let Some(dates) = reading.dates {

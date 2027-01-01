@@ -116,6 +116,7 @@ pub fn commit_selected_streams_supervised_with_metrics(
         memory_estimate,
         continuation,
         None,
+        Vec::new(),
         false,
     )
 }
@@ -152,6 +153,7 @@ pub fn commit_selected_streams_or_release_idle(
         memory_estimate,
         continuation,
         None,
+        Vec::new(),
         true,
     )
 }
@@ -159,7 +161,7 @@ pub fn commit_selected_streams_or_release_idle(
 /// [`commit_selected_streams_or_release_idle`] (when `allow_idle`) or
 /// [`commit_selected_streams_supervised_with_metrics`] (when not) that also stores the run's
 /// progress assessment in the prepared record, and so in the run record: `run_progress` (see
-/// [`crate::run_progress`]). An idle run stores no record; the receipt's in-memory manifest
+/// [`crate::run_progress`]), and the streams it read to their end (`ended_streams`). An idle run stores no record; the receipt's in-memory manifest
 /// carries it instead.
 #[allow(clippy::too_many_arguments)]
 pub fn commit_selected_streams_with_progress(
@@ -174,6 +176,7 @@ pub fn commit_selected_streams_with_progress(
     memory_estimate: Option<crate::execution::MemoryMetrics>,
     continuation: BTreeMap<String, super::ContinuationSummary>,
     run_progress: Option<crate::run_progress::RunProgress>,
+    ended_streams: Vec<String>,
     allow_idle: bool,
 ) -> Result<CommitReceipt, CommitError> {
     commit_prepared(
@@ -188,6 +191,7 @@ pub fn commit_selected_streams_with_progress(
         memory_estimate,
         continuation,
         run_progress,
+        ended_streams,
         allow_idle,
     )
 }
@@ -217,6 +221,7 @@ pub fn commit_selected_streams_supervised_with_buffer_peak(
         None,
         BTreeMap::new(),
         None,
+        Vec::new(),
         false,
     )
 }
@@ -258,6 +263,7 @@ fn commit_prepared(
     memory_estimate: Option<crate::execution::MemoryMetrics>,
     continuation: BTreeMap<String, super::ContinuationSummary>,
     run_progress: Option<crate::run_progress::RunProgress>,
+    ended_streams: Vec<String>,
     allow_idle: bool,
 ) -> Result<CommitReceipt, CommitError> {
     if !super::run_manifest::valid_buffer_peak(destination_buffer_peak_bytes) {
@@ -434,6 +440,7 @@ fn commit_prepared(
         memory_estimate,
         carried,
         continuation,
+        ended_streams,
         run_progress,
     };
     candidate.active_run = None;

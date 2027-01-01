@@ -287,7 +287,11 @@ where
             let pipeline_id = context.pipeline_id.clone();
             let run_id = context.run_id.clone();
             let attempt_id = context.attempt_id.clone();
-            let staged = context.destination_input;
+            let mut staged = context.destination_input;
+            staged.ended_streams = context
+                .outcome
+                .report
+                .ended_streams(&context.selected_streams);
             let pointer_generation = control.generation();
             let publication = client.borrow_mut().publish_staged_streams(
                 control,

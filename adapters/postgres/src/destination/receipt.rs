@@ -51,6 +51,9 @@ pub struct PostgresCommitRecord {
     pub windows_remaining: bool,
     #[serde(default, skip_serializing_if = "is_zero_evictions")]
     pub partition_states_evicted: usize,
+    /// The streams the run read to their end: see [`clyote_core::commit::RunManifest::ended_streams`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ended_streams: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -247,6 +250,7 @@ fn record_extras(record: &PostgresCommitRecord) -> ExternalRunExtras {
         destination_buffer_peak_bytes: None,
         windows_remaining: record.windows_remaining,
         partition_states_evicted: record.partition_states_evicted,
+        ended_streams: record.ended_streams.clone(),
     }
 }
 

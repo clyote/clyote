@@ -215,6 +215,7 @@ impl ClickHouseRuntime {
         // What the read says is left for the next run.
         let mut windows_remaining = false;
         let mut partition_states_evicted = 0;
+        let mut ended_streams = Vec::new();
         let outcome = (|| -> Result<Vec<PublishedStream>, RunFailure> {
             let has_terminal = control
                 .has_terminal_record(&client, http, &loaded.pipeline_id, run_id)
@@ -352,6 +353,7 @@ impl ClickHouseRuntime {
                 })?;
             windows_remaining = outcome.report.windows_remaining;
             partition_states_evicted = outcome.report.partition_states_evicted;
+            ended_streams = outcome.report.ended_streams(&selected);
             // The cursor each stream proposes, with the generation of this run. It is written
             // with the stream's marker and takes effect only when that stream is published.
             let checkpoints = loaded
@@ -547,6 +549,7 @@ impl ClickHouseRuntime {
             partition_states_evicted,
             checkpoint_outputs: Vec::new(),
             dedup_deltas: false,
+            ended_streams,
             run_progress: None,
             idle: None,
             publication_warnings,

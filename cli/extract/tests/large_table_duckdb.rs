@@ -367,40 +367,52 @@ fn a_refused_run_into_a_directory_is_told_so_again_for_its_key() {
     assert_stored_refusal(&project, "load");
 }
 
-#[test]
-fn a_run_killed_between_two_parts_loses_and_repeats_nothing() {
-    let project = Project::new(FIVE_THOUSAND);
-    project.pipeline("incremental", "append", "    max_records: 100\n");
+/// Start a chain under `key`, and kill it `wait` after its part number `parts` ended.
+#[track_caller]
+fn kill_after(project: &Project, key: &str, parts: usize, wait: Duration) {
     let mut child = project
-        .command("killed", &["--max-runs", "60"])
+        .command(key, &["--max-runs", "60"])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .spawn()
         .expect("start clyote");
-    // Each part ends with this event; the kill falls between the third and the ones after it.
+    // Each part ends with this event.
     let ended_parts = std::io::BufReader::new(child.stderr.take().unwrap())
         .lines()
         .map_while(Result::ok)
         .filter(|line| line.contains("clyote_run_terminal"))
-        .take(3)
+        .take(parts)
         .count();
+    std::thread::sleep(wait);
     child.kill().expect("kill the run");
     child.wait().expect("the end of the run");
-    assert_eq!(ended_parts, 3);
+    assert_eq!(ended_parts, parts);
+}
+
+/// Run `key` until it succeeds, once the lease of a killed run is free.
+fn run_once_free(project: &Project, key: &str) -> Output {
+    let started = Instant::now();
+    loop {
+        let output = project.run(key, &["--max-runs", "60"]);
+        // 75: another run holds the lease.
+        if output.status.code() != Some(75) || started.elapsed() > Duration::from_secs(180) {
+            break output;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+#[test]
+fn a_run_killed_between_two_parts_loses_and_repeats_nothing() {
+    let project = Project::new(FIVE_THOUSAND);
+    project.pipeline("incremental", "append", "    max_records: 100\n");
+    kill_after(&project, "killed", 3, Duration::ZERO);
     let written = project.written();
     assert!((300..5000).contains(&written.len()), "{}", written.len());
     assert_each_once(&written, written.len() as i64);
 
-    // Another job goes on, once the lease of the killed one is free.
-    let started = Instant::now();
-    let output = loop {
-        let output = project.run("next", &["--max-runs", "60"]);
-        if output.status.success() || started.elapsed() > Duration::from_secs(180) {
-            break output;
-        }
-        std::thread::sleep(Duration::from_secs(1));
-    };
-    ended(&output, 0);
+    // Another job goes on.
+    ended(&run_once_free(&project, "next"), 0);
     assert_each_once(&project.written(), 5000);
 }
 
@@ -501,9 +513,43 @@ fn a_chain_reads_again_no_stream_that_it_read_to_its_end() {
 #[test]
 fn a_chain_started_again_with_its_key_leaves_out_what_its_stored_runs_ended() {
     let project = beside_two_small_tables(A_THOUSAND);
-    let part = ended(&project.run("load", &["--max-runs", "3"]), 0);
-    assert_eq!(part["windows_remaining"], true, "{part}");
+    // The first run reads the two small tables to their end, so a chain that stops after it has
+    // no later run that says so.
+    for runs in ["1", "3"] {
+        let part = ended(&project.run("load", &["--max-runs", runs]), 0);
+        assert_eq!(part["windows_remaining"], true, "{part}");
+    }
     let result = ended(&project.run("load", &["--max-runs", "20"]), 0);
     assert_eq!(result["runs"], 6, "{result}");
     assert_three_tables_once(&project);
+}
+
+/// The first run ends two streams, so the unfinished run that the kill leaves reads fewer than the
+/// Pipeline names. The chain goes on with its key only when it reads what that run did.
+#[track_caller]
+fn assert_goes_on_when_killed_after(parts: usize) {
+    // The lease of the killed run lasts as long as its deadline.
+    let limits = format!("{A_THOUSAND}    deadline_seconds: 20\n");
+    let project = beside_two_small_tables(&limits);
+    // Slow enough that the kill falls into the run after the part.
+    project.source(
+        "ALTER TABLE orders RENAME TO stored;
+         CREATE VIEW orders AS SELECT id, seq, note FROM stored
+         WHERE (SELECT count(*) FROM range(200000000) AS t(r) WHERE hash(r) % 7 = 3) > 0;",
+    );
+    kill_after(&project, "load", parts, Duration::from_millis(400));
+    assert_eq!(project.written().len(), parts * 1000 - 307);
+    let result = ended(&run_once_free(&project, "load"), 0);
+    assert_eq!(result["runs"], 6, "{result}");
+    assert_three_tables_once(&project);
+}
+
+#[test]
+fn a_chain_killed_in_the_run_after_a_stream_ended_goes_on_with_its_key() {
+    assert_goes_on_when_killed_after(1);
+}
+
+#[test]
+fn a_chain_killed_a_run_later_goes_on_with_its_key() {
+    assert_goes_on_when_killed_after(2);
 }

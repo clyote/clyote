@@ -82,6 +82,13 @@ pub struct RunManifest {
     /// holds repeated keys until a later run merges it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dedup_deltas: bool,
+    /// The streams whose table the run read to its end, by stream key, when it read a database and
+    /// left work in another stream (`windows_remaining`): the later runs of its `--max-runs` chain
+    /// leave these out. The record of the run keeps them as `ended_streams`, and a record without
+    /// the field does not say it. In memory only here: a release that does not know the field
+    /// compares the manifest it makes from the record with the stored one, byte for byte.
+    #[serde(skip)]
+    pub ended_streams: Vec<String>,
     /// Whether the run moved anything: `progress: false` and, for each incremental stream that did
     /// not, why. Absent for a record written before it existed, and for a destination whose record
     /// does not carry it: that means unknown, never "no progress". An idle run stores no record.
@@ -310,6 +317,7 @@ fn checked_run_manifest(
             partition_states_evicted: 0,
             checkpoint_outputs: Vec::new(),
             dedup_deltas: false,
+            ended_streams: Vec::new(),
             run_progress: None,
             idle: None,
             publication_warnings: Vec::new(),
@@ -472,6 +480,7 @@ fn checked_run_manifest(
             partition_states_evicted,
             checkpoint_outputs: Vec::new(),
             dedup_deltas,
+            ended_streams: record.ended_streams,
             run_progress: record.run_progress,
             idle: None,
             publication_warnings: Vec::new(),
@@ -546,6 +555,7 @@ fn checked_run_manifest(
             continuation: BTreeMap::new(),
             checkpoint_outputs: record.committed_rows,
             dedup_deltas: false,
+            ended_streams: Vec::new(),
             run_progress: None,
             idle: None,
             publication_warnings: Vec::new(),
@@ -1132,6 +1142,7 @@ pub fn read_idle_manifest(
         partition_states_evicted: 0,
         checkpoint_outputs: Vec::new(),
         dedup_deltas: false,
+        ended_streams: Vec::new(),
         run_progress: None,
         idle: Some(IdleRun {
             newest_committed_run,

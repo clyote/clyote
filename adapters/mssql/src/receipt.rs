@@ -43,6 +43,9 @@ pub struct MssqlCommitRecord {
     pub windows_remaining: bool,
     #[serde(default, skip_serializing_if = "is_zero_evictions")]
     pub partition_states_evicted: usize,
+    /// The streams the run read to their end: see [`clyote_core::commit::RunManifest::ended_streams`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ended_streams: Vec<String>,
 }
 
 pub struct MssqlTerminalRecords;
@@ -179,6 +182,7 @@ fn record_extras(record: &MssqlCommitRecord) -> ExternalRunExtras {
         destination_buffer_peak_bytes: record.destination_buffer_peak_bytes,
         windows_remaining: record.windows_remaining,
         partition_states_evicted: record.partition_states_evicted,
+        ended_streams: record.ended_streams.clone(),
     }
 }
 

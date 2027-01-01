@@ -149,6 +149,10 @@ pub struct BigQueryStreamCommit {
     pub windows_remaining: bool,
     #[serde(default, skip_serializing_if = "is_zero_evictions")]
     pub partition_states_evicted: usize,
+    /// The run read the table of this stream to its end and left work in another (see
+    /// [`clyote_core::commit::RunManifest::ended_streams`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ended: bool,
 }
 
 /// Immutable terminal record for BigQuery publication. It describes external
@@ -176,6 +180,9 @@ pub struct BigQueryCommitRecord {
     pub windows_remaining: bool,
     #[serde(default, skip_serializing_if = "is_zero_evictions")]
     pub partition_states_evicted: usize,
+    /// The streams the run read to their end: see [`clyote_core::commit::RunManifest::ended_streams`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ended_streams: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

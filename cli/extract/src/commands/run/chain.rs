@@ -10,40 +10,15 @@ use std::collections::BTreeSet;
 use clyote_core::commit::RunManifest;
 use clyote_core::execution::ExecutionPlan;
 
-/// What the runs of a chain selected so far.
-#[derive(Default)]
-pub(super) struct Chain {
-    /// The streams of the run before, by stream key, as its record names them.
-    before: Vec<String>,
-}
-
-impl Chain {
-    /// After the run `manifest` tells of, which left work: leave out of `plan` the streams `ended`
-    /// that the run read to their end. A stored run (`reused`), which a chain started again with
-    /// the same key meets, does not say which those were; but the streams that the run before it
-    /// had and it has not ended in the run before it.
-    pub(super) fn goes_on(
-        &mut self,
-        plan: &mut ExecutionPlan,
-        manifest: &RunManifest,
-        reused: bool,
-        ended: &BTreeSet<usize>,
-    ) {
-        let selected = &manifest.configuration.selected_stream_names;
-        if reused {
-            let ended: BTreeSet<usize> = plan
-                .selected_stream_descriptors()
-                .into_iter()
-                .filter(|stream| {
-                    self.before.contains(&stream.stream_key)
-                        && !selected.contains(&stream.stream_key)
-                })
-                .map(|stream| stream.source_index)
-                .collect();
-            plan.leave_out(&ended);
-        } else {
-            plan.leave_out(ended);
-        }
-        self.before.clone_from(selected);
-    }
+/// Leave out of `plan`, which the next run of the chain follows, the streams that the run of
+/// `manifest` read to their end. The record of the run names them, so a chain started again with
+/// the same key, which meets the stored run, selects what the first one selected.
+pub(super) fn goes_on(plan: &mut ExecutionPlan, manifest: &RunManifest) {
+    let ended: BTreeSet<usize> = plan
+        .selected_stream_descriptors()
+        .into_iter()
+        .filter(|stream| manifest.ended_streams.contains(&stream.stream_key))
+        .map(|stream| stream.source_index)
+        .collect();
+    plan.leave_out(&ended);
 }

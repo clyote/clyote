@@ -79,6 +79,10 @@ impl Receipt {
                 destination_buffer_peak_bytes: None,
                 windows_remaining: self.windows_remaining,
                 partition_states_evicted: self.partition_states_evicted,
+                // Left out of the receipt: release 0.1.8 finishes a run of this one only when it
+                // writes the receipt again byte for byte. The later runs of a chain read every
+                // stream.
+                ended_streams: Vec::new(),
             },
         )
     }

@@ -370,6 +370,10 @@ fn run_with(
         );
     }
     drop(context);
+    let ended = match &result {
+        Ok(()) => outcome.report.streams_ended.clone(),
+        Err(_) => BTreeSet::new(),
+    };
     Ran {
         result: result.map(|()| outcome),
         sink: Pages {
@@ -378,7 +382,7 @@ fn run_with(
         },
         statements,
         looks: lease.looks,
-        ended: crate::run_progress::take_ended(),
+        ended,
     }
 }
 

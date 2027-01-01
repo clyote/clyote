@@ -72,6 +72,8 @@ pub struct BigQueryStagedRun {
     /// Mapped rows a run that cannot stage early kept, by stream key (see the module comment);
     /// the publication stages them once it has accepted the run.
     pub(crate) held: BTreeMap<String, Vec<Value>>,
+    /// The streams the run read to their end while it left work in another, by stream key.
+    pub(crate) ended_streams: Vec<String>,
 }
 
 /// One stream's rows not yet staged, and where its numbering stands.
@@ -302,6 +304,7 @@ impl<'a> BigQueryRecordCollector<'a> {
             streams,
             staged_records,
             held,
+            ended_streams: Vec::new(),
         })
     }
 }

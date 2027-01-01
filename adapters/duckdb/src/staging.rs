@@ -34,12 +34,16 @@ pub struct StagingManifest {
     pub windows_remaining: bool,
     #[serde(default, skip_serializing_if = "is_zero_evictions")]
     pub partition_states_evicted: usize,
+    /// The streams the run read to their end: see [`clyote_core::commit::RunManifest::ended_streams`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ended_streams: Vec<String>,
 }
 
 /// Progress observations captured with a completed extraction's durable rows.
 pub(crate) struct StagingProgress<'a> {
     pub windows_remaining: bool,
     pub partition_states_evicted: usize,
+    pub ended_streams: &'a [String],
     pub source_schema_observations:
         &'a BTreeMap<usize, clyote_core::execution::SourceSchemaObservation>,
 }
@@ -121,6 +125,7 @@ pub(crate) fn write(
         cursor_checkpoints: cursor_checkpoints.clone(),
         windows_remaining: progress.windows_remaining,
         partition_states_evicted: progress.partition_states_evicted,
+        ended_streams: progress.ended_streams.to_vec(),
     })
     .map_err(|_| "staging_invalid".to_owned())?;
     transaction

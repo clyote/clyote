@@ -531,6 +531,7 @@ fn a_committed_table_other_than_the_derived_target_is_refused_at_the_first_stage
                 records: 1,
                 windows_remaining: false,
                 partition_states_evicted: 0,
+                ended: false,
             },
         )]),
         now,

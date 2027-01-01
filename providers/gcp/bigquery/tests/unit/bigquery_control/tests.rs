@@ -392,6 +392,7 @@ fn bigquery_success_publishes_tables_and_cursors_as_one_terminal_pointer_cas() {
         records: 3,
         windows_remaining: false,
         partition_states_evicted: 9,
+        ended: false,
     };
     record_bigquery_query_intent_with_publication(
         &mut store,
@@ -516,6 +517,7 @@ fn a_bigquery_commit_whose_clock_stepped_back_stays_readable() {
         records: 3,
         windows_remaining: false,
         partition_states_evicted: 0,
+        ended: false,
     };
     record_bigquery_query_intent_with_publication(
         &mut store,
@@ -597,6 +599,7 @@ fn expired_bigquery_attempt_recovers_success_before_marking_the_run_failed() {
         records: 1,
         windows_remaining: false,
         partition_states_evicted: 0,
+        ended: false,
     };
     record_bigquery_query_intent_with_publication(
         &mut store,
@@ -711,6 +714,7 @@ fn expired_bigquery_intent_requires_terminal_provider_failure_evidence() {
         records: 1,
         windows_remaining: false,
         partition_states_evicted: 0,
+        ended: false,
     };
     record_bigquery_query_intent_with_publication(
         &mut store,
@@ -1402,6 +1406,7 @@ fn recovery_hook_refuses_without_effect_when_the_pointer_moved_on() {
         records: 1,
         windows_remaining: false,
         partition_states_evicted: 0,
+        ended: false,
     };
     record_bigquery_query_intent_with_publication(
         &mut store,
@@ -1557,6 +1562,7 @@ fn archived_bigquery_outcome_still_resolves_and_replays_idempotently() {
         records: 3,
         windows_remaining: false,
         partition_states_evicted: 0,
+        ended: false,
     };
     record_bigquery_query_intent_with_publication(
         &mut store,
@@ -1725,6 +1731,7 @@ fn bigquery_publication_archives_inside_its_cas_and_mismatches_fail_closed() {
         records: 3,
         windows_remaining: false,
         partition_states_evicted: 0,
+        ended: false,
     };
     record_bigquery_query_intent_with_publication(
         &mut store,
@@ -2720,6 +2727,7 @@ fn bigquery_expired_recovery_matches_opaque_generation_after_observation() {
             records: 1,
             windows_remaining: false,
             partition_states_evicted: 0,
+            ended: false,
         };
         record_bigquery_query_intent_with_publication(
             &mut store,

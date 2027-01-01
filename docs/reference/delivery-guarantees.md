@@ -433,8 +433,12 @@ and succeeds with `windows_remaining: true`. These four are used up to the limit
 deadline has the `limits.soft_stop` share. A value is never cut: one with more rows than the run may
 read fails the run with `CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT`. A stream that one run of a `--max-runs`
 chain read to its end is left out of the later runs of the chain, also when its table is read whole,
-so the chain writes its rows once; the results of those runs do not list it. Tests
+so the chain writes its rows once; the results of those runs do not list it. The run record names
+such streams in `ended_streams`, so a chain that was stopped leaves them out too when it runs again
+with its key. The record of a Databricks destination does not, and there each run of a chain reads
+every stream. Tests
 `a_chain_reads_again_no_stream_that_it_read_to_its_end`,
+`a_chain_killed_in_the_run_after_a_stream_ended_goes_on_with_its_key`,
 `a_chain_of_parts_reads_every_row_once_whatever_the_values_and_the_limits` and
 `rows_that_share_a_value_across_the_stop_stay_together`;
 see [database cursor columns](sources/README.md#cursor-columns-of-database-sources).

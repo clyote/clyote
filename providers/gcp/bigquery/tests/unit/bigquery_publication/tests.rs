@@ -102,6 +102,7 @@ fn execute_staged_query_retries_cas_conflict_then_recovers_lost_response_and_cle
             records: 1,
             windows_remaining: false,
             partition_states_evicted: 0,
+            ended: false,
         },
     )]);
     let proposed_cursor_states = std::collections::BTreeMap::from([(
@@ -1754,6 +1755,7 @@ fn configured_bigquery_requires_explicit_adoption_when_committed_target_differs(
                     records: 1,
                     windows_remaining: false,
                     partition_states_evicted: 0,
+                    ended: false,
                 },
             )]),
             now,
@@ -1837,6 +1839,7 @@ fn committed_target_check_allows_only_state_reset_as_adoption() {
             records: 1,
             windows_remaining: false,
             partition_states_evicted: 0,
+            ended: false,
         },
     )]);
     let pointer_with = |table: BigQueryTableRef| CommitPointer {

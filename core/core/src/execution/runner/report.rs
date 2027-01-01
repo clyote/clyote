@@ -203,6 +203,9 @@ pub struct ExecutionReport {
     /// The streams behind [`Self::windows_remaining`], by source index.
     #[serde(skip)]
     pub(crate) streams_left: BTreeSet<usize>,
+    /// The streams whose table a database source read to its end, by source index.
+    #[serde(skip)]
+    pub(crate) streams_ended: BTreeSet<usize>,
     /// What a repair run did. Absent for every other run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repair: Option<RepairRunReport>,
@@ -281,6 +284,24 @@ impl ExecutionReport {
         self.streams_left.insert(stream);
     }
 
+    /// The streams of `selected` whose table the run read to its end, by stream key, when it left
+    /// work in another: what a destination stores as
+    /// [`ended_streams`](crate::commit::RunManifest::ended_streams).
+    #[must_use]
+    pub fn ended_streams(
+        &self,
+        selected: &[crate::sources::SelectedStreamDescriptor],
+    ) -> Vec<String> {
+        if !self.windows_remaining {
+            return Vec::new();
+        }
+        selected
+            .iter()
+            .filter(|stream| self.streams_ended.contains(&stream.source_index))
+            .map(|stream| stream.stream_key.clone())
+            .collect()
+    }
+
     /// Note that a sample left rows of the stream at source index `stream` unread.
     pub fn note_incomplete_sample(&mut self, stream: usize) {
         self.incomplete_sampling = true;
@@ -349,6 +370,7 @@ impl ExecutionReport {
             windows_remaining,
             soft_stops,
             streams_left,
+            streams_ended,
             // A repair reads its windows in turn, on the run itself.
             repair: _,
             // Set only by a checkpointed child stream, which no worker reads.
@@ -417,6 +439,7 @@ impl ExecutionReport {
         }
         self.windows_remaining |= windows_remaining;
         self.streams_left.extend(streams_left);
+        self.streams_ended.extend(streams_ended);
         for (stream, windows_left) in soft_stops {
             self.soft_stops.insert(stream, windows_left);
             self.windows_remaining = true;

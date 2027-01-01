@@ -389,6 +389,7 @@ impl StagedRun {
             total_records,
             windows_remaining: self.windows_remaining,
             partition_states_evicted: self.partition_states_evicted,
+            ended_streams: self.ended_streams.clone(),
         };
         let bytes = serde_json::to_vec(&record).map_err(|_| "run_receipt_invalid")?;
         let terminal_record =

@@ -47,6 +47,7 @@ pub struct ExternalRunExtras {
     pub destination_buffer_peak_bytes: Option<u64>,
     pub windows_remaining: bool,
     pub partition_states_evicted: usize,
+    pub ended_streams: Vec<String>,
 }
 
 /// Validate the checks every external table destination shares. The adapter
@@ -169,6 +170,7 @@ pub fn external_run_manifest(
         partition_states_evicted: extras.partition_states_evicted,
         checkpoint_outputs: Vec::new(),
         dedup_deltas: false,
+        ended_streams: extras.ended_streams,
         run_progress: None,
         idle: None,
         publication_warnings: Vec::new(),
