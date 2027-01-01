@@ -1027,6 +1027,32 @@ fn rows_deleted_while_a_large_value_is_read_twice_repeat_none_of_the_others() {
 }
 
 #[test]
+fn a_value_that_was_only_counted_is_not_passed_when_its_rows_are_gone() {
+    // The rows at 4 are counted with the large value and deleted before it is read again, so the
+    // run reads none of them, and the rows written at 4 later are still to come.
+    for column in [Column::Integer, Column::Time] {
+        let scale = if column == Column::Time { 10 } else { 1 };
+        let mut tables = vec![spread(
+            column,
+            &[(1, 5), (2, HELD_ROWS + 10), (3, 3), (4, 20)],
+        )];
+        let options = Options::new(limits(100_000));
+        let mut committed = Committed::default();
+        let ran = run_with(&mut tables, &committed, &options, &mut |tables| {
+            tables[0].rows.retain(|(at, _)| *at != 4 * scale);
+        });
+        assert_eq!(ran.statements, 2);
+        assert!(!committed.commit(&ran));
+        assert_each_row_once(&tables, &committed);
+        for id in 0..3 {
+            tables[0].rows.push((4 * scale, 100_000 + id));
+        }
+        assert!(!committed.commit(&run(&tables, &committed.clone(), &options)));
+        assert_each_row_once(&tables, &committed);
+    }
+}
+
+#[test]
 fn a_run_asks_whether_it_may_go_on_while_it_passes_rows_it_has_handed_over() {
     let mut groups: Vec<(i64, usize)> = (1..=20_000).map(|at| (at, 1)).collect();
     groups.push((20_001, HELD_ROWS + 800));

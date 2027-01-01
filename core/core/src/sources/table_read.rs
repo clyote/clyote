@@ -759,6 +759,8 @@ impl TableRead {
         reading.safe = measured.from;
         reading.safe_seen = measured.seen;
         reading.complete.clone_from(&measured.after);
+        // A value that was only counted is not passed: its rows can be gone in the second reading.
+        reading.highest.clone_from(&measured.after);
         reading.value = None;
         reading.phase = Phase::Deliver {
             after: measured.after,
