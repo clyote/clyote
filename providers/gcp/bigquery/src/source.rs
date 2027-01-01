@@ -2321,4 +2321,24 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn the_second_reading_of_a_value_counts_the_pages_of_the_first() {
+        // Values of a few rows, one of 9,000, and a few again: 17,820 rows in 18 answers.
+        let mut groups: Vec<(i64, usize)> = (1..=45).map(|value| (value, 90)).collect();
+        groups.push((46, 9_000));
+        groups.extend((47..=99).map(|value| (value, 90)));
+        for totals in [false, true] {
+            for pages in 11..=19 {
+                let mut http = TableHttp::new(&groups, false);
+                (http.size, http.totals) = (1_000, totals);
+                let limits = Limits {
+                    requests: 1_000,
+                    pages,
+                    ..records(100_000)
+                };
+                let (ids, _) = load(&mut http, &limits, |_, _| {});
+                assert!(ids.iter().copied().eq(1..=17_820), "{pages} pages");
+            }
+        }
+    }
 }

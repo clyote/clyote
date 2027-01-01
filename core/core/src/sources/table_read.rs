@@ -582,7 +582,11 @@ impl TableRead {
             return Ok(());
         }
         let mut reading = self.reading.take().ok_or(ExecutionError::Configuration)?;
-        self.close(&mut reading);
+        // The open page holds the rows before the measured value until the first row of that value
+        // comes again, so the second reading has the pages the first counted.
+        if !matches!(reading.phase, Phase::Deliver { .. }) || self.used != reading.safe {
+            self.close(&mut reading);
+        }
         self.flush(&mut reading, context, outcome)?;
         self.reading = Some(reading);
         Ok(())
