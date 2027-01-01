@@ -558,7 +558,7 @@ pub(crate) fn execute_cdc(
                     token,
                     query,
                     selected_columns.as_deref().filter(|_| is_snapshot),
-                    error,
+                    error.into(),
                     requests_used,
                 ));
             }

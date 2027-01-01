@@ -70,9 +70,16 @@ struct Pages {
     left: Vec<usize>,
     soft: Vec<usize>,
     refused: Vec<BudgetRefusal>,
+    /// The page that is refused, counted from 0, and the error of it.
+    fails: Option<(usize, ExecutionError)>,
 }
 impl RecordSink for Pages {
     fn page(&mut self, stream: usize, records: &[Value]) -> Result<()> {
+        if let Some((page, error)) = &self.fails
+            && *page == self.pages.len()
+        {
+            return Err(error.clone());
+        }
         self.pages.push((stream, records.to_vec()));
         Ok(())
     }
@@ -167,6 +174,8 @@ struct Options {
     soft_stop: f64,
     /// The rows of one answer of a service that counts its requests.
     answer: Option<usize>,
+    /// The page the destination refuses, and its error.
+    fails: Option<(usize, ExecutionError)>,
 }
 
 impl Options {
@@ -178,6 +187,7 @@ impl Options {
             tick: Duration::ZERO,
             soft_stop: 0.8,
             answer: None,
+            fails: None,
         }
     }
 }
@@ -190,7 +200,10 @@ fn run_with(
     options: &Options,
     between: &mut dyn FnMut(&mut Vec<Table>),
 ) -> Ran {
-    let mut pages = Pages::default();
+    let mut pages = Pages {
+        fails: options.fails.clone(),
+        ..Pages::default()
+    };
     let mut statements = 0;
     let config = serde_json::Map::new();
     let references = BTreeMap::new();
@@ -308,6 +321,15 @@ fn run_with(
         Ok(())
     };
     let result = all();
+    if result.is_err() {
+        // Whatever the error was, and whatever an adapter does after it, nothing is committed.
+        assert!(
+            read.out_of_requests(&mut context, &mut outcome).is_err()
+                && read.end(&mut context, &mut outcome).is_err()
+                && read.finish(&mut context, &mut outcome).is_err(),
+            "the stream went on after {result:?}"
+        );
+    }
     drop(context);
     Ran {
         result: result.map(|()| outcome),
@@ -902,4 +924,27 @@ fn a_value_that_needs_more_requests_than_a_run_may_make_is_refused() {
         refusal.detail
     );
     assert!(ran.sink.pages.is_empty());
+}
+
+#[test]
+fn no_error_of_the_destination_lets_a_stream_end() {
+    let rows: Vec<(i64, usize)> = (1..=1_500).map(|at| (at, 2)).collect();
+    let tables = [spread(Column::Integer, &rows)];
+    for error in [
+        ExecutionError::Budget,
+        ExecutionError::Sink,
+        ExecutionError::Cancelled,
+    ] {
+        for (answer, records) in [(None, 100_000), (None, 2_000), (Some(500), 2_000)] {
+            for page in 0..3 {
+                let options = Options {
+                    answer,
+                    fails: Some((page, error.clone())),
+                    ..Options::new(limits(records))
+                };
+                let ran = run(&tables, &Committed::default(), &options);
+                assert_eq!(ran.result.err(), Some(error.clone()));
+            }
+        }
+    }
 }

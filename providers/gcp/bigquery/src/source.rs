@@ -25,7 +25,7 @@ use clyote_gcp_auth::{GOOGLE_IDENTITY, GoogleAdcTokenProvider, GoogleTokenPort};
 use serde_json::{Value, json};
 
 use crate::bigquery_rest::BIGQUERY_API_ROOT;
-use crate::query_job::{Flow, check_control, run_query_job, send_json, send_request};
+use crate::query_job::{Flow, Stop, check_control, run_query_job, send_json, send_request};
 use crate::source_cdc::{bq_fields_to_json_schema, decode_bq_row};
 
 const SOURCE_TYPE: &str = "bigquery";
@@ -642,6 +642,7 @@ pub(crate) fn name_missing_column(
         return error;
     };
     let metadata = table_url(api_root, query)
+        .map_err(Stop::from)
         .and_then(|url| send_json(context, HttpMethod::Get, url, token, None, requests_used));
     let named = metadata.ok().and_then(|metadata| {
         let held: Vec<String> = metadata["schema"]["fields"]
@@ -667,7 +668,7 @@ fn try_where(
     token: &str,
     query: &Value,
     requests_used: &mut usize,
-) -> Result<(), ExecutionError> {
+) -> Result<(), Stop> {
     let Some(condition) = row_filter::condition(query) else {
         return Ok(());
     };
@@ -702,8 +703,8 @@ fn try_where(
     )?;
     match resp.status {
         200..=299 => Ok(()),
-        400 => Err(row_filter::refused(&format!("{dataset}.{table}"))),
-        _ => Err(ExecutionError::Http),
+        400 => Err(row_filter::refused(&format!("{dataset}.{table}")).into()),
+        _ => Err(ExecutionError::Http.into()),
     }
 }
 
@@ -876,9 +877,8 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         match done {
             // The requests of the run ended before the rows did: the stream goes on in the next
             // run, as it does at the other limits.
-            Err(ExecutionError::Budget)
-                if requests_used >= context.limits.requests
-                    && matches!(context.mode, Mode::Extract)
+            Err(Stop::OutOfRequests)
+                if matches!(context.mode, Mode::Extract)
                     && selected.source_mode == SourceSyncMode::Incremental =>
             {
                 if !read.is_open() {
@@ -939,7 +939,7 @@ fn read_stream(
     read: &mut TableRead,
     requests_used: &mut usize,
     outcome: &mut ExecutionOutcome,
-) -> Result<(), ExecutionError> {
+) -> Result<(), Stop> {
     let Service {
         api_root,
         token,
@@ -966,7 +966,7 @@ fn read_stream(
     let cursor_kind = match query.get("cursor_kind").and_then(Value::as_str) {
         None | Some("incrementing") => CursorKind::Incrementing,
         Some("datetime") => CursorKind::Datetime,
-        Some(_) => return Err(ExecutionError::Configuration),
+        Some(_) => return Err(ExecutionError::Configuration.into()),
     };
     let incremental = context.allow_incremental
         && selected.source_mode == SourceSyncMode::Incremental
@@ -1129,8 +1129,9 @@ fn read_stream(
             })
         },
     );
-    job.map_err(|error| {
-        name_missing_column(
+    job.map_err(|stop| match stop {
+        Stop::OutOfRequests => stop,
+        Stop::Failed(error) => Stop::Failed(name_missing_column(
             context,
             api_root,
             token,
@@ -1138,7 +1139,7 @@ fn read_stream(
             listed.as_deref(),
             error,
             requests_used,
-        )
+        )),
     })
 }
 
@@ -1946,6 +1947,10 @@ mod tests {
         nulls: usize,
         jobs: Vec<Vec<Value>>,
         requests: usize,
+        /// The rows of one answer.
+        size: usize,
+        /// An answer says how many rows the whole result has, as the service does.
+        totals: bool,
     }
 
     impl TableHttp {
@@ -1963,6 +1968,8 @@ mod tests {
                 nulls: 0,
                 jobs: Vec::new(),
                 requests: 0,
+                size: 100,
+                totals: false,
             }
         }
 
@@ -2064,6 +2071,9 @@ mod tests {
                 if to < rows.len() {
                     answer["pageToken"] = json!(to.to_string());
                 }
+                if self.totals {
+                    answer["totalRows"] = json!(rows.len().to_string());
+                }
                 answer
             };
             Ok(HttpResponse {
@@ -2074,12 +2084,12 @@ mod tests {
         }
     }
 
-    /// One run over the table from the committed `state`, in answers of 100 rows.
+    /// One run over the table from the committed `state`.
     fn read_part(
         http: &mut TableHttp,
         limits: &Limits,
         state: Option<&Value>,
-        sink: &mut CollectSink,
+        sink: &mut dyn RecordSink,
     ) -> Result<ExecutionOutcome, ExecutionError> {
         let _ = register_source();
         let kind = if http.times {
@@ -2101,7 +2111,7 @@ mod tests {
             "config": {
                 "project": "acme-data",
                 "dataset": "sales",
-                "max_results_per_page": 100,
+                "max_results_per_page": http.size,
                 "endpoint": "http://127.0.0.1:9050/bigquery/v2"
             },
             "secrets": { "access_token": "env:BQ_TOKEN" },
@@ -2267,6 +2277,48 @@ mod tests {
                 panic!("a NULL is refused");
             };
             assert_eq!(refusal.code, "CLY-SOURCE-CURSOR-NULL");
+        }
+    }
+
+    /// A destination that refuses the page which holds one row, with an error of its own.
+    struct Refuses {
+        row: i64,
+        error: ExecutionError,
+    }
+    impl RecordSink for Refuses {
+        fn page(&mut self, _: usize, records: &[Value]) -> Result<(), ExecutionError> {
+            match records.iter().any(|row| row["id"] == json!(self.row)) {
+                true => Err(self.error.clone()),
+                false => Ok(()),
+            }
+        }
+    }
+
+    #[test]
+    fn an_error_of_the_destination_is_never_taken_for_the_end_of_a_part() {
+        let single: Vec<(i64, usize)> = (1..=5_000).map(|value| (value, 1)).collect();
+        for error in [ExecutionError::Budget, ExecutionError::Sink] {
+            // The page with the row is handed over at each place among the requests of the run.
+            for requests in (3..=8).chain([100]) {
+                let limits = Limits {
+                    requests,
+                    ..records(100_000)
+                };
+                let mut sink = Refuses {
+                    row: 150,
+                    error: error.clone(),
+                };
+                let mut http = TableHttp::new(&single, false);
+                let ran = read_part(&mut http, &limits, None, &mut sink);
+                match ran {
+                    Err(met) => assert_eq!(met, error, "{requests} requests"),
+                    // The requests ended before the answer with the row.
+                    Ok(outcome) => assert!(
+                        outcome.next_cursor_states[&0].as_i64().unwrap() <= 100,
+                        "{requests} requests: the cursor passed a row that was refused"
+                    ),
+                }
+            }
         }
     }
 }

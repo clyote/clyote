@@ -11,6 +11,31 @@ use serde_json::{Value, json};
 /// The query parameter of `jobs.getQueryResults` for the form of a TIMESTAMP.
 const INT64_TIMESTAMPS: &str = "formatOptions.useInt64Timestamp=true";
 
+/// Why a call to the service gave no answer.
+#[derive(Debug)]
+pub(crate) enum Stop {
+    /// The run has no request left, and nothing was sent. A reader may end a stream here. No other
+    /// error is this one, and above all no error of the destination.
+    OutOfRequests,
+    /// Anything else, which ends the run.
+    Failed(ExecutionError),
+}
+
+impl From<ExecutionError> for Stop {
+    fn from(error: ExecutionError) -> Self {
+        Self::Failed(error)
+    }
+}
+
+impl From<Stop> for ExecutionError {
+    fn from(stop: Stop) -> Self {
+        match stop {
+            Stop::OutOfRequests => Self::Budget,
+            Stop::Failed(error) => error,
+        }
+    }
+}
+
 /// One page of a query's rows. A page without rows is given only when it is the last.
 pub(crate) struct Answer<'a> {
     pub(crate) fields: &'a [Value],
@@ -51,7 +76,7 @@ pub(crate) fn run_query_job(
     mut body: Value,
     requests_used: &mut usize,
     mut on_page: impl FnMut(&mut SourceRunContext<'_>, Answer<'_>) -> Result<Flow, ExecutionError>,
-) -> Result<(), ExecutionError> {
+) -> Result<(), Stop> {
     // A TIMESTAMP comes as whole microseconds. The default form is seconds with a fraction, which
     // is exact to the microsecond only when it is never read as a floating-point number. Every
     // request that returns rows asks for it.
@@ -188,12 +213,12 @@ pub(crate) fn send_json(
     token: &str,
     body: Option<Value>,
     requests_used: &mut usize,
-) -> Result<Value, ExecutionError> {
+) -> Result<Value, Stop> {
     let resp = send_request(context, method, url, token, body, requests_used)?;
     if !(200..300).contains(&resp.status) {
-        return Err(ExecutionError::Http);
+        return Err(ExecutionError::Http.into());
     }
-    serde_json::from_slice(&resp.body).map_err(|_| ExecutionError::Response)
+    serde_json::from_slice(&resp.body).map_err(|_| ExecutionError::Response.into())
 }
 
 /// Sends one request and gives the answer with its status, whatever it is.
@@ -204,9 +229,9 @@ pub(crate) fn send_request(
     token: &str,
     body: Option<Value>,
     requests_used: &mut usize,
-) -> Result<HttpResponse, ExecutionError> {
+) -> Result<HttpResponse, Stop> {
     if *requests_used >= context.limits.requests {
-        return Err(ExecutionError::Budget);
+        return Err(Stop::OutOfRequests);
     }
     check_control(context)?;
     let mut headers = BTreeMap::new();

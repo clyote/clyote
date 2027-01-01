@@ -302,6 +302,8 @@ impl TableRead {
         bytes: usize,
         nulls: RowNulls,
     ) -> Result<Step, ExecutionError> {
+        // After any error the stream is not open, so nothing of it can be committed.
+        let mut reading = self.reading.take().ok_or(ExecutionError::Configuration)?;
         if context
             .cancellation
             .is_some_and(|signal| signal.is_cancelled())
@@ -309,12 +311,11 @@ impl TableRead {
             return Err(ExecutionError::Cancelled);
         }
         if bytes > self.row_bytes {
-            return Err(self.too_large(context));
+            return Err(self.row_refused(&reading, context));
         }
-        let mut reading = self.reading.take().ok_or(ExecutionError::Configuration)?;
-        let step = self.take(&mut reading, context, outcome, record, bytes, nulls);
+        let step = self.take(&mut reading, context, outcome, record, bytes, nulls)?;
         self.reading = Some(reading);
-        step
+        Ok(step)
     }
 
     fn take(
@@ -582,9 +583,9 @@ impl TableRead {
         }
         let mut reading = self.reading.take().ok_or(ExecutionError::Configuration)?;
         self.close(&mut reading);
-        let flushed = self.flush(&mut reading, context, outcome);
+        self.flush(&mut reading, context, outcome)?;
         self.reading = Some(reading);
-        flushed
+        Ok(())
     }
 
     /// Whether the rows are only measured, and the statement will be read again.
@@ -618,9 +619,9 @@ impl TableRead {
         outcome: &mut ExecutionOutcome,
     ) -> Result<Step, ExecutionError> {
         let mut reading = self.reading.take().ok_or(ExecutionError::Configuration)?;
-        let step = self.at_limit(&mut reading, context, outcome, BudgetLimit::Requests);
+        let step = self.at_limit(&mut reading, context, outcome, BudgetLimit::Requests)?;
         self.reading = Some(reading);
-        step
+        Ok(step)
     }
 
     /// The statement has no more rows. After [`Step::Again`] the source reads it once more, and
@@ -634,9 +635,9 @@ impl TableRead {
         outcome: &mut ExecutionOutcome,
     ) -> Result<Step, ExecutionError> {
         let mut reading = self.reading.take().ok_or(ExecutionError::Configuration)?;
-        let step = self.end_of(&mut reading, context, outcome);
+        let step = self.end_of(&mut reading, context, outcome)?;
         self.reading = Some(reading);
-        step
+        Ok(step)
     }
 
     fn end_of(
@@ -717,16 +718,18 @@ impl TableRead {
     /// The error of a row larger than a run may read. No later run gets past it either.
     pub fn too_large(&self, context: &mut SourceRunContext<'_>) -> ExecutionError {
         match &self.reading {
-            Some(reading) => {
-                let limit = if self.limits.total_bytes < self.limits.response_bytes {
-                    BudgetLimit::TotalBytes
-                } else {
-                    BudgetLimit::RowBytes
-                };
-                self.refuse(reading, context, limit, READ_OVER_LIMIT_CODE)
-            }
+            Some(reading) => self.row_refused(reading, context),
             None => ExecutionError::Budget,
         }
+    }
+
+    fn row_refused(&self, reading: &Reading, context: &mut SourceRunContext<'_>) -> ExecutionError {
+        let limit = if self.limits.total_bytes < self.limits.response_bytes {
+            BudgetLimit::TotalBytes
+        } else {
+            BudgetLimit::RowBytes
+        };
+        self.refuse(reading, context, limit, READ_OVER_LIMIT_CODE)
     }
 
     /// Tell the sink which limit ended the run, and make the error that names it.
