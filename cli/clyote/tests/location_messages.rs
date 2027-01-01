@@ -16,6 +16,7 @@ impl Folder {
             std::env::temp_dir().join(format!("clyote-messages-{label}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(folder.join("work")).expect("a folder");
+        std::fs::create_dir_all(folder.join("no-programs")).expect("a folder");
         Self(folder)
     }
 
@@ -31,7 +32,12 @@ impl Folder {
                 command.env_remove(name);
             }
         }
-        let output = command.env("HOME", &self.0).output().expect("clyote runs");
+        // No program of this computer is found, so what is installed here changes no message.
+        let output = command
+            .env("HOME", &self.0)
+            .env("PATH", self.0.join("no-programs"))
+            .output()
+            .expect("clyote runs");
         let said =
             [output.stdout, output.stderr].map(|text| String::from_utf8_lossy(&text).into_owned());
         let said = said.concat();
