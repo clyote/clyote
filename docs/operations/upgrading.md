@@ -8,7 +8,7 @@ Your Pipelines, documents, stored state and tables keep working, and no Pipeline
 
 **To do, for a scheduler that runs a Pipeline with a database source and a `cursor_field`:**
 
-- **A run that used to fail can now end well with work remaining.** In 0.1.8 a stream with more new rows than a limit of the Pipeline (`max_records`, `max_pages`, `max_total_bytes`) failed with exit code 3 and committed nothing. In 0.1.9 it commits the part it read and ends with exit code 0 and `windows_remaining: true`. Exit code 0 alone no longer says that the whole table is loaded. Check `windows_remaining` in the `--json` result or in the run record, and run again while it is `true`, or add `--max-runs N` to the command, which does so up to N runs. A step that needs the whole table waits until `windows_remaining` is absent.
+- **A run that used to fail can now end well with work remaining.** In 0.1.8 a stream with more new rows than a limit of the Pipeline (`max_records`, `max_pages`, `max_total_bytes`) failed with exit code 3 and committed nothing. In 0.1.9 it commits the part it read and ends with exit code 0 and `windows_remaining: true`. Exit code 0 alone no longer says that the whole table is loaded. Check `windows_remaining` in the `--json` result or in the run record, and run again while it is `true`, or add `--max-runs N` to the command, which does so up to N runs. With the default limits a part of a PostgreSQL, MySQL, SQL Server or DuckDB table has at most 51,200 rows, because `max_pages` bounds it too ([how many rows a part has](../reference/sources/README.md#cursor-columns-of-database-sources)). A step that needs the whole table waits until `windows_remaining` is absent.
 
 What you can meet:
 

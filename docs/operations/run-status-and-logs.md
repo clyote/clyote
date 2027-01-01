@@ -105,6 +105,9 @@ Filter with `jsonPayload.message="clyote_run_budget_refused"`.
 
 A pipeline with no `limits` block runs with `max_requests` 100, `max_pages` 100, `max_records` 100,000
 and `max_partitions` 1,000; the ceilings the loader accepts are 10,000, 10,000, 1,000,000 and 10,000.
+A page of a PostgreSQL, MySQL, SQL Server or DuckDB table holds at most 512 rows, so `max_pages` 100 ends its
+read at 51,200 rows, before `max_records`: raise both. On BigQuery a page is one answer of `max_results_per_page`
+rows (1,000 by default).
 A fan-out over more than 1,000 parents (or more requests than the limit) therefore reads what the
 budget allows and then stops with this event, `limit: partitions` or `requests`, and `remedy` naming
 the setting and its value, with the number of partitions the stream needs. `run --sample` and `check` warn before that, when the first page of a stream states more pages than a run may read. It is not a quiet end of the run: set `limits.max_partitions` and `limits.max_requests`
