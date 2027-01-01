@@ -11,6 +11,10 @@
 # the key K, a stage `K:<stage id>`. A failure is final for its key, so a retry takes a new one (the try
 # number). With a scheduled or manual run id, K is at most 80 characters, which leaves 47 for a stage id
 # within the 128 of a key.
+#
+# Work left: a run that read a part and left the rest also exits 0, and a job gives no result to read.
+# `--max-runs 4` runs again while work is left, up to 4 runs, each with its own deadline, so give the job
+# time for all of them. What the fourth leaves waits for the next DAG run.
 
 from __future__ import annotations
 
@@ -53,9 +57,9 @@ with DAG(
     },
     tags=["clyote", "example"],
 ) as dag:
-    extract = clyote_step("extract")
-    transform = clyote_step("transform")
-    # `--with-enrich` calls a model, which costs money: no automatic retry.
+    extract = clyote_step("extract", "--max-runs", "4")
+    transform = clyote_step("transform", "--max-runs", "4")
+    # `--with-enrich` calls a model, which costs money: no automatic retry and no second run.
     enrich = clyote_step("enrich", "--with-enrich", retries=0)
 
     extract >> transform >> enrich

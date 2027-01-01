@@ -72,6 +72,13 @@ def test_the_rendered_key_is_valid_and_differs_per_try(dagbag: DagBag, dag_id: s
         assert keys[0] != keys[1]
 
 
+@pytest.mark.parametrize("dag_id", ["clyote_cloud_run_extract", "clyote_kubernetes_extract"])
+def test_a_task_that_sees_only_the_exit_code_runs_again_while_work_is_left(dagbag: DagBag, dag_id: str) -> None:
+    task = _dag(dagbag, dag_id).get_task("clyote_run")
+    args = task.overrides["container_overrides"][0]["args"] if hasattr(task, "overrides") else task.arguments
+    assert args[args.index("--max-runs") + 1] == "4"
+
+
 def test_a_long_dag_id_still_gives_a_key_within_128_characters(dagbag: DagBag) -> None:
     dag = _dag(dagbag, "clyote_cloud_run_extract")
     template = _key_template(dag.get_task("clyote_run"))
@@ -122,6 +129,8 @@ def test_the_steps_dag_runs_extract_then_transform_then_enrich(dagbag: DagBag) -
         args = task.overrides["container_overrides"][0]["args"]
         assert args[:2] == ["run", "pipeline"] and args[2].endswith(f".yaml.{step}")
         assert ("--with-enrich" in args) == (step == "enrich")
+        # A second run of the model costs money, so only the other two run again while work is left.
+        assert ("--max-runs" in args) == (step != "enrich")
         assert task.job_name == f"clyote-{step}"
         templates.add(_key_template(task))
     assert len(templates) == 1, "the three tasks use one key"
@@ -135,6 +144,7 @@ def test_the_dbt_dag_runs_clyote_then_dbt(dagbag: DagBag) -> None:
     extract, build = dag.get_task("extract"), dag.get_task("dbt_build")
     assert extract.downstream_task_ids == {"dbt_build"}
     assert extract.bash_command.startswith("clyote run pipeline ") and ".yaml.extract " in extract.bash_command
+    assert " --max-runs 4 " in extract.bash_command
     assert build.bash_command == "dbt build"
     assert extract.cwd == build.cwd
     _assert_keys_of_the_tries(dag, extract.env["CLYOTE_KEY"])

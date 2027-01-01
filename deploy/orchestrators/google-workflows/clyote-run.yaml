@@ -12,6 +12,11 @@
 #     environment (`CLYOTE_PIPELINE_CONFIG_SHA256`, `CLYOTE_CONTROL_BUCKET`). Because
 #     `containerOverrides[].args` replaces the Job's container `args`, this workflow passes the
 #     full `run ... --idempotency-key ... --json` argument list.
+#
+# Work left: a run that read a part and left the rest also exits 0, and the Job returns no result that says
+# so (`windows_remaining`). `--max-runs 4` runs again while work is left, up to 4 runs, each with the whole
+# `limits.deadline_seconds` of the Pipeline: keep 4 of them below the `timeoutSeconds` of the Job. What the
+# fourth leaves waits for the next execution.
 main:
   params: [args]
   steps:
@@ -40,6 +45,8 @@ main:
                       - "run"
                       - "pipeline"
                       - ${pipeline_path}
+                      - "--max-runs"
+                      - "4"
                       - "--idempotency-key"
                       - ${idempotency_key}
                       - "--json"

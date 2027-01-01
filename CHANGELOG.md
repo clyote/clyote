@@ -7,6 +7,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Fixed
+
+- The orchestrator examples no longer take a load with work left for a finished one: those that see only an exit code pass `--max-runs 4`, and the others show `windows_remaining` ([work left after a run](docs/operations/orchestrators.md#work-left-after-a-run)).
+
 ## [0.1.9] - 2027-01-01
 
 Coming from 0.1.8? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-018-to-019) first.

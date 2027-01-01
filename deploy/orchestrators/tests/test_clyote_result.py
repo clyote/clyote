@@ -105,3 +105,23 @@ def test_the_run_id_formula_matches_the_vectors_the_orchestrators_page_quotes() 
     assert clyote_result.run_id("example-pipeline", "airflow-demo-1", 2) == "f5b18211-17b4-5723-9dcf-28cfb9784dee"
     assert clyote_result.run_id("example-pipeline", "airflow-demo-1-r1") == "100085a9-a921-55dd-9cf2-5f3783f69fb1"
     assert clyote_result.run_id("derived-pokemon", "key-1") == "8f9f59d8-0921-58b7-8560-83a9ab8e7ead"
+
+
+def examples_that_run_a_pipeline() -> list[Path]:
+    """The example files that start `clyote run pipeline` or call `POST /run`, without those that share
+    the command of another example or repair a range."""
+    shared = {"clyote_steps_assets.py", "clyote_steps_flow.py"}
+    folders = ["airflow", "argo", "dagster", "github-actions", "google-workflows", "kestra", "prefect"]
+    return sorted(
+        path
+        for folder in folders
+        for path in (ROOT / folder).iterdir()
+        if path.suffix in (".py", ".yaml", ".yml") and path.name not in shared and "repair" not in path.name
+    )
+
+
+@pytest.mark.parametrize("path", examples_that_run_a_pipeline(), ids=lambda path: path.stem)
+def test_an_example_does_not_take_a_part_for_the_whole(path: Path) -> None:
+    """A run that read a part and left the rest exits 0. An example runs again or shows it."""
+    code = "\n".join(line for line in path.read_text().splitlines() if not line.lstrip().startswith("#"))
+    assert "--max-runs" in code or "windows_remaining" in code

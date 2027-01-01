@@ -76,6 +76,8 @@ def clyote_assets(
                     "bytes": sizes[stream],
                     "idle": run.outcome.idle,
                     "reused": run.outcome.reused,
+                    # True: the run read a part and left the rest, and the next one goes on from there.
+                    "windows_remaining": run.outcome.windows_remaining,
                     "idempotency_key": MetadataValue.text(run.key),
                 },
             )

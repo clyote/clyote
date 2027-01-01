@@ -18,7 +18,8 @@
 #             not miss a tick; for that use `clyote serve pipeline` with an external scheduler.
 # Cloud access: use workload identity federation through the cloud's official login action instead
 #             of a stored key. This example reads no cloud credentials; add the login step you need.
-# Result    : the JSON result is written to the job summary.
+# Result    : the JSON result is written to the job summary. A run that read a part and left the rest
+#             also exits 0: the job then shows a warning, and the next run goes on from there.
 # Check     : `actionlint` (unverified: that it accepts this file).
 name: clyote-sync
 on:
@@ -58,6 +59,9 @@ jobs:
             cat result.json
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          if grep -Eq '"windows_remaining": *true' result.json; then
+            echo "::warning::This run read a part and left the rest (windows_remaining). The next run goes on from there."
+          fi
           # A fresh failure prints its error object on stderr: show the last lines.
           if [ "$code" -ne 0 ]; then tail -n 5 events.log; fi
           exit "$code"

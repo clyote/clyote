@@ -54,4 +54,6 @@ main:
         return:
           status: ${response.code}
           idempotency_key: ${idempotency_key}
+          # `true`: the run read a part and left the rest, and the next request goes on from there.
+          windows_remaining: ${default(map.get(response.body, "windows_remaining"), false)}
           body: ${response.body}
