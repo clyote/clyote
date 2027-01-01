@@ -16,8 +16,10 @@
 //!   microseconds a cursor keeps, and values that differ only below that are one value here, so
 //!   the committed instant is after every delivered row and not after any other.
 //!
-//! A stream ends early only when it, or a stream read before it, moved forward, so a chain always
-//! ends. One value that no run can hold is refused with [`VALUE_OVER_LIMIT_CODE`].
+//! A stream ends early only when it, or a stream read before it, moved forward. A `--max-runs`
+//! chain leaves a stream that reached its end out of its later runs, so it always comes to the
+//! streams after it, and ends. One value that no run can hold is refused with
+//! [`VALUE_OVER_LIMIT_CODE`].
 //!
 //! The rows of an unfinished value are held in memory up to a number of rows and of bytes. What
 //! happens to a larger value depends on what the run would lose:
@@ -734,10 +736,11 @@ impl TableRead {
         Ok(Step::Again)
     }
 
-    /// Whether the time that the measured rows took until `now` is there once more.
+    /// Whether the time that the measured rows took until `now` is there twice more: the second
+    /// reading also writes them, and a run that began it can no longer end before them.
     fn time_to_repeat(&self, reading: &Reading, now: Duration) -> bool {
         let ends_at = reading.ends_at.unwrap_or(self.limits.elapsed);
-        now.saturating_add(reading.took(now)) < ends_at
+        now.saturating_add(reading.took(now) * 2) < ends_at
     }
 
     /// The requests of the run after a service gives its answers again from the one that holds

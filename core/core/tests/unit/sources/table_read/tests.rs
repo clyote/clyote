@@ -26,11 +26,11 @@ impl SecretPort for NoSecrets {
 }
 
 /// A clock that moves by `step` each time it is asked.
-struct Ticking {
-    at: Cell<Duration>,
+struct Ticking<'a> {
+    at: &'a Cell<Duration>,
     step: Duration,
 }
-impl Clock for Ticking {
+impl Clock for Ticking<'_> {
     fn now(&self) -> DateTime<Utc> {
         DateTime::UNIX_EPOCH
     }
@@ -70,16 +70,22 @@ impl crate::execution::LeaseSupervisor for Lease {
 }
 
 #[derive(Default)]
-struct Pages {
+struct Pages<'a> {
     pages: Vec<(usize, Vec<Value>)>,
     left: Vec<usize>,
     soft: Vec<usize>,
     refused: Vec<BudgetRefusal>,
     /// The page that is refused, counted from 0, and the error of it.
     fails: Option<(usize, ExecutionError)>,
+    /// The clock of the run, and by how much a page moves it.
+    clock: Option<&'a Cell<Duration>>,
+    write: Duration,
 }
-impl RecordSink for Pages {
+impl RecordSink for Pages<'_> {
     fn page(&mut self, stream: usize, records: &[Value]) -> Result<()> {
+        if let Some(clock) = self.clock {
+            clock.set(clock.get() + self.write);
+        }
         if let Some((page, error)) = &self.fails
             && *page == self.pages.len()
         {
@@ -168,7 +174,7 @@ struct Committed {
 
 struct Ran {
     result: Result<ExecutionOutcome>,
-    sink: Pages,
+    sink: Pages<'static>,
     statements: usize,
     looks: usize,
     /// The streams the run read to their end.
@@ -181,6 +187,8 @@ struct Options {
     /// The clock when the run begins, and by how much each look at it moves it.
     begins: Duration,
     tick: Duration,
+    /// How long the destination takes for one page.
+    write: Duration,
     soft_stop: f64,
     /// The rows of one answer of a service that counts its requests.
     answer: Option<usize>,
@@ -199,6 +207,7 @@ impl Options {
             mode: Mode::Extract,
             begins: Duration::ZERO,
             tick: Duration::ZERO,
+            write: Duration::ZERO,
             soft_stop: 0.8,
             answer: None,
             totals: false,
@@ -216,8 +225,11 @@ fn run_with(
     options: &Options,
     between: &mut dyn FnMut(&mut Vec<Table>),
 ) -> Ran {
+    let now = Cell::new(options.begins);
     let mut pages = Pages {
         fails: options.fails.clone(),
+        clock: Some(&now),
+        write: options.write,
         ..Pages::default()
     };
     let mut statements = 0;
@@ -229,7 +241,7 @@ fn run_with(
         looks: 0,
     };
     let mut clock = Ticking {
-        at: Cell::new(options.begins),
+        at: &now,
         step: options.tick,
     };
     let mut sink = crate::protect::SourceSink::new(&mut pages, &crate::protect::UNPROTECTED);
@@ -360,7 +372,10 @@ fn run_with(
     drop(context);
     Ran {
         result: result.map(|()| outcome),
-        sink: pages,
+        sink: Pages {
+            clock: None,
+            ..pages
+        },
         statements,
         looks: lease.looks,
         ended: crate::run_progress::take_ended(),
@@ -1183,6 +1198,25 @@ fn a_value_is_not_measured_for_longer_than_it_takes_to_read_it_again() {
     let outcome = ran.result.as_ref().unwrap();
     assert_eq!((outcome.report.records, ran.statements), (1, 1));
     assert_eq!((&ran.sink.left, &ran.sink.soft), (&vec![0], &vec![0]));
+}
+
+#[test]
+fn a_value_that_is_slow_to_write_is_left_when_only_reading_it_again_is_in_time() {
+    // To count the large value takes about 18 of the 60 seconds, and to read it again and write it
+    // about 45. So the run ends before the value, and does not fail at its deadline.
+    let tables = [spread(
+        Column::Integer,
+        &[(1, 2 * PAGE_ROWS), (2, 18 * PAGE_ROWS)],
+    )];
+    let mut options = Options::new(limits(100_000));
+    options.tick = Duration::from_millis(500);
+    options.write = Duration::from_millis(1_500);
+    for (deadline, expected) in [(60, 2), (120, 1)] {
+        options.limits.elapsed = Duration::from_secs(deadline);
+        let (committed, runs) = chain(&tables, &options);
+        assert_eq!(runs, expected, "{deadline} seconds");
+        assert_each_row_once(&tables, &committed);
+    }
 }
 
 /// Nothing came twice, and no row lies before the committed position without having been read.
