@@ -609,7 +609,7 @@ pub fn run_result_value_with(
         add_retry_class(
             &mut result,
             manifest.http_error.as_ref(),
-            manifest.safe_error_code.as_deref(),
+            refused_with(manifest).or(manifest.safe_error_code.as_deref()),
         );
     }
     if let Some(failure) = &manifest.execution_failure {
@@ -1163,6 +1163,14 @@ fn commit_failure_outcome(code: &str) -> Option<(&'static str, &'static str)> {
 
 /// Adds `retryable` and `retry_class` to a failed run's JSON, so a scheduler reads one field
 /// instead of inferring from the exit code. Output only: nothing is stored.
+/// The code a source refused the recorded run with. The record of such a run has the outcome code
+/// `execution_failed`, which says nothing of whether another attempt can succeed.
+fn refused_with(manifest: &RunManifest) -> Option<&str> {
+    let failure = manifest.step_failure.as_ref()?;
+    (manifest.safe_error_code.as_deref() == Some("execution_failed"))
+        .then_some(failure.diagnostic_code.as_deref())?
+}
+
 fn add_retry_class(
     value: &mut Value,
     http_error: Option<&SourceHttpDiagnostic>,

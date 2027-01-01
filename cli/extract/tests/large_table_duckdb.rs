@@ -338,7 +338,33 @@ fn a_full_refresh_past_the_limit_still_commits_nothing() {
         assert_eq!(result["retryable"], false, "{said}");
         assert!(said.contains("limits.max_records (1000)"), "{said}");
         assert!(project.written().is_empty());
+        assert_stored_refusal(&project, write_mode);
     }
+}
+
+/// The run of `key` was refused: its record has the code every release reads, and the same key
+/// again is told, as the run was, that another attempt ends the same way.
+#[track_caller]
+fn assert_stored_refusal(project: &Project, key: &str) {
+    let stored = ended(&project.run(key, &[]), 3);
+    assert_eq!(stored["reused"], true, "{stored}");
+    assert_eq!(stored["code"], "execution_failed", "{stored}");
+    assert_eq!(
+        (&stored["retryable"], &stored["retry_class"]),
+        (&Value::Bool(false), &Value::from("input")),
+        "{stored}"
+    );
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn a_refused_run_into_a_directory_is_told_so_again_for_its_key() {
+    let project = Project::new(FIVE_THOUSAND);
+    project.pipeline("full_refresh", "append", A_THOUSAND);
+    project.into_a_directory();
+    let refused = ended(&project.run("load", &[]), 3);
+    assert_eq!(refused["code"], "CLY-SOURCE-READ-OVER-LIMIT", "{refused}");
+    assert_stored_refusal(&project, "load");
 }
 
 #[test]

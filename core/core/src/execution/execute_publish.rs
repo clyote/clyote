@@ -524,6 +524,12 @@ impl ExecutionPlan {
                         crate::commit::CommitError::OutcomeUnknown,
                     ));
                 }
+                if let ExecutionError::SourceRefused(refusal) = error.primary_error() {
+                    control
+                        .finish_source_refusal(clock.now(), refusal.code)
+                        .map_err(CommittedExecutionError::Commit)?;
+                    return Err(CommittedExecutionError::Execution(error));
+                }
                 let (status, safe_code) = match error.primary_error() {
                     ExecutionError::Cancelled => {
                         (crate::commit::TerminalStatus::Cancelled, "cancelled")

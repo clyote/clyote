@@ -283,6 +283,35 @@ pub(crate) fn finish_schema_drift_refusal(
     )
 }
 
+/// Record a run whose source refused its own table, column or limits with `code`. The outcome code
+/// is `execution_failed`, which every release reads; the step keeps the code of the refusal.
+pub(crate) fn finish_source_refusal(
+    store: &mut impl CommitControlPort,
+    holder: super::Holder<'_>,
+    now: DateTime<Utc>,
+    code: &str,
+    timeout: std::time::Duration,
+) -> Result<u64, CommitError> {
+    let step = super::PersistedStepFailure {
+        step: "extract".to_owned(),
+        diagnostic_code: Some(code.to_owned()),
+        component: Some("source".to_owned()),
+        schema_changes: Vec::new(),
+    };
+    finish_failed_run_with_evidence(
+        store,
+        holder,
+        now,
+        TerminalStatus::Failed,
+        Some("execution_failed"),
+        timeout,
+        FailureEvidence {
+            step_failure: Some(&step),
+            ..FailureEvidence::default()
+        },
+    )
+}
+
 fn finish_failed_run_with_evidence(
     store: &mut impl CommitControlPort,
     holder: super::Holder<'_>,

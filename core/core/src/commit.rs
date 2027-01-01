@@ -90,7 +90,7 @@ mod port;
 mod publish;
 mod publish_idle;
 mod recovery;
-pub(crate) use recovery::finish_schema_drift_refusal;
+pub(crate) use recovery::{finish_schema_drift_refusal, finish_source_refusal};
 mod repair;
 mod repair_commit;
 mod repair_replace;

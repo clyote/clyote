@@ -871,6 +871,30 @@ impl<'a, S> DestinationRunControl<'a, S> {
         )
     }
 
+    /// Record that the source refused the run with `code`.
+    pub(crate) fn finish_source_refusal(
+        &mut self,
+        now: DateTime<Utc>,
+        code: &str,
+    ) -> std::result::Result<u64, crate::commit::CommitError>
+    where
+        S: crate::commit::CommitControlPort,
+    {
+        crate::commit::finish_source_refusal(
+            self.store,
+            crate::commit::Holder {
+                pipeline_id: self.pipeline_id,
+                run_id: self.run_id,
+                attempt_id: self.attempt_id,
+                owner: self.owner,
+                fence: self.fence,
+            },
+            now,
+            code,
+            self.policy.renewal_timeout,
+        )
+    }
+
     pub fn finish_failed(
         &mut self,
         now: DateTime<Utc>,
