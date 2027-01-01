@@ -197,3 +197,63 @@ fn the_command_that_drafts_the_labels_finds_the_pipeline() {
         "{command}: {planned}"
     );
 }
+
+/// The one word of a secret that every address below holds in a form of its own.
+const SECRET: &str = "SECRETPW";
+
+/// Runs `line` with `location` as the option, then as the variable that a command gives the ones it
+/// starts, and returns what each said.
+fn said_with(bundle: &Bundle, line: &str, location: &str) -> [(Option<i32>, String); 2] {
+    [
+        paste(bundle, &format!("{line} --config-location='{location}'")),
+        paste(
+            bundle,
+            &format!("export CLYOTE_CONFIG_LOCATION_OPTION='{location}'\n{line}"),
+        ),
+    ]
+}
+
+/// A Pipeline given as a file asks nothing of the location, so an address that would be refused is
+/// met only where a command is suggested.
+#[test]
+fn a_suggested_command_never_holds_the_secret_of_a_location() {
+    let bundle = ambiguous(
+        "suggested-secret",
+        "SELECT id, name FROM items",
+        "string",
+        "species-stage",
+    );
+    let sample = "clyote run pipeline ../pipelines/pokes/pipeline.yaml --sample";
+    for location in [
+        "postgres://me:SECRETPW@db.example/x",
+        "postgres://db.example/x?username=me&password_secret=SECRETPW",
+        "s3://bucket/x?X-Amz-Signature=SECRETPW",
+        "me:SECRETPW@db.example/x",
+    ] {
+        for (code, said) in said_with(&bundle, sample, location) {
+            assert_eq!(code, Some(0), "{location}: {said}");
+            assert!(!said.contains(SECRET), "{location}: {said}");
+            let query = after(&said, "Next: ");
+            let (code, rows) = paste(&bundle, query);
+            assert_eq!(code, Some(0), "{query}: {rows}");
+        }
+    }
+    // The run itself, with its stages and as a program reads it.
+    let location = "postgres://me:SECRETPW@db.example/x";
+    for line in [
+        "clyote run pipeline ../pipelines/pokes/pipeline.yaml",
+        "clyote run pipeline ../pipelines/pokes/pipeline.yaml --plan",
+        "clyote run pipeline ../pipelines/pokes/pipeline.yaml --json",
+        "clyote query pipeline ../pipelines/pokes/pipeline.yaml",
+    ] {
+        for (code, said) in said_with(&bundle, line, location) {
+            assert_eq!(code, Some(0), "{line}: {said}");
+            assert!(!said.contains(SECRET), "{line}: {said}");
+        }
+    }
+    for (code, said) in said_with(&bundle, sample, "..") {
+        assert_eq!(code, Some(0), "{said}");
+        let query = after(&said, "Next: ");
+        assert!(query.contains(" --config-location=.."), "{query}");
+    }
+}

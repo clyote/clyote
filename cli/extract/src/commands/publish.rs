@@ -640,6 +640,7 @@ fn validate(files: &Files, json: bool) -> Result<(), ExitCode> {
         .current_dir(&scratch.0)
         .stdin(std::process::Stdio::null())
         .env_remove(env::CONFIG_LOCATION)
+        .env_remove(env::CONFIG_LOCATION_OPTION)
         .env_remove(env::CONFIG_SNAPSHOT)
         // What is published is in these files: a missing one is not fetched for the check.
         .env(env::SOURCES_DOWNLOAD, "off")

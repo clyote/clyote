@@ -132,3 +132,37 @@ fn a_suggested_command_repeats_the_location_as_one_word_of_a_shell() {
         " --config-location='../my shop'"
     );
 }
+
+/// What a child is given in the variable of the option: `None` when nothing was said of it, and
+/// `Some(None)` when it is taken away.
+fn option_given(location: Option<String>) -> Option<Option<String>> {
+    let mut command = Command::new("clyote");
+    pass_option(location, &mut command);
+    command
+        .get_envs()
+        .find(|(name, _)| *name == env::CONFIG_LOCATION_OPTION)
+        .map(|(_, value)| value.map(|value| value.to_str().unwrap().to_owned()))
+}
+
+#[test]
+fn only_an_address_without_a_credential_is_repeated_and_passed_on() {
+    let plain = || Some("gs://bucket/shop".to_owned());
+    let secret = || Some("postgres://me:hunter2@db/clyote".to_owned());
+    for (flag, variable, passed, repeated) in [
+        (None, None, None, None),
+        (plain(), None, None, plain()),
+        (plain(), Some("gs://other".to_owned()), None, plain()),
+        // The next command has the variable too.
+        (plain(), plain(), None, None),
+        (None, plain(), None, None),
+        (None, None, plain(), plain()),
+        (secret(), None, None, None),
+        (None, None, secret(), None),
+        (secret(), None, plain(), None),
+        (plain(), None, secret(), plain()),
+    ] {
+        let said = repeatable(flag.clone(), variable.as_deref(), passed.clone());
+        assert_eq!(said, repeated, "{flag:?} {variable:?} {passed:?}");
+        assert_eq!(option_given(said), Some(repeated));
+    }
+}

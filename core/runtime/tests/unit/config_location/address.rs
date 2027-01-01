@@ -86,3 +86,79 @@ fn an_address_that_names_no_store_is_refused() {
         assert!(Location::parse(text).is_err(), "{text}");
     }
 }
+
+/// Whether a command may print `text`.
+fn repeated(text: &str) -> bool {
+    Location::parse(text).is_ok_and(|location| location.can_be_repeated())
+}
+
+#[test]
+fn an_address_that_can_hold_a_credential_is_not_repeated() {
+    for text in [
+        // Refused when it is read.
+        "postgres://me:hunter2@db/clyote",
+        "postgresql://me:hunter2@db/clyote",
+        "postgres://db/clyote?password=hunter2",
+        "postgres://db/clyote?username=me&sslpassword=hunter2",
+        "postgres://me:hunter2/clyote",
+        "https://host/x?X-Amz-Signature=hunter2",
+        "s3://KEY:hunter2@bucket",
+        "s3://bucket/a?X-Amz-Signature=hunter2",
+        "az://container/a?sv=1&sig=hunter2",
+        "gs://bucket/a#hunter2",
+        // The same, escaped once or twice.
+        "postgres://me%3Ahunter2%40db/clyote",
+        "postgres://db/clyote%3Fpassword%3Dhunter2",
+        "postgres://db/clyote%253Fpassword%253Dhunter2",
+        "postgres://db/me%3Ahunter2%40db",
+        "s3://bucket/a%3FX-Amz-Signature=hunter2",
+        "s3://bucket/KEY%3Ahunter2%40b",
+        // In a place that takes a text of another meaning.
+        "postgres://db/clyote?username=me&password_secret=hunter2",
+        "postgres://db/clyote?username=me&password_secret=env%3Ahunter-2",
+        "postgres://db/clyote?username=me%3Ahunter2&password_secret=env:P",
+        "postgres://db/clyote?username=me:hunter2&password_secret=env:P",
+        "postgres://db/clyote?username=me/hunter2",
+        "postgres://db/clyote?ssl_mode=a%26password%3Dhunter2",
+        "s3://AKIAIOSFODNN7EXAMPLE/hunter2",
+        "s3://bucket/X-Amz-Signature=hunter2",
+        "s3://bucket/a&sig=hunter2",
+        "s3://bucket/me:hunter2@b",
+        "s3://bucket/accessKey=hunter2",
+        // Read as the name of a folder, of which there is none.
+        "me:hunter2@db.example/clyote",
+        "//me:hunter2@db.example/clyote",
+        "postgres%3A%2F%2Fme%3Ahunter2%40db",
+        "https:/me:hunter2@host/x",
+        "host=db user=me pass=hunter2",
+        "DefaultEndpointsProtocol=https;AccountName=a;AccountKey=hunter2",
+        "bucket/a?X-Amz-Signature=hunter2",
+        "AKIAIOSFODNN7EXAMPLE:hunter2",
+    ] {
+        assert!(!repeated(text), "{text}");
+    }
+}
+
+#[test]
+fn an_address_of_plain_names_is_repeated() {
+    let folder = std::env::temp_dir().join(format!("clyote me@shop {}", uuid::Uuid::new_v4()));
+    assert!(!repeated(folder.to_str().unwrap()));
+    std::fs::create_dir(&folder).unwrap();
+    assert!(repeated(folder.to_str().unwrap()));
+    std::fs::remove_dir(folder).unwrap();
+    for text in [
+        ".",
+        "..",
+        "gs://bucket",
+        "s3://my-bucket.eu/team a/env=prod/",
+        "az://container/x",
+        "postgres://db.internal/clyote",
+        "postgres://[::1]:5433/clyote?target_schema=ops&ssl_mode=disable",
+        "postgres://db/clyote?username=reader&password_secret=env:CONFIG_PASSWORD",
+        "postgres://db/clyote?username=env%3AWHO&password_secret=env%3ACONFIG_PASSWORD",
+        "postgres://db/clyote?username=me@corp&password_secret=projects/p/secrets/s/versions/1",
+        "postgres://db/clyote?username=me&connect_timeout_seconds=5",
+    ] {
+        assert!(repeated(text), "{text}");
+    }
+}

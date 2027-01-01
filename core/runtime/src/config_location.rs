@@ -217,10 +217,26 @@ pub fn ignore() {
 fn to_repeat() -> Option<String> {
     let flag = state().flag.clone();
     let said = |name| std::env::var(name).ok().filter(|value| !value.is_empty());
+    repeatable(
+        flag,
+        said(env::CONFIG_LOCATION).as_deref(),
+        said(env::CONFIG_LOCATION_OPTION),
+    )
+}
+
+/// [`to_repeat`] of the flag, the variable and the option of the process that started this one. A
+/// command given a file never reads the location, so this is where an address is read before it is
+/// printed: one that is refused, or that can hold a credential, is not repeated.
+fn repeatable(
+    flag: Option<String>,
+    variable: Option<&str>,
+    passed: Option<String>,
+) -> Option<String> {
     match flag {
-        Some(flag) => (said(env::CONFIG_LOCATION).as_ref() != Some(&flag)).then_some(flag),
-        None => said(env::CONFIG_LOCATION_OPTION),
+        Some(flag) => (variable != Some(flag.as_str())).then_some(flag),
+        None => passed,
     }
+    .filter(|text| Location::parse(text).is_ok_and(|location| location.can_be_repeated()))
 }
 
 /// The `--config-location` option of a command suggested to a person, with a space before it;
@@ -551,16 +567,22 @@ pub fn stamp_of(path: &Path) -> Option<Stamp> {
 }
 
 /// Gives a child of this process the config this process read: the temporary folder of its
-/// version, or the folder of a folder location.
+/// version, or the folder of a folder location. The option it repeats is the one this process
+/// repeats, and never one that this process was given and does not.
 pub fn pass_to(command: &mut Command) {
+    pass_option(to_repeat(), command);
     let loaded = match &state().loaded {
         Some(Ok(loaded)) => loaded.clone(),
         _ => return,
     };
     pass(&loaded, command);
-    if let Some(location) = to_repeat() {
-        command.env(env::CONFIG_LOCATION_OPTION, location);
-    }
+}
+
+fn pass_option(location: Option<String>, command: &mut Command) {
+    match location {
+        Some(location) => command.env(env::CONFIG_LOCATION_OPTION, location),
+        None => command.env_remove(env::CONFIG_LOCATION_OPTION),
+    };
 }
 
 /// The refusal of a Pipeline of a published version that writes, or keeps its records, on this
