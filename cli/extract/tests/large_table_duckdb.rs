@@ -377,16 +377,26 @@ fn kill_after(project: &Project, key: &str, parts: usize, wait: Duration) {
         .spawn()
         .expect("start clyote");
     // Each part ends with this event.
-    let ended_parts = std::io::BufReader::new(child.stderr.take().unwrap())
+    let mut log = std::io::BufReader::new(child.stderr.take().unwrap())
         .lines()
-        .map_while(Result::ok)
+        .map_while(Result::ok);
+    let ended_parts = log
+        .by_ref()
         .filter(|line| line.contains("clyote_run_terminal"))
         .take(parts)
         .count();
+    // The log is read until the process is stopped: a run that cannot write to it ends by itself.
+    let rest = std::thread::spawn(move || log.for_each(drop));
     std::thread::sleep(wait);
+    let ended = child.try_wait().expect("the state of the run");
     child.kill().expect("kill the run");
     child.wait().expect("the end of the run");
+    rest.join().expect("the rest of the log");
     assert_eq!(ended_parts, parts);
+    assert!(
+        ended.is_none(),
+        "the run ended before it was killed: {ended:?}"
+    );
 }
 
 /// Run `key` until it succeeds, once the lease of a killed run is free.
