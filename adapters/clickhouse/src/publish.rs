@@ -214,23 +214,22 @@ impl Publisher<'_> {
         if stream.rows.is_empty() && !overwrites {
             // An append with no rows: the table exists, nothing is added.
             self.execute(http, &create_target)?;
-            // A cursor with no rows behind it moves on its own marker: no visibility statement
-            // follows it, so there is nothing to reconcile and one `published` marker is enough.
-            if stream.cursor.is_some() {
-                let marker = PublicationMarker {
-                    stream_key: stream.stream_key.to_owned(),
-                    attempt_id: self.attempt_id.to_owned(),
-                    staging_table: staging,
-                    target_table: target.to_owned(),
-                    rows: 0,
-                    cursor: stream.cursor.clone().map(Box::new),
-                    end: stream.end,
-                };
-                if let Some(lease) = self.lease {
-                    self.control.renew_lease(self.client, http, lease)?;
-                }
-                self.record(http, STATUS_PUBLISHED, &marker)?;
+            // No visibility statement follows, so there is nothing to reconcile and one `published`
+            // marker is enough. It moves the cursor, if there is one, and says that the run has
+            // finished with this stream.
+            let marker = PublicationMarker {
+                stream_key: stream.stream_key.to_owned(),
+                attempt_id: self.attempt_id.to_owned(),
+                staging_table: staging,
+                target_table: target.to_owned(),
+                rows: 0,
+                cursor: stream.cursor.clone().map(Box::new),
+                end: stream.end,
+            };
+            if let Some(lease) = self.lease {
+                self.control.renew_lease(self.client, http, lease)?;
             }
+            self.record(http, STATUS_PUBLISHED, &marker)?;
             return Ok((0, None));
         }
         // No marker names this table, so no exchange has moved a target under its name: what is

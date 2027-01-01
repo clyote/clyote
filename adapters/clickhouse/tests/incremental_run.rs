@@ -692,6 +692,23 @@ fn a_retry_whose_rows_are_put_aside_says_what_the_published_ones_left() {
     assert_eq!(server.cursors().len(), 1);
 }
 
+/// A stream without rows and without a cursor has a marker too, so the stored run is the answer to
+/// its key.
+#[test]
+fn a_finished_run_without_rows_is_the_answer_to_its_key() {
+    let _ = setup("clickhouse-register");
+    let documents = Documents::new("clickhouse-no-rows");
+    let loaded = documents.load(&destination("append"), false);
+    let state = Arc::new(Mutex::new(Server::default()));
+
+    let first = succeeded(go(&loaded, &state, "run-1", "attempt-1", FIRST, Vec::new()).result);
+    let again = go(&loaded, &state, "run-1", "attempt-2", LATER, Vec::new());
+    assert!(again.http.source_urls.lock().unwrap().is_empty());
+    let again = succeeded(again.result);
+    assert_eq!(again.counts.records, 0);
+    assert_eq!(again.external_outputs, first.external_outputs);
+}
+
 /// A run notes whether it moved anything, as the core's commit path does for every other
 /// destination: a run that published rows made progress, and a later run that read nothing and
 /// moved no cursor did not.

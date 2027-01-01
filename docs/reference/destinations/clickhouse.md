@@ -59,7 +59,7 @@ The server offers no conditional write, so the cursor is not kept in a store of 
 - A run reads the committed cursor before it reads the source: the cursor of the `published` marker with the highest generation among the other runs of the pipeline, which is the generation the run's stream took from the control table. The ordering is by that generation and never by the clocks of the machines that wrote the markers.
 - A retry of a run leaves its own markers out, so it reads the range its first attempt read. When the first attempt's rows landed and its `published` marker did not, the retry confirms those rows from the target (the reconciliation below) and writes the `published` marker with the cursor of the first attempt's intent. The rows are not appended a second time.
 - A cursor recorded for another cursor field or kind is refused with `cursor_identity_mismatch`, because reading with it would skip or repeat a range.
-- A marker without a cursor never replaces the committed one: the committed cursor is read only from markers that carry one. A run whose source proposes a cursor and returns no row writes one `published` marker with zero rows and that cursor.
+- A marker without a cursor never replaces the committed one: the committed cursor is read only from markers that carry one. An append without rows writes one `published` marker with zero rows, and with the cursor that the source proposes, if any.
 
 ## Write modes and reader visibility
 
