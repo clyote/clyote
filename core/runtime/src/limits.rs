@@ -46,7 +46,7 @@ pub fn time_limit_too_short_for_all(deadline_seconds: u64, tables: usize) -> Opt
     };
     (deadline_seconds <= held).then(|| {
         format!(
-            "{deadline_seconds} s, and a run with {all} to write holds {held} s back to end (10 s, and 20 s for each table), so it cannot commit: with rows to ask about, it is refused before its first call. Set it to at least {}; reading the rows and the calls need their time on top of that.",
+            "{deadline_seconds} s, and a run with {all} to write holds {held} s back to end (10 s, and 20 s for each table), so with rows to ask about it is refused before its first call. Set it to at least {}; the rows and the calls need their time on top.",
             held.saturating_add(1)
         )
     })

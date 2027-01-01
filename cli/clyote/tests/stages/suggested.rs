@@ -187,13 +187,10 @@ fn the_command_that_drafts_the_labels_finds_the_pipeline() {
     assert_eq!(code, Some(0), "{said}");
     let command = after(&said, "needs approved labels for kind: ");
     let (command, _) = command.split_once(" (").expect("the end of the command");
-    let (_, planned) = paste(&bundle, &format!("{command} --plan"));
+    let (code, planned) = paste(&bundle, &format!("{command} --plan"));
+    assert_eq!(code, Some(0), "{command}: {planned}");
     assert!(
-        !planned.contains("no pipeline named"),
-        "{command}: {planned}"
-    );
-    assert!(
-        !planned.contains("is a stage and a stream"),
+        planned.contains("Plan for the draft of"),
         "{command}: {planned}"
     );
 }

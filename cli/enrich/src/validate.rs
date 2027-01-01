@@ -775,7 +775,7 @@ pub(crate) fn warn_if_time_is_short(
     to_write: Option<usize>,
     console: &mut dyn Console,
 ) {
-    if let Some(warning) = time_limit_warning(block, to_write) {
+    if let Some(warning) = time_limit_warning(block, to_write).map(in_stage) {
         console.err(&format!("Warning: {warning}"));
     }
 }

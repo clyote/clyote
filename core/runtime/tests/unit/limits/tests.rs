@@ -41,7 +41,7 @@ fn a_time_limit_is_too_short_at_what_a_run_holds_back_and_under() {
     assert_eq!(
         time_limit_too_short_for_all(50, 2).as_deref(),
         Some(
-            "50 s, and a run with both output tables to write holds 50 s back to end (10 s, and 20 s for each table), so it cannot commit: with rows to ask about, it is refused before its first call. Set it to at least 51; reading the rows and the calls need their time on top of that."
+            "50 s, and a run with both output tables to write holds 50 s back to end (10 s, and 20 s for each table), so with rows to ask about it is refused before its first call. Set it to at least 51; the rows and the calls need their time on top."
         )
     );
     assert!(
