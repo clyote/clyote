@@ -591,9 +591,14 @@ fn finish(
         }
         Err(detail) => return failed(console, args.json, write_failed(detail)),
     }
+    let stage = args
+        .documents
+        .stage
+        .as_deref()
+        .map(|stage| waiting::stage_word(args.documents.pipeline.as_deref(), stage));
     let approve = waiting::approve_command(
         args.documents.pipeline.as_deref(),
-        args.documents.stage.as_deref(),
+        stage.as_deref(),
         result["operation"].as_str().unwrap_or_default(),
         &file,
     );
@@ -632,7 +637,7 @@ fn finish(
     // The line for a person names the Pipeline as they do; the result keeps the file.
     let approve = waiting::approve_command(
         waiting::shown(args.documents.pipeline.as_deref()).as_deref(),
-        args.documents.stage.as_deref(),
+        stage.as_deref(),
         result["operation"].as_str().unwrap_or_default(),
         &file,
     );

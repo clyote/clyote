@@ -92,8 +92,11 @@ impl CommitControlPort for Overlay {
         })
     }
 
-    fn verify_output(&mut self, _: &ObjectRef, _: Duration) -> Result<(), CommitError> {
-        // A planning run writes no output object.
-        Err(CommitError::StoreFailure)
+    /// Every output object is one that a real run wrote, since a planning run writes none.
+    fn verify_output(&mut self, object: &ObjectRef, timeout: Duration) -> Result<(), CommitError> {
+        self.real
+            .as_mut()
+            .ok_or(CommitError::StoreFailure)?
+            .verify_output(object, timeout)
     }
 }

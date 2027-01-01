@@ -45,9 +45,10 @@ use clyote_runtime::exit::{
     PIPELINE_ACTIVE,
 };
 use clyote_runtime::invocation::logical_run_id;
-use clyote_runtime::pipeline_arg::Part;
+use clyote_runtime::pipeline_arg::{Part, in_project, shown, stage_word_at};
 use clyote_runtime::result::{self, Console};
-use clyote_runtime::view;
+use clyote_runtime::suggest::named;
+use clyote_runtime::{config_location, view};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -579,6 +580,8 @@ fn finish(
 
 /// What the stages of one run came to.
 struct Outcome<'a> {
+    /// The file the stages were read from.
+    pipeline: &'a Path,
     /// One object for each stage, as `--json` lists them.
     entries: Vec<Value>,
     exit: u8,
@@ -592,10 +595,9 @@ impl Outcome<'_> {
     /// What a person does next with the pipeline at `path`: run the stage that failed again, see
     /// what the waiting stages would cost, or look at what was written.
     fn next_command(&self, path: &Path, readable: bool, query: Option<&str>) -> String {
-        let named = quoted(path);
         match self.failed {
-            Some(step) => stage_command(&named, step, false),
-            None if self.waiting => format!("{CLI} run pipeline {named} --plan"),
+            Some(step) => stage_command(&shown(path), self.pipeline, step, false),
+            None if self.waiting => format!("{CLI} run pipeline {} --plan", named(&shown(path))),
             None => match query {
                 Some(table) => super::run::query_command(path, table),
                 None => super::run::next_command(path, readable, super::run::queries()),
@@ -604,21 +606,32 @@ impl Outcome<'_> {
     }
 }
 
-/// The command that runs `step` of `pipeline` alone or, with `plan`, says what it would call.
-fn stage_command(pipeline: &str, step: &Step, plan: bool) -> String {
+/// The command that runs `step` alone or, with `plan`, says what it would call: `name` is what the
+/// Pipeline at `pipeline` is called.
+fn stage_command(name: &str, pipeline: &Path, step: &Step, plan: bool) -> String {
     let option = match (plan, kind::of(step.tool).costs_money) {
         (true, _) => " --plan",
         (false, true) => " --with-enrich",
         (false, false) => "",
     };
-    format!("{CLI} run pipeline {pipeline}.{}{option}", step.id)
+    let stage = stage_word_at(pipeline, &step.id);
+    format!(
+        "{CLI} run pipeline {}{option}",
+        named(&format!("{name}.{stage}"))
+    )
 }
 
 /// The line that says the labels of `operation` of the stage `id` come first, with the command.
 fn label_step(pipeline: &Path, id: &str, operation: &str) -> String {
+    // The draft is a file of the project, and a published version is a copy of one.
+    let there = if config_location::stamp_of(pipeline).is_some() {
+        ", in the project it was published from"
+    } else {
+        ""
+    };
     format!(
-        "Stage {id} needs approved labels for {operation}: {CLI} enrich propose taxonomy pipeline {}.{id} --operation {operation} (it ends with the approve command).",
-        quoted(pipeline)
+        "Stage {id} needs approved labels for {operation}{there}: {CLI} enrich propose taxonomy pipeline {} --operation {operation} (it ends with the approve command).",
+        in_project(pipeline, Some(&stage_word_at(pipeline, id)))
     )
 }
 
@@ -648,7 +661,7 @@ fn apply<'a>(
         .pipeline
         .as_deref()
         .expect("stages were read from a Pipeline");
-    let shown = quoted(args.shown_pipeline.as_deref().unwrap_or(pipeline));
+    let shown = shown(args.shown_pipeline.as_deref().unwrap_or(pipeline));
     let mut entries = Vec::new();
     // The stages that did not finish: what reads them is not run.
     let mut unfinished: BTreeSet<&str> = BTreeSet::new();
@@ -673,9 +686,9 @@ fn apply<'a>(
         // In a sample there is no stage to run alone: the sample is run again.
         let command = |plan| {
             if args.sample {
-                format!("{CLI} run pipeline {shown} --sample")
+                format!("{CLI} run pipeline {} --sample", named(&shown))
             } else {
-                stage_command(&shown, step, plan)
+                stage_command(&shown, pipeline, step, plan)
             }
         };
         let Some((_, program)) = programs.iter().find(|(id, _)| *id == step.id) else {
@@ -820,7 +833,8 @@ fn apply<'a>(
                         ""
                     };
                     console.out(&format!(
-                        "  If the {before} step has not committed yet, run it first: {CLI} run pipeline {shown}.{before}{paid}"
+                        "  If the {before} step has not committed yet, run it first: {CLI} run pipeline {}{paid}",
+                        named(&format!("{shown}.{before}"))
                     ));
                 }
             }
@@ -894,8 +908,9 @@ fn apply<'a>(
         && !args.json
     {
         console.out(&format!(
-            "Not run: enrich stage {} calls a model, which costs money. See the calls and the cost with `{CLI} run pipeline {shown}.{first} --plan`, then run with --with-enrich.",
-            pending.join(", ")
+            "Not run: enrich stage {} calls a model, which costs money. See the calls and the cost with `{CLI} run pipeline {} --plan`, then run with --with-enrich.",
+            pending.join(", "),
+            named(&format!("{shown}.{}", stage_word_at(pipeline, first)))
         ));
         for id in &pending {
             for line in label_steps_of(pipeline, id) {
@@ -915,16 +930,12 @@ fn apply<'a>(
         EXIT_SUCCESS
     };
     Outcome {
+        pipeline,
         entries,
         exit,
         failed,
         waiting: !pending.is_empty(),
     }
-}
-
-/// The Pipeline at `path` as a hint names it and a shell command takes it.
-fn quoted(path: &Path) -> String {
-    quoted_text(&clyote_runtime::pipeline_arg::shown(path))
 }
 
 /// `text` as one word of a command line a person copies.

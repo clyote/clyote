@@ -34,6 +34,24 @@ pub fn time_limit_too_short(deadline_seconds: u64, tables: usize) -> Option<Stri
     })
 }
 
+/// The same before a run, where the tables it will have to write are not known: a run again after one
+/// that ended between two tables has fewer than the stage's `tables`. The words are about a run that
+/// has all of them to write.
+pub fn time_limit_too_short_for_all(deadline_seconds: u64, tables: usize) -> Option<String> {
+    let held = time_held_back(tables).as_secs();
+    let all = match tables {
+        1 => "its output table".to_owned(),
+        2 => "both output tables".to_owned(),
+        _ => format!("all {tables} output tables"),
+    };
+    (deadline_seconds <= held).then(|| {
+        format!(
+            "{deadline_seconds} s, and a run with {all} to write holds {held} s back to end (10 s, and 20 s for each table), so it cannot commit: with rows to ask about, it is refused before its first call. Set it to at least {}; reading the rows and the calls need their time on top of that.",
+            held.saturating_add(1)
+        )
+    })
+}
+
 /// The nine command-line limit flags removed in favour of the Pipeline's `limits` block, paired
 /// with the Pipeline key that replaces each flag.
 pub const REMOVED_LIMIT_FLAGS: &[(&str, &str)] = &[

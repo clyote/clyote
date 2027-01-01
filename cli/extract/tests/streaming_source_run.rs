@@ -76,6 +76,16 @@ fn collect_within(mut child: Child, limit: Duration) -> Output {
     }
 }
 
+/// Waits until `reached` holds: a commit on a slow disk takes seconds, so nothing here is given a
+/// time to have happened in.
+fn wait_until(what: &str, mut reached: impl FnMut() -> bool) {
+    let deadline = Instant::now() + CHILD_LIMIT;
+    while !reached() {
+        assert!(Instant::now() < deadline, "{what}");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// Run `command` to completion within [`CHILD_LIMIT`].
 fn output_within(mut command: Command) -> Output {
     let child = command
@@ -109,6 +119,8 @@ struct Script {
     resumed_from: Vec<String>,
     /// Observed `Accept` header of each connection made.
     accept_headers: Vec<String>,
+    /// The id of each event written to a connection.
+    sent: Vec<u64>,
 }
 
 struct Server {
@@ -240,6 +252,7 @@ fn serve(mut socket: TcpStream, script: &Mutex<Script>, stop: &AtomicBool) {
                 {
                     return;
                 }
+                script.lock().unwrap().sent.push(id);
                 position = id;
                 sent += 1;
                 if let Some((limit, ref partial)) = drop_after
@@ -495,6 +508,24 @@ fn pointer_token(bytes: &[u8]) -> Option<String> {
 
 #[cfg(feature = "localfs")]
 fn local_committed_token(store: &Path) -> Option<String> {
+    pointer_token(&local_pointer(store)?)
+}
+
+/// The run that holds the lease of the pipeline, unless its batch is the one that committed last.
+#[cfg(feature = "localfs")]
+fn local_open_run(store: &Path) -> Option<String> {
+    let pointer: Value = serde_json::from_slice(&local_pointer(store)?).ok()?;
+    let open = pointer["active_run"]["run_id"].as_str()?;
+    let committed = pointer["history"]
+        .as_array()?
+        .iter()
+        .any(|run| run["run_id"] == open);
+    (!committed).then(|| open.to_owned())
+}
+
+/// The bytes of the commit pointer in a local store.
+#[cfg(feature = "localfs")]
+fn local_pointer(store: &Path) -> Option<Vec<u8>> {
     let objects_dir = store.join("_clyote/objects");
     if !objects_dir.is_dir() {
         return None;
@@ -506,7 +537,7 @@ fn local_committed_token(store: &Path) -> Option<String> {
             .windows(marker.len())
             .position(|window| window == marker)
         {
-            return pointer_token(&bytes[pos + marker.len()..]);
+            return Some(bytes[pos + marker.len()..].to_vec());
         }
     }
     None
@@ -724,7 +755,6 @@ fn a_signal_ends_the_run_and_discards_the_open_batch() {
         &[
             ("max_records: 500", "max_records: 2"),
             ("window_seconds: 5", "window_seconds: 30"),
-            ("max_duration_seconds: 3600", "max_duration_seconds: 60"),
         ],
     );
     let child = bundle
@@ -743,13 +773,20 @@ fn a_signal_ends_the_run_and_discards_the_open_batch() {
     let pid = child.id() as i32;
 
     // Wait until batch 1 (events 1 and 2) commits its cursor.
-    let deadline = Instant::now() + Duration::from_secs(15);
-    while local_committed_token(&bundle.store).as_deref() != Some("2") {
-        assert!(Instant::now() < deadline, "batch 1 never committed");
-        thread::sleep(Duration::from_millis(50));
-    }
-    // Push event 3 (open batch, waiting on 30s window), let Clyote read it, then send SIGTERM.
+    wait_until("batch 1 never committed", || {
+        local_committed_token(&bundle.store).as_deref() == Some("2")
+    });
+    // The commit is visible before its run has ended, and a signal in between ends a run that
+    // succeeded. The batch to discard is open once the next run holds the lease.
+    wait_until("the run of batch 2 never started", || {
+        local_open_run(&bundle.store).is_some()
+    });
+    // Push event 3 (open batch, waiting on the window), let Clyote read it, then send SIGTERM.
     server.push(3, reading("sig", 3));
+    wait_until("event 3 was never sent", || {
+        server.script.lock().unwrap().sent.contains(&3)
+    });
+    // Nothing outside the process shows that it has read what is on the connection.
     thread::sleep(Duration::from_millis(300));
     kill(Pid::from_raw(pid), Signal::SIGTERM).unwrap();
 
@@ -1322,62 +1359,87 @@ streams:
     );
 }
 
-#[cfg(feature = "localfs")]
+/// One run answers three polls, each from the position the one before committed. It is stopped once
+/// they are committed and a fourth is open, however long the commits took; the run after it, whose
+/// time is short, reads on from there and ends by itself.
+#[cfg(all(unix, feature = "localfs"))]
 #[test]
 fn long_polling_holds_open_until_events_arrive_commits_and_polls_again_with_cursor() {
+    use nix::sys::signal::{Signal, kill};
+    use nix::unistd::Pid;
+
     let server = NdjsonServer::start();
     server.script.lock().unwrap().long_poll_delay = Some(Duration::from_millis(200));
     for id in 1..=3 {
         server.push(id, ndjson_reading(id, "lp"));
     }
-    let manifest = format!(
-        "api_version: clyote/v1
-kind: manifest
-id: event-feed
-version: 0.1.0
-base_url: http://127.0.0.1:{}/v1/
-auth:
-  type: none
-streams:
-  - name: readings
-    path: readings/poll
-    method: GET
-    streaming:
-      form: ndjson
-      records_path: [readings]
-      position:
-        field: [seq]
-        send_as: request_parameter
-        name: after
-      on_close: reconnect
+    let session = |max_duration_seconds: u64| {
+        ndjson_manifest(
+            server.port,
+            &format!(
+                "      on_close: reconnect
       batch:
         max_records: 10
         window_seconds: 1
-      max_duration_seconds: 3
+      max_duration_seconds: {max_duration_seconds}
       reconnect:
         initial_delay_ms: 20
         max_delay_seconds: 1
-        max_attempts: 5
-    schema:
-      type: object
-      properties:
-        sensor: {{type: string}}
-        value: {{type: number}}
-      required: [sensor, value]
-",
-        server.port
+        max_attempts: 5"
+            ),
+        )
+    };
+    let bundle = custom_local_bundle(server.port, &session(3600));
+    let child = bundle
+        .command(&[
+            "run",
+            "--json",
+            "--pipeline",
+            "pipeline.yaml",
+            "--idempotency-key",
+            "stream-longpoll-1",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn clyote");
+    let pid = child.id() as i32;
+    wait_until(
+        "the three events were never committed and polled past",
+        || {
+            local_committed_token(&bundle.store).as_deref() == Some("3")
+                && server.resumed_from().iter().any(|after| after == "3")
+        },
     );
-    let bundle = custom_local_bundle(server.port, &manifest);
-    let output = bundle.run("stream-longpoll-1");
-    let res = result(&output);
-    assert_eq!(res["status"], "succeeded", "{}", rendered(&output));
+    kill(Pid::from_raw(pid), Signal::SIGTERM).unwrap();
+    let output = collect_within(child, CHILD_LIMIT);
+    assert_eq!(
+        result(&output)["status"],
+        "cancelled",
+        "{}",
+        rendered(&output)
+    );
     assert_eq!(local_committed_values(&bundle.store), [1, 2, 3]);
     assert_eq!(local_committed_token(&bundle.store).as_deref(), Some("3"));
     let polls = server.resumed_from();
-    assert!(
-        polls.len() >= 3 && polls[0].is_empty() && polls[1] == "1" && polls[2] == "2",
+    assert_eq!(
+        polls[..4],
+        ["", "1", "2", "3"],
         "each long-poll round must advance the query cursor from committed state: {polls:?}"
     );
+
+    server.push(4, ndjson_reading(4, "lp"));
+    std::fs::write(
+        bundle.root.join("manifests/event-feed/manifest.yaml"),
+        session(3),
+    )
+    .unwrap();
+    let output = bundle.run("stream-longpoll-2");
+    let res = result(&output);
+    assert_eq!(res["status"], "succeeded", "{}", rendered(&output));
+    assert_eq!(local_committed_values(&bundle.store), [1, 2, 3, 4]);
+    assert_eq!(local_committed_token(&bundle.store).as_deref(), Some("4"));
 }
 
 /// The manifest of an NDJSON stream with the given extra `streaming` lines.
@@ -2952,8 +3014,16 @@ streams:
         }
         let manifest = ndjson_manifest(server.port, LONG_POLL_SESSION);
         let flow = Flow::new(server.port, &manifest, "append", TYPED);
-        let output = flow.run("contract-longpoll-1");
-        delivers_three_readings(&flow, &output, "lp");
+        // A run ends by its time, which one commit on a slow disk can take: the next one reads on.
+        // Each commits an answer at least.
+        for run in 1..=3 {
+            let output = flow.run(&format!("contract-longpoll-{run}"));
+            succeeded(&output);
+            if flow.token().as_deref() == Some("3") {
+                return delivers_three_readings(&flow, &output, "lp");
+            }
+        }
+        panic!("three runs did not read three answers: {:?}", flow.token());
     }
 
     #[test]

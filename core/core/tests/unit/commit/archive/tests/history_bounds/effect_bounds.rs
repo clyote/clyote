@@ -126,8 +126,10 @@ fn assert_stop(error: CommitError, delayed: bool) {
     );
 }
 
+/// A claim that landed is given to the run, stopped meanwhile or not: refused, its lease would stay
+/// until it expires, with no run to end it. The run stops at its own next check.
 #[test]
-fn claim_checks_final_cas_and_every_ambiguous_reconciliation_read() {
+fn claim_that_landed_is_given_to_a_run_stopped_at_its_write_or_reconciliation_read() {
     let cases = [
         (Stop::Cas(1), vec![Cas::Normal], 1),
         (Stop::PointerReadAfterCas(1), vec![Cas::LostWritten], 1),
@@ -146,7 +148,7 @@ fn claim_checks_final_cas_and_every_ambiguous_reconciliation_read() {
             store.cas_modes = modes.clone();
             let signal = Signal(Arc::clone(&store.probe.signal));
             let mut history = HistoryReadContext::new(Duration::from_millis(100), Some(&signal));
-            let error = crate::commit::claim_run_with_manifest_inputs_with_history(
+            let (generation, fence) = crate::commit::claim_run_with_manifest_inputs_with_history(
                 &mut store,
                 CONN,
                 "fresh",
@@ -158,13 +160,13 @@ fn claim_checks_final_cas_and_every_ambiguous_reconciliation_read() {
                 inputs(&["items"]),
                 &mut history,
             )
-            .unwrap_err();
-            assert_stop(error, delayed);
+            .unwrap();
+            assert_stop(history.check().unwrap_err(), delayed);
             assert_eq!(store.cas_calls, *calls);
-            assert_eq!(
-                store.probe.inner.pointer().active_run.unwrap().run_id,
-                "fresh"
-            );
+            let current = &store.probe.inner.objects[POINTER];
+            assert_eq!(generation, current.generation);
+            let active = store.probe.inner.pointer().active_run.unwrap();
+            assert_eq!((active.run_id.as_str(), active.fence), ("fresh", fence));
         }
     }
 }

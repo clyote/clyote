@@ -2068,6 +2068,8 @@ mod model_key;
 mod newer_data;
 #[path = "stages/query.rs"]
 mod query;
+#[path = "stages/suggested.rs"]
+mod suggested;
 
 #[cfg(feature = "otel-otlp")]
 #[path = "../../../dev/test-fixtures/src/otlp.rs"]

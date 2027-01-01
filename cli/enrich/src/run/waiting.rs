@@ -519,10 +519,18 @@ fn quoted(value: &str) -> String {
 /// The Pipeline, or its stage as PIPELINE.STAGE, as a command names them.
 fn documents_named(pipeline: Option<&std::path::Path>, stage: Option<&str>) -> String {
     let named = pipeline.map_or_else(|| "PIPELINE".to_owned(), |path| path.display().to_string());
-    quoted(&match stage {
+    match stage {
         Some(stage) => format!("{named}.{stage}"),
         None => named,
-    })
+    }
+}
+
+/// How `stage` of the Pipeline at `pipeline` is written after its name.
+pub(crate) fn stage_word(pipeline: Option<&std::path::Path>, stage: &str) -> String {
+    pipeline.map_or_else(
+        || stage.to_owned(),
+        |path| clyote_runtime::pipeline_arg::stage_word_at(path, stage),
+    )
 }
 
 /// What a hint calls the Pipeline: its name when that is enough, else its file.
@@ -531,6 +539,7 @@ pub(crate) fn shown(pipeline: Option<&std::path::Path>) -> Option<std::path::Pat
 }
 
 /// The command that approves the draft file `draft` of `operation`, but for the person's name.
+/// `stage` is the [`stage_word`].
 pub(crate) fn approve_command(
     pipeline: Option<&std::path::Path>,
     stage: Option<&str>,
@@ -539,7 +548,7 @@ pub(crate) fn approve_command(
 ) -> String {
     format!(
         "{CLI} enrich approve taxonomy pipeline {} --operation {} --draft {} --by NAME",
-        documents_named(pipeline, stage),
+        quoted(&documents_named(pipeline, stage)),
         quoted(operation),
         quoted(&draft.display().to_string())
     )
@@ -554,7 +563,10 @@ pub(crate) fn backfill_command(
 ) -> String {
     format!(
         "{CLI} run pipeline {} --with-enrich --backfill {}",
-        documents_named(shown(pipeline).as_deref(), Some(stage)),
+        clyote_runtime::suggest::named(&documents_named(
+            shown(pipeline).as_deref(),
+            Some(&stage_word(pipeline, stage))
+        )),
         quoted(operation)
     )
 }
@@ -565,14 +577,22 @@ pub(crate) fn next_steps(
     stage: Option<&str>,
     operations: &[String],
 ) -> Vec<String> {
-    let named = documents_named(shown(pipeline).as_deref(), stage);
+    let stage = stage.map(|stage| stage_word(pipeline, stage));
+    let named = pipeline.map_or_else(
+        || documents_named(None, stage.as_deref()),
+        |path| clyote_runtime::pipeline_arg::in_project(path, stage.as_deref()),
+    );
+    // The draft is a file of the project, and a published version is a copy of one.
+    let there = pipeline
+        .and_then(clyote_runtime::config_location::stamp_of)
+        .map_or("", |_| " in the project it was published from");
     operations
         .iter()
         .flat_map(|operation| {
             let operation = quoted(operation);
             [
                 format!(
-                    "Next: {CLI} enrich propose taxonomy pipeline {named} --operation {operation}"
+                    "Next{there}: {CLI} enrich propose taxonomy pipeline {named} --operation {operation}"
                 ),
                 format!(
                     "Then edit the draft file it writes and approve it: {CLI} enrich approve taxonomy pipeline {named} --operation {operation} --draft DRAFT --by NAME"

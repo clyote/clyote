@@ -54,6 +54,9 @@ pub const CONFIG_LOCATION: &str = "CLYOTE_CONFIG_LOCATION";
 /// The folder that holds the config a parent process already read, set for its children so that
 /// they use the same version. Not for a person to set.
 pub const CONFIG_SNAPSHOT: &str = "CLYOTE_CONFIG_SNAPSHOT";
+/// The `--config-location` of a command, set for the children it starts so that a command they
+/// suggest repeats it. Not for a person to set.
+pub const CONFIG_LOCATION_OPTION: &str = "CLYOTE_CONFIG_LOCATION_OPTION";
 /// The file of the pipeline a command was given, set by `clyote mcp` for the children it starts, so
 /// that `FILE.PART` names a part of that file and never another file. Not for a person to set.
 pub const PIPELINE_FILE: &str = "CLYOTE_PIPELINE_FILE";
@@ -206,6 +209,7 @@ pub const ALL: &[&str] = &[
     CONFIG_DIR,
     CONFIG_LOCATION,
     CONFIG_SNAPSHOT,
+    CONFIG_LOCATION_OPTION,
     OWN_FOLDER,
     PIPELINE_FILE,
     LOCAL_SECRETS_FILE,

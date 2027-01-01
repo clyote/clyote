@@ -522,3 +522,141 @@ fn a_claim_that_loses_the_pointer_write_counts_a_claim_conflict() {
         [("conn".to_owned(), "claim".to_owned(), 1)]
     );
 }
+
+/// A store whose pointer write takes effect while the run's cancellation is set.
+struct CancelledWhileClaiming {
+    inner: MemoryStore,
+    cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+struct Signal(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl crate::execution::CancellationPort for Signal {
+    fn is_cancelled(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl CommitControlPort for CancelledWhileClaiming {
+    fn read(
+        &mut self,
+        path: &str,
+        timeout: std::time::Duration,
+    ) -> Result<Option<VersionedObject>, CommitError> {
+        self.inner.read(path, timeout)
+    }
+    fn create_immutable(
+        &mut self,
+        path: &str,
+        bytes: Vec<u8>,
+        timeout: std::time::Duration,
+    ) -> Result<u64, CommitError> {
+        self.inner.create_immutable(path, bytes, timeout)
+    }
+    fn compare_and_swap(
+        &mut self,
+        path: &str,
+        expected: Option<u64>,
+        bytes: Vec<u8>,
+        timeout: std::time::Duration,
+    ) -> Result<CasResult, CommitError> {
+        self.cancelled
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.inner.compare_and_swap(path, expected, bytes, timeout)
+    }
+    fn verify_output(
+        &mut self,
+        object: &ObjectRef,
+        timeout: std::time::Duration,
+    ) -> Result<(), CommitError> {
+        self.inner.verify_output(object, timeout)
+    }
+    fn read_output(
+        &mut self,
+        object: &ObjectRef,
+        max_bytes: usize,
+        timeout: std::time::Duration,
+    ) -> Result<Vec<u8>, CommitError> {
+        self.inner.read_output(object, max_bytes, timeout)
+    }
+}
+
+/// Claims `fresh` on `inner`, whose pointer write is on its way when the cancellation comes.
+fn claim_while_cancelled(inner: MemoryStore) -> (Result<(u64, u64), CommitError>, MemoryStore) {
+    let signal = Signal(Default::default());
+    let mut store = CancelledWhileClaiming {
+        inner,
+        cancelled: signal.0.clone(),
+    };
+    let mut history = HistoryReadContext::new(T, Some(&signal));
+    let claimed = claim_run_from_observed_with_history(
+        &mut store,
+        "conn",
+        "fresh",
+        "attempt",
+        "owner",
+        now(),
+        lease_policy(),
+        T,
+        test_manifest_inputs(vec!["items".into()]),
+        &BTreeMap::new(),
+        None,
+        &mut history,
+    );
+    (claimed, store.inner)
+}
+
+fn holder(store: &MemoryStore) -> Option<ActiveRun> {
+    decode_pointer(&store.objects[POINTER_PATH].bytes)
+        .unwrap()
+        .active_run
+}
+
+#[test]
+fn a_claim_that_lands_while_the_run_is_cancelled_is_given_to_the_run() {
+    // The run must know that it holds the lease: it ends itself as cancelled and gives it back. A
+    // refusal here would leave the lease to nobody until it expires.
+    let (store, _) = finished_store();
+    let (claimed, store) = claim_while_cancelled(store);
+    let (generation, fence) = claimed.expect("the claim landed");
+    assert_eq!(store.objects[POINTER_PATH].generation, generation);
+    assert_eq!(holder(&store).unwrap().fence, fence);
+}
+
+#[test]
+fn a_claim_whose_answer_is_lost_while_the_run_is_cancelled_is_read_back() {
+    let (mut store, _) = finished_store();
+    store.lose_cas_response_on = Some(store.cas_calls + 1);
+    let (claimed, store) = claim_while_cancelled(store);
+    let (_, fence) = claimed.expect("the claim landed");
+    assert_eq!(holder(&store).unwrap().fence, fence);
+}
+
+#[test]
+fn a_claim_that_did_not_land_is_not_tried_again_once_the_run_is_cancelled() {
+    let (mut store, _) = finished_store();
+    let first = store.cas_calls + 1;
+    store.fail_cas_calls = first..first + 1;
+    let (claimed, store) = claim_while_cancelled(store);
+    assert!(
+        matches!(
+            claimed,
+            Err(CommitError::HistoryRead(HistoryReadDiagnostic {
+                failure: HistoryReadFailure::Cancelled,
+                ..
+            }))
+        ),
+        "{claimed:?}"
+    );
+    assert_eq!(store.cas_calls, first, "no second write");
+    assert!(holder(&store).is_none());
+}
+
+#[test]
+fn a_claim_that_loses_to_another_run_while_cancelled_takes_no_lease() {
+    let (mut store, _) = finished_store();
+    store.activate_on_conflict_call = Some(store.cas_calls + 1);
+    let (claimed, store) = claim_while_cancelled(store);
+    assert!(claimed.is_err(), "{claimed:?}");
+    assert_eq!(holder(&store).unwrap().run_id, "new-run");
+}

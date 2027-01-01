@@ -237,6 +237,26 @@ pub fn part(document: &Value, pipeline: &str, text: &str) -> Result<Part, String
     }
 }
 
+/// How the stage `id` of the pipeline `document` is written after the name of its pipeline: its id,
+/// or `transform.ID` or `enrich.ID` where the id alone is a stream or a step too.
+#[must_use]
+pub fn stage_word(document: &Value, id: &str) -> String {
+    if matches!(part(document, "", id), Ok(Part::Stage(_) | Part::Word(_))) {
+        return id.to_owned();
+    }
+    Tool::ALL
+        .into_iter()
+        .find(|tool| stages(document, *tool).iter().any(|entry| entry.id == id))
+        .map_or_else(|| id.to_owned(), |tool| format!("{}.{id}", tool.key()))
+}
+
+/// [`stage_word`] of the pipeline at `path`: the id where it cannot be read.
+#[must_use]
+pub fn stage_word_at(path: &Path, id: &str) -> String {
+    clyote_core::read_document_value(path, "pipeline")
+        .map_or_else(|_| id.to_owned(), |document| stage_word(&document, id))
+}
+
 /// The pipelines the selector values name, each once, in the order they were first named.
 pub fn choose(places: &Places, values: &[String]) -> Result<Vec<Chosen>, Refused> {
     let known = places.pipelines();

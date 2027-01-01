@@ -93,9 +93,9 @@ fn time_limit_warnings(
                 .elapsed
                 .as_secs();
             let tables = entry.value.get("outputs")?.as_object()?.len();
-            let why = clyote_runtime::limits::time_limit_too_short(seconds, tables)?;
+            let why = clyote_runtime::limits::time_limit_too_short_for_all(seconds, tables)?;
             Some(format!(
-                "enrich.{}.limits.deadline_seconds is {why} A run with rows to ask about is refused before its first call.",
+                "enrich.{}.limits.deadline_seconds is {why}",
                 entry.id
             ))
         })
