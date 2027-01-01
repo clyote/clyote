@@ -363,6 +363,7 @@ fn refuse_unknown(name: &str, names: &[String], json: bool) {
 
 /// What is said of a name no Pipeline has, with the commands for the source of that name.
 fn unknown_message(name: &str, names: &[String], source: Option<Known>) -> String {
+    let name = config_location::shown_word(name);
     let found = if names.is_empty() {
         String::new()
     } else {

@@ -10,6 +10,7 @@ use std::time::Duration;
 use clyote_core::execution::CancellationPort;
 use clyote_core::transform::{Tool, stages};
 use clyote_runtime::cancellation::SignalCancellation;
+use clyote_runtime::config_location::shown_word;
 use clyote_runtime::consent;
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_RUN_CANCELLED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::{
@@ -332,7 +333,7 @@ fn several(chosen: &[Chosen], args: &RunArgs) -> ExitCode {
         if !json {
             eprintln!(
                 "Running pipeline `{}` ({} of {}).",
-                one.name,
+                shown_word(&one.name),
                 index + 1,
                 chosen.len()
             );
@@ -445,7 +446,8 @@ fn wait(mut command: Command) -> u8 {
     }
 }
 
-/// Says what did not run: a line for each with `--json`, so that each pipeline has one.
+/// Says what did not run: a line for each with `--json`, so that each pipeline has one. A place
+/// that can hold a credential is not named, as in every message.
 fn not_run(after: Option<&str>, left: &[Chosen], json: bool) {
     if left.is_empty() {
         return;
@@ -454,15 +456,18 @@ fn not_run(after: Option<&str>, left: &[Chosen], json: bool) {
         for one in left {
             clyote_runtime::outln!(
                 "{}",
-                serde_json::json!({"pipeline": one.name, "status": "not_run"})
+                serde_json::json!({"pipeline": shown_word(&one.name), "status": "not_run"})
             );
         }
         return;
     }
-    let names: Vec<String> = left.iter().map(|one| shell_word(&one.name)).collect();
+    let names: Vec<String> = left
+        .iter()
+        .map(|one| shell_word(shown_word(&one.name)))
+        .collect();
     let why = after.map_or_else(
         || "the command was stopped".to_owned(),
-        |name| format!("`{name}` did not succeed"),
+        |name| format!("`{}` did not succeed", shown_word(name)),
     );
     eprintln!("Not run, because {why}: {}.", names.join(", "));
 }
