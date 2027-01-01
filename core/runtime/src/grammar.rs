@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 
 use clap::{Arg, ArgAction, Command};
 
+use crate::config_location;
 use crate::exit::EXIT_USAGE;
 use crate::pipeline_arg::{Places, shell_word};
 use crate::view;
@@ -873,30 +874,65 @@ pub fn keep(rewritten: &Rewritten, cli: &str) {
         .iter()
         .any(|word| word == "--json" || word == "--quiet" || word == "-q")
         || std::env::var_os(clyote_core::product::env::QUIET).is_some();
-    if rewritten.old
-        && !quiet
-        && !may_hold_a_secret(&rewritten.args)
-        && std::io::stdout().is_terminal()
-        && std::io::stderr().is_terminal()
+    if rewritten.old && !quiet && std::io::stdout().is_terminal() && std::io::stderr().is_terminal()
     {
         let _ = OWED.set(full_form(cli, &rewritten.args));
     }
 }
 
-/// Whether a word of `args` may be a secret, which no line repeats: an address with a user part,
-/// or what `--header` or `--source-value` gives.
-fn may_hold_a_secret(args: &[OsString]) -> bool {
-    args.iter().any(|arg| {
-        let word = arg.to_string_lossy();
-        let option = word.split('=').next().unwrap_or_default();
-        option == "--header"
-            || option == "--source-value"
-            || word.split_once("://").is_some_and(|(_, rest)| {
-                rest.split(['/', '?', '#'])
-                    .next()
-                    .is_some_and(|authority| authority.contains('@'))
-            })
-    })
+/// `words` of a command line as a line that is printed says them again: a placeholder stands for a
+/// value that can be a credential, and its option stays.
+#[must_use]
+pub fn shown(words: &[String]) -> Vec<String> {
+    let mut option = "";
+    words
+        .iter()
+        .map(|word| {
+            let (before, name, value) = match word.split_once('=') {
+                Some((name, value)) if word.starts_with("--") => (format!("{name}="), name, value),
+                // An option is no value of the one before it.
+                _ if word.starts_with("--") => (String::new(), "", word.as_str()),
+                _ => (String::new(), option, word.as_str()),
+            };
+            option = if word.starts_with("--") { word } else { "" };
+            format!("{before}{}", shown_value(name, value))
+        })
+        .collect()
+}
+
+/// `value` of `option`, which is empty for a word that follows none.
+fn shown_value(option: &str, value: &str) -> String {
+    /// `NAME=VALUE` with what `keep` does not take replaced by `placeholder`.
+    fn pair(value: &str, placeholder: &str, keep: fn(&str) -> bool) -> String {
+        let plain = |name: &str| {
+            name.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
+        };
+        match value.split_once('=') {
+            Some((_, given)) if keep(given) => value.to_owned(),
+            // A value alone can end with `=` too.
+            Some((name, given)) if plain(name) && !given.trim_matches('=').is_empty() => {
+                format!("{name}={placeholder}")
+            }
+            _ => format!("NAME={placeholder}"),
+        }
+    }
+    match option {
+        "--config-location" => config_location::shown(value).to_owned(),
+        // Of `publish config` an address, and of `repair pipeline` an instant.
+        "--to" if value.contains(['/', '@', '?', '=']) => config_location::shown(value).to_owned(),
+        "--header" | "--param" | "--source-value" | "--destination-value" => {
+            pair(value, "VALUE", |_| false)
+        }
+        "--source-secret" | "--destination-secret" => {
+            pair(value, "REFERENCE", config_location::is_reference)
+        }
+        "--enrich-api-key-secret" if !config_location::is_reference(value) => {
+            "REFERENCE".to_owned()
+        }
+        _ if config_location::names_a_credential(value) => "ADDRESS".to_owned(),
+        _ => value.to_owned(),
+    }
 }
 
 /// The command of `args`, the program name first, as the full form says it. `sample` is taught as
@@ -925,7 +961,7 @@ fn full_form(cli: &str, args: &[OsString]) -> String {
             .unwrap_or(words.len());
         words.insert(end, "--sample".to_owned());
     }
-    let words: Vec<String> = words.iter().map(|word| shell_word(word)).collect();
+    let words: Vec<String> = shown(&words).iter().map(|word| shell_word(word)).collect();
     format!("{cli} {}", words.join(" "))
 }
 

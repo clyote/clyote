@@ -23,6 +23,7 @@ Coming from 0.1.8? Read [what you can meet](https://github.com/clyote/clyote/blo
 - `run pipeline --plan` of an `enrich` stage counts the output tables that are still to write, as the run does, where it warns of the time limit (`limits.deadline_seconds`). After a run that ended between two tables it counted every table, and warned of a limit that the next run commits within. `validate pipeline` reads no stored state: its warning now says that it is about a run with every output table to write.
 - `html_to_markdown` keeps the text after a `<template>` whose `<table>` has no end tag, as a browser shows it. The table no longer keeps the `</template>` from ending the template ([upgrading](docs/operations/upgrading.md)).
 - A command that Clyote suggests works when it is pasted: it repeats the `--config-location` you gave, and names a transform or enrich stage that shares its name with a stream by its step (`clyote run pipeline NAME.transform.STAGE`). Before, it was answered with `no pipeline named NAME`, or acted on the stream. The commands in `--json` output change in the same way.
+- A message or a suggested command never repeats a `--config-location` that can hold a credential, and `clyote mcp install` writes none with a password in it: a password goes in as a reference, `password_secret=env:NAME`. A corrected command has a placeholder in its place, such as `--config-location=LOCATION`, and so for the value of `--header`, `--source-value` and the like.
 
 ## [0.1.8] - 2026-12-31
 

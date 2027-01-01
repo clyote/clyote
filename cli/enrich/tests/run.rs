@@ -821,6 +821,7 @@ fn a_time_limit_within_what_a_run_holds_back_is_refused_before_the_first_call() 
     assert_eq!(output.status.code(), Some(0), "{shown}");
     assert!(shown.contains("Warning: ENR-FIELD-INVALID"), "{shown}");
     assert!(shown.contains("Set it to at least 31"), "{shown}");
+    assert!(shown.contains("need their time on top.)"), "{shown}");
 
     let output = world
         .enrich(&["plan", "--json"], &pipeline)
@@ -829,10 +830,26 @@ fn a_time_limit_within_what_a_run_holds_back_is_refused_before_the_first_call() 
     let (code, plan, stderr) = parsed(output);
     assert_eq!(code, Some(0), "{plan} {stderr}");
     assert_eq!(plan["over_deadline"]["held_back_seconds"], 30, "{plan}");
-    assert!(stderr.contains("Warning: ENR-FIELD-INVALID"), "{stderr}");
+    // The warning names the stage and where its limit is, as `validate` does, before what it says
+    // of the run it is about.
+    let warning = |said: &str| {
+        said.lines()
+            .find(|line| line.starts_with("Warning: ENR-FIELD-INVALID"))
+            .and_then(|line| line.split_once(" (it is "))
+            .unwrap_or_else(|| panic!("no warning: {said}"))
+            .0
+            .to_owned()
+    };
+    let validated = warning(&shown);
+    assert!(
+        validated.contains("/limits/deadline_seconds") && !validated.contains("<stage>"),
+        "{validated}"
+    );
+    assert_eq!(warning(&stderr), validated);
 
     let (code, refused, stderr) = world.run(&pipeline, "first");
     assert_ne!(code, Some(0), "{refused} {stderr}");
+    assert_eq!(warning(&stderr), validated);
     assert_eq!(refused["code"], "ENR-FIELD-INVALID", "{refused} {stderr}");
     assert!(stderr.contains("The run made no call."), "{stderr}");
     assert_eq!(generated.load(Ordering::SeqCst), 0);

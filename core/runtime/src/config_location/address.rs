@@ -4,7 +4,7 @@
 //! refused here, before anything connects, and no refusal repeats a text of the address.
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The schema of a PostgreSQL location that names none.
 pub const DEFAULT_SCHEMA: &str = clyote_core::product::NAME;
@@ -79,7 +79,8 @@ impl PostgresLocation {
 impl fmt::Display for Location {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Folder(path) => write!(f, "{}", path.display()),
+            Self::Folder(path) if can_be_a_folder(path) => write!(f, "{}", path.display()),
+            Self::Folder(_) => f.write_str("the config location"),
             Self::Bucket(bucket) if bucket.prefix.is_empty() => {
                 write!(f, "{}://{}", bucket.scheme, bucket.bucket)
             }
@@ -141,9 +142,107 @@ impl Location {
     }
 }
 
+impl Location {
+    /// Whether the address, as it was written, can be printed in a command: nothing in it can be a
+    /// credential. It asks for what a part of an address is made of, and not for the forms of a
+    /// credential, so that one in a form nobody thought of is not printed either. An unusual name
+    /// is then not repeated, which costs a person the option and nothing else.
+    #[must_use]
+    pub fn can_be_repeated(&self) -> bool {
+        match self {
+            // Any text without `://` reads as a folder: an address typed without its scheme, and
+            // the connection string of a storage account.
+            Self::Folder(path) => path.is_dir(),
+            // No bucket has an upper-case letter in its name, and every access key has one.
+            Self::Bucket(bucket) => {
+                !bucket.bucket.bytes().any(|byte| byte.is_ascii_uppercase())
+                    && bucket.prefix.split('/').all(|part| {
+                        let (name, value) = part.split_once('=').unwrap_or(("", part));
+                        is_plain(name) && is_plain(value) && !signs(name)
+                    })
+            }
+            Self::Postgres(server) => {
+                server
+                    .host
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b".-_:".contains(&byte))
+                    && is_plain(&server.database)
+                    && server.parameters.iter().all(|(name, value)| match *name {
+                        "password_secret" => is_reference(value),
+                        "username" => is_plain(&value.replace('@', "")) || is_reference(value),
+                        _ => is_plain(value),
+                    })
+            }
+        }
+    }
+}
+
+/// Whether `text` is made of what a name is made of: none of the characters that set a password
+/// or a parameter apart, and no escape of one.
+fn is_plain(text: &str) -> bool {
+    text.chars()
+        .all(|character| character.is_alphanumeric() || " _-.+,".contains(character))
+}
+
+/// Whether a parameter of a signed address, or one that carries a password, is called `name`.
+fn signs(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    carries_a_password(name)
+        || ["sig", "key", "auth"]
+            .iter()
+            .any(|word| lower.contains(word))
+}
+
+/// Whether `text` names a secret and is none. The form is asked for here too: a process that has
+/// registered no syntax takes any text for a reference.
+pub(crate) fn is_reference(text: &str) -> bool {
+    has_the_form_of_a_reference(text)
+        && is_plain(&text.replace(['/', ':', '@', '#'], ""))
+        && clyote_core::secrets::reference_is_valid(text)
+}
+
+/// Whether `text` begins as a reference of a store does, or names a variable.
+fn has_the_form_of_a_reference(text: &str) -> bool {
+    use clyote_core::secrets::{EnvSyntax, SecretSyntax};
+    EnvSyntax.parses(text) || text.starts_with("projects/") || text.starts_with("awssm:")
+}
+
+/// Whether `path` is a folder, or is written as the path of one can be: a wrong path is what a
+/// person has to see, and an address without its scheme reads as one.
+#[must_use]
+pub fn can_be_a_folder(path: &Path) -> bool {
+    let text = path.to_string_lossy();
+    // The drive of a path of Windows.
+    let text = match text.split_once(':') {
+        Some((drive, rest)) if drive.len() == 1 => rest,
+        _ => &text,
+    };
+    path.is_dir()
+        || text
+            .split(['/', '\\', '~', '$', '{', '}', '(', ')', '\''])
+            .all(is_plain)
+}
+
+/// Whether `word` of a command line is an address with a user part, or with a parameter that signs
+/// it or carries a password.
+pub(crate) fn names_a_credential(word: &str) -> bool {
+    let Some((_, rest)) = word.split_once("://") else {
+        return false;
+    };
+    let (address, query) = rest.split_once(['?', '#']).unwrap_or((rest, ""));
+    let authority = address.split('/').next().unwrap_or_default();
+    authority.contains('@')
+        || authority.to_ascii_lowercase().contains("%40")
+        || query
+            .split(['&', '?', '#'])
+            .any(|pair| signs(pair.split('=').next().unwrap_or_default()))
+}
+
 fn bucket(scheme: &'static str, rest: &str) -> Result<Location, &'static str> {
-    // A query or a fragment is how a signature or a token travels in a URL.
-    if rest.contains(['@', '?', '#']) {
+    // A query or a fragment is how a signature or a token travels in a URL. The query is one with
+    // its `?` escaped too.
+    let lower = rest.to_ascii_lowercase();
+    if rest.contains(['@', '?', '#']) || lower.contains("%3f") || lower.contains("%253f") {
         return Err(BUCKET_CREDENTIAL);
     }
     let (name, folder) = rest.split_once('/').unwrap_or((rest, ""));
@@ -223,6 +322,10 @@ fn postgres(rest: &str) -> Result<Location, &'static str> {
             continue;
         };
         let value = decode(value).ok_or(POSTGRES_PARAMETER)?;
+        // The password in the place of its reference.
+        if known == "password_secret" && !value.is_empty() && !has_the_form_of_a_reference(&value) {
+            return Err(PASSWORD);
+        }
         unknown |= parameters.insert(known, value).is_some() || pair.contains('#');
     }
     // Every password is looked for before anything else is said of the address.
