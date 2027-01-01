@@ -89,7 +89,7 @@ extract:
 
     /// Write the Pipeline's rows as JSON lines into the directory `written` instead.
     #[cfg(feature = "localfs")]
-    fn into_a_directory(&self) {
+    fn write_to_a_directory(&self) {
         let path = self.0.join("pipelines/orders.yaml");
         let text = std::fs::read_to_string(&path).unwrap();
         let written = self.0.join("written.duckdb").display().to_string();
@@ -361,7 +361,7 @@ fn assert_stored_refusal(project: &Project, key: &str) {
 fn a_refused_run_into_a_directory_is_told_so_again_for_its_key() {
     let project = Project::new(FIVE_THOUSAND);
     project.pipeline("full_refresh", "append", A_THOUSAND);
-    project.into_a_directory();
+    project.write_to_a_directory();
     let refused = ended(&project.run("load", &[]), 3);
     assert_eq!(refused["code"], "CLY-SOURCE-READ-OVER-LIMIT", "{refused}");
     assert_stored_refusal(&project, "load");
@@ -421,7 +421,7 @@ fn a_run_killed_between_two_parts_loses_and_repeats_nothing() {
 fn a_directory_also_gets_a_part_and_the_event_names_the_limit() {
     let project = Project::new(FIVE_THOUSAND);
     project.pipeline("incremental", "append", A_THOUSAND);
-    project.into_a_directory();
+    project.write_to_a_directory();
     let loaded = ended(&project.run("load", &["--max-runs", "20"]), 0);
     assert_eq!(loaded["runs"], 5, "{loaded}");
 
