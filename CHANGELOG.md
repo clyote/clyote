@@ -7,6 +7,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Documentation
+
+- The [ClickHouse page](docs/reference/destinations/clickhouse.md) says how a table is named and how to query it (`` `clyote_["main","orders"]` ``), and that a load by a cursor with `clyote run pipeline --max-runs`, stopped and gone on with its key, ran against servers 25.8 and 26.8. It also says that a `files` source does not work with this destination yet.
+
 ### Fixed
 
 - With a ClickHouse destination, `allow_insecure_loopback: true` lets a run write over `http://` to a server on this machine, whatever its source is. With a database source the run failed with `http_transport_failed`. It also takes the address `http://[::1]:8123`, which it refused.

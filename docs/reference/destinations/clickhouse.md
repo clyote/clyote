@@ -4,7 +4,7 @@
 
 | Fact | clickhouse |
 |---|---|
-| Evidence | The write modes and a run with date columns run against ClickHouse servers; the rest against stand-ins. |
+| Evidence | The write modes, a run with date columns and a chain of `clyote run pipeline` with a cursor run against ClickHouse servers; the rest against stand-ins. |
 | Stability | Experimental |
 | Cargo feature | `clickhouse` (in the `clyote` executable by default) |
 | Full refresh write modes | `append`, `overwrite`, `overwrite_deduped` |
@@ -17,14 +17,14 @@
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status`: reads the control table. `reset state`: not verified for this destination. `ops clean`: no. `repartition`: no. |
 | Required settings | `url`, `database`, `user_secret`, `password_secret` |
-| Against a live service | The three write modes, a repeated run and one interrupted publication ran against ClickHouse 25.8 in a container, in the [full sweep](../../operations/release-sweep.md). The sweep also runs one whole run of the destination, in `append`, with `date` and `date-time` columns, against 25.8 and 26.8. The cursor and `clyote run pipeline` did not run, and ClickHouse Cloud did not. See [What was run](#what-was-run). |
+| Against a live service | The three write modes, a repeated run and one interrupted publication ran against ClickHouse 25.8 in a container, in the [full sweep](../../operations/release-sweep.md). The sweep also runs one whole run of the destination, in `append`, with `date` and `date-time` columns, and one load by `clyote run pipeline --max-runs` with a cursor, stopped in the middle and gone on with its key, both against 25.8 and 26.8. ClickHouse Cloud did not run. See [What was run](#what-was-run). |
 
 
 > [!WARNING]
-> **Experimental.** The ClickHouse destination is experimental: its write modes are proven against one ClickHouse server, and the rest against stand-ins only; behaviour and settings may change in a later release.
+> **Experimental.** The ClickHouse destination is experimental: its write modes and the load of a table by its cursor are proven against ClickHouse servers, and the rest against stand-ins only; behaviour and settings may change in a later release.
 >
 > The adapter's tests check the exact statements it sends and their order against a transport fake.
-> Two more tests write to a disposable ClickHouse server and read the tables back. They run in the
+> Four more tests write to a disposable ClickHouse server and read the tables back. They run in the
 > full sweep before a release, not on every pull request.
 
 `type: clickhouse` writes extracted streams into ClickHouse over the HTTP interface using `clyote-http` (rustls).
@@ -177,6 +177,21 @@ and an `append`, not `clyote run pipeline`) with `date` and `date-time` columns,
 (`dates_far_from_today_are_kept_or_named` in the same file): instants read back as sent, and dates
 outside 1900 to 2299 are handled as [above](#dates-outside-1900-to-2299).
 
+Against 25.8 and 26.8, `clyote run pipeline` from a DuckDB table of 20,000 rows, read by its cursor with
+`max_records: 1000` and `--max-runs 60`, over plain HTTP on the same machine
+(`a_chain_that_was_killed_goes_on_with_its_key_and_loads_every_row_once` in
+`cli/clyote/tests/clickhouse_chain.rs`):
+
+- The process is killed after a few runs of the chain. Every row that is there by then is there once.
+- The same command with the same `--idempotency-key` waits out the claim of the killed run
+  (`lease_held`) and then goes on: each run reads the cursor from the markers, and the table ends with
+  every row once.
+- The same command a third time adds nothing. Beside the table of the stream, only the control table
+  and the lease log are left.
+
+One run with `record_as: json` and one with `record_as: flat` ran against 25.8
+(`record_as_json_and_flat_are_written_into_clickhouse` in the same file as the write modes).
+
 ## What was not verified
 
 The following rests on the vendor's description and on stand-ins, and has not been observed on a
@@ -198,10 +213,10 @@ server:
 - **Two writers.** The lease is built from an insert-only log and a read after the insert. The
   argument that two runs cannot both proceed holds when a finished insert is visible to the next
   read on the same server. A writer that stalls past the end of its claim is not stopped.
-- **The cursor markers.** The committed cursor is read with `JSONHas(payload, 'cursor')` and
-  `JSONExtractInt(payload, 'cursor', 'generation')` on the payload of the `published` markers. The
-  statement is written against the published description of the JSON functions and has not run on a
-  server, because the test above commits no cursor. The tests drive it against a stand-in that answers it from the markers.
+- **A cursor of a time, and a chain from another source.** The chain above has an integer cursor and
+  a DuckDB source. The other cursors and sources are proven against a stand-in that answers from the
+  markers. A `files` source does not work with this destination yet: it keeps no record of the files
+  that were read, and the run fails with `source_execution_failed` and writes nothing.
 - **`query_id` of the append.** A statement sent with a `query_id` is listed under that id in
   `system.processes` while it runs, and the server refuses a second statement of the same id from the
   same user meanwhile. A retry relies on both. A user setting that replaces a running query of the same

@@ -256,7 +256,11 @@ fn an_answer_that_is_not_a_success_is_an_error_and_a_redirect_is_not_followed() 
             Err("clickhouse_http_error"),
             "{status}"
         );
-        assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 2, "{status}");
+        assert_eq!(
+            seen.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "{status}"
+        );
     }
     assert_eq!(reached.load(std::sync::atomic::Ordering::SeqCst), 0);
 }

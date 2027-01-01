@@ -217,7 +217,10 @@ jobs:
           if-no-files-found: warn
   clickhouse:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env:
+      DUCKDB_LIB_DIR: ${{ github.workspace }}/target/native-duckdb
+      LD_LIBRARY_PATH: ${{ github.workspace }}/target/native-duckdb
     services:
       clickhouse:
         # The tag dev/scripts/benchmarks/run-db-container-conformance.sh uses. The `default` user has
@@ -245,6 +248,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
+      - run: dev/scripts/install-ci-duckdb.sh "$DUCKDB_LIB_DIR"
       - run: dev/scripts/record-ci-environment.sh target/ci/sweep/environment
       - name: ClickHouse write modes and recovery against the service container
         env:
@@ -271,6 +275,18 @@ jobs:
         run: |
           cargo test --locked -p clyote-clickhouse --test clickhouse_tests -- --ignored --exact dates_far_from_today_are_kept_or_named --nocapture 2>&1 | tee target/ci/sweep/clickhouse-dates-new.log
           dev/scripts/count-executed-tests.sh 'ClickHouse dates, 26.8' target/ci/sweep/clickhouse-dates-new.log 1
+      - name: A chain of clyote run pipeline from DuckDB, killed and gone on with its key, 25.8
+        env:
+          CLYOTE_TEST_CLICKHOUSE_URL: http://127.0.0.1:${{ job.services.clickhouse.ports['8123'] }}
+        run: |
+          cargo test --locked -p clyote --no-default-features --features http,clickhouse,duckdb,files --test integration -- --ignored --exact clickhouse_chain::a_chain_that_was_killed_goes_on_with_its_key_and_loads_every_row_once --nocapture 2>&1 | tee target/ci/sweep/clickhouse-chain.log
+          dev/scripts/count-executed-tests.sh 'ClickHouse chain, 25.8' target/ci/sweep/clickhouse-chain.log 1
+      - name: A chain of clyote run pipeline from DuckDB, killed and gone on with its key, 26.8
+        env:
+          CLYOTE_TEST_CLICKHOUSE_URL: http://127.0.0.1:${{ job.services.clickhouse-new.ports['8123'] }}
+        run: |
+          cargo test --locked -p clyote --no-default-features --features http,clickhouse,duckdb,files --test integration -- --ignored --exact clickhouse_chain::a_chain_that_was_killed_goes_on_with_its_key_and_loads_every_row_once --nocapture 2>&1 | tee target/ci/sweep/clickhouse-chain-new.log
+          dev/scripts/count-executed-tests.sh 'ClickHouse chain, 26.8' target/ci/sweep/clickhouse-chain-new.log 1
       - name: Retain the ClickHouse logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
