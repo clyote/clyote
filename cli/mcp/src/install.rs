@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 use clap::{Args, ValueEnum};
 use clyote_core::product;
-use clyote_runtime::config_location::Location;
+use clyote_runtime::config_location::{Location, can_be_a_folder, no_folder};
 use clyote_runtime::exit::{EXIT_FAILURE, EXIT_NOT_STARTED, EXIT_SUCCESS};
 use serde_json::{Value, json};
 
@@ -374,16 +374,13 @@ fn entry(host: &Host, client: Client, command: &Install) -> Result<Entry, Failur
     if let Some(location) = &options.config_location {
         args.push("--config-location".to_owned());
         // A folder is named from where the entry is written, as `--workdir` is.
-        args.push(match Location::parse(location) {
-            Ok(Location::Folder(folder)) => text_of(&host.cwd.join(folder))?,
-            Ok(_) => location.clone(),
-            Err(message) => return Err(Failure::new(ARGUMENT_INVALID, message.to_owned())),
+        args.push(match address(host, location)? {
+            Location::Folder(folder) => text_of(&host.cwd.join(folder))?,
+            _ => location.clone(),
         });
     }
     if let Some(location) = &options.publish_to {
-        // Never written with a password: the address is refused here as the server refuses it.
-        Location::parse(location)
-            .map_err(|message| Failure::new(ARGUMENT_INVALID, message.to_owned()))?;
+        address(host, location)?;
         args.push("--publish-to".to_owned());
         args.push(location.clone());
     }
@@ -414,6 +411,21 @@ fn entry(host: &Host, client: Client, command: &Install) -> Result<Entry, Failur
         env_names,
         effects: options.allow_effects,
     })
+}
+
+/// The location `text`, which an entry holds as it is written. It is never written with a
+/// password: the address is refused here as the server refuses it, and so is a text that is no
+/// address and cannot be the path of a folder.
+fn address(host: &Host, text: &str) -> Result<Location, Failure> {
+    let refused = |message: String| Failure::new(ARGUMENT_INVALID, message);
+    match Location::parse(text).map_err(|message| refused(message.to_owned()))? {
+        Location::Folder(folder)
+            if !can_be_a_folder(&folder) && !host.cwd.join(&folder).is_dir() =>
+        {
+            Err(refused(no_folder(&folder).message))
+        }
+        location => Ok(location),
+    }
 }
 
 /// Whether `text` is written as the name of a variable. `NAME=value`, a value in the place of a

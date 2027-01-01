@@ -35,4 +35,23 @@ fn a_time_limit_is_too_short_at_what_a_run_holds_back_and_under() {
     );
     assert!(time_limit_too_short(50, 2).is_some());
     assert_eq!(time_limit_too_short(51, 2), None);
+
+    // Before a run, the words are about one that has every table to write.
+    assert_eq!(time_limit_too_short_for_all(51, 2), None);
+    assert_eq!(
+        time_limit_too_short_for_all(50, 2).as_deref(),
+        Some(
+            "50 s, and a run with both output tables to write holds 50 s back to end (10 s, and 20 s for each table), so with rows to ask about it is refused before its first call. Set it to at least 51; the rows and the calls need their time on top."
+        )
+    );
+    assert!(
+        time_limit_too_short_for_all(30, 1)
+            .unwrap()
+            .contains("a run with its output table to write holds 30 s")
+    );
+    assert!(
+        time_limit_too_short_for_all(70, 3)
+            .unwrap()
+            .contains("a run with all 3 output tables to write holds 70 s")
+    );
 }

@@ -194,6 +194,21 @@ pub fn safe_execution_error(error: &crate::execution::CommittedExecutionError) -
     }
 }
 
+/// The code of a source that refused its own table, column or limits. The run record keeps
+/// `execution_failed`, which every release reads; a run reports this code, whatever its
+/// destination.
+pub fn source_refusal(error: &crate::execution::CommittedExecutionError) -> Option<&'static str> {
+    match error {
+        crate::execution::CommittedExecutionError::Execution(error) => {
+            match error.primary_error() {
+                ExecutionError::SourceRefused(refusal) => Some(refusal.code),
+                _ => None,
+            }
+        }
+        crate::execution::CommittedExecutionError::Commit(_) => None,
+    }
+}
+
 /// The stable outcome code for a commit-protocol error.
 pub fn safe_commit_error(error: &crate::commit::CommitError) -> &'static str {
     use crate::commit::CommitError;

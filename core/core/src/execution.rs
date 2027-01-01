@@ -161,6 +161,7 @@ mod tests;
 pub use crate::dedup::{ByObjectStream, DeduplicationInput};
 pub use crate::file_download::check_download_request;
 pub use crate::secret_paths::valid_secret_reference;
+pub use crate::sources::SelectedStreamDescriptor;
 pub use crate::transform::Replacement;
 pub use auth::validate_pin;
 pub use auth::{SigV4Credentials, SigV4Error, SigV4Scope, sigv4_headers};
@@ -195,8 +196,8 @@ pub use memory::{
 };
 pub use pagination::PageSnapshot;
 pub use plan::{
-    Compression, DestinationConfig, DiscoveredStream, ExecutionPlan, SelectedStreamDescriptor,
-    StreamDestinationOverride, SyncMode, WriteMode,
+    Compression, DestinationConfig, DiscoveredStream, ExecutionPlan, StreamDestinationOverride,
+    SyncMode, WriteMode,
 };
 mod grpc_port;
 pub use grpc_port::{GrpcCall, GrpcFailure, GrpcKeepAlive, GrpcMessages, GrpcPoll, GrpcSchema};

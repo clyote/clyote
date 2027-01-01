@@ -8,13 +8,21 @@ use crate::mapping::value_forms::ValueForms;
 use crate::secrets::SecretRef;
 
 pub mod columns;
+mod cursor_value;
+pub use cursor_value::{CursorKind, CursorValue};
 pub mod failure;
 pub mod failure_class;
 mod objects;
 pub use objects::SourceObjectStore;
 pub mod row_filter;
+mod run_clock;
 mod sample;
 pub use sample::TableSample;
+mod table_read;
+pub use table_read::{
+    READ_OVER_LIMIT_CODE, Step, TableAnswer, TableCursor, TableRead, TableStream,
+    VALUE_OVER_LIMIT_CODE,
+};
 pub mod warnings;
 
 /// An opaque source-type selector written in `source.type` and recorded with every run.
@@ -83,7 +91,7 @@ pub struct SourceRunContext<'a> {
     /// Secret references keyed by pipeline config field.
     /// This contains reference identifiers only, never resolved secret values.
     pub secret_references: &'a BTreeMap<String, SecretRef>,
-    pub selected_streams: Vec<crate::execution::SelectedStreamDescriptor>,
+    pub selected_streams: Vec<SelectedStreamDescriptor>,
     /// Adapter-owned, bounded compiled source-document payload. It carries
     /// family-specific query metadata from offline loading into this run; it
     /// must not contain resolved credentials or unbounded source data.
@@ -167,6 +175,16 @@ pub enum SourceCursorKind {
     Incrementing,
     /// An opaque token the family owns, committed as a `sync_token` state.
     SyncToken,
+}
+
+/// Destination-neutral description of one pipeline-selected source stream.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SelectedStreamDescriptor {
+    pub source_index: usize,
+    pub stream_key: String,
+    pub source_mode: crate::commit::SourceSyncMode,
+    pub primary_key_paths: Vec<Vec<String>>,
+    pub cursor_field: Option<String>,
 }
 
 /// One source stream selected by the pipeline document.
@@ -383,6 +401,12 @@ pub trait SourceAdapter: Send + Sync {
         ValueForms::default()
     }
 
+    /// The share of the run's time after which a stream that can go on in the next run ends at
+    /// its next safe point, asked of the plan a run is loaded into. By default all of it.
+    fn soft_stop(&self) -> f64 {
+        1.0
+    }
+
     /// What this source takes in a stream's [`row_filter`] `where`. `None` (the default): the key
     /// is refused, because the source does not read a table of a database.
     fn where_rules(&self) -> Option<row_filter::WhereRules> {
@@ -487,10 +511,7 @@ pub trait SourceAdapter: Send + Sync {
     /// durable state changes to the shared destination commit path. Resolve only
     /// declared `secrets`; validate the fully resolved configuration
     /// with [`validate_resolved_configuration`] before the first source request.
-    fn execute(
-        &self,
-        context: SourceRunContext<'_>,
-    ) -> Result<crate::execution::ExecutionOutcome, crate::execution::ExecutionError>;
+    fn execute(&self, context: SourceRunContext<'_>) -> Executed;
 }
 
 /// Shareable runtime handle used by adapter registries and composition roots.
@@ -777,12 +798,50 @@ pub fn execute_selected(
         let forms = built_in.value_forms(stream.source_index);
         context.sink.set_value_forms(stream.source_index, forms);
     }
+    context.sink.set_soft_stop(built_in.soft_stop());
     if selected_id == built_in.source_type() {
         context.sink.set_shape(built_in.record_shape());
         return noting_unseen(built_in, context);
     }
     let adapter = registered(selected_id).ok_or(crate::execution::ExecutionError::Configuration)?;
     context.sink.set_shape(adapter.record_shape());
+    let SourceRunContext {
+        config,
+        secret_references,
+        selected_streams,
+        adapter_plan,
+        committed_cursor_states,
+        limits,
+        mode,
+        allow_incremental,
+        pins,
+        http,
+        secrets,
+        clock,
+        sink,
+        lease_supervisor,
+        cancellation,
+    } = context;
+    let mut clock = run_clock::ReadClock::begin(clock);
+    let mut context = SourceRunContext {
+        config,
+        secret_references,
+        selected_streams,
+        adapter_plan,
+        committed_cursor_states,
+        limits,
+        mode,
+        allow_incremental,
+        pins,
+        http,
+        secrets,
+        clock: &mut clock,
+        sink: sink.reborrowed(),
+        // Reborrowed for the shorter life of the clock, which the object bound must follow.
+        lease_supervisor: lease_supervisor
+            .map(|supervisor| -> &mut dyn crate::execution::LeaseSupervisor { supervisor }),
+        cancellation,
+    };
     // A discovery reads no row.
     let version = if matches!(context.mode, crate::execution::Mode::Discover) {
         None

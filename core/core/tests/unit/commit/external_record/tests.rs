@@ -36,6 +36,7 @@ fn external_terminal_status_carries_the_success_facts() {
             destination_buffer_peak_bytes: None,
             windows_remaining: false,
             partition_states_evicted: 0,
+            ended_streams: Vec::new(),
         },
     );
     assert_eq!(manifest.status, TerminalStatus::Succeeded);

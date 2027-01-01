@@ -126,6 +126,7 @@ fn history_provider_recovery_checks_running_errors_claims_and_contradictory_resu
                         records: 1,
                         windows_remaining: false,
                         partition_states_evicted: 0,
+                        ended: false,
                     },
                 )]),
                 project_id: Some("demo-project".into()),

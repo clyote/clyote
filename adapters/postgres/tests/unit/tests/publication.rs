@@ -156,6 +156,15 @@ fn run(
     run_id: &str,
     limits: &Limits,
 ) -> (commit::RunManifest, bool) {
+    try_run(loaded, store, run_id, limits).unwrap()
+}
+
+fn try_run(
+    loaded: &clyote_core::ValidatedConfiguration,
+    store: &mut Store,
+    run_id: &str,
+    limits: &Limits,
+) -> Result<(commit::RunManifest, bool), commit::RunFailure> {
     let objects = store.clone();
     commit::run_object_with_ports(
         loaded,
@@ -184,7 +193,6 @@ fn run(
         &NeverCancelled,
         commit::object_run_lease_policy(60).unwrap(),
     )
-    .unwrap()
 }
 
 /// Host-only value/format evidence, separate from the ignored real-SQL test.
@@ -429,10 +437,40 @@ fn local_postgres_json_committed_reads_and_retry() {
         assert_eq!(store.0.lock().unwrap().puts, puts);
 
         db.batch_execute(&format!("DELETE FROM {table} WHERE id=17; UPDATE {table} SET doc=to_json(repeat('x',1000000)) WHERE id=16")).unwrap();
-        let (oversized, _) = run(&loaded, &mut store, "oversized-json", &limits);
+        let refused = try_run(&loaded, &mut store, "oversized-json", &limits);
+        assert!(
+            matches!(
+                refused,
+                Err(commit::RunFailure::Execution("CLY-SOURCE-READ-OVER-LIMIT"))
+            ),
+            "{refused:?}"
+        );
+        let pointer = store.pointer();
+        assert_eq!(pointer.streams, before.streams);
+        assert_eq!(pointer.cursor_states, before.cursor_states);
+        assert!(pointer.active_run.is_none(), "the lease is given back");
+        // The run reports the code of the refusal; its record keeps the word every release reads.
+        let oversized = commit::read_run_manifest(
+            &mut store,
+            &loaded.pipeline_id,
+            "oversized-json",
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        assert_eq!(oversized.run_id, "oversized-json");
         assert_eq!(oversized.status, commit::TerminalStatus::Failed);
-        assert_eq!(store.pointer().streams, before.streams);
-        assert_eq!(store.pointer().cursor_states, before.cursor_states);
+        assert_eq!(
+            oversized.safe_error_code.as_deref(),
+            Some("execution_failed")
+        );
+        let puts = store.0.lock().unwrap().puts;
+        let (again, reused) = run(&loaded, &mut store, "oversized-json", &limits);
+        assert!(
+            reused,
+            "the record ends the run: its id reads nothing again"
+        );
+        assert_eq!(again, oversized);
+        assert_eq!(store.0.lock().unwrap().puts, puts);
         db.batch_execute(&format!(
             "UPDATE {table} SET doc='{{\"fixed\":true}}' WHERE id=16"
         ))

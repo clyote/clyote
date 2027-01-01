@@ -393,6 +393,12 @@ fn commit_bigquery_query_success_inner<S: CommitControlPort + ?Sized>(
                 .proposed_streams
                 .values()
                 .any(|stream| stream.windows_remaining),
+            ended_streams: intent
+                .proposed_streams
+                .iter()
+                .filter(|(_, stream)| stream.ended)
+                .map(|(key, _)| key.clone())
+                .collect(),
             partition_states_evicted: intent
                 .proposed_streams
                 .values()
@@ -551,6 +557,7 @@ fn record_extras(record: &BigQueryCommitRecord) -> ExternalRunExtras {
         destination_buffer_peak_bytes: None,
         windows_remaining: record.windows_remaining,
         partition_states_evicted: record.partition_states_evicted,
+        ended_streams: record.ended_streams.clone(),
     }
 }
 

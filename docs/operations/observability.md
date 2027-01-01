@@ -783,6 +783,8 @@ A run that has used the share of its deadline, requests, pages or records `limit
 the counter below speak of the deadline: a stop for requests, pages or records writes none. The run keeps the windows it read in full, ends the
 stream at the end of the last of them and succeeds with `windows_remaining: true`; the next run
 continues from there. One event and one counter say that it happened, once per stream that stopped.
+A database stream read by its cursor stops at the same share of the deadline, between two values of
+the cursor, with the same event (`windows_left` is 1) and counter. It uses its records, pages and bytes up to the limit itself.
 
 | Event | Severity | Fields |
 | --- | --- | --- |

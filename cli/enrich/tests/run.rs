@@ -821,6 +821,7 @@ fn a_time_limit_within_what_a_run_holds_back_is_refused_before_the_first_call() 
     assert_eq!(output.status.code(), Some(0), "{shown}");
     assert!(shown.contains("Warning: ENR-FIELD-INVALID"), "{shown}");
     assert!(shown.contains("Set it to at least 31"), "{shown}");
+    assert!(shown.contains("need their time on top.)"), "{shown}");
 
     let output = world
         .enrich(&["plan", "--json"], &pipeline)
@@ -829,10 +830,26 @@ fn a_time_limit_within_what_a_run_holds_back_is_refused_before_the_first_call() 
     let (code, plan, stderr) = parsed(output);
     assert_eq!(code, Some(0), "{plan} {stderr}");
     assert_eq!(plan["over_deadline"]["held_back_seconds"], 30, "{plan}");
-    assert!(stderr.contains("Warning: ENR-FIELD-INVALID"), "{stderr}");
+    // The warning names the stage and where its limit is, as `validate` does, before what it says
+    // of the run it is about.
+    let warning = |said: &str| {
+        said.lines()
+            .find(|line| line.starts_with("Warning: ENR-FIELD-INVALID"))
+            .and_then(|line| line.split_once(" (it is "))
+            .unwrap_or_else(|| panic!("no warning: {said}"))
+            .0
+            .to_owned()
+    };
+    let validated = warning(&shown);
+    assert!(
+        validated.contains("/limits/deadline_seconds") && !validated.contains("<stage>"),
+        "{validated}"
+    );
+    assert_eq!(warning(&stderr), validated);
 
     let (code, refused, stderr) = world.run(&pipeline, "first");
     assert_ne!(code, Some(0), "{refused} {stderr}");
+    assert_eq!(warning(&stderr), validated);
     assert_eq!(refused["code"], "ENR-FIELD-INVALID", "{refused} {stderr}");
     assert!(stderr.contains("The run made no call."), "{stderr}");
     assert_eq!(generated.load(Ordering::SeqCst), 0);
@@ -871,8 +888,24 @@ fn a_run_again_needs_the_time_of_the_tables_still_to_write() {
         std::fs::write(&pipeline, limited).unwrap();
     };
 
+    let plan = || {
+        let output = world
+            .enrich(&["plan", "--json"], &pipeline)
+            .output()
+            .expect("run clyote enrich plan");
+        let (code, plan, stderr) = parsed(output);
+        assert_eq!(code, Some(0), "{plan} {stderr}");
+        (plan, stderr)
+    };
+
     // With both tables to write, 40 s are too short.
     limit(&both_tables, 40);
+    let (planned, stderr) = plan();
+    assert_eq!(
+        planned["over_deadline"]["held_back_seconds"], 50,
+        "{planned}"
+    );
+    assert!(stderr.contains("Set it to at least 51"), "{stderr}");
     let (code, refused, stderr) = world.run(&pipeline, "first");
     assert_ne!(code, Some(0), "{refused} {stderr}");
     assert_eq!(refused["code"], "ENR-FIELD-INVALID", "{refused} {stderr}");
@@ -891,13 +924,39 @@ fn a_run_again_needs_the_time_of_the_tables_still_to_write() {
     // Within what one table holds back too, the refusal says what this run did, not that no table
     // was ever committed.
     limit(&both_tables, 30);
+    let (_, stderr) = plan();
+    assert!(stderr.contains("Set it to at least 31"), "{stderr}");
     let (code, refused, stderr) = world.run(&pipeline, "third");
     assert_ne!(code, Some(0), "{refused} {stderr}");
     assert!(stderr.contains("Set it to at least 31"), "{stderr}");
     assert!(stderr.contains("The run committed nothing"), "{stderr}");
     assert!(!stderr.contains("Nothing was committed"), "{stderr}");
 
+    // The plan reads which tables are left, as the run does. `validate` reads no stored state, so
+    // its words are about a run that has both to write.
     limit(&both_tables, 40);
+    let (planned, stderr) = plan();
+    assert!(planned.get("over_deadline").is_none(), "{planned}");
+    assert!(!stderr.contains("ENR-FIELD-INVALID"), "{stderr}");
+    // The same where the table that is left has calls to make.
+    let asks_more = first_table.clone() + SECOND_TABLE;
+    limit(&asks_more, 40);
+    let (planned, _) = plan();
+    assert!(planned["calls"].as_u64().unwrap() > 0, "{planned}");
+    assert!(planned.get("over_deadline").is_none(), "{planned}");
+    limit(&asks_more, 30);
+    let (planned, _) = plan();
+    assert_eq!(
+        planned["over_deadline"]["held_back_seconds"], 30,
+        "{planned}"
+    );
+    limit(&both_tables, 40);
+    let output = world.enrich(&["validate"], &pipeline).output().unwrap();
+    let shown = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        shown.contains("a run with both output tables to write holds 50 s"),
+        "{shown}"
+    );
     let (code, result, stderr) = world.run(&pipeline, "fourth");
     assert_eq!(code, Some(0), "{result} {stderr}");
     assert!(

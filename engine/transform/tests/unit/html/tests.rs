@@ -500,23 +500,23 @@ fn an_end_tag_of_another_part_leaves_no_cell_or_caption_past_the_depth_limit() {
     }
 }
 
-/// What a hidden element leaves open past the limit is over with it: a template ends the tables in
-/// it, and the next hidden table starts with no cell open.
+/// What a hidden element leaves open is over with it, under and past the limit: a template ends the
+/// tables in it, and the next hidden table starts with no cell open.
 #[test]
-fn a_hidden_element_ends_what_is_open_in_it_past_the_depth_limit() {
+fn a_hidden_element_ends_what_is_open_in_it_under_and_past_the_depth_limit() {
     // From 255 the tables of the template are past the limit.
-    for (depths, hidden) in [
-        (&[255, 256][..], "<template><table></template>"),
-        (
-            &[255, 256],
-            "<template><table><tr><td><table></template><div hidden><div></div>LEAKED</div>",
-        ),
-        (
-            &[0, 254, 255, 256],
-            "<table hidden><tr><td></table><table hidden><table></table>",
-        ),
+    for hidden in [
+        "<template><table></template>",
+        "<template><table><caption></template>",
+        "<template><table><tr><td><b></template>",
+        "<template><table><template><table></template></table></template>",
+        "<template><table><tr><td><table></template><div hidden><div></div>LEAKED</div>",
+        "<table hidden><tr><td></table><table hidden><table></table>",
+        // The end of a template that is not open ends nothing.
+        "<div hidden><table></template>LEAKED</table></template>LEAKED</div>",
+        "<template><table><template></template>LEAKED</template>",
     ] {
-        for &depth in depths {
+        for depth in [0, 252, 253, 254, 255, 256] {
             let page = format!("{}{hidden}seen", "<div>".repeat(depth));
             assert_eq!(to_markdown(&page), "seen", "{depth} and {hidden:?}");
         }

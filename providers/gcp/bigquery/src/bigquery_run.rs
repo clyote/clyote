@@ -287,7 +287,11 @@ where
             let pipeline_id = context.pipeline_id.clone();
             let run_id = context.run_id.clone();
             let attempt_id = context.attempt_id.clone();
-            let staged = context.destination_input;
+            let mut staged = context.destination_input;
+            staged.ended_streams = context
+                .outcome
+                .report
+                .ended_streams(&context.selected_streams);
             let pointer_generation = control.generation();
             let publication = client.borrow_mut().publish_staged_streams(
                 control,
@@ -369,6 +373,9 @@ where
                 if let Some(code) =
                     publisher_diagnostic.filter(|code| *code != "empty_overwrite_rejected")
                 {
+                    return Err(RunFailure::Execution(code));
+                }
+                if let Some(code) = clyote_core::commit::source_refusal(&error) {
                     return Err(RunFailure::Execution(code));
                 }
                 return Ok((manifest, false));

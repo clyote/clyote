@@ -260,12 +260,13 @@ pub(super) fn folder_of(path: &Path, json: bool) -> Result<(PathBuf, Option<Path
         found => found.map(|found| found.record.read_at),
     };
     let named = super::stages::quoted_text(&clyote_runtime::pipeline_arg::shown(&path));
+    let asked = suggest::named(&clyote_runtime::pipeline_arg::shown(&path));
     let message = match old {
         Some(read_at) => format!(
-            "{named} has no sample to read: the last one, of {}, is too old. Make one: `{CLI} run pipeline {named} --sample`.",
+            "{named} has no sample to read: the last one, of {}, is too old. Make one: `{CLI} run pipeline {asked} --sample`.",
             read_at.format("%Y-%m-%d")
         ),
-        None => format!("{named} has no sample. Make one: `{CLI} run pipeline {named} --sample`."),
+        None => format!("{named} has no sample. Make one: `{CLI} run pipeline {asked} --sample`."),
     };
     Err(Refusal::new(area::NOT_FOUND, message).exit(json))
 }
@@ -406,7 +407,7 @@ pub(super) fn run(mut args: RunArgs, telemetry: &Telemetry) -> u8 {
         pin: pin.map(|_| clyote_core::digest::sha256_hex(&bytes)),
         named: format!(
             "pipeline {}",
-            super::stages::quoted_text(&clyote_runtime::pipeline_arg::shown(&shown))
+            suggest::named(&clyote_runtime::pipeline_arg::shown(&shown))
         ),
         untouched: "The destination of the Pipeline was not written to.",
         held_at,
@@ -670,17 +671,18 @@ fn in_place(document: &Value, path: &Path, shown: &Path) -> Option<Refusal> {
     let stage = Tool::ALL
         .into_iter()
         .flat_map(|tool| clyote_core::transform::stages(document, tool))
-        .map(|entry| entry.id.to_owned())
+        .map(|entry| clyote_runtime::pipeline_arg::stage_word(document, entry.id))
         .next()?;
     let source = super::load_selected_pipeline(Some(path)).ok()?.source_type;
     if !matches!(source.as_str(), "view" | "files") {
         return None;
     }
-    let pipeline = super::stages::quoted_text(&clyote_runtime::pipeline_arg::shown(shown));
+    let pipeline = clyote_runtime::pipeline_arg::shown(shown);
+    let asked = suggest::named(&format!("{pipeline}.{stage}"));
     Some(Refusal::new(
         area::IN_PLACE,
         format!(
-            "This Pipeline reads a {source} source, which its stages read whole: a sample cannot cut it into pages. `{CLI} run pipeline {pipeline}.{stage} --sample` shows what a stage gives."
+            "This Pipeline reads a {source} source, which its stages read whole: a sample cannot cut it into pages. `{CLI} run pipeline {asked} --sample` shows what a stage gives."
         ),
     ))
 }

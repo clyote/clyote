@@ -86,6 +86,9 @@ struct PlanProducer {
     backfill: Option<Vec<String>>,
     /// The tables the stage has still to estimate.
     pending: usize,
+    /// The tables the run has to write, once counted: fewer than the stage has where a run before
+    /// it committed the first ones.
+    to_write: Arc<Mutex<Option<usize>>>,
     /// The calls of the tables estimated before, which `limits.max_calls_per_run` counts too.
     prior_calls: u64,
     /// What the calls of those tables ask: the tables share their answers.
@@ -103,6 +106,18 @@ struct TableEstimate {
 impl OutputProducer for PlanProducer {
     fn prepare(&mut self, outputs: &[OutputSpec]) -> Result<(), ExecutionError> {
         self.pending = outputs.len();
+        Ok(())
+    }
+
+    /// Counts what the run counts, in the same control records. Where they cannot be read, the plan
+    /// is about a run that has every table to write; so is that of a backfill, which reads none.
+    fn count_pending(
+        &mut self,
+        pending: &mut dyn FnMut() -> Result<usize, ExecutionError>,
+    ) -> Result<(), ExecutionError> {
+        if self.backfill.is_none() {
+            *self.to_write.lock().unwrap_or_else(PoisonError::into_inner) = pending().ok();
+        }
         Ok(())
     }
 
@@ -290,7 +305,6 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
         }
     };
     crate::validate::warn_if_unpriced(&valid, console);
-    crate::validate::warn_if_time_is_short(&valid, console);
     if let Err(diagnostic) = crate::run::backfill::check_names(&tables(&valid), &args.backfill) {
         return start_failed(
             console,
@@ -323,6 +337,7 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
     };
     let loaded = &valid.loaded;
     if standing.nothing_can_run {
+        validate::warn_if_time_is_short(&valid.block, None, console);
         report_blocked(console, args, &valid.block, &loaded.pipeline_id, &standing);
         return EXIT_SUCCESS;
     }
@@ -395,6 +410,7 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
     };
     let found = Arc::new(Mutex::new(Vec::new()));
     let input_items = Arc::new(AtomicU64::new(0));
+    let to_write = Arc::new(Mutex::new(None));
     let producer = PlanProducer {
         backfill: (!args.backfill.is_empty()).then(|| args.backfill.clone()),
         block: valid.block.clone(),
@@ -411,6 +427,7 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
         found: Arc::clone(&found),
         input_items: Arc::clone(&input_items),
         pending: 0,
+        to_write: Arc::clone(&to_write),
         prior_calls: 0,
         asked: Asked::default(),
     };
@@ -462,6 +479,8 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
     for warning in clyote_core::sources::warnings::take() {
         console.err(&format!("Warning: {warning}"));
     }
+    let to_write = *to_write.lock().unwrap_or_else(PoisonError::into_inner);
+    validate::warn_if_time_is_short(&valid.block, to_write, console);
     let found = found.lock().unwrap_or_else(PoisonError::into_inner);
     let input_items = input_items.load(Ordering::Relaxed);
     // An estimate of some tables is not the estimate of the run: what stopped it is said already.
@@ -491,6 +510,7 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
         &found,
         &standing,
         limits.elapsed.as_secs(),
+        to_write,
     );
     EXIT_SUCCESS
 }
@@ -564,6 +584,7 @@ fn report(
     found: &[TableEstimate],
     standing: &waiting::Standing,
     deadline_seconds: u64,
+    to_write: Option<usize>,
 ) {
     let calls: u64 = found.iter().map(|f| f.estimate.calls()).sum();
     let hits: u64 = found.iter().map(|f| f.estimate.cache_hits()).sum();
@@ -594,7 +615,8 @@ fn report(
     let limit = item_limit(block);
     // A batch is sent as jobs, which the rates of the stage do not hold.
     let online = block.mode != clyote_enrich::Mode::Batch;
-    let pace = Pace::of(block, deadline_seconds);
+    let mut pace = Pace::of(block, deadline_seconds);
+    pace.tables = to_write.unwrap_or(pace.tables);
     let calls_of_tables: Vec<u64> = found
         .iter()
         .map(|table| table.estimate.distinct_calls())

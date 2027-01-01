@@ -115,6 +115,7 @@ fn intent(provider: Option<(&str, &str)>) -> BigQueryQueryIntent {
                     records: 3,
                     windows_remaining: false,
                     partition_states_evicted: 0,
+                    ended: false,
                 },
             ),
             (
@@ -131,6 +132,7 @@ fn intent(provider: Option<(&str, &str)>) -> BigQueryQueryIntent {
                     records: 0,
                     windows_remaining: false,
                     partition_states_evicted: 0,
+                    ended: false,
                 },
             ),
         ]),
@@ -229,6 +231,7 @@ fn bigquery_commit_record_is_pinned() {
         total_records: 3,
         windows_remaining: false,
         partition_states_evicted: 0,
+        ended_streams: Vec::new(),
     };
     assert_golden("bigquery-commit-record.json", &record);
 }

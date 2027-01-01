@@ -291,7 +291,7 @@ fn local_postgres_json_row_batch_and_run_budgets() {
     )
     .unwrap();
     assert_eq!(outcome.report.records, 1200);
-    assert!(sink.max_rows <= PAGE_ROWS);
+    assert!(sink.max_rows <= 512);
     assert!(sink.max_bytes <= limits.response_bytes);
     let mut multi = source("clyote_json_budget");
     let mut second = multi["streams"][0].clone();

@@ -533,7 +533,7 @@ pub fn execute<K: CancellationPort>(
         }
     };
     validate::warn_if_unpriced(&valid, console);
-    validate::warn_if_time_is_short(&valid, console);
+    validate::warn_if_time_is_short(&valid.block, None, console);
     if let Err(diagnostic) = backfill::check_names(&tables(&valid), &args.backfill) {
         return start_failed(
             console,

@@ -170,7 +170,10 @@ pub(super) fn resolve(
         format!(
             "{} export pipeline {}{sample}",
             clyote_core::product::command::CLI,
-            shell_word(&format!("{name}.{id}"))
+            clyote_runtime::suggest::named(&format!(
+                "{name}.{}",
+                pipeline_arg::stage_word(document, id)
+            ))
         )
     };
     if let Some(table) = table {

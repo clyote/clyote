@@ -90,11 +90,13 @@ extraction) emits one `clyote_run_budget_refused` event at `ERROR` severity befo
 `code: CLY-RUN-BUDGET`, `run_id`, `pipeline_id`, `stream_sha256` and `stream_index`, and the `limit`
 that stopped the run: `memory` (the run's retained-memory budget refused an admission), `record` (one
 record is larger than `resources.record_bytes`, or a page passed the record or response limit while it was read),
-`records`, `pages`, `requests` or `partitions` (a quota at its ceiling). `remedy` names the setting that
+`records`, `pages`, `requests` or `partitions` (a quota at its ceiling), and for a table also `total_bytes`
+(`limits.max_total_bytes`) or `response_bytes` (one row is larger than `limits.max_response_bytes`). `remedy` names the setting that
 raises it. The event also carries `page_size` (the provider page size the manifest sets, or `null`),
 `memory_limit_bytes`, `memory_held_bytes`, `memory_peak_bytes`, `batch_bytes`, `record_bytes` and what the run had read
 (`records`, `pages`, `requests`). The figures are estimates of retained heap, not process memory. Only a
-stream read one window at a time reports it, and so does a fan-out refused at `limits.max_partitions` before its first partition is read; a stream read by parallel windows or by a pool of partitions fails with the generic outcome.
+stream read one window at a time reports it, and so does a table of a database source (the run then ends with
+`CLY-SOURCE-READ-OVER-LIMIT` or `CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT`, which another attempt does not help), and a fan-out refused at `limits.max_partitions` before its first partition is read; a stream read by parallel windows or by a pool of partitions fails with the generic outcome.
 A run whose budget cannot hold the destination's writer buffer and the 2 x (`resources.batch_bytes` + `resources.record_bytes`)
 kept free for the reader stops before its first request with the same event and `limit: "destination_buffer"`:
 it has no `stream_sha256` or `stream_index`, and carries `destination_buffer_bytes`, `head_reserve_bytes` and
@@ -103,6 +105,11 @@ Filter with `jsonPayload.message="clyote_run_budget_refused"`.
 
 A pipeline with no `limits` block runs with `max_requests` 100, `max_pages` 100, `max_records` 100,000
 and `max_partitions` 1,000; the ceilings the loader accepts are 10,000, 10,000, 1,000,000 and 10,000.
+A page of a PostgreSQL, MySQL, SQL Server or DuckDB table holds at most 512 rows, so `max_pages` 100 lets a run
+read at most 51,200 rows of it, and `max_total_bytes` can end the read before that. When the pages are what ends it, raise
+`max_pages`: 150 allow 76,800 rows. Raise `max_records` too only for more than 100,000.
+On BigQuery a page is one answer of `max_results_per_page`
+rows (1,000 by default).
 A fan-out over more than 1,000 parents (or more requests than the limit) therefore reads what the
 budget allows and then stops with this event, `limit: partitions` or `requests`, and `remedy` naming
 the setting and its value, with the number of partitions the stream needs. `run --sample` and `check` warn before that, when the first page of a stream states more pages than a run may read. It is not a quiet end of the run: set `limits.max_partitions` and `limits.max_requests`

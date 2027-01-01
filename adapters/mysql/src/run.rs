@@ -653,6 +653,10 @@ fn publish(
             outputs,
             windows_remaining: sink.windows_remaining,
             partition_states_evicted: sink.partition_states_evicted,
+            ended_streams: context
+                .outcome
+                .report
+                .ended_streams(&context.selected_streams),
         };
         let bytes =
             serde_json::to_vec(&receipt).map_err(|_| Commit(CommitError::InvalidManifest))?;

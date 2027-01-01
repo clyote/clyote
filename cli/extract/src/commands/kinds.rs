@@ -299,7 +299,12 @@ pub(crate) fn refusal(args: &[OsString]) -> Option<ExitCode> {
     if !matches!(kind.as_str(), "pipeline" | "source" | "manifest") {
         return None;
     }
-    let message = source_answer(kind, typed).unwrap_or_else(|| answer(kind, typed));
+    // What is printed again holds no credential; a word that is one names no source.
+    let shown = clyote_runtime::grammar::shown(typed);
+    let message = Some(typed)
+        .filter(|typed| typed.first() == shown.first())
+        .and_then(|typed| source_answer(kind, typed))
+        .unwrap_or_else(|| answer(kind, &shown));
     if words.iter().any(|word| word == "--json") {
         eprintln!(
             "{}",

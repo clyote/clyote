@@ -66,6 +66,8 @@ mod http_manifest_features;
 mod insecure_http;
 #[path = "inspect_run_progress.rs"]
 mod inspect_run_progress;
+#[path = "large_table_duckdb.rs"]
+mod large_table_duckdb;
 #[path = "limits_in_pipeline.rs"]
 mod limits_in_pipeline;
 #[path = "log_level.rs"]

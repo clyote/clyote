@@ -208,29 +208,29 @@ fn yes_alone(targets: &[(&Path, Vec<Part>)], args: &RunArgs) -> String {
         })
         .flat_map(|(path, parts)| {
             let name = pipeline_arg::shown(path);
+            let document = document_at(path);
             // A sample takes no part.
             if parts.is_empty() || args.sample {
                 return vec![shell_word(&name)];
             }
             parts
                 .iter()
-                .map(|part| shell_word(&format!("{name}.{}", word_of(part))))
+                .map(|part| shell_word(&format!("{name}.{}", word_of(part, &document))))
                 .collect()
         })
         .collect();
     let sample = if args.sample { " --sample" } else { "" };
     format!(
-        "{ALONE} An enrich stage runs with `--with-enrich`: {CLI} run pipeline {}{sample} --with-enrich",
-        words.join(" ")
+        "{ALONE} An enrich stage runs with `--with-enrich`: {CLI} run pipeline {}{}{sample} --with-enrich",
+        words.join(" "),
+        clyote_runtime::config_location::repeated()
     )
 }
 
 /// Whether `parts` of the Pipeline at `path`, or all of it when none is named, have an enrich
 /// stage. A Pipeline that cannot be read has none to tell of.
 fn enriches(path: &Path, parts: &[Part]) -> bool {
-    let path = super::config_dir::resolve_pipeline(path);
-    let document =
-        clyote_core::documents::read_document_value(&path, "pipeline").unwrap_or(Value::Null);
+    let document = document_at(path);
     let enrich = stages(&document, Tool::Enrich);
     if parts.is_empty() {
         return !enrich.is_empty();
@@ -244,12 +244,19 @@ fn enriches(path: &Path, parts: &[Part]) -> bool {
     })
 }
 
-/// How `part` is written after the name of its Pipeline.
-fn word_of(part: &Part) -> &str {
+/// The Pipeline at `path`, or null when it cannot be read.
+fn document_at(path: &Path) -> Value {
+    let path = super::config_dir::resolve_pipeline(path);
+    clyote_core::documents::read_document_value(&path, "pipeline").unwrap_or(Value::Null)
+}
+
+/// How `part` of the Pipeline `document` is written after its name.
+fn word_of(part: &Part, document: &Value) -> String {
     match part {
-        Part::Extract => "extract",
-        Part::Tool(tool) => tool.key(),
-        Part::Stage(id) | Part::Stream(id) | Part::Word(id) => id,
+        Part::Extract => "extract".to_owned(),
+        Part::Tool(tool) => tool.key().to_owned(),
+        Part::Stage(id) => pipeline_arg::stage_word(document, id),
+        Part::Stream(id) | Part::Word(id) => id.clone(),
     }
 }
 

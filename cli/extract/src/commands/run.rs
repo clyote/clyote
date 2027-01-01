@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use clyote_core::commit::RunFailure;
 use clyote_core::destinations::RunInvocation;
-use clyote_core::execution::{CancellationPort, ExecutionError, RequestObserver};
+use clyote_core::execution::{CancellationPort, RequestObserver};
 use clyote_core::transform::Tool;
 use clyote_runtime::cancellation::{self, SignalCancellation};
 use clyote_runtime::config_location;
@@ -43,11 +43,19 @@ use clyote_runtime::pipeline_arg::{Part, PipelineName};
 use clyote_runtime::view;
 use std::collections::BTreeMap;
 
+mod chain;
 mod ending;
 #[cfg(test)]
 use ending::from_here;
 use ending::{database_file, loaded_table, summary_lines, summary_steps, tables_folder};
+mod printed;
 pub(super) use ending::{next_command, queries, query_command, shown_place, status_argument};
+use printed::{
+    ResultNotes, mark_new_database, mark_not_modified, mark_progress, mark_since,
+    mark_source_message, mark_warnings, print_run_error_with_history, print_run_result,
+    print_schema_drift_refusals, run_result_value,
+};
+pub(super) use printed::{mark_config, refused_host_line};
 
 #[derive(clap::Args)]
 pub(crate) struct RunArgs {
@@ -911,6 +919,16 @@ pub(super) fn extract(
                 .clone()
                 .unwrap_or_else(|| clyote_core::sources::failure::unrecorded(error_code))
         });
+        if args.json
+            && !is_reused
+            && let Some(failure) = &emitted_step_failure
+            && let Some(line) = refused_source
+                .as_ref()
+                .filter(|line| explains(line, &failure.code, error_code))
+        {
+            // Standard output holds the code; what it is about is a line of the log.
+            console.err(line);
+        }
         if !args.json
             && !is_reused
             && let Some(failure) = &emitted_step_failure
@@ -1072,6 +1090,7 @@ pub(super) fn extract(
                             },
                         );
                     }
+                    chain::goes_on(&mut loaded.plan, &manifest);
                     continue;
                 }
                 if args.json && runs > 1 {
@@ -1204,293 +1223,6 @@ fn start_failed(
     super::notify::not_started(code);
     telemetry.record_start_failure(result::start_failure_class(code, details.is_some()));
     result::start_failed(console, json, run_id, idempotency_key, code, details)
-}
-
-/// What a run reports beyond its manifest: the quality results, what it validated of each stream's
-/// records, the schema changes it applied and the streams that answered `304 Not Modified`.
-struct ResultNotes<'a> {
-    quality: Option<&'a clyote_core::quality::QualityReport>,
-    schema_validation:
-        &'a std::collections::BTreeMap<String, clyote_core::execution::SchemaValidation>,
-    /// Which values were written as null, and how to find their rows.
-    nulls: &'a super::nulls::RunNulls,
-    schema_changes: &'a [clyote_core::schema_drift::DriftDiagnostic],
-    /// The fields the records carried that the schema does not declare, under `warn`.
-    schema_undeclared: &'a [clyote_core::schema_drift::DriftDiagnostic],
-    not_modified: &'a [String],
-    /// What the run moved, when it did the work and succeeded.
-    progress: Option<&'a clyote_core::run_progress::RunProgress>,
-    /// The tables merged one committed file at a time.
-    merged_by_file: &'a [clyote_core::dedup::ByObjectReport],
-    /// The streams whose read ended although their response said there is more.
-    warnings: &'a [String],
-    /// What the run read of each stream, by stream key.
-    read: &'a BTreeMap<String, u64>,
-    /// Where each incremental stream began to read, by stream label.
-    since: &'a BTreeMap<String, String>,
-    /// The published version of the config the Pipeline came from.
-    config: Option<&'a config_location::Stamp>,
-    /// The message of the retry rule that ended the run.
-    source_message: Option<&'a str>,
-    /// The database file that holds the tables.
-    database: Option<&'a str>,
-    /// This command made that file.
-    new_database: bool,
-}
-
-/// Add `new_database_file` when the command made the database file.
-fn mark_new_database(value: &mut serde_json::Value, made: bool) {
-    if made {
-        value["new_database_file"] = serde_json::json!(true);
-    }
-}
-
-/// Add `config`, the published version the run read: where, which number and its digest.
-pub(super) fn mark_config(value: &mut serde_json::Value, config: Option<&config_location::Stamp>) {
-    if let Some(config) = config {
-        value["config"] = config.to_json();
-    }
-}
-
-/// Add `source_message`, the message of the retry rule that ended a failed run.
-fn mark_source_message(
-    value: &mut serde_json::Value,
-    manifest: &clyote_core::commit::RunManifest,
-    message: Option<&str>,
-) {
-    if manifest.status == clyote_core::commit::TerminalStatus::Failed
-        && let Some(message) = message
-    {
-        value["source_message"] = serde_json::json!(message);
-    }
-}
-
-/// Add the streams of a succeeded run that answered `304 Not Modified` as `not_modified`: the
-/// source had nothing new, which is why the run is idle.
-fn mark_not_modified(
-    value: &mut serde_json::Value,
-    manifest: &clyote_core::commit::RunManifest,
-    not_modified: &[String],
-) {
-    if manifest.status == clyote_core::commit::TerminalStatus::Succeeded && !not_modified.is_empty()
-    {
-        value["not_modified"] = serde_json::json!(not_modified);
-    }
-}
-
-/// Add what a run that succeeded moved: `progress: false` with each stream's reason and the
-/// warning (`CLY-RUN-NO-PROGRESS`) when a stream could have moved, and the full-refresh streams
-/// that read no row as `empty_streams`.
-fn mark_progress(
-    value: &mut serde_json::Value,
-    manifest: &clyote_core::commit::RunManifest,
-    progress: Option<&clyote_core::run_progress::RunProgress>,
-) {
-    // A run that did the work reports what it assessed; a stored outcome returned for the same key
-    // reports what its record kept, and says nothing when the record predates the field.
-    if manifest.status == clyote_core::commit::TerminalStatus::Succeeded
-        && let Some(progress) = progress.or(manifest.run_progress.as_ref())
-    {
-        progress.mark_result(value);
-    }
-}
-
-/// Add `read_since`, where each incremental stream of a run that succeeded began to read.
-fn mark_since(
-    value: &mut serde_json::Value,
-    manifest: &clyote_core::commit::RunManifest,
-    since: &BTreeMap<String, String>,
-) {
-    if manifest.status == clyote_core::commit::TerminalStatus::Succeeded && !since.is_empty() {
-        value["read_since"] = serde_json::json!(since);
-    }
-}
-
-/// Add `warnings`, in the words a person is told, when there is one.
-fn mark_warnings(value: &mut serde_json::Value, warnings: &[String]) {
-    if !warnings.is_empty() {
-        value["warnings"] = serde_json::json!(warnings);
-    }
-}
-
-fn print_run_result(
-    console: &mut dyn Console,
-    manifest: &clyote_core::commit::RunManifest,
-    json: bool,
-    reused: bool,
-    idempotency_key: Option<&str>,
-    insecure: bool,
-    notes: ResultNotes<'_>,
-) {
-    let ResultNotes {
-        quality,
-        schema_validation,
-        nulls,
-        schema_changes,
-        schema_undeclared,
-        not_modified,
-        progress,
-        merged_by_file,
-        warnings,
-        read,
-        since,
-        config,
-        source_message,
-        database,
-        new_database,
-    } = notes;
-    let new_database = new_database && database.is_some();
-    result::print_run_result_with(
-        console,
-        manifest,
-        json,
-        reused,
-        idempotency_key,
-        insecure,
-        read,
-        since,
-        |_| None,
-        |manifest| {
-            let mut lines = result::describe_outputs(manifest).lines;
-            let made = if new_database { " (new file)" } else { "" };
-            lines.extend(database.map(|path| {
-                let path = clyote_core::home::shown(std::path::Path::new(path));
-                format!("DuckDB file: {path}{made}")
-            }));
-            lines.extend(schema_changes.iter().map(|change| {
-                format!(
-                    "Schema change applied ({}): {}",
-                    change.code, change.message
-                )
-            }));
-            lines.extend(
-                schema_undeclared
-                    .iter()
-                    .map(|report| format!("Schema warning ({}): {}", report.code, report.message)),
-            );
-            lines
-        },
-        |value| {
-            super::insecure_transport::mark_result(value, insecure);
-            super::quality::mark_result(value, quality);
-            super::schema_validation::mark_result(value, schema_validation);
-            // The rows of a run that did not commit cannot be read.
-            if manifest.status == clyote_core::commit::TerminalStatus::Succeeded {
-                nulls.mark_result(value);
-            }
-            mark_not_modified(value, manifest, not_modified);
-            mark_progress(value, manifest, progress);
-            mark_merged_by_file(value, merged_by_file);
-            mark_warnings(value, warnings);
-            mark_since(value, manifest, since);
-            mark_config(value, config);
-            mark_source_message(value, manifest, source_message);
-            mark_new_database(value, new_database);
-            if manifest.status == clyote_core::commit::TerminalStatus::Succeeded
-                && !schema_changes.is_empty()
-            {
-                value["schema_changes"] = serde_json::json!(schema_changes);
-            }
-            if manifest.status == clyote_core::commit::TerminalStatus::Succeeded
-                && !schema_undeclared.is_empty()
-            {
-                value["schema_undeclared"] = serde_json::json!(schema_undeclared);
-            }
-        },
-    );
-    // After the result, so an idle run (which prints no output lines) names the stream too.
-    if !json && manifest.status == clyote_core::commit::TerminalStatus::Succeeded {
-        for table in merged_by_file {
-            console.out(&table.sentence());
-        }
-        for stream in not_modified {
-            console.out(&format!("Not modified at the source: {stream}"));
-        }
-    }
-    if !json
-        && manifest.status == clyote_core::commit::TerminalStatus::Succeeded
-        && let Some(progress) = progress
-    {
-        for stream in &progress.empty {
-            console.out(&format!("Empty at the source: {stream}"));
-        }
-        // The warning goes to stderr: the result stays what a script reads from stdout.
-        for line in progress.lines() {
-            console.err(&line);
-        }
-    }
-    if let Some(report) = quality.filter(|_| !json) {
-        super::quality::print_lines(console, report);
-    }
-    if !json {
-        let succeeded = manifest.status == clyote_core::commit::TerminalStatus::Succeeded;
-        super::schema_validation::print_lines(console, schema_validation, &|stream| {
-            if succeeded {
-                nulls.lines(stream)
-            } else {
-                Vec::new()
-            }
-        });
-    }
-}
-
-/// The line under the failure of a run whose egress rules refused a host: the code alone does not
-/// say which one. `None` for any other failure.
-pub(super) fn refused_host_line(code: &str, host: Option<&str>) -> Option<String> {
-    let host = host.filter(|_| code == "CLY-EXECUTION-EGRESS-REFUSED")?;
-    Some(ExecutionError::EgressRefused(host.to_owned()).to_string())
-}
-
-/// Print the schema drift changes the run refused, one line of JSON each with `--json`, and the
-/// message and what to do about it otherwise. They are noted by the check that ended the run.
-fn print_schema_drift_refusals(console: &mut dyn Console, json: bool) {
-    let refusals = clyote_core::schema_drift::take_refused();
-    super::notify::schema_changes(&refusals);
-    for refusal in refusals {
-        if json {
-            if let Ok(line) = serde_json::to_string(&refusal) {
-                console.err(&line);
-            }
-        } else {
-            console.err(&format!("{}: {}", refusal.code, refusal.message));
-            if !refusal.action.is_empty() {
-                console.err(&format!("What to do: {}", refusal.action));
-            }
-        }
-    }
-}
-
-fn run_result_value(
-    manifest: &clyote_core::commit::RunManifest,
-    reused: bool,
-    idempotency_key: Option<&str>,
-) -> serde_json::Value {
-    result::run_result_value_with(manifest, reused, idempotency_key, |_| None)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn print_run_error_with_history(
-    console: &mut dyn Console,
-    json: bool,
-    run_id: Option<&str>,
-    idempotency_key: Option<&str>,
-    code: &str,
-    details: Option<clyote_core::ValidationFailure>,
-    history_error: Option<&clyote_core::commit::HistoryReadDiagnostic>,
-    run_ids: &[String],
-    source_message: Option<&str>,
-) {
-    result::print_run_error_in_chain(
-        console,
-        json,
-        run_id,
-        idempotency_key,
-        code,
-        details,
-        history_error,
-        run_ids,
-        source_message,
-    );
 }
 
 #[cfg(test)]

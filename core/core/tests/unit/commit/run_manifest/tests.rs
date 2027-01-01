@@ -476,6 +476,7 @@ fn manifest_rejects_output_refs_from_another_attempt() {
         memory_estimate: None,
         continuation: BTreeMap::new(),
         run_progress: None,
+        ended_streams: Vec::new(),
         schema_version: POINTER_SCHEMA_VERSION,
         pipeline_id: "conn".into(),
         run_id: "r1".into(),
@@ -792,6 +793,7 @@ fn the_run_progress_survives_the_prepared_record_manifest_and_status_and_old_rec
             None,
             BTreeMap::new(),
             progress.clone(),
+            Vec::new(),
             false,
         )
         .unwrap();
@@ -822,6 +824,57 @@ fn the_run_progress_survives_the_prepared_record_manifest_and_status_and_old_rec
         older.as_object_mut().unwrap().remove("run_progress");
         let older: PreparedCommitRecord = serde_json::from_value(older).unwrap();
         assert_eq!(older.run_progress, None);
+    }
+}
+
+/// The record of a run names the streams it read to their end, and only when there are some. The
+/// stored manifest never does: 0.1.8 makes it again from the record and compares the two.
+#[test]
+fn the_record_keeps_the_streams_read_to_their_end_and_the_stored_manifest_does_not() {
+    let timeout = std::time::Duration::from_secs(1);
+    for ended in [Vec::new(), vec!["items".to_owned()]] {
+        let mut store = MemoryStore::default();
+        let path = "staging/conn/run/attempt/part.avro";
+        let mut stream = prepared("run", "items", WriteMode::Append, path);
+        stream.objects.clear();
+        stream.windows_remaining = true;
+        let (generation, fence) = claim_run_with_manifest_inputs(
+            &mut store,
+            "conn",
+            "run",
+            "attempt",
+            "test-owner",
+            now(),
+            lease_policy(),
+            timeout,
+            test_manifest_inputs(vec!["items".into()]),
+        )
+        .unwrap();
+        stream.expected_pointer_generation = Some(generation);
+        let receipt = commit_selected_streams_with_progress(
+            &mut store,
+            vec![stream],
+            "test-owner",
+            fence,
+            &now,
+            timeout,
+            || false,
+            None,
+            None,
+            BTreeMap::new(),
+            None,
+            ended.clone(),
+            false,
+        )
+        .unwrap();
+        let record: serde_json::Value =
+            serde_json::from_slice(&store.objects[&receipt.prepared_path].bytes).unwrap();
+        let named = (!ended.is_empty()).then(|| serde_json::json!(ended));
+        assert_eq!(record.get("ended_streams"), named.as_ref());
+        let manifest = materialize_run_manifest(&mut store, "conn", "run", timeout).unwrap();
+        assert_eq!(manifest.ended_streams, ended);
+        let stored = &store.objects[&run_manifest_path("conn", "run")].bytes;
+        assert!(!String::from_utf8_lossy(stored).contains("ended_streams"));
     }
 }
 

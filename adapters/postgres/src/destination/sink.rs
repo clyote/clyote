@@ -275,6 +275,7 @@ pub struct StagedRun {
     pub(crate) records: u64,
     pub(crate) windows_remaining: bool,
     pub(crate) partition_states_evicted: usize,
+    pub(crate) ended_streams: Vec<String>,
     pub(crate) source_schema_observations:
         BTreeMap<usize, clyote_core::execution::SourceSchemaObservation>,
 }
@@ -968,6 +969,7 @@ impl clyote_core::execution::DestinationRecordSink for PostgresRecordSink {
             records: self.records,
             windows_remaining: self.windows_remaining,
             partition_states_evicted: self.partition_states_evicted,
+            ended_streams: Vec::new(),
             source_schema_observations: self.source_schema_observations,
         })
     }
@@ -980,6 +982,12 @@ impl StagedRun {
         memory: clyote_core::execution::MemoryMetrics,
     ) -> Self {
         self.memory_estimate = Some(memory);
+        self
+    }
+
+    /// Carry the streams the run read to their end into the terminal record.
+    pub(crate) fn with_ended_streams(mut self, ended: Vec<String>) -> Self {
+        self.ended_streams = ended;
         self
     }
 

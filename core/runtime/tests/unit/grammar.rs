@@ -2,7 +2,7 @@ use std::ffi::OsString;
 
 use clap::{Arg, ArgAction, Command};
 
-use super::{CLYOTE, full_form, may_hold_a_secret, rewrite, written};
+use super::{CLYOTE, full_form, rewrite, written};
 
 /// A tree of the shape of the program's: enough of it to read options by their arity.
 fn tree() -> Command {
@@ -338,20 +338,68 @@ fn a_sample_is_said_not_to_be_kept_once() {
 }
 
 #[test]
-fn a_line_that_may_hold_a_secret_is_not_said_again() {
-    for line in [
-        "clyote create source x --from https://me:key@example.test/openapi.yaml",
-        "clyote create source x --from=https://me@example.test",
-        "clyote create source x --header Authorization=abc",
-        "clyote sample source x --source-value=token=abc",
+fn a_line_said_again_has_a_placeholder_where_a_credential_can_be() {
+    for (typed, said) in [
+        (
+            "create source x --from https://me:key@example.test/openapi.yaml",
+            "create source x --from ADDRESS",
+        ),
+        (
+            "create source x --from=https://me@example.test",
+            "create source x --from=ADDRESS",
+        ),
+        (
+            "create source x --from https://example.test/a?v=1&access_token=key",
+            "create source x --from ADDRESS",
+        ),
+        (
+            "create source x --header Authorization=key --json",
+            "create source x --header Authorization=VALUE --json",
+        ),
+        (
+            "create source x --header key==",
+            "create source x --header NAME=VALUE",
+        ),
+        (
+            "create source x --header=key",
+            "create source x --header=NAME=VALUE",
+        ),
+        (
+            "run source x --source-value=token=key --sample",
+            "run source x --source-value=token=VALUE --sample",
+        ),
+        (
+            "run source x --source-secret token=key",
+            "run source x --source-secret token=REFERENCE",
+        ),
+        (
+            "run pipeline x --config-location postgres://me:key@db/x",
+            "run pipeline x --config-location LOCATION",
+        ),
+        (
+            "run pipeline x --config-location=s3://bucket/a?sig=key",
+            "run pipeline x --config-location=LOCATION",
+        ),
+        (
+            "publish config --to postgres://db/x?password_secret=key",
+            "publish config --to LOCATION",
+        ),
     ] {
-        assert!(may_hold_a_secret(&words(line)), "{line}");
+        assert_eq!(
+            full_form("clyote", &words(&format!("clyote {typed}"))),
+            format!("clyote {said}")
+        );
     }
     for line in [
         "clyote create source x --from https://example.test/a@b",
-        "clyote run pipeline orders",
+        "clyote run source x --source-secret token=env:TOKEN",
+        "clyote run pipeline orders --config-location=.",
+        "clyote run pipeline orders --config-location gs://bucket/shop",
+        "clyote publish config --to gs://bucket/shop",
+        "clyote repair pipeline orders --to 2027-01-01T00:00:00Z",
+        "clyote run pipeline orders --config-location --json",
     ] {
-        assert!(!may_hold_a_secret(&words(line)), "{line}");
+        assert_eq!(full_form("clyote", &words(line)), line);
     }
 }
 

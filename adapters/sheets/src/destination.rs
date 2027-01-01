@@ -1282,6 +1282,7 @@ fn run_without_control(
             partition_states_evicted: 0,
             checkpoint_outputs: Vec::new(),
             dedup_deltas: false,
+            ended_streams: Vec::new(),
             run_progress: None,
             idle: None,
             publication_warnings: Vec::new(),

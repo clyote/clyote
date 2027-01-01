@@ -118,3 +118,102 @@ fn a_document_without_a_local_destination_passes() {
     });
     assert_eq!(local_destination(&document), None);
 }
+
+#[test]
+fn a_suggested_command_repeats_the_location_as_one_word_of_a_shell() {
+    assert_eq!(option_of(None), "");
+    assert_eq!(option_of(Some("../shop")), " --config-location=../shop");
+    assert_eq!(
+        option_of(Some("postgres://db.internal/clyote?username=reader")),
+        " --config-location='postgres://db.internal/clyote?username=reader'"
+    );
+    assert_eq!(
+        option_of(Some("../my shop")),
+        " --config-location='../my shop'"
+    );
+}
+
+/// What a child is given in the variable of the option: `None` when nothing was said of it, and
+/// `Some(None)` when it is taken away.
+fn option_given(location: Option<String>) -> Option<Option<String>> {
+    let mut command = Command::new("clyote");
+    pass_option(location, &mut command);
+    command
+        .get_envs()
+        .find(|(name, _)| *name == env::CONFIG_LOCATION_OPTION)
+        .map(|(_, value)| value.map(|value| value.to_str().unwrap().to_owned()))
+}
+
+#[test]
+fn only_an_address_without_a_credential_is_repeated_and_passed_on() {
+    let plain = || Some("gs://bucket/shop".to_owned());
+    let secret = || Some("postgres://me:hunter2@db/clyote".to_owned());
+    for (flag, variable, passed, repeated) in [
+        (None, None, None, None),
+        (plain(), None, None, plain()),
+        (plain(), Some("gs://other".to_owned()), None, plain()),
+        // The next command has the variable too.
+        (plain(), plain(), None, None),
+        (None, plain(), None, None),
+        (None, None, plain(), plain()),
+        (secret(), None, None, None),
+        (None, None, secret(), None),
+        (secret(), None, plain(), None),
+        (plain(), None, secret(), plain()),
+    ] {
+        let said = repeatable(flag.clone(), variable.as_deref(), passed.clone());
+        assert_eq!(said, repeated, "{flag:?} {variable:?} {passed:?}");
+        assert_eq!(option_given(said), Some(repeated));
+    }
+}
+
+#[test]
+fn a_store_error_names_no_address_that_can_hold_a_credential() {
+    let error = StoreError::Unavailable("no answer".to_owned());
+    for (text, said) in [
+        ("gs://bucket/shop", "gs://bucket/shop: no answer"),
+        (
+            "s3://AKIAIOSFODNN7EXAMPLE/hunter2",
+            "the config location: no answer",
+        ),
+        (
+            "s3://bucket/a&sig=hunter2",
+            "the config location: no answer",
+        ),
+        (
+            "postgres://db/x%3Fpassword%3Dhunter2",
+            "the config location: no answer",
+        ),
+    ] {
+        let at = Location::parse(text).unwrap();
+        assert_eq!(refusal_of(&error, &at).message, said);
+    }
+}
+
+#[test]
+fn a_wrong_path_is_named_and_an_address_without_its_scheme_is_not() {
+    for path in [
+        "../shpo",
+        "/srv/my shop/config",
+        "C:\\shop",
+        "~/shop",
+        "$SHOP/config",
+    ] {
+        let said = no_folder(Path::new(path)).message;
+        assert_eq!(said, format!("the config location {path} is not a folder."));
+    }
+    for text in [
+        "me:hunter2@db/x",
+        "bucket/x?sig=hunter2",
+        "AccountName=a;AccountKey=hunter2",
+        "postgres%3A%2F%2Fme%3Ahunter2%40db",
+    ] {
+        let said = no_folder(Path::new(text)).message;
+        assert!(said.ends_with("s3://, az:// or postgres://."), "{said}");
+        assert!(!said.contains("hunter2"), "{said}");
+        assert_eq!(
+            Location::parse(text).unwrap().to_string(),
+            "the config location"
+        );
+    }
+}

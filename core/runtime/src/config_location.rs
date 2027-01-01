@@ -18,7 +18,9 @@ use serde_json::{Value, json};
 mod address;
 pub use address::{
     BucketLocation, DEFAULT_SCHEMA, Location, POSTGRES_PARAMETERS, PostgresLocation,
+    can_be_a_folder,
 };
+pub(crate) use address::{is_reference, names_a_credential};
 
 use crate::exit::EXIT_NOT_STARTED;
 
@@ -82,9 +84,42 @@ impl Refusal {
     }
 }
 
+/// That `--config-location` names no folder. The text is named when it can be a path.
+#[must_use]
+pub fn no_folder(path: &Path) -> Refusal {
+    let message = if can_be_a_folder(path) {
+        format!("the config location {} is not a folder.", path.display())
+    } else {
+        "the config location is not a folder: an address starts with gs://, s3://, az:// or \
+         postgres://."
+            .to_owned()
+    };
+    Refusal::new(LOCATION_INVALID, message)
+}
+
+/// `text`, a location as it was written, as a command that is printed gives it: a placeholder
+/// stands for one that can hold a credential.
+#[must_use]
+pub fn shown(text: &str) -> &str {
+    if can_be_repeated(text) {
+        text
+    } else {
+        "LOCATION"
+    }
+}
+
+fn can_be_repeated(text: &str) -> bool {
+    Location::parse(text).is_ok_and(|location| location.can_be_repeated())
+}
+
 /// The refusal of what a store of versions answered, about the location `at`.
 #[must_use]
 pub fn refusal_of(error: &StoreError, at: &Location) -> Refusal {
+    let at = if at.can_be_repeated() {
+        at.to_string()
+    } else {
+        "the config location".to_owned()
+    };
     let cli = clyote_core::product::command::CLI;
     match error {
         StoreError::NotPublished => Refusal::new(
@@ -209,6 +244,50 @@ pub fn set_quiet(quiet: bool) {
 /// The command works on the files of the project: it writes them, so no location applies.
 pub fn ignore() {
     state().ignored = true;
+}
+
+/// The location that a command suggested to a person has to give as this one did: the flag's, of
+/// this process or of the one that started it. The variable needs no option: it is there for the
+/// next command too.
+fn to_repeat() -> Option<String> {
+    let flag = state().flag.clone();
+    let said = |name| std::env::var(name).ok().filter(|value| !value.is_empty());
+    repeatable(
+        flag,
+        said(env::CONFIG_LOCATION).as_deref(),
+        said(env::CONFIG_LOCATION_OPTION),
+    )
+}
+
+/// [`to_repeat`] of the flag, the variable and the option of the process that started this one. A
+/// command given a file never reads the location, so this is where an address is read before it is
+/// printed: one that is refused, or that can hold a credential, is not repeated.
+fn repeatable(
+    flag: Option<String>,
+    variable: Option<&str>,
+    passed: Option<String>,
+) -> Option<String> {
+    match flag {
+        Some(flag) => (variable != Some(flag.as_str())).then_some(flag),
+        None => passed,
+    }
+    .filter(|text| can_be_repeated(text))
+}
+
+/// The `--config-location` option of a command suggested to a person, with a space before it;
+/// nothing where the next command finds the location without it.
+#[must_use]
+pub fn repeated() -> String {
+    option_of(to_repeat().as_deref())
+}
+
+fn option_of(location: Option<&str>) -> String {
+    location.map_or_else(String::new, |location| {
+        format!(
+            " --config-location={}",
+            crate::pipeline_arg::shell_word(location)
+        )
+    })
 }
 
 /// The location as it was written: the flag, else the variable.
@@ -394,21 +473,18 @@ pub fn short(digest: &str) -> &str {
 }
 
 fn folder_at(folder: &Path) -> Result<Loaded, Refusal> {
-    let refused = |what: &str| {
-        Refusal::new(
-            LOCATION_INVALID,
-            format!("the config location {} {what}", folder.display()),
-        )
-    };
-    let root = folder
-        .canonicalize()
-        .map_err(|_| refused("is not a folder."))?;
+    let root = folder.canonicalize().map_err(|_| no_folder(folder))?;
     if !root.is_dir() {
-        return Err(refused("is not a folder."));
+        return Err(no_folder(folder));
     }
     if !root.join("pipelines").is_dir() && !root.join("manifests").is_dir() {
-        return Err(refused(
-            "holds no pipelines/ and no manifests/: give the folder of a project.",
+        return Err(Refusal::new(
+            LOCATION_INVALID,
+            format!(
+                "the config location {} holds no pipelines/ and no manifests/: give the folder of \
+                 a project.",
+                folder.display()
+            ),
         ));
     }
     Ok(Loaded {
@@ -523,13 +599,22 @@ pub fn stamp_of(path: &Path) -> Option<Stamp> {
 }
 
 /// Gives a child of this process the config this process read: the temporary folder of its
-/// version, or the folder of a folder location.
+/// version, or the folder of a folder location. The option it repeats is the one this process
+/// repeats, and never one that this process was given and does not.
 pub fn pass_to(command: &mut Command) {
+    pass_option(to_repeat(), command);
     let loaded = match &state().loaded {
         Some(Ok(loaded)) => loaded.clone(),
         _ => return,
     };
     pass(&loaded, command);
+}
+
+fn pass_option(location: Option<String>, command: &mut Command) {
+    match location {
+        Some(location) => command.env(env::CONFIG_LOCATION_OPTION, location),
+        None => command.env_remove(env::CONFIG_LOCATION_OPTION),
+    };
 }
 
 /// The refusal of a Pipeline of a published version that writes, or keeps its records, on this

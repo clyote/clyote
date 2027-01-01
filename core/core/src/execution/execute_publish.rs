@@ -500,6 +500,13 @@ impl ExecutionPlan {
                 if let Ok(outcome) = &mut result {
                     source_sink.report_nulled(&mut outcome.report);
                 }
+                // The line of a refusal names the table, the column or the limit, which the code
+                // alone does not. The destination notes the other failures under its own steps.
+                if let Err(error) = &result
+                    && matches!(error.primary_error(), ExecutionError::SourceRefused(_))
+                {
+                    crate::sources::failure::note_failure("source", "extract", error);
+                }
                 result
             }
         };
@@ -516,6 +523,12 @@ impl ExecutionPlan {
                     return Err(CommittedExecutionError::Commit(
                         crate::commit::CommitError::OutcomeUnknown,
                     ));
+                }
+                if let ExecutionError::SourceRefused(refusal) = error.primary_error() {
+                    control
+                        .finish_source_refusal(clock.now(), refusal.code)
+                        .map_err(CommittedExecutionError::Commit)?;
+                    return Err(CommittedExecutionError::Execution(error));
                 }
                 let (status, safe_code) = match error.primary_error() {
                     ExecutionError::Cancelled => {

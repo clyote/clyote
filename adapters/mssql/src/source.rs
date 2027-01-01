@@ -9,19 +9,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use clyote_core::commit::{CursorStateKind, SourceSyncMode};
+use clyote_core::commit::SourceSyncMode;
 use clyote_core::execution::{
-    CursorColumn, ExecutionError, ExecutionOutcome, Mode, SyncMode, check_cursor_column,
-    check_cursor_nulls, parse_cursor_time,
+    CursorColumn, ExecutionError, ExecutionOutcome, Mode, RowNulls, SyncMode, check_cursor_column,
+    check_cursor_nulls,
 };
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
 use clyote_core::sources::row_filter;
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
-    SourceRunContext, SourceStreamDefinition, TableSample,
+    SourceRunContext, SourceStreamDefinition, Step, TableCursor, TableRead, TableStream,
 };
 use serde_json::{Map, Value, json};
-use tiberius::{AuthMethod, Client, Config, EncryptionLevel, Row};
+use tiberius::{AuthMethod, Client, Config, EncryptionLevel, Row, ToSql};
 use tokio::net::TcpStream;
 use tokio_util::compat::TokioAsyncWriteCompatExt;
 
@@ -31,7 +31,6 @@ mod values;
 pub(crate) use values::{ReadColumn, mssql_type_to_json_schema, row_to_json};
 
 const SOURCE_TYPE: &str = "mssql";
-const PAGE_ROWS: usize = 512;
 const MAX_STREAMS: usize = 256;
 
 pub struct MssqlSource;
@@ -945,19 +944,8 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         return Ok(outcome);
     }
 
-    let page_limit = TableSample::run_pages(context.mode, context.limits);
-    let batch_byte_limit = context
-        .limits
-        .response_bytes
-        .min(context.limits.total_bytes)
-        .max(1);
-
-    let mut pages_used = 0usize;
-    let mut records_used = 0usize;
-    let mut total_bytes = 0usize;
-
-    let selected_streams = context.selected_streams.clone();
-    for selected in selected_streams {
+    let mut read = TableRead::new(&context);
+    for selected in TableRead::order(&context.selected_streams) {
         check_control(&mut context)?;
         let query = plan
             .get(selected.source_index)
@@ -1035,7 +1023,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         // Only the columns the pipeline lists are selected; none listed reads them all.
         let selected_columns = clyote_core::sources::columns::from_plan(query)?;
         let describe = describe_sql(selected_columns.as_deref(), &table_sql)?;
-        let read = runtime
+        let columns = runtime
             .block_on(describe_read(&mut client, &describe))
             .map_err(|error| match (error, &selected_columns) {
                 (ExecutionError::Http, Some(listed)) => {
@@ -1048,214 +1036,115 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                 }
                 (error, _) => error,
             })?;
-        let mut sample = TableSample::of(context.mode, context.limits);
-        let select_list = table_select(selected_columns.as_deref(), &read, sample.row_limit())?;
-        let rows: Vec<Row> = if incremental {
+        read.open(
+            &mut context,
+            TableStream {
+                index: selected.source_index,
+                table: &shown,
+                cursor: cursor_field
+                    .filter(|_| incremental)
+                    .map(|field| TableCursor {
+                        field,
+                        kind: cursor_kind,
+                        committed: committed_cursor.clone(),
+                    }),
+            },
+        );
+        let select_list = table_select(selected_columns.as_deref(), &columns, read.row_limit())?;
+        // The statement, and the committed position it starts from.
+        let (sql, from): (String, Vec<Box<dyn ToSql>>) = if incremental {
             let cursor_col = quote(cursor_field.ok_or(ExecutionError::Configuration)?)
                 .map_err(|_| ExecutionError::Configuration)?;
             match &committed_cursor {
-                Some(CursorValue::Integer(n)) => {
-                    let sql = format!(
+                Some(CursorValue::Integer(n)) => (
+                    format!(
                         "SELECT {select_list} FROM {table_sql}{} ORDER BY {cursor_col} ASC",
                         row_filter::clause(condition, Some(&format!("{cursor_col} > @P1")))
-                    );
-                    runtime.block_on(async {
-                        client
-                            .query(&sql, &[n])
-                            .await
-                            .map_err(|_| ExecutionError::Http)?
-                            .into_first_result()
-                            .await
-                            .map_err(|_| ExecutionError::Http)
-                    })?
-                }
+                    ),
+                    vec![Box::new(*n)],
+                ),
                 // The committed instant is taken again: rows that share it may have been
                 // written since, and the ones delivered are dropped.
                 Some(CursorValue::Datetime(dt)) => {
                     let (bound, value) = time_bound(&column_type, *dt);
-                    let sql = format!(
-                        "SELECT {select_list} FROM {table_sql}{} ORDER BY {cursor_col} ASC",
-                        row_filter::clause(condition, Some(&format!("{cursor_col} >= {bound}")))
-                    );
-                    runtime.block_on(async {
-                        client
-                            .query(&sql, &[&value.as_str()])
-                            .await
-                            .map_err(|_| ExecutionError::Http)?
-                            .into_first_result()
-                            .await
-                            .map_err(|_| ExecutionError::Http)
-                    })?
+                    (
+                        format!(
+                            "SELECT {select_list} FROM {table_sql}{} ORDER BY {cursor_col} ASC",
+                            row_filter::clause(
+                                condition,
+                                Some(&format!("{cursor_col} >= {bound}"))
+                            )
+                        ),
+                        vec![Box::new(value)],
+                    )
                 }
-                None => {
-                    let sql = format!(
+                None => (
+                    format!(
                         "SELECT {select_list} FROM {table_sql}{} ORDER BY {cursor_col} ASC",
                         row_filter::clause(condition, None)
-                    );
-                    runtime.block_on(async {
-                        client
-                            .query(&sql, &[])
-                            .await
-                            .map_err(|_| ExecutionError::Http)?
-                            .into_first_result()
-                            .await
-                            .map_err(|_| ExecutionError::Http)
-                    })?
-                }
+                    ),
+                    Vec::new(),
+                ),
             }
         } else {
-            let sql = format!(
-                "SELECT {select_list} FROM {table_sql}{}",
-                row_filter::clause(condition, None)
-            );
-            runtime.block_on(async {
+            (
+                format!(
+                    "SELECT {select_list} FROM {table_sql}{}",
+                    row_filter::clause(condition, None)
+                ),
+                Vec::new(),
+            )
+        };
+
+        loop {
+            let from: Vec<&dyn ToSql> = from.iter().map(|value| value.as_ref()).collect();
+            let rows: Vec<Row> = runtime.block_on(async {
                 client
-                    .query(&sql, &[])
+                    .query(&sql, &from)
                     .await
                     .map_err(|_| ExecutionError::Http)?
                     .into_first_result()
                     .await
                     .map_err(|_| ExecutionError::Http)
-            })?
-        };
-
-        if let Some(row) = rows.first() {
-            context.sink.columns(
-                selected.source_index,
-                row.columns().iter().map(|column| column.name()),
-            )?;
-        }
-
-        let mut batch: Vec<Value> = Vec::with_capacity(PAGE_ROWS);
-        let mut batch_bytes = 0usize;
-        let mut max_cursor: Option<CursorValue> = None;
-        let mut dates = (incremental && cursor_kind == CursorKind::Datetime).then(|| {
-            let committed = match &committed_cursor {
-                Some(CursorValue::Datetime(value)) => Some(*value),
-                _ => None,
-            };
-            let delivered = context
-                .lease_supervisor
-                .as_deref_mut()
-                .map(|lease| lease.take_cursor_boundary(selected.source_index))
-                .unwrap_or_default();
-            context
-                .sink
-                .date_cursor(selected.source_index, committed, delivered)
-        });
-
-        for row in rows {
-            if sample.full() {
-                outcome.report.note_incomplete_sample(selected.source_index);
+            })?;
+            if let Some(row) = rows.first() {
+                context.sink.columns(
+                    selected.source_index,
+                    row.columns().iter().map(|column| column.name()),
+                )?;
+            }
+            if hand_over(rows, &mut read, &mut context, &mut outcome)? != Step::Again {
                 break;
             }
-            if records_used >= context.limits.records {
-                return Err(ExecutionError::Budget);
-            }
-            let record = row_to_json(row);
-            let record_bytes = serde_json::to_vec(&record)
-                .map_err(|_| ExecutionError::Response)?
-                .len();
-            if record_bytes > context.limits.response_bytes
-                || total_bytes.saturating_add(record_bytes) > context.limits.total_bytes
-            {
-                return Err(ExecutionError::Budget);
-            }
-
-            if incremental && let Some(field) = cursor_field {
-                let value = record.get(field).ok_or(ExecutionError::Response)?;
-                // A row written between the count of NULL rows and this read.
-                if value.is_null() {
-                    check_cursor_nulls(1, &shown, field)?;
-                }
-                if let Some(dates) = dates.as_mut() {
-                    let at = value
-                        .as_str()
-                        .and_then(parse_cursor_time)
-                        .ok_or(ExecutionError::Response)?;
-                    if !dates.admit(at, &record)? {
-                        continue;
-                    }
-                } else {
-                    let value = value
-                        .as_i64()
-                        .map(CursorValue::Integer)
-                        .ok_or(ExecutionError::Response)?;
-                    if committed_cursor
-                        .as_ref()
-                        .is_some_and(|lower| !value.follows(lower))
-                    {
-                        return Err(ExecutionError::Response);
-                    }
-                    max_cursor = Some(max_cursor.map_or(value.clone(), |prev| prev.max(value)));
-                }
-            }
-
-            if !batch.is_empty() && batch_bytes.saturating_add(record_bytes) > batch_byte_limit {
-                if pages_used >= page_limit {
-                    return Err(ExecutionError::Budget);
-                }
-                check_control(&mut context)?;
-                let emitted = batch.len();
-                context
-                    .sink
-                    .owned_page(selected.source_index, std::mem::take(&mut batch))?;
-                outcome.report.records += emitted;
-                outcome.report.pages += 1;
-                pages_used += 1;
-                batch_bytes = 0;
-                sample.page_sent();
-                if sample.full() {
-                    outcome.report.note_incomplete_sample(selected.source_index);
-                    break;
-                }
-            }
-            batch.push(record);
-            records_used += 1;
-            total_bytes += record_bytes;
-            batch_bytes += record_bytes;
-
-            if batch.len() == PAGE_ROWS || batch_bytes >= batch_byte_limit {
-                if pages_used >= page_limit {
-                    return Err(ExecutionError::Budget);
-                }
-                check_control(&mut context)?;
-                let emitted = batch.len();
-                context
-                    .sink
-                    .owned_page(selected.source_index, std::mem::take(&mut batch))?;
-                outcome.report.records += emitted;
-                outcome.report.pages += 1;
-                pages_used += 1;
-                batch_bytes = 0;
-                sample.page_sent();
-            }
         }
-
-        if !batch.is_empty() {
-            if pages_used >= page_limit {
-                return Err(ExecutionError::Budget);
-            }
-            check_control(&mut context)?;
-            let emitted = batch.len();
-            context.sink.owned_page(selected.source_index, batch)?;
-            outcome.report.records += emitted;
-            outcome.report.pages += 1;
-            pages_used += 1;
-        }
-
-        if let Some(dates) = dates {
-            dates.finish(selected.source_index, &mut outcome)?;
-        } else if incremental && let Some(CursorValue::Integer(n)) = max_cursor {
-            outcome.set_cursor_candidate(
-                selected.source_index,
-                CursorStateKind::Incrementing,
-                json!(n),
-            )?;
-        }
+        read.finish(&mut context, &mut outcome)?;
     }
 
     Ok(outcome)
+}
+
+/// Hand the rows of one statement over.
+fn hand_over(
+    rows: Vec<Row>,
+    read: &mut TableRead,
+    context: &mut SourceRunContext<'_>,
+    outcome: &mut ExecutionOutcome,
+) -> Result<Step, ExecutionError> {
+    read.gave(rows.len());
+    for row in rows {
+        if read.sampled(outcome) {
+            return Ok(Step::Done);
+        }
+        let record = row_to_json(row);
+        let bytes = serde_json::to_vec(&record)
+            .map_err(|_| ExecutionError::Response)?
+            .len();
+        match read.row(context, outcome, record, bytes, RowNulls::default())? {
+            Step::More => {}
+            step => return Ok(step),
+        }
+    }
+    read.end(context, outcome)
 }
 
 /// What the cursor column of a table is, as `INFORMATION_SCHEMA` says.
@@ -1559,7 +1448,7 @@ mod tests {
         for data_type in ["timestamp", "rowversion", "time", "nvarchar", ""] {
             assert_eq!(cursor_column_class(data_type), CursorColumn::Other);
         }
-        let at = parse_cursor_time("2026-12-22T10:00:00.123456Z").unwrap();
+        let at = clyote_core::execution::parse_cursor_time("2026-12-22T10:00:00.123456Z").unwrap();
         assert_eq!(
             time_bound("datetime2", at),
             (

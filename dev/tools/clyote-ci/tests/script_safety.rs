@@ -17,22 +17,24 @@ const IAM_LABEL: &str = "575b67c1b18fd342117b05a03acfda11";
 /// credentials.
 const POSTGRES_SOURCE_RUNS: usize = 6;
 /// The cargo runs of the PostgreSQL script: the six source checks, the 53 destination checks of
-/// the adapter, the 4 end-to-end checks of the binary, the 4 reads of the server as a source by
-/// the binary (whole tables, a `where`, an integer cursor, a date cursor), the 7 checks of control
+/// the adapter, the 4 end-to-end checks of the binary, the 7 reads of the server as a source by
+/// the binary (whole tables, a `where`, an integer cursor, a date cursor, a large table in parts, a
+/// chain that goes on between two parts, a cursor value over the limit), the 7 checks of control
 /// records kept on the server (the last of an Enrich stage), the 7 of a project published to it and the 3 stage checks (a Transform
 /// and an Enrich stage writing a table, and the token ledger of `enrich`), the 15 checks of the reader
 /// of `query` and `export`, the 4 reads of the binary, the read of a bucket Pipeline whose control
 /// records are on the server and the 1 over MCP, each one exact ignored test.
 /// The logical-replication checks run only when `CLYOTE_TEST_PG_CDC_PORT` names a second server,
 /// which these tests do not set.
-const POSTGRES_CARGO_RUNS: usize = POSTGRES_SOURCE_RUNS + 53 + 4 + 4 + 7 + 7 + 3 + 15 + 4 + 1 + 1;
+const POSTGRES_CARGO_RUNS: usize = POSTGRES_SOURCE_RUNS + 53 + 4 + 7 + 7 + 7 + 3 + 15 + 4 + 1 + 1;
 /// The cargo runs of the MySQL script: 6 adapter checks (the two source tests included), 49
-/// destination checks, the 3 end-to-end checks of the binary, the 12 reads of the server as a
-/// source by the binary (whole tables, a `where`, an integer cursor, a date cursor, the binlog, a hashed key
+/// destination checks, the 3 end-to-end checks of the binary, the 15 reads of the server as a
+/// source by the binary (whole tables, a `where`, an integer cursor, a date cursor, a large table in
+/// parts, a chain that goes on between two parts, a cursor value over the limit, the binlog, a hashed key
 /// in changes, the binlog across an `ALTER TABLE`, an INVISIBLE column, a compressed transaction
 /// and a `TRUNCATE`, the values of each type, and a listed column the table does not have, by query and in changes) and the 3 operator checks (`serve`, `status`, `history`), each one
 /// exact ignored test.
-const MYSQL_CARGO_RUNS: usize = 6 + 49 + 3 + 12 + 3;
+const MYSQL_CARGO_RUNS: usize = 6 + 49 + 3 + 15 + 3;
 struct Fixture {
     temp: Temp,
     kind: String,

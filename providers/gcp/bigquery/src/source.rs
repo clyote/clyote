@@ -8,31 +8,31 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use clyote_core::commit::{CursorStateKind, SourceSyncMode};
+use clyote_core::commit::SourceSyncMode;
 use clyote_core::destinations::{check_identity_host, valid_api_root};
 use clyote_core::execution::{
-    CursorColumn, ExecutionError, ExecutionOutcome, HttpMethod, HttpRequest, HttpResponse, Mode,
-    SyncMode, check_cursor_column, check_cursor_nulls, parse_cursor_time,
+    CursorColumn, ExecutionError, ExecutionOutcome, HttpMethod, Mode, RowNulls,
+    SelectedStreamDescriptor, SyncMode, check_cursor_column, check_cursor_nulls,
 };
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
 use clyote_core::sources::columns::refuse_missing;
 use clyote_core::sources::row_filter;
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
-    SourceRunContext, SourceStreamDefinition, TableSample,
+    SourceRunContext, SourceStreamDefinition, Step, TableAnswer, TableCursor, TableRead,
+    TableStream,
 };
 use clyote_gcp_auth::{GOOGLE_IDENTITY, GoogleAdcTokenProvider, GoogleTokenPort};
 use serde_json::{Value, json};
 
 use crate::bigquery_rest::BIGQUERY_API_ROOT;
+use crate::query_job::{Flow, Stop, check_control, run_query_job, send_json, send_request};
 use crate::source_cdc::{bq_fields_to_json_schema, decode_bq_row};
 
 const SOURCE_TYPE: &str = "bigquery";
 const BIGQUERY_READONLY_SCOPE: &str = "https://www.googleapis.com/auth/bigquery.readonly";
 const MAX_STREAMS: usize = 256;
 const DEFAULT_MAX_RESULTS: u64 = 1_000;
-/// The query parameter of `jobs.getQueryResults` for the form of a TIMESTAMP.
-const INT64_TIMESTAMPS: &str = "formatOptions.useInt64Timestamp=true";
 
 pub struct BigQuerySource;
 
@@ -580,21 +580,6 @@ fn parse_selection(
     Ok(selected)
 }
 
-fn check_control(context: &mut SourceRunContext<'_>) -> Result<(), ExecutionError> {
-    if let Some(cancel) = context.cancellation
-        && cancel.is_cancelled()
-    {
-        return Err(ExecutionError::Cancelled);
-    }
-    if context.clock.elapsed() >= context.limits.elapsed {
-        return Err(ExecutionError::Deadline);
-    }
-    if let Some(lease) = context.lease_supervisor.as_deref_mut() {
-        lease.before_effect(context.clock.now())?;
-    }
-    Ok(())
-}
-
 fn parse_cursor_state(value: &Value, kind: CursorKind) -> Result<CursorValue, ExecutionError> {
     let raw = value
         .get("value")
@@ -643,59 +628,6 @@ fn resolve_bearer_token(
     ))
 }
 
-pub(crate) fn send_json(
-    context: &mut SourceRunContext<'_>,
-    method: HttpMethod,
-    url: String,
-    token: &str,
-    body: Option<Value>,
-    requests_used: &mut usize,
-) -> Result<Value, ExecutionError> {
-    let resp = send_request(context, method, url, token, body, requests_used)?;
-    if !(200..300).contains(&resp.status) {
-        return Err(ExecutionError::Http);
-    }
-    serde_json::from_slice(&resp.body).map_err(|_| ExecutionError::Response)
-}
-
-/// Sends one request and gives the answer with its status, whatever it is.
-fn send_request(
-    context: &mut SourceRunContext<'_>,
-    method: HttpMethod,
-    url: String,
-    token: &str,
-    body: Option<Value>,
-    requests_used: &mut usize,
-) -> Result<HttpResponse, ExecutionError> {
-    if *requests_used >= context.limits.requests {
-        return Err(ExecutionError::Budget);
-    }
-    check_control(context)?;
-    let mut headers = BTreeMap::new();
-    headers.insert("Authorization".to_owned(), format!("Bearer {token}"));
-    headers.insert("Accept".to_owned(), "application/json".to_owned());
-    let encoded_body = if let Some(b) = body {
-        headers.insert("Content-Type".to_owned(), "application/json".to_owned());
-        Some(serde_json::to_vec(&b).map_err(|_| ExecutionError::Configuration)?)
-    } else {
-        None
-    };
-    let req = HttpRequest {
-        method,
-        url,
-        headers,
-        body: encoded_body,
-        json_rpc_id: None,
-        transport: clyote_core::execution::HttpTransportOptions::service(),
-    };
-    let timeout = Duration::from_secs(30);
-    let resp = context
-        .http
-        .send(&req, context.limits.response_bytes, timeout)?;
-    *requests_used += 1;
-    Ok(resp)
-}
-
 /// `error` of a query, or the refusal that names a column of `listed` that the table does not
 /// have, when the service refused the query and the table's metadata says so.
 pub(crate) fn name_missing_column(
@@ -711,6 +643,7 @@ pub(crate) fn name_missing_column(
         return error;
     };
     let metadata = table_url(api_root, query)
+        .map_err(Stop::from)
         .and_then(|url| send_json(context, HttpMethod::Get, url, token, None, requests_used));
     let named = metadata.ok().and_then(|metadata| {
         let held: Vec<String> = metadata["schema"]["fields"]
@@ -736,7 +669,7 @@ fn try_where(
     token: &str,
     query: &Value,
     requests_used: &mut usize,
-) -> Result<(), ExecutionError> {
+) -> Result<(), Stop> {
     let Some(condition) = row_filter::condition(query) else {
         return Ok(());
     };
@@ -771,130 +704,9 @@ fn try_where(
     )?;
     match resp.status {
         200..=299 => Ok(()),
-        400 => Err(row_filter::refused(&format!("{dataset}.{table}"))),
-        _ => Err(ExecutionError::Http),
+        400 => Err(row_filter::refused(&format!("{dataset}.{table}")).into()),
+        _ => Err(ExecutionError::Http.into()),
     }
-}
-
-/// Runs one query job through to its last result page.
-///
-/// The synchronous `jobs.query` call may answer before the job finished, and a
-/// finished job may hold more rows than one response carries. This reader polls
-/// until the job is complete and then follows every continuation token, handing
-/// each non-empty page to `on_page`. It returns `Ok` only after the service sent
-/// a page without a continuation token, so a caller may treat a successful
-/// return as the end of the result and propose progress from it.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn run_query_job(
-    context: &mut SourceRunContext<'_>,
-    api_root: &str,
-    project: &str,
-    token: &str,
-    location: Option<&str>,
-    max_results: u64,
-    mut body: Value,
-    requests_used: &mut usize,
-    mut on_page: impl FnMut(&mut SourceRunContext<'_>, &[Value], &[Value]) -> Result<(), ExecutionError>,
-) -> Result<(), ExecutionError> {
-    // A TIMESTAMP comes as whole microseconds. The default form is seconds with a fraction, which
-    // is exact to the microsecond only when it is never read as a floating-point number. Every
-    // request that returns rows asks for it.
-    body["formatOptions"] = json!({ "useInt64Timestamp": true });
-    let query_url = format!("{api_root}/projects/{project}/queries");
-    let mut response = send_json(
-        context,
-        HttpMethod::Post,
-        query_url,
-        token,
-        Some(body),
-        requests_used,
-    )?;
-
-    let job_id = response
-        .get("jobReference")
-        .and_then(|j| j.get("jobId"))
-        .and_then(Value::as_str)
-        .map(str::to_owned);
-    let job_location = response
-        .get("jobReference")
-        .and_then(|j| j.get("location"))
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-        .or_else(|| location.map(str::to_owned));
-
-    // Poll if the synchronous jobs.query call did not finish immediately. A
-    // response that does not state completion is read as complete, which is
-    // what the service sends for a finished job.
-    while response.get("jobComplete").and_then(Value::as_bool) == Some(false) {
-        let jid = job_id.as_deref().ok_or(ExecutionError::Response)?;
-        let mut poll_url = format!(
-            "{api_root}/projects/{project}/queries/{jid}?maxResults={max_results}&{INT64_TIMESTAMPS}"
-        );
-        if let Some(loc) = &job_location {
-            poll_url.push_str(&format!("&location={}", query_component(loc)));
-        }
-        response = send_json(
-            context,
-            HttpMethod::Get,
-            poll_url,
-            token,
-            None,
-            requests_used,
-        )?;
-    }
-
-    let schema_fields = response
-        .get("schema")
-        .and_then(|s| s.get("fields"))
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-
-    loop {
-        if let Some(rows) = response.get("rows").and_then(Value::as_array)
-            && !rows.is_empty()
-        {
-            on_page(context, &schema_fields, rows)?;
-        }
-        let Some(next_token) = response
-            .get("pageToken")
-            .and_then(Value::as_str)
-            .filter(|t| !t.is_empty())
-        else {
-            return Ok(());
-        };
-        let jid = job_id.as_deref().ok_or(ExecutionError::Response)?;
-        let mut next_url = format!(
-            "{api_root}/projects/{project}/queries/{jid}?maxResults={max_results}&{INT64_TIMESTAMPS}&pageToken={}",
-            query_component(next_token)
-        );
-        if let Some(loc) = &job_location {
-            next_url.push_str(&format!("&location={}", query_component(loc)));
-        }
-        response = send_json(
-            context,
-            HttpMethod::Get,
-            next_url,
-            token,
-            None,
-            requests_used,
-        )?;
-    }
-}
-
-/// Percent-encode a value for a URL query string. A page token is base64 text that can hold
-/// `+`, `/` and `=`; left raw, the server reads `+` as a space and returns another page or an
-/// error.
-pub(crate) fn query_component(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            out.push(char::from(byte));
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
 }
 
 fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, ExecutionError> {
@@ -1045,249 +857,282 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         return Ok(outcome);
     }
 
-    let page_limit = TableSample::run_pages(context.mode, context.limits);
-
-    let mut pages_used = 0usize;
-    let mut records_used = 0usize;
-    let mut total_bytes = 0usize;
-
-    let selected_streams = context.selected_streams.clone();
-    for selected in selected_streams {
-        check_control(&mut context)?;
-        let query = plan
-            .get(selected.source_index)
-            .ok_or(ExecutionError::Configuration)?;
-        let project = query["project"]
-            .as_str()
-            .filter(|s| valid_bq_project(s))
-            .ok_or(ExecutionError::Configuration)?;
-        let dataset = query["dataset"]
-            .as_str()
-            .filter(|s| valid_bq_ident(s))
-            .ok_or(ExecutionError::Configuration)?;
-        let table = query["table"]
-            .as_str()
-            .filter(|s| valid_bq_ident(s))
-            .ok_or(ExecutionError::Configuration)?;
-        let cursor_field = query.get("cursor_field").and_then(Value::as_str);
-        let cursor_kind = match query.get("cursor_kind").and_then(Value::as_str) {
-            None | Some("incrementing") => CursorKind::Incrementing,
-            Some("datetime") => CursorKind::Datetime,
-            Some(_) => return Err(ExecutionError::Configuration),
-        };
-        let incremental = context.allow_incremental
-            && selected.source_mode == SourceSyncMode::Incremental
-            && cursor_field.is_some();
-        let committed_cursor = if incremental {
-            context
-                .committed_cursor_states
-                .get(&selected.source_index)
-                .map(|v| parse_cursor_state(v, cursor_kind))
-                .transpose()?
-        } else {
-            None
-        };
-
-        let shown = format!("{dataset}.{table}");
-        try_where(&mut context, &api_root, &token, query, &mut requests_used)?;
-        let condition = row_filter::condition(query);
-        if condition.is_some() && committed_cursor.is_some() {
-            row_filter::note_resumed(&shown);
-        }
-        let mut column_type = String::new();
-        if incremental {
-            let field = cursor_field.ok_or(ExecutionError::Configuration)?;
-            let metadata = send_json(
-                &mut context,
-                HttpMethod::Get,
-                table_url(&api_root, query)?,
-                &token,
-                None,
-                &mut requests_used,
-            )?;
-            let column = cursor_column(&metadata, field);
-            check_cursor_column(
-                cursor_kind == CursorKind::Datetime,
-                column.class(),
-                &shown,
-                field,
-            )?;
-            if column.nullable {
-                let mut counted = json!({
-                    "query": format!(
-                        "SELECT COUNT(*) FROM `{project}.{dataset}.{table}`{}",
-                        row_filter::clause(condition, Some(&format!("`{field}` IS NULL")))
-                    ),
-                    "useLegacySql": false,
-                });
-                if let Some(location) = &location {
-                    counted["location"] = Value::String(location.clone());
-                }
-                let mut rows_held = None;
-                run_query_job(
-                    &mut context,
-                    &api_root,
-                    project,
-                    &token,
-                    location.as_deref(),
-                    max_results,
-                    counted,
-                    &mut requests_used,
-                    |_, _, rows| {
-                        if let Some(row) = rows.first() {
-                            rows_held = row["f"][0]["v"]
-                                .as_str()
-                                .and_then(|count| count.parse::<u64>().ok());
-                        }
-                        Ok(())
-                    },
-                )?;
-                check_cursor_nulls(rows_held.ok_or(ExecutionError::Response)?, &shown, field)?;
-            }
-            column_type = column.type_name;
-        }
-
-        let listed = clyote_core::sources::columns::from_plan(query)?;
-        let mut body = build_query_request(
-            project,
-            dataset,
-            table,
-            cursor_field,
-            incremental,
-            committed_cursor.as_ref(),
-            &column_type,
+    let mut read =
+        TableRead::by_answers(&context, usize::try_from(max_results).unwrap_or(usize::MAX));
+    for selected in TableRead::order(&context.selected_streams) {
+        let service = Service {
+            api_root: &api_root,
+            token: &token,
+            location: location.as_deref(),
             max_results,
-            location.as_deref(),
-            listed.as_deref(),
-            condition,
-        )?;
-        // A page of a sample is 512 rows, whatever a page of the service holds.
-        let sample = TableSample::of(context.mode, context.limits);
-        limit_query(&mut body, sample.row_limit());
-        let mut sampled = 0usize;
-        let mut max_cursor: Option<CursorValue> = None;
-        let mut dates = (incremental && cursor_kind == CursorKind::Datetime).then(|| {
-            let committed = match &committed_cursor {
-                Some(CursorValue::Datetime(value)) => Some(*value),
-                _ => None,
-            };
-            let delivered = context
-                .lease_supervisor
-                .as_deref_mut()
-                .map(|lease| lease.take_cursor_boundary(selected.source_index))
-                .unwrap_or_default();
-            context
-                .sink
-                .date_cursor(selected.source_index, committed, delivered)
-        });
-        let sink_index = selected.source_index;
-        let read = run_query_job(
+        };
+        let done = read_stream(
             &mut context,
-            &api_root,
-            project,
-            &token,
-            location.as_deref(),
-            max_results,
-            std::mem::take(&mut body),
+            &service,
+            &plan,
+            &selected,
+            &mut read,
             &mut requests_used,
-            |context, schema_fields, rows| {
-                if pages_used >= page_limit {
-                    return Err(ExecutionError::Budget);
-                }
-                let mut page_records = Vec::with_capacity(rows.len());
-                for wire_row in rows {
-                    if sample.rows().is_some_and(|most| sampled >= most) {
-                        outcome.report.note_incomplete_sample(sink_index);
-                        break;
-                    }
-                    sampled += 1;
-                    if records_used >= context.limits.records {
-                        return Err(ExecutionError::Budget);
-                    }
-                    let record = decode_bq_row(wire_row, schema_fields)?;
-                    let record_bytes = serde_json::to_vec(&record)
-                        .map_err(|_| ExecutionError::Response)?
-                        .len();
-                    if total_bytes.saturating_add(record_bytes) > context.limits.total_bytes {
-                        return Err(ExecutionError::Budget);
-                    }
-                    if incremental && let Some(field) = cursor_field {
-                        let value = record.get(field).ok_or(ExecutionError::Response)?;
-                        // A row written between the count of NULL rows and this read.
-                        if value.is_null() {
-                            check_cursor_nulls(1, &shown, field)?;
-                        }
-                        if let Some(dates) = dates.as_mut() {
-                            let at = value
-                                .as_str()
-                                .and_then(parse_cursor_time)
-                                .ok_or(ExecutionError::Response)?;
-                            if !dates.admit(at, &record)? {
-                                continue;
-                            }
-                        } else {
-                            let value = value
-                                .as_i64()
-                                .map(CursorValue::Integer)
-                                .ok_or(ExecutionError::Response)?;
-                            if committed_cursor
-                                .as_ref()
-                                .is_some_and(|lower| !value.follows(lower))
-                            {
-                                return Err(ExecutionError::Response);
-                            }
-                            max_cursor = Some(match max_cursor.take() {
-                                Some(prev) => prev.max(value),
-                                None => value,
-                            });
-                        }
-                    }
-                    records_used += 1;
-                    total_bytes += record_bytes;
-                    page_records.push(record);
-                }
-                let emitted = page_records.len();
-                context.sink.columns(
-                    sink_index,
-                    schema_fields
-                        .iter()
-                        .filter_map(|field| field.get("name").and_then(Value::as_str)),
-                )?;
-                if emitted == 0 && sample.rows().is_some() {
-                    return Ok(());
-                }
-                context.sink.owned_page(sink_index, page_records)?;
-                outcome.report.records += emitted;
-                outcome.report.pages += 1;
-                pages_used += 1;
-                Ok(())
-            },
+            &mut outcome,
         );
-        if let Err(error) = read {
-            return Err(name_missing_column(
-                &mut context,
-                &api_root,
-                &token,
-                query,
-                listed.as_deref(),
-                error,
-                &mut requests_used,
-            ));
+        match done {
+            // The requests of the run ended before the rows did: the stream goes on in the next
+            // run, as it does at the other limits.
+            Err(Stop::OutOfRequests)
+                if matches!(context.mode, Mode::Extract)
+                    && selected.source_mode == SourceSyncMode::Incremental =>
+            {
+                if !read.is_open() {
+                    let table = query_table(&plan, selected.source_index);
+                    read.open(
+                        &mut context,
+                        TableStream {
+                            index: selected.source_index,
+                            table: &table,
+                            cursor: Some(TableCursor {
+                                field: plan
+                                    .get(selected.source_index)
+                                    .and_then(|query| query["cursor_field"].as_str())
+                                    .unwrap_or_default(),
+                                kind: CursorKind::Incrementing,
+                                committed: None,
+                            }),
+                        },
+                    );
+                }
+                let _ = read.out_of_requests(&mut context, &mut outcome, requests_used)?;
+            }
+            done => done?,
         }
-
-        if let Some(dates) = dates {
-            dates.finish(selected.source_index, &mut outcome)?;
-        } else if incremental && let Some(CursorValue::Integer(n)) = max_cursor {
-            outcome.set_cursor_candidate(
-                selected.source_index,
-                CursorStateKind::Incrementing,
-                json!(n),
-            )?;
-        }
+        read.finish(&mut context, &mut outcome)?;
     }
 
     outcome.report.requests = requests_used;
     Ok(outcome)
+}
+
+/// How a run reaches the service.
+struct Service<'a> {
+    api_root: &'a str,
+    token: &'a str,
+    location: Option<&'a str>,
+    max_results: u64,
+}
+
+/// The table of a stream as messages name it.
+fn query_table(plan: &[Value], index: usize) -> String {
+    plan.get(index).map_or_else(String::new, |query| {
+        format!(
+            "{}.{}",
+            query["dataset"].as_str().unwrap_or_default(),
+            query["table"].as_str().unwrap_or_default()
+        )
+    })
+}
+
+/// Read one stream up to its end, or to the place where the run ends it.
+fn read_stream(
+    context: &mut SourceRunContext<'_>,
+    service: &Service<'_>,
+    plan: &[Value],
+    selected: &SelectedStreamDescriptor,
+    read: &mut TableRead,
+    requests_used: &mut usize,
+    outcome: &mut ExecutionOutcome,
+) -> Result<(), Stop> {
+    let Service {
+        api_root,
+        token,
+        location,
+        max_results,
+    } = *service;
+    check_control(context)?;
+    let query = plan
+        .get(selected.source_index)
+        .ok_or(ExecutionError::Configuration)?;
+    let project = query["project"]
+        .as_str()
+        .filter(|s| valid_bq_project(s))
+        .ok_or(ExecutionError::Configuration)?;
+    let dataset = query["dataset"]
+        .as_str()
+        .filter(|s| valid_bq_ident(s))
+        .ok_or(ExecutionError::Configuration)?;
+    let table = query["table"]
+        .as_str()
+        .filter(|s| valid_bq_ident(s))
+        .ok_or(ExecutionError::Configuration)?;
+    let cursor_field = query.get("cursor_field").and_then(Value::as_str);
+    let cursor_kind = match query.get("cursor_kind").and_then(Value::as_str) {
+        None | Some("incrementing") => CursorKind::Incrementing,
+        Some("datetime") => CursorKind::Datetime,
+        Some(_) => return Err(ExecutionError::Configuration.into()),
+    };
+    let incremental = context.allow_incremental
+        && selected.source_mode == SourceSyncMode::Incremental
+        && cursor_field.is_some();
+    let committed_cursor = if incremental {
+        context
+            .committed_cursor_states
+            .get(&selected.source_index)
+            .map(|v| parse_cursor_state(v, cursor_kind))
+            .transpose()?
+    } else {
+        None
+    };
+
+    let shown = format!("{dataset}.{table}");
+    try_where(context, api_root, token, query, requests_used)?;
+    let condition = row_filter::condition(query);
+    if condition.is_some() && committed_cursor.is_some() {
+        row_filter::note_resumed(&shown);
+    }
+    let mut column_type = String::new();
+    if incremental {
+        let field = cursor_field.ok_or(ExecutionError::Configuration)?;
+        let metadata = send_json(
+            context,
+            HttpMethod::Get,
+            table_url(api_root, query)?,
+            token,
+            None,
+            requests_used,
+        )?;
+        let column = cursor_column(&metadata, field);
+        check_cursor_column(
+            cursor_kind == CursorKind::Datetime,
+            column.class(),
+            &shown,
+            field,
+        )?;
+        if column.nullable {
+            let mut counted = json!({
+                "query": format!(
+                    "SELECT COUNT(*) FROM `{project}.{dataset}.{table}`{}",
+                    row_filter::clause(condition, Some(&format!("`{field}` IS NULL")))
+                ),
+                "useLegacySql": false,
+            });
+            if let Some(location) = location {
+                counted["location"] = Value::String(location.to_owned());
+            }
+            let mut rows_held = None;
+            run_query_job(
+                context,
+                api_root,
+                project,
+                token,
+                location,
+                max_results,
+                counted,
+                requests_used,
+                |_, answer| {
+                    if let Some(row) = answer.rows.first() {
+                        rows_held = row["f"][0]["v"]
+                            .as_str()
+                            .and_then(|count| count.parse::<u64>().ok());
+                    }
+                    Ok(Flow::Next)
+                },
+            )?;
+            check_cursor_nulls(rows_held.ok_or(ExecutionError::Response)?, &shown, field)?;
+        }
+        column_type = column.type_name;
+    }
+
+    let listed = clyote_core::sources::columns::from_plan(query)?;
+    let mut body = build_query_request(
+        project,
+        dataset,
+        table,
+        cursor_field,
+        incremental,
+        committed_cursor.as_ref(),
+        &column_type,
+        max_results,
+        location,
+        listed.as_deref(),
+        condition,
+    )?;
+    read.open(
+        context,
+        TableStream {
+            index: selected.source_index,
+            table: &shown,
+            cursor: cursor_field
+                .filter(|_| incremental)
+                .map(|field| TableCursor {
+                    field,
+                    kind: cursor_kind,
+                    committed: committed_cursor,
+                }),
+        },
+    );
+    limit_query(&mut body, read.row_limit());
+    let job = run_query_job(
+        context,
+        api_root,
+        project,
+        token,
+        location,
+        max_results,
+        body,
+        requests_used,
+        |context, page| {
+            read.answer(
+                context,
+                TableAnswer {
+                    requests: page.requests,
+                    rows: page.rows.len(),
+                    last: page.last,
+                    total: page.total,
+                },
+            );
+            if !page.rows.is_empty() {
+                context.sink.columns(
+                    selected.source_index,
+                    page.fields
+                        .iter()
+                        .filter_map(|field| field.get("name").and_then(Value::as_str)),
+                )?;
+            }
+            let mut step = Step::More;
+            for wire_row in page.rows {
+                if read.sampled(outcome) {
+                    step = Step::Done;
+                    break;
+                }
+                let record = decode_bq_row(wire_row, page.fields)?;
+                let bytes = serde_json::to_vec(&record)
+                    .map_err(|_| ExecutionError::Response)?
+                    .len();
+                step = read.row(context, outcome, record, bytes, RowNulls::default())?;
+                if step != Step::More {
+                    break;
+                }
+            }
+            if step == Step::More {
+                step = read.answer_end(context, outcome)?;
+            }
+            Ok(match step {
+                Step::More => Flow::Next,
+                Step::Done => Flow::Stop,
+                Step::Again => Flow::Again(read.answer_again()),
+            })
+        },
+    );
+    job.map_err(|stop| match stop {
+        Stop::OutOfRequests => stop,
+        Stop::Failed(error) => Stop::Failed(name_missing_column(
+            context,
+            api_root,
+            token,
+            query,
+            listed.as_deref(),
+            error,
+            requests_used,
+        )),
+    })
 }
 
 fn table_url(api_root: &str, query: &Value) -> Result<String, ExecutionError> {
@@ -1352,7 +1197,7 @@ fn time_parameter(column_type: &str, at: DateTime<Utc>) -> (&'static str, String
     }
 }
 
-/// Add the row limit of a sample to the statement of a query request.
+/// Add the row limit of a read to the statement of a query request.
 pub(crate) fn limit_query(body: &mut Value, row_limit: Option<usize>) {
     if let (Some(rows), Some(sql)) = (row_limit, body["query"].as_str()) {
         let limited = format!("{sql} LIMIT {rows}");
@@ -1443,7 +1288,7 @@ fn build_query_request(
 mod tests {
     use super::*;
     use clyote_core::execution::{
-        Clock, HttpPort, HttpResponse, Limits, RecordSink, SecretPort, SecretValue,
+        Clock, HttpPort, HttpRequest, HttpResponse, Limits, RecordSink, SecretPort, SecretValue,
         SelectedStreamDescriptor,
     };
 
@@ -1843,7 +1688,7 @@ mod tests {
         assert_eq!(cursor_column(&table, "days").class(), CursorColumn::Other);
         assert_eq!(cursor_column(&table, "absent").class(), CursorColumn::Other);
 
-        let at = parse_cursor_time("2026-12-22T10:00:00.123456Z").unwrap();
+        let at = clyote_core::execution::parse_cursor_time("2026-12-22T10:00:00.123456Z").unwrap();
         assert_eq!(
             time_parameter("TIMESTAMP", at),
             ("TIMESTAMP", "2026-12-22T10:00:00.123456Z".to_owned())
@@ -2059,7 +1904,9 @@ mod tests {
             statements(&http)[1..],
             [
                 format!("SELECT COUNT(*) FROM {table} WHERE {kept} AND `id` IS NULL"),
-                format!("SELECT * FROM {table} WHERE {kept} AND `id` > @cursor ORDER BY `id` ASC"),
+                format!(
+                    "SELECT * FROM {table} WHERE {kept} AND `id` > @cursor ORDER BY `id` ASC LIMIT 100001"
+                ),
             ]
         );
 
@@ -2080,6 +1927,485 @@ mod tests {
                 "{shown}"
             );
             assert!(!shown.contains("canary"), "{shown}");
+        }
+    }
+
+    /// The service over one table of `(id, value)` rows, whose cursor column is `value`: an
+    /// integer, or a number of microseconds since 2026-01-01 when the column is a TIMESTAMP.
+    struct TableHttp {
+        rows: Vec<(i64, i64)>,
+        times: bool,
+        nullable: bool,
+        nulls: usize,
+        jobs: Vec<Vec<Value>>,
+        requests: usize,
+        /// The rows of one answer.
+        size: usize,
+        /// An answer says how many rows the whole result has, as the service does.
+        totals: bool,
+        /// Each answer with rows comes after one without, which names it.
+        gaps: bool,
+    }
+
+    impl TableHttp {
+        fn new(groups: &[(i64, usize)], times: bool) -> Self {
+            let mut rows = Vec::new();
+            for (value, count) in groups {
+                for _ in 0..*count {
+                    rows.push((rows.len() as i64 + 1, *value));
+                }
+            }
+            Self {
+                rows,
+                times,
+                nullable: false,
+                nulls: 0,
+                jobs: Vec::new(),
+                requests: 0,
+                size: 100,
+                totals: false,
+                gaps: false,
+            }
+        }
+
+        const EPOCH: i64 = 1_767_225_600_000_000;
+
+        fn fields(&self) -> Value {
+            let kind = if self.times { "TIMESTAMP" } else { "INT64" };
+            let mode = if self.nullable {
+                "NULLABLE"
+            } else {
+                "REQUIRED"
+            };
+            json!({ "fields": [
+                { "name": "id", "type": "INT64", "mode": "REQUIRED" },
+                { "name": "value", "type": kind, "mode": mode }
+            ]})
+        }
+
+        /// The rows of a statement, as the service orders and limits them.
+        fn select(&self, body: &Value) -> Vec<Value> {
+            let sql = body["query"].as_str().unwrap();
+            if sql.starts_with("SELECT COUNT(*)") {
+                return vec![json!({ "f": [{ "v": self.nulls.to_string() }] })];
+            }
+            let bound = body["queryParameters"][0]["parameterValue"]["value"]
+                .as_str()
+                .map(|value| match self.times {
+                    true => parse_datetime(value).unwrap().timestamp_micros() - Self::EPOCH,
+                    false => value.parse().unwrap(),
+                });
+            let mut rows: Vec<_> = self
+                .rows
+                .iter()
+                .filter(|(_, value)| match bound {
+                    Some(bound) if self.times => *value >= bound,
+                    Some(bound) => *value > bound,
+                    None => true,
+                })
+                .collect();
+            if sql.contains("ORDER BY") {
+                rows.sort_by_key(|(_, value)| *value);
+            }
+            let limit = sql
+                .rsplit_once(" LIMIT ")
+                .map_or(usize::MAX, |(_, limit)| limit.parse().unwrap());
+            rows.iter()
+                .take(limit)
+                .map(|(id, value)| {
+                    let value = if self.times {
+                        value + Self::EPOCH
+                    } else {
+                        *value
+                    };
+                    json!({ "f": [{ "v": id.to_string() }, { "v": value.to_string() }] })
+                })
+                .collect()
+        }
+    }
+
+    impl HttpPort for TableHttp {
+        fn send(
+            &mut self,
+            request: &HttpRequest,
+            _: usize,
+            _: Duration,
+        ) -> Result<HttpResponse, ExecutionError> {
+            self.requests += 1;
+            let payload = if request.url.contains("/tables/orders") {
+                json!({ "schema": self.fields() })
+            } else {
+                let (job, from, size) = if request.method == HttpMethod::Post {
+                    let body: Value =
+                        serde_json::from_slice(request.body.as_deref().unwrap()).unwrap();
+                    let rows = self.select(&body);
+                    self.jobs.push(rows);
+                    let size = body["maxResults"].as_u64().unwrap_or(1_000);
+                    (self.jobs.len() - 1, 0, size)
+                } else {
+                    let (path, query) = request.url.split_once('?').unwrap();
+                    let job = path.rsplit_once("job-").unwrap().1.parse().unwrap();
+                    let part = |name: &str| {
+                        query
+                            .split('&')
+                            .find_map(|part| part.strip_prefix(name))
+                            .map(|value| value.trim_start_matches("gap-").parse::<u64>().unwrap())
+                    };
+                    let from = part("pageToken=").unwrap_or(0);
+                    (job, from, part("maxResults=").unwrap())
+                };
+                let rows = &self.jobs[job];
+                let from = usize::try_from(from).unwrap();
+                let mut to = (from + usize::try_from(size).unwrap()).min(rows.len());
+                let gap = self.gaps && request.url.contains("pageToken=gap-");
+                if gap {
+                    to = from;
+                }
+                let mut answer = json!({
+                    "jobComplete": true,
+                    "jobReference": { "jobId": format!("job-{job}"), "location": "US" },
+                    "schema": self.fields(),
+                    "rows": rows[from..to],
+                });
+                if to < rows.len() {
+                    let gap = if self.gaps && !gap { "gap-" } else { "" };
+                    answer["pageToken"] = json!(format!("{gap}{to}"));
+                }
+                if self.totals {
+                    answer["totalRows"] = json!(rows.len().to_string());
+                }
+                answer
+            };
+            Ok(HttpResponse {
+                status: 200,
+                headers: BTreeMap::new(),
+                body: serde_json::to_vec(&payload).unwrap(),
+            })
+        }
+    }
+
+    /// One run over the table from the committed `state`.
+    fn read_part(
+        http: &mut TableHttp,
+        limits: &Limits,
+        state: Option<&Value>,
+        sink: &mut dyn RecordSink,
+    ) -> Result<ExecutionOutcome, ExecutionError> {
+        let _ = register_source();
+        let kind = if http.times {
+            "datetime"
+        } else {
+            "incrementing"
+        };
+        let doc = json!({
+            "api_version": "clyote/v1",
+            "kind": "bigquery",
+            "streams": [{
+                "name": "orders",
+                "primary_key": ["id"],
+                "cursor_field": "value",
+                "cursor_kind": kind
+            }]
+        });
+        let conn_doc = json!({
+            "config": {
+                "project": "acme-data",
+                "dataset": "sales",
+                "max_results_per_page": http.size,
+                "endpoint": "http://127.0.0.1:9050/bigquery/v2"
+            },
+            "secrets": { "access_token": "env:BQ_TOKEN" },
+            "streams": [{ "name": "orders", "sync_mode": "incremental" }]
+        });
+        let plan = compile_document(&doc, &conn_doc).expect("compile");
+        let secret_refs = BTreeMap::from([(
+            "access_token".into(),
+            clyote_core::secrets::SecretRef::from_backend("env:BQ_TOKEN".into()),
+        )]);
+        http.requests = 0;
+        execute(SourceRunContext {
+            config: conn_doc["config"].as_object().unwrap(),
+            secret_references: &secret_refs,
+            selected_streams: vec![SelectedStreamDescriptor {
+                source_index: 0,
+                stream_key: "[sales,\"orders\"]".into(),
+                source_mode: SourceSyncMode::Incremental,
+                primary_key_paths: vec![vec!["id".into()]],
+                cursor_field: Some("value".into()),
+            }],
+            adapter_plan: Some(&plan.adapter_plan),
+            committed_cursor_states: state.map(|state| (0, state.clone())).into_iter().collect(),
+            limits,
+            mode: Mode::Extract,
+            allow_incremental: true,
+            pins: &BTreeMap::new(),
+            http,
+            secrets: &mut FixedSecret,
+            clock: &mut FixedClock,
+            sink: clyote_core::protect::SourceSink::new(sink, &clyote_core::protect::UNPROTECTED),
+            lease_supervisor: None,
+            cancellation: None,
+        })
+    }
+
+    /// Runs until no work remains; `between` changes the table after each run. Gives the ids read
+    /// and the number of runs.
+    fn load(
+        http: &mut TableHttp,
+        limits: &Limits,
+        between: impl Fn(&mut TableHttp, usize),
+    ) -> (Vec<i64>, usize) {
+        let mut sink = CollectSink::default();
+        let mut state = None;
+        for run in 1..=200 {
+            let outcome = read_part(http, limits, state.as_ref(), &mut sink)
+                .unwrap_or_else(|error| panic!("run {run}: {error}"));
+            assert!(
+                http.requests <= limits.requests,
+                "{} requests",
+                http.requests
+            );
+            state = outcome.next_cursor_states.get(&0).cloned().or(state);
+            if !outcome.report.windows_remaining {
+                let rows = sink.0.remove(&0).unwrap_or_default();
+                let mut ids: Vec<i64> = rows.iter().filter_map(|row| row["id"].as_i64()).collect();
+                ids.sort_unstable();
+                return (ids, run);
+            }
+            between(http, run);
+        }
+        panic!("the chain does not end");
+    }
+
+    fn records(records: usize) -> Limits {
+        Limits {
+            records,
+            ..Limits::default()
+        }
+    }
+
+    #[test]
+    fn a_table_past_the_record_limit_is_read_in_parts() {
+        let single: Vec<(i64, usize)> = (1..=5_000).map(|value| (value, 1)).collect();
+        let shared: Vec<(i64, usize)> = (1..=714).map(|value| (value, 7)).collect();
+        for times in [false, true] {
+            for (groups, rows, parts) in [(&single, 5_000, 5), (&shared, 4_998, 6)] {
+                let mut http = TableHttp::new(groups, times);
+                let (ids, runs) = load(&mut http, &records(1_000), |_, _| {});
+                assert!(ids.iter().copied().eq(1..=rows), "{} rows", ids.len());
+                assert_eq!(runs, parts);
+            }
+        }
+    }
+
+    #[test]
+    fn a_part_ends_at_the_requests_and_at_the_pages_of_a_run() {
+        let shared: Vec<(i64, usize)> = (1..=300).map(|value| (value, 7)).collect();
+        for times in [false, true] {
+            for (requests, pages) in [(4, 100), (9, 100), (100, 3), (7, 5)] {
+                let limits = Limits {
+                    requests,
+                    pages,
+                    ..records(100_000)
+                };
+                let mut http = TableHttp::new(&shared, times);
+                let (ids, runs) = load(&mut http, &limits, |_, _| {});
+                assert!(ids.iter().copied().eq(1..=2_100), "{} rows", ids.len());
+                assert!(runs > 1, "{requests} requests, {pages} pages");
+            }
+        }
+    }
+
+    #[test]
+    fn a_value_too_large_to_wait_in_memory_is_read_again_from_the_same_query() {
+        // Held rows end at 8,192: the second value is measured, and its pages are asked for again.
+        let mut http = TableHttp::new(&[(1, 50), (2, 9_000), (3, 50)], false);
+        let limits = Limits {
+            requests: 1_000,
+            pages: 1_000,
+            ..records(9_100)
+        };
+        let (ids, runs) = load(&mut http, &limits, |_, _| {});
+        assert!(ids.iter().copied().eq(1..=9_100));
+        assert_eq!((runs, http.jobs.len()), (1, 1), "one query is billed");
+    }
+
+    #[test]
+    fn one_value_over_the_limit_is_refused_after_the_values_before_it() {
+        for times in [false, true] {
+            let mut http = TableHttp::new(&[(1, 10), (2, 1_500), (3, 10)], times);
+            let mut sink = CollectSink::default();
+            let first = read_part(&mut http, &records(1_000), None, &mut sink).unwrap();
+            assert!(first.report.windows_remaining);
+            assert_eq!(sink.0[&0].len(), 10);
+            let state = first.next_cursor_states.get(&0).cloned();
+            let second = read_part(&mut http, &records(1_000), state.as_ref(), &mut sink);
+            let Err(ExecutionError::SourceRefused(refusal)) = second else {
+                panic!("the value is refused");
+            };
+            assert_eq!(refusal.code, "CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT");
+            for part in ["sales.orders", "column value", "limits.max_records (1000)"] {
+                assert!(refusal.detail.contains(part), "{part}: {}", refusal.detail);
+            }
+            assert_eq!(sink.0[&0].len(), 10, "none of the value is read");
+        }
+    }
+
+    #[test]
+    fn rows_written_and_nulls_met_between_two_parts_are_not_lost() {
+        let shared: Vec<(i64, usize)> = (1..=500).map(|value| (value, 7)).collect();
+        for times in [false, true] {
+            let mut http = TableHttp::new(&shared, times);
+            let (ids, _) = load(&mut http, &records(1_000), |http, run| {
+                if run == 1 {
+                    let last = http.rows.len() as i64;
+                    http.rows
+                        .extend([(last + 1, 300), (last + 2, 300), (last + 3, 900)]);
+                }
+            });
+            assert!(ids.iter().copied().eq(1..=3_503));
+
+            http.nullable = true;
+            http.nulls = 1;
+            let refused = read_part(
+                &mut http,
+                &records(1_000),
+                None,
+                &mut CollectSink::default(),
+            );
+            let Err(ExecutionError::SourceRefused(refusal)) = refused else {
+                panic!("a NULL is refused");
+            };
+            assert_eq!(refusal.code, "CLY-SOURCE-CURSOR-NULL");
+        }
+    }
+
+    /// A destination that refuses the page which holds one row, with an error of its own.
+    struct Refuses {
+        row: i64,
+        error: ExecutionError,
+    }
+    impl RecordSink for Refuses {
+        fn page(&mut self, _: usize, records: &[Value]) -> Result<(), ExecutionError> {
+            match records.iter().any(|row| row["id"] == json!(self.row)) {
+                true => Err(self.error.clone()),
+                false => Ok(()),
+            }
+        }
+    }
+
+    #[test]
+    fn an_error_of_the_destination_is_never_taken_for_the_end_of_a_part() {
+        let single: Vec<(i64, usize)> = (1..=5_000).map(|value| (value, 1)).collect();
+        for error in [ExecutionError::Budget, ExecutionError::Sink] {
+            // The page with the row is handed over at each place among the requests of the run.
+            for requests in (3..=8).chain([100]) {
+                let limits = Limits {
+                    requests,
+                    ..records(100_000)
+                };
+                let mut sink = Refuses {
+                    row: 150,
+                    error: error.clone(),
+                };
+                let mut http = TableHttp::new(&single, false);
+                let ran = read_part(&mut http, &limits, None, &mut sink);
+                match ran {
+                    Err(met) => assert_eq!(met, error, "{requests} requests"),
+                    // The requests ended before the answer with the row.
+                    Ok(outcome) => assert!(
+                        outcome.next_cursor_states[&0].as_i64().unwrap() <= 100,
+                        "{requests} requests: the cursor passed a row that was refused"
+                    ),
+                }
+            }
+        }
+    }
+    #[test]
+    fn the_second_reading_of_a_value_counts_the_pages_of_the_first() {
+        // Values of a few rows, one of 9,000, and a few again: 17,820 rows in 18 answers.
+        let mut groups: Vec<(i64, usize)> = (1..=45).map(|value| (value, 90)).collect();
+        groups.push((46, 9_000));
+        groups.extend((47..=99).map(|value| (value, 90)));
+        for totals in [false, true] {
+            for pages in 11..=19 {
+                let mut http = TableHttp::new(&groups, false);
+                (http.size, http.totals) = (1_000, totals);
+                let limits = Limits {
+                    requests: 1_000,
+                    pages,
+                    ..records(100_000)
+                };
+                let (ids, _) = load(&mut http, &limits, |_, _| {});
+                assert!(ids.iter().copied().eq(1..=17_820), "{pages} pages");
+            }
+        }
+    }
+    /// The rows one run gives, its requests, and whether work remains.
+    fn one_run(http: &mut TableHttp, state: &mut Option<Value>) -> (usize, usize, bool) {
+        let mut sink = CollectSink::default();
+        let outcome = read_part(http, &Limits::default(), state.as_ref(), &mut sink)
+            .unwrap_or_else(|error| panic!("{} rows: {error}", http.rows.len()));
+        *state = outcome.next_cursor_states.get(&0).cloned();
+        let rows = sink.0.remove(&0).map_or(0, |rows| rows.len());
+        (rows, http.requests, outcome.report.windows_remaining)
+    }
+
+    #[test]
+    fn one_date_that_fits_the_default_limits_is_read_once() {
+        for totals in [false, true] {
+            for rows in [40_000, 60_000, 90_000] {
+                let mut http = TableHttp::new(&[(1, rows)], true);
+                (http.size, http.totals) = (1_000, totals);
+                // The metadata of the table, and one request for each answer.
+                let expected = (rows, 1 + rows / 1_000, false);
+                assert_eq!(one_run(&mut http, &mut None), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn a_daily_load_with_a_date_cursor_has_each_day_after_its_run() {
+        // The last day is asked for again with `>=`, and it has more rows than a state remembers.
+        for (each, totals) in [(30_000, false), (30_000, true), (49_000, true)] {
+            let mut http = TableHttp::new(&[], true);
+            (http.size, http.totals) = (1_000, totals);
+            let mut state = None;
+            for day in 0..3 {
+                let last = http.rows.len() as i64;
+                let date = day * 86_400_000_000;
+                http.rows
+                    .extend((1..=each as i64).map(|row| (last + row, date)));
+                let (rows, requests, remaining) = one_run(&mut http, &mut state);
+                let expected = if day == 0 { each } else { 2 * each };
+                assert_eq!((rows, remaining), (expected, false), "day {day}");
+                assert!(requests <= 100, "{requests}");
+            }
+        }
+    }
+
+    #[test]
+    fn answers_without_rows_count_when_a_value_is_read_again() {
+        // Ten rows, a value of ten answers and ten rows more, each answer but the first after one
+        // without rows: 22 requests with the table's metadata, and 21 more to read them again.
+        let groups = [(1, 10), (2, 9_990), (3, 10)];
+        for requests in 12..=50 {
+            let mut http = TableHttp::new(&groups, false);
+            (http.size, http.gaps) = (1_000, true);
+            let limits = Limits {
+                requests,
+                ..records(100_000)
+            };
+            let mut sink = CollectSink::default();
+            let outcome = read_part(&mut http, &limits, None, &mut sink)
+                .unwrap_or_else(|error| panic!("{requests} requests: {error}"));
+            assert!(http.requests <= requests);
+            let (cursor, rows) = match requests {
+                ..43 => (1, 10),
+                _ => (3, 10_010),
+            };
+            assert_eq!(outcome.next_cursor_states[&0], json!(cursor), "{requests}");
+            assert_eq!(sink.0[&0].len(), rows, "{requests}");
         }
     }
 }

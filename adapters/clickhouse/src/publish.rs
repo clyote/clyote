@@ -18,7 +18,8 @@
 use crate::client::ClickHouseClient;
 use crate::control::{
     ClickHouseControlStore, CursorRecord, Lease, PriorPublication, PublicationMarker,
-    STATUS_PUBLISHED, STATUS_PUBLISHING, append_query_id, prior_publication,
+    STATUS_PUBLISHED, STATUS_PUBLISHING, StreamEnd, TerminalRecord, append_query_id,
+    prior_publication,
 };
 use crate::sink::{
     ClickHouseRecordSink, create_staging_table_sql, create_target_table_sql, drop_table_sql,
@@ -40,6 +41,8 @@ pub struct StreamRows<'a> {
     /// The cursor the rows of this stream end at: set for an incremental stream whose source
     /// proposed one. It is committed by the `published` marker of the stream, and by nothing else.
     pub cursor: Option<CursorRecord>,
+    /// How the read of this stream ended.
+    pub end: Option<StreamEnd>,
     /// The data columns of the stream's table, followed by the output contract columns.
     pub columns: &'a [ClickHouseColumn],
 }
@@ -50,8 +53,34 @@ pub struct PublishedStream {
     pub stream_key: String,
     pub target_table: String,
     pub records: u64,
+    /// How the read behind the published rows ended: of the attempt that published them, which
+    /// may be an earlier one that read less, or more, than this one.
+    pub end: Option<StreamEnd>,
+    /// An earlier attempt of the run published the rows, so those this attempt read are put
+    /// aside: they are in no table.
+    pub earlier: bool,
     /// The staging table that could not be dropped after the publication.
     pub left_staging: Option<String>,
+}
+
+impl TerminalRecord {
+    /// What the run of `published` leaves. It follows the published rows and not what this
+    /// attempt read, whose rows are put aside for a stream that an earlier attempt published.
+    pub fn of(published: &[PublishedStream]) -> Self {
+        let named = |end: StreamEnd| {
+            published
+                .iter()
+                .filter(move |stream| stream.end == Some(end))
+                .map(|stream| stream.stream_key.clone())
+        };
+        let windows_remaining = named(StreamEnd::Left).next().is_some();
+        Self {
+            windows_remaining,
+            ended_streams: named(StreamEnd::Ended)
+                .filter(|_| windows_remaining)
+                .collect(),
+        }
+    }
 }
 
 pub struct Publisher<'a> {
@@ -124,7 +153,7 @@ impl Publisher<'_> {
 
         let mut published = Vec::with_capacity(plans.len());
         for (stream, target, prior) in plans {
-            let (records, left_staging) = match prior {
+            let ((records, left_staging), end, earlier) = match prior {
                 PriorPublication::Published(marker) => {
                     // Visible already: only the staging tables of this stream are left to remove.
                     for (_, stale) in &markers {
@@ -132,7 +161,7 @@ impl Publisher<'_> {
                             self.drop_table(http, &stale.staging_table)?;
                         }
                     }
-                    (marker.rows, None)
+                    ((marker.rows, None), marker.end, true)
                 }
                 PriorPublication::Unconfirmed(intents) => {
                     let landed = if exchanges {
@@ -146,16 +175,26 @@ impl Publisher<'_> {
                         self.drop_table(http, &intent.staging_table)?;
                     }
                     match landed {
-                        Some(rows) => (rows, None),
-                        None => self.publish_stream(http, stream, &target)?,
+                        Some(intent) => ((intent.rows, None), intent.end, true),
+                        None => (
+                            self.publish_stream(http, stream, &target)?,
+                            stream.end,
+                            false,
+                        ),
                     }
                 }
-                PriorPublication::None => self.publish_stream(http, stream, &target)?,
+                PriorPublication::None => (
+                    self.publish_stream(http, stream, &target)?,
+                    stream.end,
+                    false,
+                ),
             };
             published.push(PublishedStream {
                 stream_key: stream.stream_key.to_owned(),
                 target_table: target,
                 records,
+                end,
+                earlier,
                 left_staging,
             });
         }
@@ -187,22 +226,22 @@ impl Publisher<'_> {
         if stream.rows.is_empty() && !overwrites {
             // An append with no rows: the table exists, nothing is added.
             self.execute(http, &create_target)?;
-            // A cursor with no rows behind it moves on its own marker: no visibility statement
-            // follows it, so there is nothing to reconcile and one `published` marker is enough.
-            if stream.cursor.is_some() {
-                let marker = PublicationMarker {
-                    stream_key: stream.stream_key.to_owned(),
-                    attempt_id: self.attempt_id.to_owned(),
-                    staging_table: staging,
-                    target_table: target.to_owned(),
-                    rows: 0,
-                    cursor: stream.cursor.clone().map(Box::new),
-                };
-                if let Some(lease) = self.lease {
-                    self.control.renew_lease(self.client, http, lease)?;
-                }
-                self.record(http, STATUS_PUBLISHED, &marker)?;
+            // No visibility statement follows, so there is nothing to reconcile and one `published`
+            // marker is enough. It moves the cursor, if there is one, and says that the run has
+            // finished with this stream.
+            let marker = PublicationMarker {
+                stream_key: stream.stream_key.to_owned(),
+                attempt_id: self.attempt_id.to_owned(),
+                staging_table: staging,
+                target_table: target.to_owned(),
+                rows: 0,
+                cursor: stream.cursor.clone().map(Box::new),
+                end: stream.end,
+            };
+            if let Some(lease) = self.lease {
+                self.control.renew_lease(self.client, http, lease)?;
             }
+            self.record(http, STATUS_PUBLISHED, &marker)?;
             return Ok((0, None));
         }
         // No marker names this table, so no exchange has moved a target under its name: what is
@@ -245,6 +284,7 @@ impl Publisher<'_> {
             target_table: target.to_owned(),
             rows: written,
             cursor: stream.cursor.clone().map(Box::new),
+            end: stream.end,
         };
         // The load can take long: confirm that no other run claimed the pipeline meanwhile.
         if let Some(lease) = self.lease {
@@ -306,7 +346,7 @@ impl Publisher<'_> {
         }
     }
 
-    /// Whether the append of an unconfirmed attempt reached the target, and with how many rows.
+    /// The marker of the unconfirmed attempt whose append reached the target, if one did.
     ///
     /// The statement of every attempt of one run and stream carries the same `query_id`, so the
     /// server tells whether an earlier attempt's statement still runs: if it does, the target is
@@ -321,7 +361,7 @@ impl Publisher<'_> {
         http: &mut (impl HttpPort + ?Sized),
         stream_key: &str,
         intents: &[PublicationMarker],
-    ) -> Result<Option<u64>, &'static str> {
+    ) -> Result<Option<PublicationMarker>, &'static str> {
         if self.control.query_in_flight(
             self.client,
             http,
@@ -351,7 +391,7 @@ impl Publisher<'_> {
         match intents.iter().rev().find(|intent| intent.rows == landed) {
             Some(intent) => {
                 self.record(http, STATUS_PUBLISHED, intent)?;
-                Ok(Some(landed))
+                Ok(Some(intent.clone()))
             }
             None => Err("append_publication_incomplete"),
         }

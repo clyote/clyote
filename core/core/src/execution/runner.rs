@@ -71,7 +71,7 @@ pub struct ExecutionOutcome {
     pub secret_pins: BTreeMap<String, String>,
     pub next_cursor_state: Option<Value>,
     pub next_cursor_states: BTreeMap<usize, Value>,
-    pub(super) cursor_boundary: BTreeMap<usize, BTreeMap<String, u32>>,
+    pub(crate) cursor_boundary: BTreeMap<usize, BTreeMap<String, u32>>,
     pub cursor_state_kinds: BTreeMap<usize, crate::commit::CursorStateKind>,
     /// Hashes of runtime-resolved partition identities, keyed by source index.
     /// Values are safe to expose because they contain no source partition IDs.

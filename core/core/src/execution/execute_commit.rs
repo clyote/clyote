@@ -482,6 +482,23 @@ impl ExecutionPlan {
                     let holder = (pipeline_id, run_id.as_str(), attempt_id.as_str());
                     self.record_quality(store, holder, "stopped", lease_policy.renewal_timeout);
                 }
+                if let ExecutionError::SourceRefused(refusal) = error.primary_error() {
+                    crate::commit::finish_source_refusal(
+                        store,
+                        crate::commit::Holder {
+                            pipeline_id,
+                            run_id: &run_id,
+                            attempt_id: &attempt_id,
+                            owner,
+                            fence,
+                        },
+                        clock.now(),
+                        refusal.code,
+                        lease_policy.renewal_timeout,
+                    )
+                    .map_err(CommittedExecutionError::Commit)?;
+                    return Err(CommittedExecutionError::Execution(error));
+                }
                 let (status, safe_code) = match error.primary_error() {
                     ExecutionError::Cancelled => {
                         (crate::commit::TerminalStatus::Cancelled, "cancelled")
@@ -1335,6 +1352,7 @@ impl ExecutionPlan {
                 Some(outcome.report.memory),
                 outcome.continuation.streams.clone(),
                 run_progress,
+                outcome.report.ended_streams(&descriptors),
                 // A sample with no rows still commits, so that each of its tables is there.
                 allow_idle
                     && !checkpoints_published

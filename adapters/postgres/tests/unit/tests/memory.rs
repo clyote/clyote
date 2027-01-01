@@ -59,7 +59,7 @@ fn local_postgres_json_memory_workload() {
     .unwrap();
     assert_eq!(sink.rows, count);
     assert_eq!(outcome.report.records, count);
-    assert!(sink.max_batch_rows <= PAGE_ROWS);
+    assert!(sink.max_batch_rows <= 512);
     assert!(sink.max_batch_bytes <= limits.response_bytes);
     assert_eq!(outcome.next_cursor_states[&0], json!(count));
     println!(

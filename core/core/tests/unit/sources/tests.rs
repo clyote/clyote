@@ -419,6 +419,75 @@ impl SourceAdapter for FormsSeen {
     }
 }
 
+/// Keeps the time its clock gives it, and the share of it the plan leaves to a stream.
+struct TimeSeen(Arc<std::sync::Mutex<Option<(std::time::Duration, f64)>>>);
+
+impl SourceAdapter for TimeSeen {
+    fn source_type(&self) -> &'static str {
+        "test-time-seen"
+    }
+
+    fn record_shape(&self) -> crate::sources::RecordShape {
+        crate::sources::RecordShape::Table
+    }
+
+    fn execute(
+        &self,
+        context: SourceRunContext<'_>,
+    ) -> Result<crate::execution::ExecutionOutcome, crate::execution::ExecutionError> {
+        *self.0.lock().unwrap() = Some((context.clock.elapsed(), context.sink.soft_stop()));
+        Ok(crate::execution::ExecutionOutcome::new())
+    }
+}
+
+/// A clock that an earlier run of the chain has used for an hour.
+struct UsedClock;
+impl crate::execution::Clock for UsedClock {
+    fn now(&self) -> chrono::DateTime<chrono::Utc> {
+        chrono::Utc::now()
+    }
+    fn elapsed(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(3600)
+    }
+    fn sleep(&mut self, _: std::time::Duration) {}
+}
+
+#[test]
+fn each_run_of_a_chain_has_the_whole_deadline_for_its_source() {
+    let seen = Arc::new(std::sync::Mutex::new(None));
+    register(Arc::new(TimeSeen(seen.clone()))).unwrap();
+    let plan = one_stream_plan(None, None);
+    execute_selected(
+        &plan,
+        "test-time-seen",
+        SourceRunContext {
+            config: &serde_json::Map::new(),
+            secret_references: &BTreeMap::new(),
+            selected_streams: plan.selected_stream_descriptors(),
+            adapter_plan: None,
+            committed_cursor_states: BTreeMap::new(),
+            limits: &crate::execution::Limits::default(),
+            mode: crate::execution::Mode::Extract,
+            allow_incremental: true,
+            pins: &BTreeMap::new(),
+            http: &mut TestHttp,
+            secrets: &mut TestSecrets,
+            clock: &mut UsedClock,
+            sink: crate::protect::SourceSink::new(
+                &mut TestSink::default(),
+                &crate::protect::UNPROTECTED,
+            ),
+            lease_supervisor: None,
+            cancellation: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        *seen.lock().unwrap(),
+        Some((std::time::Duration::ZERO, plan.soft_stop()))
+    );
+}
+
 /// The plan of one stream, with the mapper and the identity a load would give it.
 fn one_stream_plan(
     mapper: Option<crate::mapping::Mapper>,

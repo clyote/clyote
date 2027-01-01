@@ -183,6 +183,7 @@ pub(super) fn plan_publication(
                 records: count,
                 windows_remaining: stream.windows_remaining,
                 partition_states_evicted: stream.partition_states_evicted,
+                ended: false,
             },
         );
         if let Some(checkpoint) = &stream.cursor_checkpoint {

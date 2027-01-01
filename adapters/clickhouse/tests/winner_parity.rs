@@ -92,6 +92,7 @@ fn staged_rows(rows: &[Value], key: &str, mode: WriteMode) -> Vec<Value> {
             primary_key: &primary_key,
             rows,
             cursor: None,
+            end: None,
         }],
     )
     .expect("the run publishes");

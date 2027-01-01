@@ -44,6 +44,7 @@ fn receipt() -> DuckDbPublishReceipt {
             total_records: 0,
             windows_remaining: false,
             partition_states_evicted: 0,
+            ended_streams: Vec::new(),
         },
     }
 }

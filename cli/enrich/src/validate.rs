@@ -172,7 +172,9 @@ fn check_stage(args: &ValidateArgs) -> Result<Valid, Failure> {
     }
     require_token_limit(&valid.block)?;
     let mut valid = valid;
-    valid.warnings.extend(time_limit_warning(&valid.block));
+    valid
+        .warnings
+        .extend(time_limit_warning(&valid.block, None));
     Ok(valid)
 }
 
@@ -186,18 +188,21 @@ fn time_limit_seconds(block: &EnrichBlock) -> u64 {
 }
 
 /// The warning of a time limit a run cannot commit within. It is no refusal: a run with no row to
-/// ask about succeeds within it, and so does what runs beside the stage.
-fn time_limit_warning(block: &EnrichBlock) -> Option<Diagnostic> {
-    let why = clyote_runtime::limits::time_limit_too_short(
-        time_limit_seconds(block),
-        block.outputs.len(),
-    )?;
+/// ask about succeeds within it, and so does what runs beside the stage. `to_write` is the number of
+/// tables the next run has to write, where it is known.
+fn time_limit_warning(block: &EnrichBlock, to_write: Option<usize>) -> Option<Diagnostic> {
+    use clyote_runtime::limits::{time_limit_too_short, time_limit_too_short_for_all};
+    let seconds = time_limit_seconds(block);
+    let why = match to_write {
+        Some(tables) => time_limit_too_short(seconds, tables),
+        None => time_limit_too_short_for_all(seconds, block.outputs.len()),
+    }?;
     Some(
         Diagnostic::new(
             "ENR-FIELD-INVALID",
             "pipeline",
             "/enrich/limits/deadline_seconds",
-            "A run with rows to ask about is refused before its first call: enrich.<stage>.limits.deadline_seconds is too short.",
+            "The time limit of the stage, enrich.<stage>.limits.deadline_seconds, is too short for a run to commit.",
         )
         .with_detail(format!("it is {why}")),
     )
@@ -763,13 +768,14 @@ pub fn execute(args: &ValidateArgs, console: &mut dyn Console) -> u8 {
     }
 }
 
-/// Says before a plan or a run that the stage's time limit is too short to commit within.
-pub(crate) fn warn_if_time_is_short(valid: &Valid, console: &mut dyn Console) {
-    for warning in valid
-        .warnings
-        .iter()
-        .filter(|warning| warning.code == "ENR-FIELD-INVALID")
-    {
+/// Says before a plan or a run that the stage's time limit is too short to commit the `to_write`
+/// tables the run has to write, or all of the stage's where that is not known.
+pub(crate) fn warn_if_time_is_short(
+    block: &EnrichBlock,
+    to_write: Option<usize>,
+    console: &mut dyn Console,
+) {
+    if let Some(warning) = time_limit_warning(block, to_write).map(in_stage) {
         console.err(&format!("Warning: {warning}"));
     }
 }

@@ -10,17 +10,17 @@ use std::time::Duration;
 
 use base64::Engine;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
-use clyote_core::commit::{CursorStateKind, SourceSyncMode};
+use clyote_core::commit::SourceSyncMode;
 use clyote_core::execution::{
     CursorColumn, ExecutionError, ExecutionOutcome, Mode, NullReason, RowNulls, SyncMode,
-    check_cursor_column, check_cursor_nulls, parse_cursor_time,
+    check_cursor_column, check_cursor_nulls,
 };
 use clyote_core::mapping::value_forms::number_of_double;
 use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, valid_identifier};
 use clyote_core::sources::row_filter;
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
-    SourceRunContext, SourceStreamDefinition, TableSample,
+    SourceRunContext, SourceStreamDefinition, Step, TableCursor, TableRead, TableStream,
 };
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn, Opts, OptsBuilder, Row, Value as MysqlValue};
@@ -29,7 +29,6 @@ use serde_json::{Map, Value, json};
 use crate::sql;
 
 const SOURCE_TYPE: &str = "mysql";
-const PAGE_ROWS: usize = 512;
 const MAX_STREAMS: usize = 256;
 
 pub struct MysqlSource;
@@ -805,19 +804,8 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         return Ok(outcome);
     }
 
-    let page_limit = TableSample::run_pages(context.mode, context.limits);
-    let batch_byte_limit = context
-        .limits
-        .response_bytes
-        .min(context.limits.total_bytes)
-        .max(1);
-
-    let mut pages_used = 0usize;
-    let mut records_used = 0usize;
-    let mut total_bytes = 0usize;
-
-    let selected_streams = context.selected_streams.clone();
-    for selected in selected_streams {
+    let mut read = TableRead::new(&context);
+    for selected in TableRead::order(&context.selected_streams) {
         check_control(&mut context)?;
         let query = plan
             .get(selected.source_index)
@@ -921,187 +909,91 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             )
         };
 
-        let mut sample = TableSample::of(context.mode, context.limits);
-        let query_sql = match sample.row_limit() {
+        read.open(
+            &mut context,
+            TableStream {
+                index: selected.source_index,
+                table: &shown,
+                cursor: cursor_field
+                    .filter(|_| incremental)
+                    .map(|field| TableCursor {
+                        field,
+                        kind: cursor_kind,
+                        committed: committed_cursor.clone(),
+                    }),
+            },
+        );
+        let query_sql = match read.row_limit() {
             Some(rows) => format!("{query_sql} LIMIT {rows}"),
             None => query_sql,
         };
 
-        let read: mysql_async::Result<Vec<Row>> =
-            runtime.block_on(connection.exec(&query_sql, params));
-        let rows: Vec<Row> = read.map_err(|error| {
-            // 1054: a column the statement names is none of the table's.
-            let unknown =
-                matches!(&error, mysql_async::Error::Server(server) if server.code == 1054);
-            selected_columns
-                .as_deref()
-                .filter(|_| unknown)
-                .and_then(|listed| {
-                    let mut session = crate::cdc::ConnSession {
-                        runtime: &runtime,
-                        connection: &mut connection,
-                    };
-                    crate::cdc::missing_column(&mut session, database, table, listed)
-                })
-                .unwrap_or(ExecutionError::Http)
-        })?;
-        if let Some(row) = rows.first() {
-            context.sink.columns(
-                selected.source_index,
-                row.columns_ref()
-                    .iter()
-                    .map(|column| column.name_str().into_owned()),
-            )?;
-        }
-
-        let mut batch: Vec<Value> = Vec::with_capacity(PAGE_ROWS);
-        let mut nulls = Vec::new();
-        let mut batch_bytes = 0usize;
-        let mut max_cursor: Option<CursorValue> = None;
-        let mut dates = (incremental && cursor_kind == CursorKind::Datetime).then(|| {
-            let committed = match &committed_cursor {
-                Some(CursorValue::Datetime(value)) => Some(*value),
-                _ => None,
-            };
-            let delivered = context
-                .lease_supervisor
-                .as_deref_mut()
-                .map(|lease| lease.take_cursor_boundary(selected.source_index))
-                .unwrap_or_default();
-            context
-                .sink
-                .date_cursor(selected.source_index, committed, delivered)
-        });
-
-        for row in rows {
-            if sample.full() {
-                outcome.report.note_incomplete_sample(selected.source_index);
-                break;
+        loop {
+            let answer: mysql_async::Result<Vec<Row>> =
+                runtime.block_on(connection.exec(&query_sql, params.clone()));
+            let rows: Vec<Row> = answer.map_err(|error| {
+                // 1054: a column the statement names is none of the table's.
+                let unknown =
+                    matches!(&error, mysql_async::Error::Server(server) if server.code == 1054);
+                selected_columns
+                    .as_deref()
+                    .filter(|_| unknown)
+                    .and_then(|listed| {
+                        let mut session = crate::cdc::ConnSession {
+                            runtime: &runtime,
+                            connection: &mut connection,
+                        };
+                        crate::cdc::missing_column(&mut session, database, table, listed)
+                    })
+                    .unwrap_or(ExecutionError::Http)
+            })?;
+            if let Some(row) = rows.first() {
+                context.sink.columns(
+                    selected.source_index,
+                    row.columns_ref()
+                        .iter()
+                        .map(|column| column.name_str().into_owned()),
+                )?;
             }
-            if records_used >= context.limits.records {
-                let _ = runtime.block_on(connection.disconnect());
-                return Err(ExecutionError::Budget);
-            }
-            let (record, nulled) = row_to_json(&row);
-            let record_bytes = serde_json::to_vec(&record)
-                .map_err(|_| ExecutionError::Response)?
-                .len();
-            if record_bytes > context.limits.response_bytes
-                || total_bytes.saturating_add(record_bytes) > context.limits.total_bytes
-            {
-                let _ = runtime.block_on(connection.disconnect());
-                return Err(ExecutionError::Budget);
-            }
-
-            if incremental && let Some(field) = cursor_field {
-                let value = record.get(field).ok_or(ExecutionError::Response)?;
-                // A row written since the count of NULL rows, or a zero date.
-                if value.is_null() {
-                    check_cursor_nulls(1, &shown, field)?;
-                }
-                if let Some(dates) = dates.as_mut() {
-                    let at = value
-                        .as_str()
-                        .and_then(parse_cursor_time)
-                        .ok_or(ExecutionError::Response)?;
-                    if !dates.admit(at, &record)? {
-                        continue;
-                    }
-                } else {
-                    let value = value
-                        .as_i64()
-                        .map(CursorValue::Integer)
-                        .ok_or(ExecutionError::Response)?;
-                    if committed_cursor
-                        .as_ref()
-                        .is_some_and(|lower| !value.follows(lower))
-                    {
-                        let _ = runtime.block_on(connection.disconnect());
-                        return Err(ExecutionError::Response);
-                    }
-                    max_cursor = Some(max_cursor.map_or(value.clone(), |prev| prev.max(value)));
-                }
-            }
-
-            if !batch.is_empty() && batch_bytes.saturating_add(record_bytes) > batch_byte_limit {
-                if pages_used >= page_limit {
+            match hand_over(rows, &mut read, &mut context, &mut outcome) {
+                Ok(Step::Again) => {}
+                Ok(_) => break,
+                Err(error) => {
                     let _ = runtime.block_on(connection.disconnect());
-                    return Err(ExecutionError::Budget);
-                }
-                check_control(&mut context)?;
-                let emitted = batch.len();
-                context
-                    .sink
-                    .note_replaced(&mut outcome.report, selected.source_index, &mut nulls);
-                context
-                    .sink
-                    .owned_page(selected.source_index, std::mem::take(&mut batch))?;
-                outcome.report.records += emitted;
-                outcome.report.pages += 1;
-                pages_used += 1;
-                batch_bytes = 0;
-                sample.page_sent();
-                if sample.full() {
-                    outcome.report.note_incomplete_sample(selected.source_index);
-                    break;
+                    return Err(error);
                 }
             }
-            note_nulled(&mut nulls, batch.len(), nulled);
-            batch.push(record);
-            records_used += 1;
-            total_bytes += record_bytes;
-            batch_bytes += record_bytes;
-
-            if batch.len() == PAGE_ROWS || batch_bytes >= batch_byte_limit {
-                if pages_used >= page_limit {
-                    let _ = runtime.block_on(connection.disconnect());
-                    return Err(ExecutionError::Budget);
-                }
-                check_control(&mut context)?;
-                let emitted = batch.len();
-                context
-                    .sink
-                    .note_replaced(&mut outcome.report, selected.source_index, &mut nulls);
-                context
-                    .sink
-                    .owned_page(selected.source_index, std::mem::take(&mut batch))?;
-                outcome.report.records += emitted;
-                outcome.report.pages += 1;
-                pages_used += 1;
-                batch_bytes = 0;
-                sample.page_sent();
-            }
         }
-
-        if !batch.is_empty() {
-            if pages_used >= page_limit {
-                let _ = runtime.block_on(connection.disconnect());
-                return Err(ExecutionError::Budget);
-            }
-            check_control(&mut context)?;
-            let emitted = batch.len();
-            context
-                .sink
-                .note_replaced(&mut outcome.report, selected.source_index, &mut nulls);
-            context.sink.owned_page(selected.source_index, batch)?;
-            outcome.report.records += emitted;
-            outcome.report.pages += 1;
-            pages_used += 1;
-        }
-
-        if let Some(dates) = dates {
-            dates.finish(selected.source_index, &mut outcome)?;
-        } else if incremental && let Some(CursorValue::Integer(n)) = max_cursor {
-            outcome.set_cursor_candidate(
-                selected.source_index,
-                CursorStateKind::Incrementing,
-                json!(n),
-            )?;
-        }
+        read.finish(&mut context, &mut outcome)?;
     }
 
     let _ = runtime.block_on(connection.disconnect());
     Ok(outcome)
+}
+
+/// Hand the rows of one statement over.
+fn hand_over(
+    rows: Vec<Row>,
+    read: &mut TableRead,
+    context: &mut SourceRunContext<'_>,
+    outcome: &mut ExecutionOutcome,
+) -> Result<Step, ExecutionError> {
+    read.gave(rows.len());
+    for row in rows {
+        if read.sampled(outcome) {
+            return Ok(Step::Done);
+        }
+        let (record, nulled) = row_to_json(&row);
+        let bytes = serde_json::to_vec(&record)
+            .map_err(|_| ExecutionError::Response)?
+            .len();
+        let nulls = RowNulls::of(nulled, NullReason::InvalidDate);
+        match read.row(context, outcome, record, bytes, nulls)? {
+            Step::More => {}
+            step => return Ok(step),
+        }
+    }
+    read.end(context, outcome)
 }
 
 /// Try the stream's `where` on no row, so a column or a value the server refuses stops here.
@@ -1873,7 +1765,7 @@ mod tests {
         for data_type in ["time", "varchar", "decimal", ""] {
             assert_eq!(cursor_column_class(data_type), CursorColumn::Other);
         }
-        let at = parse_cursor_time("2026-12-22T10:00:00.123456Z").unwrap();
+        let at = clyote_core::execution::parse_cursor_time("2026-12-22T10:00:00.123456Z").unwrap();
         assert_eq!(time_bound(at, false), "2026-12-22 10:00:00.123456");
         assert_eq!(time_bound(at, true), "2026-12-22");
     }

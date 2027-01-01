@@ -7,6 +7,28 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+## [0.1.9] - 2027-01-01
+
+Coming from 0.1.8? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-018-to-019) first.
+
+### Changed
+
+- A PostgreSQL, MySQL, SQL Server, BigQuery or DuckDB stream with a `cursor_field` loads a table larger than the limits of a run in parts. A run that reaches `limits.max_records`, `max_pages` or `max_total_bytes`, or the `soft_stop` share of its deadline, commits the cursor values it read in full and succeeds with `windows_remaining: true`; `clyote run pipeline NAME --max-runs N` goes on to the end. Before, such a run failed with exit code 3 and committed nothing. A `full_refresh` that does not fit still fails and commits nothing ([sources](docs/reference/sources/README.md#cursor-columns-of-database-sources)).
+- A `--max-runs` chain over a database source reads each stream to its end once: a stream that one run read to its end is left out of the later runs of the chain, and out of their results. The run record names those streams (`ended_streams`), so a chain that was stopped goes on with its key. A Databricks destination does not record them, so there each run reads every stream. A `full_refresh` stream beside a large incremental one is so written once, not once for each run.
+- A database read that a limit stops is not marked `retryable`, prints `clyote_run_budget_refused` with the limit and the setting (with a directory or bucket destination), and has a code: `CLY-SOURCE-READ-OVER-LIMIT` for a table or a row, and `CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT` for one cursor value of more rows than a run may read.
+
+### Fixed
+
+- A `--max-runs` chain over a database source counted the time of all its runs against the deadline of each, so a chain longer than `limits.deadline_seconds` failed. Each run now has the whole deadline.
+- With a DuckDB, PostgreSQL or BigQuery destination, a run that a source refused reports the code of the refusal, such as `CLY-SOURCE-CURSOR-NULL`, instead of `execution_failed`. Asking for that run again with the same `--idempotency-key` keeps its `retryable: false`.
+- With a ClickHouse destination, a stored run that is asked for again with its `--idempotency-key` says that work remains (`windows_remaining: true`) when it left some, so a `--max-runs` chain goes on. Before, the chain ended there with exit code 0. A run that appended no row to one of its streams no longer fails with `control_state_invalid` when it is asked for again.
+- With a ClickHouse destination, a retry that finds a stream published by an earlier attempt of its run no longer confirms the batch it read itself from a streaming source, such as a webhook: the sender gets the retry status and sends it again.
+- A run stopped by a signal just as it claimed its Pipeline, or an output table of a `transform` or `enrich` stage, left its lease behind: the next run was refused (`lease`) until it expired, about 90 s later. The run now ends itself as cancelled and gives the lease back, whatever moment the signal comes at. A process that is killed outright is protected by its lease as before.
+- `run pipeline --plan` of an `enrich` stage counts the output tables that are still to write, as the run does, where it warns of the time limit (`limits.deadline_seconds`). After a run that ended between two tables it counted every table, and warned of a limit that the next run commits within. `validate pipeline` reads no stored state: its warning now says that it is about a run with every output table to write.
+- `html_to_markdown` keeps the text after a `<template>` whose `<table>` has no end tag, as a browser shows it. The table no longer keeps the `</template>` from ending the template ([upgrading](docs/operations/upgrading.md)).
+- A command that Clyote suggests works when it is pasted: it repeats the `--config-location` you gave, and names a transform or enrich stage that shares its name with a stream by its step (`clyote run pipeline NAME.transform.STAGE`). Before, it was answered with `no pipeline named NAME`, or acted on the stream. The commands in `--json` output change in the same way.
+- A message or a suggested command never repeats a `--config-location` that can hold a credential, and `clyote mcp install` writes none with a password in it: a password goes in as a reference, `password_secret=env:NAME`. A corrected command has a placeholder in its place, such as `--config-location=LOCATION`, and so for the value of `--header`, `--source-value` and the like.
+
 ## [0.1.8] - 2026-12-31
 
 Coming from 0.1.7? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-017-to-018) first.

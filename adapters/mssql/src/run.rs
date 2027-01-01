@@ -542,6 +542,7 @@ fn publish(
         cursor_states: checkpoints,
         windows_remaining: report.windows_remaining,
         partition_states_evicted: report.partition_states_evicted,
+        ended_streams: report.ended_streams(&context.selected_streams),
     };
     let receipt_path = receipt_path(&context.pipeline_id, &context.run_id, &context.attempt_id);
     let bytes = serde_json::to_vec(&record).map_err(|_| CommitError::InvalidManifest)?;
@@ -602,6 +603,7 @@ mod tests {
                 destination_buffer_peak_bytes: None,
                 windows_remaining: false,
                 partition_states_evicted: 0,
+                ended_streams: Vec::new(),
             },
         );
         assert!(matches!(

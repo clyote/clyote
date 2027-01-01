@@ -1120,10 +1120,12 @@ impl<'a> Converter<'a> {
                 || matches!((open.kind, kind), (Kind::Heading(_), Kind::Heading(_)))
         };
         // A stray end tag inside a table does not close what the table is in, and one inside a
-        // template nothing around it.
+        // template nothing around it. The end of a template ends the tables left open in it.
+        let ends_template = name.eq_ignore_ascii_case("template");
         let stops = |open: &Frame<'a>| {
             open.name.eq_ignore_ascii_case("template")
                 || match kind {
+                    _ if ends_template => false,
                     Kind::Table => false,
                     Kind::RowGroup | Kind::Row | Kind::Cell => open.kind == Kind::Table,
                     _ => matches!(open.kind, Kind::Table | Kind::Cell),

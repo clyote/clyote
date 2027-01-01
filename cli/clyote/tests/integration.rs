@@ -6,6 +6,9 @@ mod documentation_commands;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+#[path = "location_messages.rs"]
+mod location_messages;
+
 #[cfg(all(feature = "transform", feature = "enrich"))]
 #[path = "stages.rs"]
 mod stages;

@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1114 codes in 121 families.
+1116 codes in 121 families.
 
 ## adapter
 
@@ -1486,6 +1486,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SOURCE-CURSOR-NEEDS-INCREMENTING` | The cursor column of an incremental database stream holds integers, and the stream says cursor_kind: datetime. | Remove the line cursor_kind: datetime from the stream of the Pipeline. |
 | `CLY-SOURCE-CURSOR-NULL` | The cursor column of an incremental database stream holds NULL, and a cursor never reads such a row, so nothing was read. | Read the table whole with sync_mode: full_refresh, or read a view that fills the column, as COALESCE(updated_at, created_at) does, or fill it in the database. |
 | `CLY-SOURCE-CURSOR-TYPE-UNSUPPORTED` | The cursor column of an incremental database stream does not exist, or its type cannot be a cursor. | Name an integer, date or timestamp column of the table as cursor_field, or read the table whole. |
+| `CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT` | More rows hold one value of the cursor column than a run may read. A run stops only between two values, so it stopped before these rows and skipped none. | Raise the limit the message names (max_records goes up to 1000000), or read a view whose cursor column has fewer rows for each value. |
 | `CLY-SOURCE-DEDUPLICATION-REQUIRED` | A source that can deliver a record again needs each selected stream written with a deduplicating mode keyed only on its record column. | Set write_mode to append_deduped for the stream, with the record column as its only primary key. |
 | `CLY-SOURCE-HTTP` | A source HTTP request failed; the message gives its status, failure category, retry action and attempts. | Read the status, category and attempts in the message: fix the credentials on a 401 or 403, or run again later on a 429 or a 5xx. |
 | `CLY-SOURCE-IDENTITY-INVALID` | source_identity must be 1 to 128 ASCII letters, digits, dots, hyphens, underscores, or single slashes, and never a reference to a secret. | Set source_identity to a non-secret operator label of 1 to 128 allowed characters, or omit it. |
@@ -1506,6 +1507,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SOURCE-PULL-VERSION-UNKNOWN` | The index lists no such version of the manifest asked for, or no version at all. | Pick one of the versions the message lists, or see https://github.com/clyote/clyote-sources. |
 | `CLY-SOURCE-PULL-VERSION-UNSUPPORTED` | The version asked for needs a newer Clyote than this binary, or every version of the id does. | Upgrade Clyote, or pull a version whose min_clyote this binary meets. |
 | `CLY-SOURCE-PULL-WRITE-FAILED` | The files of a published manifest could not be written: a link or a file is in the way, the folder is not writable or the disk is full. | Remove what is in the way, or choose another --dir, and run it again. |
+| `CLY-SOURCE-READ-OVER-LIMIT` | A table read whole, or one row, is larger than a limit of the run, so the run committed nothing. Another attempt ends the same way. | Raise the limit the message names, or read fewer columns. To read a large table in parts, use sync_mode: incremental and clyote run pipeline NAME --max-runs N. |
 | `CLY-SOURCE-TYPE-UNSUPPORTED` | Selected source type is not registered in this build. | Choose a source type this build includes, or install a build that includes the one the pipeline names. |
 | `CLY-SOURCE-VERSION-INVALID` | The version of the manifest must be a string. | Write the version of the manifest as a string, for example 1.0.0. |
 | `source_adapter_unavailable` | This build or process has no source of the type the pipeline names. | Check the source type, and use a build that has it. |

@@ -183,12 +183,10 @@ fn a_replay_of_a_finished_run_reports_what_the_run_published() {
                     ));
                     String::new()
                 } else if statement.contains("status = 'succeeded'") {
-                    format!(
-                        "{}\n",
-                        rows.iter()
-                            .filter(|(status, _, _)| status == "succeeded")
-                            .count()
-                    )
+                    rows.iter()
+                        .filter(|(status, _, _)| status == "succeeded")
+                        .map(|(_, _, payload)| format!("{}\n", json!({ "payload": payload })))
+                        .collect()
                 } else if statement.starts_with("SELECT status, payload FROM `db`.`clyote_control`")
                 {
                     rows.iter()

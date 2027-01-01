@@ -20,7 +20,7 @@ mod run_path {
             self, CasResult, CommitControlPort, CommitError, LeasePolicy, ObjectRef, RunFailure,
             RunManifest, TerminalStatus, VersionedObject,
         },
-        destinations::{self, DestinationRegistration, ObjectDestinationContract},
+        destinations::{self, DestinationRegistration, DynCancellation, ObjectDestinationContract},
         execution::{
             CancellationPort, Clock, ExecutionError, HttpPort, HttpRequest, HttpResponse, Limits,
             NeverCancelled, ObjectPort, Replacement,
@@ -33,7 +33,10 @@ mod run_path {
     use std::{
         collections::{BTreeMap, BTreeSet},
         path::{Path, PathBuf},
-        sync::{Arc, Mutex, Once},
+        sync::{
+            Arc, Mutex, Once,
+            atomic::{AtomicBool, Ordering},
+        },
         time::Duration,
     };
     use transform::run::{
@@ -51,6 +54,34 @@ mod run_path {
     struct Objects {
         objects: BTreeMap<String, VersionedObject>,
         generation: u64,
+        /// Cancels the run once this many more control reads and writes have been made.
+        cancel_after: Option<usize>,
+        cancelled: Arc<AtomicBool>,
+    }
+
+    impl Objects {
+        /// One control read or write is done.
+        fn count(&mut self) {
+            if let Some(left) = &mut self.cancel_after {
+                *left -= 1;
+                if *left == 0 {
+                    self.cancel_after = None;
+                    self.cancelled.store(true, Ordering::SeqCst);
+                }
+            }
+        }
+    }
+
+    /// The signal [`Objects::cancel_after`] sets.
+    struct CancelledByStore(Arc<AtomicBool>);
+
+    impl CancellationPort for CancelledByStore {
+        fn is_cancelled(&self) -> bool {
+            self.0.load(Ordering::SeqCst)
+        }
+        fn fork_for_worker(&self) -> Option<Box<dyn CancellationPort + Send>> {
+            Some(Box::new(Self(self.0.clone())))
+        }
     }
 
     /// One in-memory store: the control state and the objects of every pipeline.
@@ -63,7 +94,9 @@ mod run_path {
             path: &str,
             _: Duration,
         ) -> Result<Option<VersionedObject>, CommitError> {
-            Ok(self.0.lock().unwrap().objects.get(path).cloned())
+            let mut state = self.0.lock().unwrap();
+            state.count();
+            Ok(state.objects.get(path).cloned())
         }
         fn create_immutable(
             &mut self,
@@ -84,6 +117,7 @@ mod run_path {
             _: Duration,
         ) -> Result<CasResult, CommitError> {
             let mut state = self.0.lock().unwrap();
+            state.count();
             if state.objects.get(path).map(|object| object.generation) != expected {
                 return Ok(CasResult::Conflict);
             }
@@ -791,7 +825,7 @@ mod run_path {
                 &mut NoHttp,
                 &mut NoSecrets,
                 &mut FixedTime,
-                &NeverCancelled,
+                &DynCancellation(run.cancellation),
                 lease_policy(),
             )?;
             Ok(manifest)
@@ -2639,6 +2673,68 @@ FROM pokemon"#;
         assert_eq!(failure.safe_code(), "CLY-TRANSFORM-WORKER-UNAVAILABLE");
         assert!(deadlines.lock().unwrap().is_empty(), "no output run starts");
         assert!(tables_written(&world).is_empty(), "no output commits");
+    }
+
+    /// The pipelines of `world` whose commit pointer still holds the lease of a run.
+    fn leases_held(world: &World) -> Vec<String> {
+        let state = world.store.0.lock().unwrap();
+        state
+            .objects
+            .iter()
+            .filter(|(path, _)| path.ends_with("/commit-pointer.json"))
+            .filter(|(_, object)| {
+                commit::decode_pointer(&object.bytes)
+                    .unwrap()
+                    .active_run
+                    .is_some()
+            })
+            .map(|(path, _)| path.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_run_cancelled_at_any_store_call_leaves_no_lease_and_the_next_run_finishes() {
+        let mut stopped_between_the_outputs = false;
+        for calls in 1.. {
+            let (world, loaded) = two_outputs(&format!("cancel-{calls}"));
+            let cancelled = {
+                let mut state = world.store.0.lock().unwrap();
+                state.cancel_after = Some(calls);
+                state.cancelled.clone()
+            };
+            let run = |run_id: &str| {
+                run_transform(
+                    &loaded,
+                    stage_of(&world, &loaded, &invocations(), &no_faults()),
+                    run_id,
+                    "attempt",
+                    "worker",
+                    &limits(),
+                    world.store.clone(),
+                    &mut Http { rows: Vec::new() },
+                    &mut NoSecrets,
+                    &mut FixedTime,
+                    &CancelledByStore(cancelled.clone()),
+                    lease_policy(),
+                )
+            };
+            let first = run("run-1");
+            if !cancelled.swap(false, Ordering::SeqCst) {
+                assert!(calls > 20, "the run made {calls} store calls");
+                break;
+            }
+            assert_eq!(
+                leases_held(&world),
+                Vec::<String>::new(),
+                "cancelled after {calls} store calls: {first:?}"
+            );
+            stopped_between_the_outputs |= tables_written(&world).len() == 1;
+            // The clock has not moved: a lease left behind would refuse this run.
+            let (manifest, _) = run("run-2").expect("the next run starts");
+            assert_eq!(manifest.status, TerminalStatus::Succeeded, "{manifest:?}");
+            assert_eq!(tables_written(&world).len(), 2, "after {calls} store calls");
+        }
+        assert!(stopped_between_the_outputs);
     }
 
     // ---- the output key covers the output's definition ---------------------------------------------

@@ -30,6 +30,8 @@ The `bigquery` source type reads tables of a BigQuery dataset. A stream with a `
 
 `clyote run pipeline --sample` limits the rows that a query returns, not the bytes the service reads and bills.
 
+The same holds for each part of a [table larger than one run may read](README.md#cursor-columns-of-database-sources): a run asks one query for the rows, and the service bills the bytes of the columns it scans, not the rows it returns. A cursor column that is not `REQUIRED` adds one query to each run, which counts its NULL values and scans that column. So for one table a `--max-runs` chain of ten runs is ten queries, or twenty with such a column. A stream with a `where` also adds one dry run to each run, which checks the condition: it is a request, and no query job runs. Each further table of the Pipeline adds its own queries to every run that reads it. A run that [reads one large value again](README.md#cursor-columns-of-database-sources) asks for the answers of its query again, which takes requests (`limits.max_requests`) and no second query. Partition or cluster the table by the cursor column, so that a query scans only what comes after the committed value, or raise the limits so that the load takes fewer runs.
+
 ## Column selection
 
 A stream of the Pipeline can list the columns to read with `columns: [...]`. The list is checked

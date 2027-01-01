@@ -49,6 +49,7 @@ pub struct DuckDbRecordSink {
     /// A checkpointed stream left windows for the next run.
     windows_remaining: bool,
     partition_states_evicted: usize,
+    ended_streams: Vec<String>,
     source_schema_observations: BTreeMap<usize, clyote_core::execution::SourceSchemaObservation>,
     /// Proofs that a checkpoint's identity continues the view its stream already has, per
     /// stream key (see `run.rs`).
@@ -71,6 +72,7 @@ pub struct StagedRun {
     checkpointed: BTreeMap<usize, u64>,
     windows_remaining: bool,
     partition_states_evicted: usize,
+    ended_streams: Vec<String>,
     source_schema_observations: BTreeMap<usize, clyote_core::execution::SourceSchemaObservation>,
     contexts: BTreeMap<String, RecordContext>,
     /// The continuation proofs of the views this run's checkpoints move, by stream name.
@@ -186,6 +188,7 @@ impl DuckDbRecordSink {
             checkpointed: BTreeMap::new(),
             windows_remaining: false,
             partition_states_evicted: 0,
+            ended_streams: Vec::new(),
             source_schema_observations: BTreeMap::new(),
             evolutions: BTreeMap::new(),
             contexts,
@@ -238,6 +241,7 @@ impl DuckDbRecordSink {
         self.source_schema_observations = manifest.source_schema_observations.clone();
         self.windows_remaining = manifest.windows_remaining;
         self.partition_states_evicted = manifest.partition_states_evicted;
+        self.ended_streams.clone_from(&manifest.ended_streams);
         Ok(Some(manifest))
     }
 
@@ -855,6 +859,7 @@ impl clyote_core::execution::DestinationRecordSink for DuckDbRecordSink {
             checkpointed: self.checkpointed,
             windows_remaining: self.windows_remaining,
             partition_states_evicted: self.partition_states_evicted,
+            ended_streams: self.ended_streams,
             source_schema_observations: self.source_schema_observations,
             contexts: self.contexts,
             evolutions: self.evolutions,
@@ -882,6 +887,15 @@ impl StagedRun {
         self
     }
 
+    /// Carry the streams the run read to their end into the terminal receipt. A publication made
+    /// again from the staging read nothing, and keeps the ones the staging names.
+    pub(crate) fn with_ended_streams(mut self, ended: Vec<String>) -> Self {
+        if !ended.is_empty() {
+            self.ended_streams = ended;
+        }
+        self
+    }
+
     pub fn record_count(&self) -> u64 {
         self.records
     }
@@ -904,6 +918,7 @@ impl StagedRun {
             crate::staging::StagingProgress {
                 windows_remaining: self.windows_remaining,
                 partition_states_evicted: self.partition_states_evicted,
+                ended_streams: &self.ended_streams,
                 source_schema_observations: &self.source_schema_observations,
             },
         )
@@ -1213,6 +1228,7 @@ impl StagedRun {
             total_records,
             windows_remaining: self.windows_remaining,
             partition_states_evicted: self.partition_states_evicted,
+            ended_streams: self.ended_streams,
         };
         let record_bytes =
             serde_json::to_vec(&record).map_err(|_| "run_receipt_invalid".to_owned())?;

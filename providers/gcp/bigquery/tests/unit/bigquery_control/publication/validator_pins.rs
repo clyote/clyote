@@ -91,6 +91,7 @@ fn fixed_record() -> BigQueryCommitRecord {
         total_records: 5,
         windows_remaining: true,
         partition_states_evicted: 3,
+        ended_streams: Vec::new(),
     }
 }
 

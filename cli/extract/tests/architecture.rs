@@ -5100,7 +5100,6 @@ const SPLIT_FACADES: &[&str] = &["crate", "execution"];
 const CONTRACT_TO_INTERPRETER: &[(&str, &str, usize)] = &[
     ("commit", "execution::plan", 2),
     ("commit", "load", 2),
-    ("dedup", "execution::plan", 1),
     ("destinations", "load", 1),
     ("execution::continuation", "execution::pagination", 1),
     ("execution::continuation", "execution::plan", 3),
@@ -5112,7 +5111,7 @@ const CONTRACT_TO_INTERPRETER: &[(&str, &str, usize)] = &[
     ("execution::execute_commit_entry", "execution::plan", 1),
     ("execution::execute_repair", "execution::plan", 2),
     ("execution::execute_repair", "execution::repair_range", 2),
-    ("execution::execute_publish", "execution::plan", 3),
+    ("execution::execute_publish", "execution::plan", 2),
     ("execution::execute_publish", "execution::runner", 2),
     ("execution::request_observer", "execution::plan", 1),
     ("execution::memory", "execution::plan", 1),
@@ -5126,7 +5125,7 @@ const CONTRACT_TO_INTERPRETER: &[(&str, &str, usize)] = &[
     ("load::source_family", "load", 3),
     // The value check runs on the config a manifest's `config_normalization` leaves.
     ("load::pipeline_document", "load", 2),
-    ("sources", "execution::plan", 4),
+    ("sources", "execution::plan", 3),
     ("sources", "execution::runner", 2),
 ];
 

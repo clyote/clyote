@@ -640,7 +640,7 @@ impl<H, A> BigQueryRestClient<H, A> {
         .map_err(|_| BigQueryApiError::ControlStore)?;
         // Rows staged by an attempt that already holds a durable intent were staged for it
         // under the same deterministic identity; the intent decides what is published.
-        let plan = plan_publication(
+        let mut plan = plan_publication(
             config,
             &ids,
             &staged.streams,
@@ -652,6 +652,9 @@ impl<H, A> BigQueryRestClient<H, A> {
         )?;
         let fresh = prior_intent.is_none();
         if fresh {
+            for (key, stream) in &mut plan.proposed_streams {
+                stream.ended = staged.ended_streams.contains(key);
+            }
             // The collector provisioned the streams that had rows; the rest (and the
             // checks nothing but a first batch triggers) are done here.
             self.prepare_fresh(

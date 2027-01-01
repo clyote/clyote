@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use base64::Engine;
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
-use clyote_core::commit::{CursorStateKind, SourceSyncMode};
+use clyote_core::commit::SourceSyncMode;
 use clyote_core::execution::{
     DiscoveredStream, ExecutionError, ExecutionOutcome, Mode, NullReason, Replaced, RowNulls,
     SyncMode, check_cursor_nulls,
@@ -18,7 +18,7 @@ use clyote_core::postgres_contract::{CursorKind, CursorValue, parse_datetime, va
 use clyote_core::sources::row_filter;
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
-    SourceRunContext, SourceStreamDefinition, TableSample,
+    SourceRunContext, SourceStreamDefinition, Step, TableCursor, TableRead, TableStream,
 };
 use duckdb::core::{LogicalTypeHandle, LogicalTypeId};
 use duckdb::types::{TimeUnit, Value as DuckValue, ValueRef};
@@ -31,7 +31,6 @@ use crate::source_refusal::{
 use crate::{quote_identifier, valid_local_database_path};
 
 const SOURCE_TYPE: &str = "duckdb";
-const PAGE_ROWS: usize = 512;
 const MAX_STREAMS: usize = 256;
 
 pub struct DuckDbSource;
@@ -738,19 +737,8 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         return Ok(outcome);
     }
 
-    let page_limit = TableSample::run_pages(context.mode, context.limits);
-    let batch_byte_limit = context
-        .limits
-        .response_bytes
-        .min(context.limits.total_bytes)
-        .max(1);
-
-    let mut pages_used = 0usize;
-    let mut records_used = 0usize;
-    let mut total_bytes = 0usize;
-
-    let selected_streams = context.selected_streams.clone();
-    for selected in selected_streams {
+    let mut read = TableRead::new(&context);
+    for selected in TableRead::order(&context.selected_streams) {
         check_control(&mut context)?;
         let query = plan
             .get(selected.source_index)
@@ -845,7 +833,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
                         "SELECT {select_list} FROM {table_sql}{} ORDER BY {cursor_col} ASC",
                         row_filter::clause(
                             condition,
-                            Some(&format!("{cursor_col} > CAST(? AS TIMESTAMPTZ)"))
+                            Some(&format!("{cursor_col} >= CAST(? AS TIMESTAMPTZ)"))
                         )
                     ),
                     Some(dt.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)),
@@ -868,8 +856,22 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
             )
         };
 
-        let mut sample = TableSample::of(context.mode, context.limits);
-        let sql = match sample.row_limit() {
+        let shown = format!("{schema}.{table}");
+        read.open(
+            &mut context,
+            TableStream {
+                index: selected.source_index,
+                table: &shown,
+                cursor: cursor_field
+                    .filter(|_| incremental)
+                    .map(|field| TableCursor {
+                        field,
+                        kind: cursor_kind,
+                        committed: committed_cursor,
+                    }),
+            },
+        );
+        let sql = match read.row_limit() {
             Some(rows) => format!("{sql} LIMIT {rows}"),
             None => sql,
         };
@@ -877,159 +879,64 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         // A function such as `glob` reaches for its files only when the read runs.
         let not_run = |error: duckdb::Error| outside(&error, schema, table).unwrap_or_else(failed);
         let mut stmt = connection.prepare(&sql).map_err(not_run)?;
-        let mut rows = match &bound_param {
-            Some(param) => stmt
-                .query(duckdb::params![param.as_str()])
-                .map_err(not_run)?,
-            None => stmt.query([]).map_err(not_run)?,
-        };
-        // In duckdb-rs, column metadata is available after starting query execution.
-        let statement = rows.as_ref().ok_or(ExecutionError::Response)?;
-        let column_names: Vec<String> = statement.column_names();
-        // Before the first row: the library panics on a value of some of these types.
-        for (idx, column) in column_names.iter().enumerate() {
-            if let Some(kind) = unreadable_type(&statement.column_logical_type(idx), false) {
-                return Err(unreadable_column(schema, table, column, kind));
-            }
-        }
-        context.sink.columns(selected.source_index, &column_names)?;
-
-        let mut batch: Vec<Value> = Vec::with_capacity(PAGE_ROWS);
-        let mut nulls = Vec::new();
-        let mut batch_bytes = 0usize;
-        let mut max_cursor: Option<CursorValue> = None;
-
-        while let Some(row) = rows.next().map_err(|_| failed())? {
-            if sample.full() {
-                outcome.report.note_incomplete_sample(selected.source_index);
-                break;
-            }
-            if records_used >= context.limits.records {
-                return Err(ExecutionError::Budget);
-            }
-            let mut obj = Map::with_capacity(column_names.len());
-            let mut replaced = RowNulls::default();
-            for (idx, col_name) in column_names.iter().enumerate() {
-                let raw = row.get_ref(idx).map_err(|_| ExecutionError::Response)?;
-                let mut lost = false;
-                let value = value_ref_to_json(raw, &mut lost)
-                    .map_err(|kind| unreadable_column(schema, table, col_name, kind))?;
-                // A number or a date that JSON and the row cannot hold, such as `NaN` or an
-                // infinite date, is written as null.
-                if lost {
-                    replaced
-                        .replaced
-                        .push(Replaced::new(col_name.clone(), NullReason::OutOfRange));
+        loop {
+            let mut rows = match &bound_param {
+                Some(param) => stmt
+                    .query(duckdb::params![param.as_str()])
+                    .map_err(not_run)?,
+                None => stmt.query([]).map_err(not_run)?,
+            };
+            // In duckdb-rs, column metadata is available after starting query execution.
+            let statement = rows.as_ref().ok_or(ExecutionError::Response)?;
+            let column_names: Vec<String> = statement.column_names();
+            // Before the first row: the library panics on a value of some of these types.
+            for (idx, column) in column_names.iter().enumerate() {
+                if let Some(kind) = unreadable_type(&statement.column_logical_type(idx), false) {
+                    return Err(unreadable_column(schema, table, column, kind));
                 }
-                obj.insert(col_name.clone(), value);
             }
-            let record = Value::Object(obj);
-            let record_bytes = serde_json::to_vec(&record)
-                .map_err(|_| ExecutionError::Response)?
-                .len();
-            if record_bytes > context.limits.response_bytes
-                || total_bytes.saturating_add(record_bytes) > context.limits.total_bytes
+            // The library gives its rows from a result it has whole.
+            read.gave(statement.row_count());
+            context.sink.columns(selected.source_index, &column_names)?;
+
+            let mut step = Step::More;
+            while step == Step::More
+                && let Some(row) = rows.next().map_err(|_| failed())?
             {
-                return Err(ExecutionError::Budget);
-            }
-
-            if incremental && let Some(field) = cursor_field {
-                let value = match cursor_kind {
-                    CursorKind::Incrementing => record
-                        .get(field)
-                        .and_then(Value::as_i64)
-                        .map(CursorValue::Integer),
-                    CursorKind::Datetime => record
-                        .get(field)
-                        .and_then(Value::as_str)
-                        .and_then(parse_datetime)
-                        .map(CursorValue::Datetime),
-                }
-                .ok_or(ExecutionError::Response)?;
-                if committed_cursor
-                    .as_ref()
-                    .is_some_and(|lower| !value.follows(lower))
-                {
-                    return Err(ExecutionError::Response);
-                }
-                max_cursor = Some(max_cursor.map_or(value.clone(), |prev| prev.max(value)));
-            }
-
-            if !batch.is_empty() && batch_bytes.saturating_add(record_bytes) > batch_byte_limit {
-                if pages_used >= page_limit {
-                    return Err(ExecutionError::Budget);
-                }
-                check_control(&mut context)?;
-                let emitted = batch.len();
-                context
-                    .sink
-                    .note_replaced(&mut outcome.report, selected.source_index, &mut nulls);
-                context
-                    .sink
-                    .owned_page(selected.source_index, std::mem::take(&mut batch))?;
-                outcome.report.records += emitted;
-                outcome.report.pages += 1;
-                pages_used += 1;
-                batch_bytes = 0;
-                sample.page_sent();
-                if sample.full() {
-                    outcome.report.note_incomplete_sample(selected.source_index);
+                if read.sampled(&mut outcome) {
+                    step = Step::Done;
                     break;
                 }
-            }
-            if !replaced.is_empty() {
-                nulls.push((batch.len(), replaced));
-            }
-            batch.push(record);
-            records_used += 1;
-            total_bytes += record_bytes;
-            batch_bytes += record_bytes;
-
-            if batch.len() == PAGE_ROWS || batch_bytes >= batch_byte_limit {
-                if pages_used >= page_limit {
-                    return Err(ExecutionError::Budget);
+                let mut obj = Map::with_capacity(column_names.len());
+                let mut nulls = RowNulls::default();
+                for (idx, col_name) in column_names.iter().enumerate() {
+                    let raw = row.get_ref(idx).map_err(|_| ExecutionError::Response)?;
+                    let mut lost = false;
+                    let value = value_ref_to_json(raw, &mut lost)
+                        .map_err(|kind| unreadable_column(schema, table, col_name, kind))?;
+                    // A number or a date that JSON and the row cannot hold, such as `NaN` or an
+                    // infinite date, is written as null.
+                    if lost {
+                        nulls
+                            .replaced
+                            .push(Replaced::new(col_name.clone(), NullReason::OutOfRange));
+                    }
+                    obj.insert(col_name.clone(), value);
                 }
-                check_control(&mut context)?;
-                let emitted = batch.len();
-                context
-                    .sink
-                    .note_replaced(&mut outcome.report, selected.source_index, &mut nulls);
-                context
-                    .sink
-                    .owned_page(selected.source_index, std::mem::take(&mut batch))?;
-                outcome.report.records += emitted;
-                outcome.report.pages += 1;
-                pages_used += 1;
-                batch_bytes = 0;
-                sample.page_sent();
+                let record = Value::Object(obj);
+                let bytes = serde_json::to_vec(&record)
+                    .map_err(|_| ExecutionError::Response)?
+                    .len();
+                step = read.row(&mut context, &mut outcome, record, bytes, nulls)?;
+            }
+            if step == Step::More {
+                step = read.end(&mut context, &mut outcome)?;
+            }
+            if step == Step::Done {
+                break;
             }
         }
-
-        if !batch.is_empty() {
-            if pages_used >= page_limit {
-                return Err(ExecutionError::Budget);
-            }
-            check_control(&mut context)?;
-            let emitted = batch.len();
-            context
-                .sink
-                .note_replaced(&mut outcome.report, selected.source_index, &mut nulls);
-            context.sink.owned_page(selected.source_index, batch)?;
-            outcome.report.records += emitted;
-            outcome.report.pages += 1;
-            pages_used += 1;
-        }
-
-        if incremental && let Some(cursor_value) = max_cursor {
-            let (kind, value) = match cursor_value {
-                CursorValue::Integer(n) => (CursorStateKind::Incrementing, json!(n)),
-                CursorValue::Datetime(dt) => (
-                    CursorStateKind::Datetime,
-                    json!(dt.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)),
-                ),
-            };
-            outcome.set_cursor_candidate(selected.source_index, kind, value)?;
-        }
+        read.finish(&mut context, &mut outcome)?;
     }
 
     Ok(outcome)

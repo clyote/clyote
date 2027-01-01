@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use clyote_core::execution::{
-    CursorColumn, ExecutionError, ExecutionOutcome, SyncMode, check_cursor_column,
-    check_cursor_nulls, parse_cursor_time,
+    CursorColumn, ExecutionError, ExecutionOutcome, RowNulls, SyncMode, check_cursor_column,
+    check_cursor_nulls,
 };
 use clyote_core::postgres_contract::{
     CursorKind, CursorValue, PostgresJsonKind, PostgresSslMode, valid_identifier,
@@ -17,7 +17,7 @@ use clyote_core::postgres_contract::{
 use clyote_core::sources::row_filter;
 use clyote_core::sources::{
     self, SelectedSourceStream, SourceAdapter, SourceCursorKind, SourceDocumentPlan,
-    SourceRunContext, SourceStreamDefinition, TableSample,
+    SourceRunContext, SourceStreamDefinition, Step, TableCursor, TableRead, TableStream,
 };
 use postgres::Config;
 use postgres::config::SslMode;
@@ -27,7 +27,6 @@ use serde_json::{Value, json};
 use document_fields::{diag, reject_unknown, string, string_array};
 
 const SOURCE_TYPE: &str = "postgres";
-const PAGE_ROWS: usize = 512;
 const MAX_STREAMS: usize = 256;
 
 fn query_cursor_kind(plan: &Value) -> Result<CursorKind, ExecutionError> {
@@ -877,12 +876,8 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         }
         return Ok(outcome);
     }
-    let mut pages_used = 0usize;
-    let mut records_used = 0usize;
-    let mut total_bytes = 0usize;
-    let page_limit = TableSample::run_pages(context.mode, context.limits);
-    let selected_streams = context.selected_streams.clone();
-    for selected in selected_streams {
+    let mut read = TableRead::new(&context);
+    for selected in TableRead::order(&context.selected_streams) {
         check_run_control(&mut context)?;
         let query_plan = plan
             .get(selected.source_index)
@@ -957,9 +952,6 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         if condition.is_some() && committed_cursor.is_some() {
             row_filter::note_resumed(&shown_table(query_plan));
         }
-        if pages_used >= page_limit || records_used >= context.limits.records {
-            return Err(ExecutionError::Budget);
-        }
         let max_record_bytes = context
             .limits
             .response_bytes
@@ -1016,151 +1008,84 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         let mut sql = format!(
             "SELECT CASE WHEN octet_length(encoded_row) <= {max_record_bytes} THEN encoded_row ELSE NULL END, octet_length(encoded_row)::bigint, octet_length(encoded_row) <= {max_record_bytes}, cursor_value FROM ({source_rows_sql}) AS clyote_rows{order}"
         );
-        let mut sample = TableSample::of(context.mode, context.limits);
-        if let Some(rows) = sample.row_limit() {
+        let shown = shown_table(query_plan);
+        read.open(
+            &mut context,
+            TableStream {
+                index: selected.source_index,
+                table: &shown,
+                cursor: cursor_field
+                    .filter(|_| incremental)
+                    .map(|field| TableCursor {
+                        field,
+                        kind: cursor_kind,
+                        committed: committed_cursor.clone(),
+                    }),
+            },
+        );
+        if let Some(rows) = read.row_limit() {
             sql.push_str(&format!(" LIMIT {rows}"));
         }
-        let refs = params
-            .iter()
-            .map(|param| param.as_ref())
-            .collect::<Vec<&(dyn postgres::types::ToSql + Sync)>>();
-        let mut rows = client
-            .query_raw(&sql, refs)
-            .map_err(|_| ExecutionError::Http)?;
-        let mut batch = Vec::with_capacity(PAGE_ROWS);
-        let mut batch_bytes = 0usize;
-        let batch_byte_limit = context.limits.response_bytes;
-        let mut max_cursor = committed_cursor.clone();
-        let mut dates = (incremental && cursor_kind == CursorKind::Datetime).then(|| {
-            let committed = match &committed_cursor {
-                Some(CursorValue::Datetime(value)) => Some(*value),
-                _ => None,
-            };
-            let delivered = context
-                .lease_supervisor
-                .as_deref_mut()
-                .map(|lease| lease.take_cursor_boundary(selected.source_index))
-                .unwrap_or_default();
-            context
-                .sink
-                .date_cursor(selected.source_index, committed, delivered)
-        });
-        while let Some(row) = postgres::fallible_iterator::FallibleIterator::next(&mut rows)
-            .map_err(|_| ExecutionError::Http)?
-        {
-            if context
-                .cancellation
-                .is_some_and(|signal| signal.is_cancelled())
+        loop {
+            let refs = params
+                .iter()
+                .map(|param| param.as_ref())
+                .collect::<Vec<&(dyn postgres::types::ToSql + Sync)>>();
+            let mut rows = client
+                .query_raw(&sql, refs)
+                .map_err(|_| ExecutionError::Http)?;
+            let mut step = Step::More;
+            while step == Step::More
+                && let Some(row) = postgres::fallible_iterator::FallibleIterator::next(&mut rows)
+                    .map_err(|_| ExecutionError::Http)?
             {
-                return Err(ExecutionError::Cancelled);
-            }
-            if sample.full() {
-                outcome.report.note_incomplete_sample(selected.source_index);
-                break;
-            }
-            if records_used >= context.limits.records {
-                return Err(ExecutionError::Budget);
-            }
-            let encoded_record = row
-                .try_get::<_, Option<String>>(0)
-                .map_err(|_| ExecutionError::Response)?;
-            let record_bytes = usize::try_from(
-                row.try_get::<_, i64>(1)
-                    .map_err(|_| ExecutionError::Response)?,
-            )
-            .map_err(|_| ExecutionError::Response)?;
-            let within_limit = row
-                .try_get::<_, bool>(2)
-                .map_err(|_| ExecutionError::Response)?;
-            if !within_limit || record_bytes > max_record_bytes {
-                return Err(ExecutionError::Budget);
-            }
-            let encoded_record = encoded_record.ok_or(ExecutionError::Response)?;
-            if encoded_record.len() != record_bytes {
-                return Err(ExecutionError::Response);
-            }
-            if total_bytes.saturating_add(record_bytes) > context.limits.total_bytes {
-                return Err(ExecutionError::Budget);
-            }
-            let record = json::parse_record(&encoded_record)?;
-            validate_json_record_types(&record, schema_statement.columns())?;
-            if incremental && let Some(field) = cursor_field {
-                let value = record.get(field).ok_or(ExecutionError::Response)?;
-                // A row written between the count of NULL rows and this read.
-                if value.is_null() {
-                    check_cursor_nulls(1, &shown_table(query_plan), field)?;
-                }
-                if let Some(dates) = dates.as_mut() {
-                    let at = value
-                        .as_str()
-                        .and_then(parse_cursor_time)
-                        .ok_or(ExecutionError::Response)?;
-                    if !dates.admit(at, &record)? {
-                        continue;
-                    }
-                } else {
-                    let value = value
-                        .as_i64()
-                        .map(CursorValue::Integer)
-                        .ok_or(ExecutionError::Response)?;
-                    if committed_cursor
-                        .as_ref()
-                        .is_some_and(|lower| !value.follows(lower))
-                    {
-                        return Err(ExecutionError::Response);
-                    }
-                    max_cursor =
-                        Some(max_cursor.map_or(value.clone(), |previous| previous.max(value)));
-                }
-            }
-            if !batch.is_empty() && batch_bytes.saturating_add(record_bytes) > batch_byte_limit {
-                if pages_used >= page_limit {
-                    return Err(ExecutionError::Budget);
-                }
-                check_run_control(&mut context)?;
-                context.sink.page(selected.source_index, &batch)?;
-                outcome.report.records += batch.len();
-                outcome.report.pages += 1;
-                pages_used += 1;
-                batch.clear();
-                batch_bytes = 0;
-                sample.page_sent();
-                if sample.full() {
-                    outcome.report.note_incomplete_sample(selected.source_index);
+                if read.sampled(&mut outcome) {
+                    step = Step::Done;
                     break;
                 }
-            }
-            batch.push(record);
-            records_used += 1;
-            total_bytes += record_bytes;
-            batch_bytes += record_bytes;
-            if batch.len() == PAGE_ROWS || batch_bytes >= batch_byte_limit {
-                if pages_used >= page_limit {
-                    return Err(ExecutionError::Budget);
+                let encoded_record = row
+                    .try_get::<_, Option<String>>(0)
+                    .map_err(|_| ExecutionError::Response)?;
+                let record_bytes = usize::try_from(
+                    row.try_get::<_, i64>(1)
+                        .map_err(|_| ExecutionError::Response)?,
+                )
+                .map_err(|_| ExecutionError::Response)?;
+                let within_limit = row
+                    .try_get::<_, bool>(2)
+                    .map_err(|_| ExecutionError::Response)?;
+                if !within_limit || record_bytes > max_record_bytes {
+                    return Err(read.too_large(&mut context));
                 }
-                check_run_control(&mut context)?;
-                context.sink.page(selected.source_index, &batch)?;
-                outcome.report.records += batch.len();
-                outcome.report.pages += 1;
-                pages_used += 1;
-                batch.clear();
-                batch_bytes = 0;
-                sample.page_sent();
+                let encoded_record = encoded_record.ok_or(ExecutionError::Response)?;
+                if encoded_record.len() != record_bytes {
+                    return Err(ExecutionError::Response);
+                }
+                let record = json::parse_record(&encoded_record)?;
+                validate_json_record_types(&record, schema_statement.columns())?;
+                step = read.row(
+                    &mut context,
+                    &mut outcome,
+                    record,
+                    record_bytes,
+                    RowNulls::default(),
+                )?;
+            }
+            if step == Step::More {
+                step = read.end(&mut context, &mut outcome)?;
+            }
+            if step == Step::Done {
+                break;
             }
         }
-        if !batch.is_empty() {
-            if pages_used >= page_limit {
-                return Err(ExecutionError::Budget);
-            }
-            check_run_control(&mut context)?;
-            context.sink.page(selected.source_index, &batch)?;
-            outcome.report.records += batch.len();
-            outcome.report.pages += 1;
-            pages_used += 1;
-        }
-        if let Some(dates) = dates {
-            dates.finish(selected.source_index, &mut outcome)?;
-        } else if incremental && let Some(CursorValue::Integer(value)) = max_cursor {
+        read.finish(&mut context, &mut outcome)?;
+        // A read that found no row keeps the committed number.
+        if incremental
+            && !outcome
+                .next_cursor_states
+                .contains_key(&selected.source_index)
+            && let Some(CursorValue::Integer(value)) = committed_cursor
+        {
             outcome.set_cursor_candidate(
                 selected.source_index,
                 clyote_core::commit::CursorStateKind::Incrementing,

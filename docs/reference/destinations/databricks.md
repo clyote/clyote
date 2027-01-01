@@ -131,6 +131,7 @@ Before a target table is touched, the control row is compared with the control r
 
 ## Limits
 
+- **A chain reads every stream.** The run record does not name the streams that a run read to their end, so each run of a `--max-runs` chain over a database reads every stream of the Pipeline. A table read whole with `write_mode: append` is then added once for each run: give it a Pipeline of its own. With several streams, the same happens to the rows at the last date of a stream read by a date cursor, when more than 256 of them share it: each later run of the chain reads them again, and `append` adds them again. Use `write_mode: append_deduped` for that stream, or give it a Pipeline of its own.
 - **Staging needs a bucket, and control a place.** A run needs the staging bucket and a [place for the control records](#where-the-control-records-are). A `CLYOTE_CONTROL_BUCKET` that is not a valid Cloud Storage bucket name is refused with `control_bucket_invalid`.
 - **Result size.** Every statement returns inline JSON, with no chunked results. A response over 8 MiB is refused. A result that the service splits into chunks is refused with `CLY-DATABRICKS-RESPONSE`.
 - **Statement size.** A statement text over 900,000 bytes is refused before submission. A `COPY INTO` names at most 1,000 files. Stage files are loaded in groups of that size.

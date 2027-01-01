@@ -278,7 +278,13 @@ fn run_unnoted(
             let clock = &*context.clock;
             let staged = context
                 .destination_input
-                .with_memory_estimate(context.outcome.report.memory);
+                .with_memory_estimate(context.outcome.report.memory)
+                .with_ended_streams(
+                    context
+                        .outcome
+                        .report
+                        .ended_streams(&context.selected_streams),
+                );
             let streams = loaded.plan.selected_stream_descriptors();
             let proofs = continuation_proofs(control, &pipeline_id, &pointer, &config, &streams)
                 .map_err(CommittedExecutionError::Commit)?;
@@ -382,6 +388,9 @@ fn run_unnoted(
                 && !(clyote_core::commit::ended_by_expiry(&manifest)
                     && manifest.attempt_id != attempt_id)
             {
+                if let Some(code) = clyote_core::commit::source_refusal(&error) {
+                    return Err(RunFailure::Execution(code));
+                }
                 return Ok((*manifest, false));
             }
             if let Some(mut receipt) = crate::read_durable_receipt(

@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use clyote_runtime::companion::{self, TRANSFORM};
+use clyote_runtime::pipeline_arg::shown;
 use clyote_runtime::result::StreamCount;
 use clyote_runtime::suggest::Asked;
 use clyote_runtime::{table_names, view};
@@ -36,7 +37,7 @@ pub(super) fn loaded_table(
 
 /// The command that shows the first rows of `table` of the pipeline at `path`.
 pub(in crate::commands) fn query_command(path: &std::path::Path, table: &str) -> String {
-    asked(&status_argument(path)).rows_of(table)
+    asked(&shown(path)).rows_of(table)
 }
 
 /// The pipeline `name`, as a command asks of it.
@@ -151,7 +152,7 @@ pub(in crate::commands) fn next_command(
     queries: bool,
 ) -> String {
     if readable && queries {
-        asked(&status_argument(path)).list()
+        asked(&shown(path)).list()
     } else if readable {
         format!(
             "{} export pipeline {} --limit 10",
@@ -172,7 +173,8 @@ fn status_command(path: &std::path::Path) -> String {
     )
 }
 
-/// What the next command calls the pipeline at `path`: its name when it has one, else its file.
+/// The words that name the pipeline at `path` in the next command: its name when it has one, else
+/// its file.
 pub(in crate::commands) fn status_argument(path: &std::path::Path) -> String {
-    clyote_runtime::pipeline_arg::shown(path)
+    clyote_runtime::suggest::named(&shown(path))
 }

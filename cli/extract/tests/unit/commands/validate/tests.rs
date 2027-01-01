@@ -184,7 +184,7 @@ enrich:
     assert_eq!(
         warned,
         [
-            "enrich.short.limits.deadline_seconds is 50 s, and a run holds 50 s back to end (10 s, and 20 s for each output table it has to write, 2 here), so it cannot commit. Set it to at least 51; reading the rows and the calls need their time on top of that. A run with rows to ask about is refused before its first call."
+            "enrich.short.limits.deadline_seconds is 50 s, and a run with both output tables to write holds 50 s back to end (10 s, and 20 s for each table), so with rows to ask about it is refused before its first call. Set it to at least 51; the rows and the calls need their time on top."
         ]
     );
     assert!(super::time_limit_warnings(Some(&path), &document, |id| id == "long").is_empty());

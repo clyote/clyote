@@ -20,6 +20,7 @@ fn record_bytes(total: u64) -> Vec<u8> {
         total_records: total,
         windows_remaining: false,
         partition_states_evicted: 0,
+        ended_streams: Vec::new(),
     };
     serde_json::to_vec(&record).unwrap()
 }

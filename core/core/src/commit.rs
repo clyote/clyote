@@ -90,7 +90,7 @@ mod port;
 mod publish;
 mod publish_idle;
 mod recovery;
-pub(crate) use recovery::finish_schema_drift_refusal;
+pub(crate) use recovery::{finish_schema_drift_refusal, finish_source_refusal};
 mod repair;
 mod repair_commit;
 mod repair_replace;
@@ -248,7 +248,7 @@ pub use run::{
     prior_terminal_with_history, recover_before_run, recover_before_run_with_destination_pins,
     recover_before_run_with_history, run_error_class, run_object_with_destination_pins,
     run_object_with_ports, run_outcome_state, safe_commit_error, safe_execution_error,
-    valid_run_deadline,
+    source_refusal, valid_run_deadline,
 };
 pub use run_index::{
     CollectOptions, CollectReport, MAX_RUN_INDEX_OBJECT_BYTES, POINTER_SCHEMA_VERSION_RUN_INDEX,

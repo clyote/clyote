@@ -726,10 +726,12 @@ mod clickhouse_stand_in {
         staged: usize,
         /// Rows the visibility statements moved to the target.
         pub visible: usize,
-        /// The payload of each `published` marker, oldest first.
-        published: Vec<String>,
+        /// The run and the payload of each `published` marker, oldest first.
+        published: Vec<(String, String)>,
         /// The server fails the statement that makes staged rows visible.
         pub refuses_publication: bool,
+        /// The server fails the insert of the final record of a run.
+        pub loses_final_record: bool,
     }
 
     impl Tables {
@@ -740,14 +742,20 @@ mod clickhouse_stand_in {
                     self.staged += body.lines().count();
                 } else if url.contains("clyote_control") {
                     let row: Value = serde_json::from_str(body.trim()).unwrap();
+                    let text = |name: &str| row[name].as_str().unwrap().to_owned();
                     if row["status"] == "published" {
-                        self.published
-                            .push(row["payload"].as_str().unwrap().to_owned());
+                        self.published.push((text("run_id"), text("payload")));
+                    } else if row["status"] == "succeeded" && self.loses_final_record {
+                        return (500, "Code: 999. DB::Exception: stand-in failure".to_owned());
                     }
                 }
                 return (200, String::new());
             }
-            // Every other request carries its statement in the body.
+            // Every other request carries its statement in the body and its parameters in the URL.
+            let of_this_run = |run: &str| {
+                url.split(['?', '&'])
+                    .any(|pair| pair.strip_prefix("param_run=") == Some(run))
+            };
             let staging = body.contains("`db`.`clyote_stg_");
             if staging && (body.starts_with("DROP TABLE") || body.starts_with("CREATE TABLE")) {
                 self.staged = 0;
@@ -759,15 +767,28 @@ mod clickhouse_stand_in {
             } else if body.starts_with("SELECT count() FROM `db`.`clyote_stg_") {
                 return (200, format!("{}\n", self.staged));
             } else if body.contains("JSONHas(payload, 'cursor')") {
-                let marker = self.published.last();
+                let marker = self
+                    .published
+                    .iter()
+                    .rfind(|(run, payload)| !of_this_run(run) && payload.contains("\"cursor\":"));
                 return (
                     200,
-                    marker.map_or_else(String::new, |payload| {
+                    marker.map_or_else(String::new, |(_, payload)| {
                         format!("{}\n", json!({ "payload": payload }))
                     }),
                 );
             } else if body.contains("uniqExact(run_id)") {
-                return (200, format!("{}\n", self.published.len()));
+                let others = self.published.iter().filter(|(run, _)| !of_this_run(run));
+                return (200, format!("{}\n", others.count()));
+            } else if body.starts_with("SELECT status, payload") {
+                let own = self.published.iter().filter(|(run, _)| of_this_run(run));
+                return (
+                    200,
+                    own.map(|(_, payload)| {
+                        format!("{}\n", json!({ "status": "published", "payload": payload }))
+                    })
+                    .collect(),
+                );
             } else if body.starts_with("SELECT count()") {
                 // No rival claim of the lease, and no earlier record of this run.
                 return (200, "0\n".to_owned());
@@ -799,14 +820,14 @@ mod clickhouse_stand_in {
 }
 
 #[cfg(feature = "clickhouse")]
-fn clickhouse_bundle(port: u16) -> Bundle {
+fn clickhouse_bundle(port: u16, session: (&str, &str)) -> Bundle {
     let bundle = Bundle::new(
         &format!(
             "  manifest: clickhouse\n  config:\n    url: http://127.0.0.1:{port}\n    database: db\n    allow_insecure_loopback: true\n  secrets:\n    user_secret: env:{SECRET_ENV}\n    password_secret: env:{SECRET_ENV}"
         ),
         "  write_mode: append\n  schema: {type: object, properties: {sensor: {type: string}, value: {type: number}}}",
         PathBuf::new(),
-        &[SHORT_SESSION],
+        &[session],
         Vec::new(),
     );
     // The stand-in speaks plain HTTP, which the run sends only to a host the source lists.
@@ -825,7 +846,7 @@ fn a_clickhouse_webhook_request_is_acknowledged_after_its_rows_are_published() {
     use std::sync::{Arc, Mutex};
 
     let tables = Arc::new(Mutex::new(clickhouse_stand_in::Tables::default()));
-    let bundle = clickhouse_bundle(clickhouse_stand_in::start(tables.clone()));
+    let bundle = clickhouse_bundle(clickhouse_stand_in::start(tables.clone()), SHORT_SESSION);
     let (run, port) = bundle.start_listening("webhook-clickhouse-1");
     for sequence in 1..=3 {
         let answer = post_reading(port, sequence);
@@ -852,7 +873,7 @@ fn a_clickhouse_publication_that_fails_is_answered_with_the_retry_status() {
 
     let tables = Arc::new(Mutex::new(clickhouse_stand_in::Tables::default()));
     tables.lock().unwrap().refuses_publication = true;
-    let bundle = clickhouse_bundle(clickhouse_stand_in::start(tables.clone()));
+    let bundle = clickhouse_bundle(clickhouse_stand_in::start(tables.clone()), SHORT_SESSION);
     let (run, port) = bundle.start_listening("webhook-clickhouse-fails");
     let answer = post_reading(port, 1);
     assert_eq!(answer.status, 503, "{answer:?}");
@@ -865,6 +886,61 @@ fn a_clickhouse_publication_that_fails_is_answered_with_the_retry_status() {
         "{}",
         rendered(&output)
     );
+}
+
+/// The first attempt of a run publishes what `first` sent, if anything, and its final record is
+/// lost. The retry finds the stream published and puts aside the rows of the request it reads:
+/// that request is in no table, so it is not acknowledged, and its sender gives it again.
+#[cfg(feature = "clickhouse")]
+fn a_request_of_a_retry_waits_for_a_run_that_publishes_it(first: Option<u64>) {
+    use std::sync::{Arc, Mutex};
+
+    let tables = Arc::new(Mutex::new(clickhouse_stand_in::Tables::default()));
+    tables.lock().unwrap().loses_final_record = true;
+    let bundle = clickhouse_bundle(
+        clickhouse_stand_in::start(tables.clone()),
+        ("max_duration_seconds: 3600", "max_duration_seconds: 8"),
+    );
+    let visible = || tables.lock().unwrap().visible;
+    let published = usize::from(first.is_some());
+
+    let (run, port) = bundle.start_listening("webhook-clickhouse-again");
+    if let Some(sequence) = first {
+        // Its rows are published, whatever becomes of the final record.
+        assert_eq!(post_reading(port, sequence).status, 200);
+    }
+    let output = run.finish();
+    assert!(!output.status.success(), "{}", rendered(&output));
+    assert_eq!(visible(), published);
+
+    tables.lock().unwrap().loses_final_record = false;
+    let (run, port) = bundle.start_listening("webhook-clickhouse-again");
+    let answer = post_reading(port, 2);
+    assert_eq!(answer.status, 503, "{answer:?}");
+    assert_eq!(visible(), published);
+    let output = run.finish();
+    assert!(output.status.success(), "{}", rendered(&output));
+
+    let (run, port) = bundle.start_listening("webhook-clickhouse-next");
+    let answer = post_reading(port, 2);
+    if answer.status != 200 {
+        stopped(run, &format!("{answer:?}"));
+    }
+    assert_eq!(visible(), published + 1);
+    let output = run.finish();
+    assert!(output.status.success(), "{}", rendered(&output));
+}
+
+#[cfg(feature = "clickhouse")]
+#[test]
+fn a_clickhouse_retry_does_not_acknowledge_a_request_when_rows_were_published_before() {
+    a_request_of_a_retry_waits_for_a_run_that_publishes_it(Some(1));
+}
+
+#[cfg(feature = "clickhouse")]
+#[test]
+fn a_clickhouse_retry_does_not_acknowledge_a_request_when_no_row_was_published_before() {
+    a_request_of_a_retry_waits_for_a_run_that_publishes_it(None);
 }
 
 #[cfg(feature = "localfs")]

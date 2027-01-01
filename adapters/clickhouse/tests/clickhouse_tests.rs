@@ -222,6 +222,7 @@ fn integration_write_modes_and_recovery_against_clickhouse() {
                 primary_key: &key,
                 rows,
                 cursor: None,
+                end: None,
             }],
         )
     };
@@ -289,6 +290,7 @@ fn integration_write_modes_and_recovery_against_clickhouse() {
                 target_table: over.clone(),
                 rows: 1,
                 cursor: None,
+                end: None,
             },
         )
         .unwrap();

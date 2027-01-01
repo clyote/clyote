@@ -524,6 +524,9 @@ pub struct ControlReceipt {
     pub windows_remaining: bool,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub partition_states_evicted: usize,
+    /// The streams the run read to their end: see [`RunManifest::ended_streams`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ended_streams: Vec<String>,
 }
 
 fn is_zero(value: &usize) -> bool {
@@ -606,6 +609,7 @@ impl TerminalRecordReader for ControlReceiptReader {
                 destination_buffer_peak_bytes: None,
                 windows_remaining: record.windows_remaining,
                 partition_states_evicted: record.partition_states_evicted,
+                ended_streams: record.ended_streams.clone(),
             },
         ))
     }
@@ -1117,6 +1121,7 @@ where
         outputs,
         windows_remaining,
         partition_states_evicted,
+        ended_streams: outcome.report.ended_streams(&selected_streams),
     };
     let bytes = serde_json::to_vec(&receipt).map_err(|_| Commit(CommitError::InvalidManifest))?;
     let reference = ObjectRef {

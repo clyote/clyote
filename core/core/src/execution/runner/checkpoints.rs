@@ -460,8 +460,7 @@ impl<H: HttpPort + ?Sized, C: Clock + ?Sized, S: RecordSink + ?Sized> Runner<'_,
 
     /// Stream `index` ends with windows left for a later run.
     pub(super) fn leave_windows(&mut self, index: usize) {
-        self.report.windows_remaining = true;
-        self.report.streams_left.insert(index);
+        self.report.leave_stream(index);
         self.sink.windows_remaining(index);
     }
 
