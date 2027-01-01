@@ -7,9 +7,29 @@ use std::time::Duration;
 use clyote_core::commit::{CasResult, CommitControlPort, CommitError, ObjectRef, VersionedObject};
 use clyote_core::destinations::DestinationStore;
 
+/// Whether `path` is a control record of `pipeline_id` itself: its cursor, its lease and its runs.
+#[must_use]
+pub fn is_record_of(pipeline_id: &str, path: &str) -> bool {
+    [
+        "pipelines/",
+        "runs/",
+        "commits/",
+        "outcomes/",
+        "maintenance/",
+    ]
+    .iter()
+    .any(|root| {
+        path.strip_prefix(root)
+            .and_then(|rest| rest.strip_prefix(pipeline_id))
+            .is_some_and(|rest| rest.starts_with('/'))
+    })
+}
+
 /// A store that reads the pipeline's real state and keeps every write in memory.
 pub struct Overlay {
     real: Option<DestinationStore>,
+    /// The pipeline whose real records are not read.
+    from_start: Option<String>,
     written: BTreeMap<String, VersionedObject>,
     counter: u64,
 }
@@ -26,8 +46,19 @@ impl Overlay {
     pub fn over(real: Option<DestinationStore>) -> Self {
         Self {
             real,
+            from_start: None,
             written: BTreeMap::new(),
             counter: 0,
+        }
+    }
+
+    /// An overlay over the real state in which the pipeline `pipeline_id` looks new: its input is
+    /// read from the start, and the records of its output tables are the real ones.
+    #[must_use]
+    pub fn from_start(real: Option<DestinationStore>, pipeline_id: &str) -> Self {
+        Self {
+            from_start: Some(pipeline_id.to_owned()),
+            ..Self::over(real)
         }
     }
 
@@ -38,6 +69,13 @@ impl Overlay {
     ) -> Result<Option<VersionedObject>, CommitError> {
         if let Some(object) = self.written.get(path) {
             return Ok(Some(object.clone()));
+        }
+        if self
+            .from_start
+            .as_deref()
+            .is_some_and(|pipeline_id| is_record_of(pipeline_id, path))
+        {
+            return Ok(None);
         }
         match self.real.as_mut() {
             Some(real) => real.read(path, timeout),

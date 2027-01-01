@@ -2,6 +2,15 @@
 
 How to move a deployment to a newer Clyote and how to go back.
 
+## From 0.1.9 to 0.1.10
+
+Your Pipelines, documents, stored state and tables keep working, and no Pipeline starts over.
+
+What you can meet:
+
+- **A ClickHouse address that redirects is an error.** When something in front of the server answers a request with a redirect, the run now fails with `clickhouse_http_error`. 0.1.9 took that answer for a statement that ran. Put the address the redirect names in `url`.
+- **A copy of an orchestrator example keeps what it does.** One made before 0.1.10 shows a run with work left (`windows_remaining: true`) as finished. [Work left after a run](orchestrators.md#work-left-after-a-run) says what to add to it.
+
 ## From 0.1.8 to 0.1.9
 
 Your Pipelines, documents, stored state and tables keep working, and no Pipeline starts over.

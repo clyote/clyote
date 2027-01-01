@@ -15,6 +15,7 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 - With a ClickHouse destination, `allow_insecure_loopback: true` lets a run write over `http://` to a server on this machine, whatever its source is. With a database source the run failed with `http_transport_failed`. It also takes the address `http://[::1]:8123`, which it refused.
 - A ClickHouse destination takes a redirect for an error (`clickhouse_http_error`). It took the answer of a proxy that sends requests elsewhere for a statement that ran.
+- `run pipeline --plan` of an `enrich` stage with `--backfill` counts the output tables that the backfill has to write, as its run does, where it warns of the time limit. It counted every table, also one that is committed for the same rows and did not change.
 - A corrected command has a placeholder (`ADDRESS`) for an address that can hold a credential when it is written without its scheme too, after any option or as a name, and so for a connection string. `clyote run pipeline` with several names puts it where it says which one runs, which one failed and which did not run, also with `--json`.
 - The orchestrator examples no longer take a load with work left for a finished one: those that see only an exit code pass `--max-runs 4`, and the others show `windows_remaining` ([work left after a run](docs/operations/orchestrators.md#work-left-after-a-run)).
 
