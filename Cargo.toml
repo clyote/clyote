@@ -77,6 +77,15 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = "warn"
 
+# Smaller development builds. Backtraces keep file names and line numbers; a debugger
+# does not see local variables. For those, set `CARGO_PROFILE_DEV_DEBUG=full`.
+[profile.dev]
+debug = "line-tables-only"
+
+# Dependencies carry no debug info, which also applies to the test profile.
+[profile.dev.package."*"]
+debug = false
+
 # No `panic = "abort"`: production workers convert a panic into an error through
 # `catch_unwind` (clyote-core execution/concurrency.rs, runner/buffer.rs,
 # runner/parallel_windows.rs), so release builds must keep unwinding.
