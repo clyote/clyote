@@ -1092,17 +1092,21 @@ that share of the deadline or when it has used its records, pages or bytes, so `
 table larger than one run may read ([database cursor columns](sources/README.md#cursor-columns-of-database-sources)).
 See [delivery guarantees](delivery-guarantees.md#exit-codes-and-windows_remaining).
 
+Over an API, every run of a chain reads the `full_refresh` streams of the Pipeline again from the start, and
+with `append` adds all of their rows once more ([Work left after a run](../operations/orchestrators.md#work-left-after-a-run)).
+
 With `--max-runs` above 1 and `--json`, one object is printed for the whole chain: the result of the
 last run, with `runs` (how many ran) and `run_ids` (the id of each, in order). Over a database, a stream
 that one run read to its end is left out of the runs after it, so the last result counts and lists
-only the streams that its run still read. The run record names such streams in `ended_streams`, so the
+only the streams that its run still read. (With a Databricks destination, each run of the chain reads every
+stream.) The run record names such streams in `ended_streams`, so the
 same command with the same `--idempotency-key` goes on with a chain that was interrupted. The runs it
 made count, so a chain that used all of its `--max-runs` needs a larger number to go on with that key.
 After an interruption, such as a process that was killed, keep the number, or give a higher one, with the
 key until the command ends well: with a smaller one the command can end with exit code 0 at the runs
 already made, and leave the interrupted run as it is. A run whose failure or cancellation is recorded is
-not interrupted: its key gives the stored result again (`reused: true`, exit code 3 or 4), whatever the
-number. Remove the cause and use a new key. A ClickHouse destination records only the runs that ended
+not interrupted: a number that reaches it gives the stored result again (`reused: true`, exit code 3 or 4),
+however high it is. Remove the cause and use a new key. A ClickHouse destination records only the runs that ended
 well, so there the same key runs a failed run again.
 Over a Databricks destination each run reads every stream. A chain that fails
 prints the error object of the failing run with the same `run_ids`, so the runs before it are named.
