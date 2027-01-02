@@ -78,6 +78,18 @@ fn every_run_scoped_event_carries_run_id() {
         ),
         "clyote_more_pages",
     );
+    assert_run_id(
+        &crate::commands::telemetry::stream_turn_event(
+            "run-1",
+            "conn",
+            &clyote_core::sources::turns::Turn {
+                stream: "memos".to_owned(),
+                waited_runs: 1,
+                failed_runs: 0,
+            },
+        ),
+        "clyote_stream_turn",
+    );
     let note = clyote_core::cursor_notes::CursorNote {
         stream: "memos".to_owned(),
         field: "updated_at".to_owned(),

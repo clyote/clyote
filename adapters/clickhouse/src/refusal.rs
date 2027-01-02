@@ -23,7 +23,8 @@ const COMPONENT: &str = "clickhouse";
 const OTHER: &str = "other";
 
 /// Every closed code an `Execution` failure of this adapter carries, which is also the step the
-/// failure is noted under. A code that is not listed is noted as `other`.
+/// failure is noted under. A code that is not listed is noted as `other`: a source that refused its
+/// table has noted its own.
 pub const STEPS: &[&str] = &[
     "invalid_url",
     "secret_resolution_failed",

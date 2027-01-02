@@ -967,6 +967,128 @@ fn a_run_again_needs_the_time_of_the_tables_still_to_write() {
     assert_eq!(generated.load(Ordering::SeqCst), paid);
 }
 
+/// A backfill of a new field writes the one table that has it: the other is committed for the same
+/// rows and did not change. The plan counts that one table, as the run does, and 40 s are enough.
+#[test]
+fn the_plan_of_a_backfill_counts_the_tables_the_backfill_writes() {
+    const ANALYSIS: &str = "      memo_mood:
+        primary_key: [survey_id, memo_id]
+        order_by: _clyote_enrich_enriched_at
+        operations:
+          analysis:
+            kind: analysis
+            from: audio
+            automatic: [summary]
+            fields: {}
+        schema:
+          type: object
+          required: [survey_id, memo_id, _clyote_enrich_status]
+          properties:
+            survey_id: {type: string}
+            memo_id: {type: string}
+            analysis_summary: {type: [string, \"null\"]}
+            _clyote_enrich_status: {type: string}
+            _clyote_enrich_enriched_at: {type: string, format: date-time}
+";
+    let world = World::new("backfill-plan");
+    world.publish_origin("origin-1", &survey_memos(2));
+    let (fake, generated) = responder::start(Script::default());
+    let mut settings = Settings::new("surveys-mood", &fake.endpoint);
+    settings.ops = Ops::TranscriptOnly;
+    let pipeline = world.write_pipeline(&settings);
+    let tables = std::fs::read_to_string(&pipeline).unwrap();
+    std::fs::write(
+        &pipeline,
+        format!(
+            "{tables}{}",
+            ANALYSIS.replace("            fields: {}\n", "")
+        ),
+    )
+    .unwrap();
+    let (code, result, stderr) = world.run(&pipeline, "first");
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    let paid = generated.load(Ordering::SeqCst);
+
+    let with_tone = ANALYSIS
+        .replace("fields: {}", "fields: {tone: {type: string, enum: [calm, upset]}}")
+        .replace(
+            "            _clyote_enrich_status: {",
+            "            analysis_tone: {type: [string, \"null\"]}\n            _clyote_enrich_status: {",
+        );
+    let limit = |seconds: u64| {
+        let limited = tables.replace(
+            "    outputs:\n",
+            &format!("    limits:\n      deadline_seconds: {seconds}\n    outputs:\n"),
+        );
+        assert_ne!(limited, tables);
+        std::fs::write(&pipeline, format!("{limited}{with_tone}")).unwrap();
+    };
+    let plan = || {
+        let output = world
+            .enrich(&["plan", "--backfill", "tone", "--json"], &pipeline)
+            .output()
+            .expect("run clyote enrich plan");
+        let (code, plan, stderr) = parsed(output);
+        assert_eq!(code, Some(0), "{plan} {stderr}");
+        (plan, stderr)
+    };
+    let input = control_file(
+        &world.destination(),
+        &clyote_core::commit::pointer_path("surveys-mood"),
+    );
+    let before = std::fs::read(&input).unwrap();
+
+    limit(40);
+    let (planned, stderr) = plan();
+    assert_eq!(planned["input_items"], 2, "read from the start: {planned}");
+    assert_eq!(planned["calls"], 2, "{planned}");
+    assert!(planned.get("over_deadline").is_none(), "{planned}");
+    assert!(!stderr.contains("ENR-FIELD-INVALID"), "{stderr}");
+    // The time of one table is still asked for.
+    limit(30);
+    let (planned, stderr) = plan();
+    assert_eq!(
+        planned["over_deadline"]["held_back_seconds"], 30,
+        "{planned}"
+    );
+    assert!(stderr.contains("Set it to at least 31"), "{stderr}");
+    assert_eq!(
+        generated.load(Ordering::SeqCst),
+        paid,
+        "a plan calls nothing"
+    );
+
+    limit(40);
+    let (code, result, stderr) = parsed(
+        world
+            .enrich(
+                &[
+                    "run",
+                    "--backfill",
+                    "tone",
+                    "--idempotency-key",
+                    "tone-1",
+                    "--json",
+                ],
+                &pipeline,
+            )
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(code, Some(0), "{result} {stderr}");
+    assert!(
+        stderr.contains("memo_enrichment: already committed by run"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("memo_mood: committed by run"), "{stderr}");
+    assert_eq!(std::fs::read(&input).unwrap(), before, "the cursor stays");
+
+    // With the backfill committed too, the plan has no table to write.
+    limit(30);
+    let (planned, _) = plan();
+    assert!(planned.get("over_deadline").is_none(), "{planned}");
+}
+
 /// [`SECOND_TABLE`] with the operation of the first table, so the two share their answers.
 fn same_questions() -> String {
     SECOND_TABLE

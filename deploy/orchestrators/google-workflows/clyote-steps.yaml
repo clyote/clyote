@@ -8,6 +8,10 @@
 # The three jobs get the same key. Extract uses it as it is and a stage adds its own id, so the runs carry the
 # keys that one `clyote run pipeline` of the whole Pipeline would give them, and none does the work of another.
 # `containerOverrides[].args` replaces the `args` of the job, so each step passes the full command.
+#
+# Work left: a run that read a part and left the rest also exits 0. `--max-runs 4` runs extract and transform
+# again while work is left, up to 4 runs, each with its own deadline: keep 4 of them below the
+# `timeoutSeconds` of the job. Enrich calls a model, which costs money, and has one run.
 main:
   params:
     - args
@@ -30,6 +34,8 @@ main:
                     - "run"
                     - "pipeline"
                     - ${pipeline_path + ".extract"}
+                    - "--max-runs"
+                    - "4"
                     - "--idempotency-key"
                     - ${idempotency_key}
                     - "--json"
@@ -49,6 +55,8 @@ main:
                     - "run"
                     - "pipeline"
                     - ${pipeline_path + ".transform"}
+                    - "--max-runs"
+                    - "4"
                     - "--idempotency-key"
                     - ${idempotency_key}
                     - "--json"

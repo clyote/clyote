@@ -153,6 +153,24 @@ fn committed(control: &mut Store, store: &Store, format: &str) -> Committed {
     }
 }
 
+/// The ids a tool finds that reads the published folder of the stream, in order.
+fn published_ids(store: &Store, format: &str) -> Vec<i64> {
+    let published = store.published.lock().unwrap();
+    let mut ids = Vec::new();
+    for (path, (_, bytes)) in &published.objects {
+        let folder = "data/raw/fixture-source/items/";
+        assert!(path.starts_with(folder), "{path}");
+        let records = match format {
+            "avro" => clyote_formats::decode_avro_records(bytes, usize::MAX, usize::MAX),
+            _ => clyote_formats::decode_parquet_records(bytes, usize::MAX, usize::MAX),
+        }
+        .unwrap();
+        ids.extend(records.iter().map(|record| record["id"].as_i64().unwrap()));
+    }
+    ids.sort_unstable();
+    ids
+}
+
 /// The rows, cursor and idleness of a committed view, without the names of its objects.
 fn rows(committed: &Committed) -> (Vec<i64>, Option<String>, bool) {
     (
@@ -223,6 +241,8 @@ fn a_partitioned_backfill_checkpoints_each_window_and_resumes_after_a_failed_win
             ),
             (vec![1, 2], Some("2024-01-02".to_owned()), true)
         );
+        // Each checkpoint published its window: the run that failed left both to other tools.
+        assert_eq!(published_ids(&store, format), [1, 2]);
 
         let plain_store = Store::default();
         let mut plain_control = plain_store.clone();
@@ -242,6 +262,7 @@ fn a_partitioned_backfill_checkpoints_each_window_and_resumes_after_a_failed_win
             rows(&committed(&mut plain_control, &plain_store, format)),
             rows(&after_failure)
         );
+        assert_eq!(published_ids(&plain_store, format), [1, 2]);
 
         let mut resumed = healthy();
         let (manifest, _) =
@@ -253,6 +274,7 @@ fn a_partitioned_backfill_checkpoints_each_window_and_resumes_after_a_failed_win
             (finished.ids.clone(), finished.cursor.clone(), finished.idle),
             (vec![1, 2, 3, 4], Some("2024-01-04".to_owned()), true)
         );
+        assert_eq!(published_ids(&store, format), [1, 2, 3, 4]);
         let mut plain_resumed = healthy();
         run_backfill(
             &plain,
@@ -266,6 +288,7 @@ fn a_partitioned_backfill_checkpoints_each_window_and_resumes_after_a_failed_win
             rows(&committed(&mut plain_control, &plain_store, format)),
             rows(&finished)
         );
+        assert_eq!(published_ids(&plain_store, format), [1, 2, 3, 4]);
     }
 }
 

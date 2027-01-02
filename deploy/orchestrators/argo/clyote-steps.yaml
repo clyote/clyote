@@ -5,7 +5,11 @@
 # Status: example only. No job runs it, and every statement about Argo is unverified.
 #
 # Keys: `<workflow name>-r<retry>`. In the first try the three are the same, as in one whole `clyote run pipeline`.
-# A retry takes a new key. `enrich` calls a model, which costs money: it has no retry.
+# A retry takes a new key. `enrich` calls a model, which costs money: it has no retry and no second run.
+#
+# Work left: a run that read a part and left the rest also exits 0. `--max-runs 4` runs `extract` and
+# `transform` again while work is left, up to 4 runs, each with its own deadline. What the fourth leaves
+# waits for the next tick.
 apiVersion: argoproj.io/v1alpha1
 kind: CronWorkflow
 metadata:
@@ -49,6 +53,8 @@ spec:
             - "run"
             - "pipeline"
             - "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml.{{inputs.parameters.step}}"
+            - "--max-runs"
+            - "4"
             - "--idempotency-key"
             - "{{workflow.name}}-r{{retries}}"
             - "--json"

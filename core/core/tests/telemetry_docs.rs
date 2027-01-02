@@ -140,6 +140,7 @@ const HELPER_EVENTS: &[(&str, &str)] = &[
     ("clyote_table_folder", "core/core/src/product.rs"),
     ("clyote_more_pages", "core/core/src/product.rs"),
     ("clyote_cursor_warning", "core/core/src/product.rs"),
+    ("clyote_stream_turn", "core/core/src/product.rs"),
     ("clyote_parallel_adjusted", "core/core/src/product.rs"),
     ("clyote_notify_not_delivered", "core/core/src/product.rs"),
     ("clyote_secret_expiring", "core/core/src/product.rs"),

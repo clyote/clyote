@@ -22,7 +22,7 @@ use std::sync::{Mutex, PoisonError};
 
 use clyote_core::product::event::{
     CURSOR_WARNING, DOTENV_USED, MORE_PAGES, PREFIX, RUN_LIFECYCLE, RUN_PROGRESS, RUN_RESOURCES,
-    RUN_START_FAILED, RUN_TERMINAL, SECRET_EXPIRING, SOURCE_DOWNLOADED,
+    RUN_START_FAILED, RUN_TERMINAL, SECRET_EXPIRING, SOURCE_DOWNLOADED, STREAM_TURN,
 };
 use clyote_core::{Diagnostic, diagnostic_explain_line, diagnostic_registry};
 use serde_json::Value;
@@ -845,9 +845,9 @@ pub fn line_of(event: &Value) -> Option<String> {
             count("elapsed_seconds")
         ));
     }
-    // A manifest the command downloaded, or what it took from `.env`: one line, whatever its
-    // severity.
-    if name == SOURCE_DOWNLOADED || name == DOTENV_USED {
+    // A manifest the command downloaded, what it took from `.env`, or the stream a run began with:
+    // one line, whatever its severity.
+    if [SOURCE_DOWNLOADED, DOTENV_USED, STREAM_TURN].contains(&name) {
         return text("notice").map(crate::table::clean);
     }
     let severity = text("severity");

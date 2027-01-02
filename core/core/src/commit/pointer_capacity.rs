@@ -67,26 +67,28 @@ pub(crate) fn project_pointer_size(
 /// one line to stderr: the bytes the pointer holds, the bytes it would reach, and the selected
 /// streams with the largest cursor states. Nothing is written to the store. A pipeline with no
 /// pointer yet, or no incremental stream, passes.
+///
+/// Gives the pointer it read, so the run needs not read it again for what else it says.
 pub(crate) fn preflight_pointer_capacity(
     store: &mut impl CommitControlPort,
     pipeline_id: &str,
     streams: &[&str],
     timeout: Duration,
-) -> Result<(), CommitError> {
+) -> Result<Option<CommitPointer>, CommitError> {
     if streams.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     if !valid_segment(pipeline_id) {
         return Err(CommitError::InvalidPipelineId);
     }
     let Some(object) = store.read(&pointer_path(pipeline_id), timeout)? else {
-        return Ok(());
+        return Ok(None);
     };
     check_pointer_object(&object)?;
     let pointer = decode_pointer(&object.bytes)?;
     let projection = project_pointer_size(object.bytes.len(), &pointer, streams);
     if projection.projected_bytes <= MAX_POINTER_BYTES {
-        return Ok(());
+        return Ok(Some(pointer));
     }
     let largest = projection
         .largest

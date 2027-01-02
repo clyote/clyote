@@ -108,6 +108,17 @@ pub fn shown(text: &str) -> &str {
     }
 }
 
+/// `word` of a command line, a name or an address, as a message gives it: a placeholder stands for
+/// one that can hold a credential.
+#[must_use]
+pub fn shown_word(word: &str) -> &str {
+    if names_a_credential(word) {
+        "ADDRESS"
+    } else {
+        word
+    }
+}
+
 fn can_be_repeated(text: &str) -> bool {
     Location::parse(text).is_ok_and(|location| location.can_be_repeated())
 }

@@ -29,6 +29,11 @@
 #   run id computed from the key (see "Run id and keys" in the orchestrators page).
 # - Exit `2` (refused input) fails the Job and Airflow retries it, because the Job path cannot see
 #   the code. Use the serve DAG, which reads the answer, when a refusal must not be retried.
+#
+# Work left: a run that read a part and left the rest also exits `0`, and its `windows_remaining: true`
+# is in a result this DAG does not see. `--max-runs 4` runs again while work is left, up to 4 runs. Each
+# has the whole `limits.deadline_seconds` of the Pipeline, so the Job and the task need time for all of
+# them. What the fourth leaves waits for the next DAG run.
 
 from __future__ import annotations
 
@@ -73,6 +78,8 @@ with DAG(
                         "run",
                         "pipeline",
                         PIPELINE_PATH,
+                        "--max-runs",
+                        "4",
                         "--idempotency-key",
                         "airflow-{{ dag.dag_id[:40] }}-{{ run_id | replace('+', 'p') }}-try-{{ ti.try_number }}",
                         "--json",

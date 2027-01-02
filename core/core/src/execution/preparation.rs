@@ -56,6 +56,8 @@ pub(super) struct PreparedExecution {
     /// The definition records to bring up to date once this run's rows are committed: their
     /// committed rows were written under another `protect` or key, by stream.
     pub protection_updates: Vec<(String, crate::schema_drift::StreamDefinition)>,
+    /// What the claimed pointer says of the runs before this one.
+    pub earlier_runs: crate::commit::EarlierRuns,
 }
 
 impl ExecutionPlan {
@@ -86,7 +88,7 @@ impl ExecutionPlan {
         let _ = crate::schema_drift::take_refused();
         let prepared = crate::sources::failure::with_commit_step("commit", "preflight", |at| {
             let mut protection_updates = Vec::new();
-            let preflights = self.preflight_selected_streams(
+            let (preflights, earlier_runs) = self.preflight_selected_streams(
                 store,
                 pipeline_id,
                 limits,
@@ -118,6 +120,7 @@ impl ExecutionPlan {
                         })
                         .collect(),
                     protection_updates,
+                    earlier_runs,
                 });
             }
             let (pointer_generation, contexts) = prepare_record_metadata(
@@ -138,6 +141,7 @@ impl ExecutionPlan {
                 contexts,
                 deferred_metadata: BTreeMap::new(),
                 protection_updates,
+                earlier_runs,
             })
         });
         prepared.map_err(|error| {

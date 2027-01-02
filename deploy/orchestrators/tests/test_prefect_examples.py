@@ -7,6 +7,7 @@ The flows run against a temporary local Prefect server (`prefect_test_harness`):
 from __future__ import annotations
 
 import json
+import logging
 import stat
 import sys
 from pathlib import Path
@@ -63,6 +64,16 @@ def test_the_flow_runs_the_pipeline_once(fake) -> None:
     [argv] = _calls(log)
     assert argv[:2] == ["run", "pipeline"] and argv[2].endswith(".yaml")
     assert _option(argv, "--idempotency-key").startswith("prefect-")
+
+
+def test_the_flow_says_that_work_is_left(
+    fake, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    fake("succeeded_windows_remaining")
+    # Prefect's own loggers do not pass their records on, so the test gives the flow a plain one.
+    monkeypatch.setattr(clyote_flow, "get_run_logger", lambda: logging.getLogger("clyote-test"))
+    assert clyote_flow.clyote_sync()["windows_remaining"] is True
+    assert "Work is left" in caplog.text
 
 
 def test_a_failed_run_is_retried_with_the_next_key(fake, monkeypatch: pytest.MonkeyPatch) -> None:

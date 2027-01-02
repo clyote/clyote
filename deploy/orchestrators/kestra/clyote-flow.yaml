@@ -8,6 +8,10 @@
 # Retry     : none here. A retry of the same execution would reuse the key and return a stored
 #             failure; start a new execution instead, which has a new key.
 # Cancel    : killing the task stops the container with SIGTERM first (unverified).
+# Work left : a run that read a part and left the rest also exits 0; only its JSON result says so
+#             (`windows_remaining`). `--max-runs 4` runs again while work is left, up to 4 runs, each
+#             with the whole `limits.deadline_seconds` of the Pipeline: keep 4 of them below `timeout`.
+#             What the fourth leaves waits for the next execution.
 # Logs      : the task log carries the one-line JSON events from stderr.
 # Image     : the image entrypoint is `clyote`. Whether the Docker task runner replaces it, so that the
 #             command line must start with `clyote` as below, and how to give the container the
@@ -28,6 +32,7 @@ tasks:
       - >-
         clyote run pipeline
         /etc/clyote/config/pipelines/example-pipeline/pipeline.yaml
+        --max-runs 4
         --idempotency-key kestra-{{ execution.id }}
         --json
 triggers:

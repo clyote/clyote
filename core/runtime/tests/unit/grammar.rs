@@ -384,6 +384,69 @@ fn a_line_said_again_has_a_placeholder_where_a_credential_can_be() {
             "publish config --to postgres://db/x?password_secret=key",
             "publish config --to LOCATION",
         ),
+        // The same without a scheme, after any option and as a name.
+        (
+            "create source x --from me:key@example.test/openapi.yaml",
+            "create source x --from ADDRESS",
+        ),
+        (
+            "create source x --from=me%3Akey%40example.test",
+            "create source x --from=ADDRESS",
+        ),
+        (
+            "create source x --from key@example.test/openapi.yaml",
+            "create source x --from ADDRESS",
+        ),
+        (
+            "create source x --from example.test/a?v=1&access_token=key",
+            "create source x --from ADDRESS",
+        ),
+        (
+            "create source x --from host=db;password=key",
+            "create source x --from ADDRESS",
+        ),
+        (
+            "create source x --from AccountName=shop;AccountKey=a2V5==",
+            "create source x --from ADDRESS",
+        ),
+        (
+            "create source x --dir me:key@example.test/x",
+            "create source x --dir ADDRESS",
+        ),
+        ("run pipeline me:key@db/x", "run pipeline ADDRESS"),
+        // A password with a character that should have been escaped.
+        (
+            "create source x --from https://me:k/e?y@example.test/openapi.yaml",
+            "create source x --from ADDRESS",
+        ),
+        // A `://` further on is not the one of a scheme.
+        (
+            "create source x --from me:key@example.test/app?next=http://p.test",
+            "create source x --from ADDRESS",
+        ),
+        (
+            "create source x --from me:key@x://p.test/a",
+            "create source x --from ADDRESS",
+        ),
+        // One letter and a `:` is a user here, and no drive.
+        (
+            "create source x --from a:/key@example.test/x",
+            "create source x --from ADDRESS",
+        ),
+        (
+            "create source x --from me%253Akey%2540example.test",
+            "create source x --from ADDRESS",
+        ),
+        (
+            "create source x --from Host=db;User=me;PW=key",
+            "create source x --from ADDRESS",
+        ),
+        // Only a version of a published source is one.
+        (
+            "show source official:key@example.test",
+            "show source ADDRESS",
+        ),
+        ("show source official:github@0.1.0/x", "show source ADDRESS"),
     ] {
         assert_eq!(
             full_form("clyote", &words(&format!("clyote {typed}"))),
@@ -392,6 +455,15 @@ fn a_line_said_again_has_a_placeholder_where_a_credential_can_be() {
     }
     for line in [
         "clyote create source x --from https://example.test/a@b",
+        "clyote create source x --from http://localhost:8080/openapi.yaml?version=2",
+        "clyote create source x --from localhost:8080/openapi.yaml",
+        "clyote create source x --from ./specs/a@b/shop.yaml",
+        r"clyote create source x --from C:\specs\a@b",
+        "clyote create source x --from C:/specs/shop.yaml",
+        "clyote create source x --from https://example.test/a?next=http://p.test",
+        "clyote create source shop@1.2",
+        "clyote show source official:github@0.1.0",
+        "clyote create source x --from=official:github@0.1.0",
         "clyote run source x --source-secret token=env:TOKEN",
         "clyote run pipeline orders --config-location=.",
         "clyote run pipeline orders --config-location gs://bucket/shop",
@@ -399,7 +471,8 @@ fn a_line_said_again_has_a_placeholder_where_a_credential_can_be() {
         "clyote repair pipeline orders --to 2027-01-01T00:00:00Z",
         "clyote run pipeline orders --config-location --json",
     ] {
-        assert_eq!(full_form("clyote", &words(line)), line);
+        // A word with a `?` or a `\` is quoted for a shell.
+        assert_eq!(full_form("clyote", &words(line)).replace('\'', ""), line);
     }
 }
 

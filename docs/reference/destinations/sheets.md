@@ -37,7 +37,7 @@ Each tab has the header of its own stream: the properties its manifest declares,
 | `sheet_prefix` | No | Text placed before each tab name. |
 | `endpoint` | No | Another root for the Sheets API (HTTPS, or loopback for tests). Without `access_token_secret`, the Application Default Credentials go only to `https` hosts of `googleapis.com`, to loopback, and to a host named in [`CLYOTE_IDENTITY_HOSTS`](../../operations/deployment-contract.md#environment-variables); any other root stops the run with `CLY-EXECUTION-IDENTITY-HOST-REFUSED`. |
 | `access_token_secret` | No | A secret reference to an OAuth bearer token. Without it, Application Default Credentials are used. |
-| `control` | For an incremental stream | The [control location](#incremental-streams-and-the-control-location): the store that keeps the commit pointer, the cursor and the receipts. A block with `type` (`gcs`, `s3`, `azure_blob`, `local` or `postgres`), the namespace of that type (`bucket`, `container`, `path` or `database`), an optional `prefix`, and the settings that type needs to open its store (`region`, `endpoint`, `account`, `auth`, `client_id`, `allow_insecure_loopback`; for `postgres` see [the server settings](pubsub.md#a-control-location-in-postgresql)). |
+| `control` | For an incremental stream and an [asynchronous job](#sync-modes) | The [control location](#incremental-streams-and-the-control-location): the store that keeps the commit pointer, the cursor and the receipts. A block with `type` (`gcs`, `s3`, `azure_blob`, `local` or `postgres`), the namespace of that type (`bucket`, `container`, `path` or `database`), an optional `prefix`, and the settings that type needs to open its store (`region`, `endpoint`, `account`, `auth`, `client_id`, `allow_insecure_loopback`; for `postgres` see [the server settings](pubsub.md#a-control-location-in-postgresql)). |
 | `control_secret` | No | A secret reference for the control location, for a type whose store needs a credential. |
 | `write_mode` | No | `append` (default) or `overwrite`. An incremental stream takes `append` only. |
 
@@ -46,6 +46,8 @@ Each tab has the header of its own stream: the properties its manifest declares,
 `full_refresh` runs as it always did: with no `control` setting, a run keeps no cursor, lease or pointer.
 
 `incremental` is accepted when the document declares a `control` location and `write_mode: append`. A spreadsheet has no conditional write that could fence a cursor, and no write that could tie a cursor to the rows it covers, so the cursor is kept elsewhere (the next section). Without `control`, `clyote validate` refuses an `incremental` selection with `CLY-SYNC-DESTINATION-INCOMPATIBLE`, and the message names the `/control` setting that is missing. With `write_mode: overwrite`, an incremental selection is refused too, because replacing the tab would drop the rows of the earlier runs.
+
+A stream of an API that starts an [asynchronous job](../clyote-manifest.md#4-asynchronous-jobs), or that reads such a stream as its parent, needs a `control` location in `full_refresh` too: the record of the job is kept there. Without it, `clyote validate` refuses the Pipeline with `CLY-SOURCE-DESTINATION-INCOMPATIBLE`. Set `control`, or load the stream into another destination. A [`files` source](../sources/files.md) is always incremental, so it needs `control` as well.
 
 ## Incremental streams and the control location
 

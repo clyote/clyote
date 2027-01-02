@@ -1461,6 +1461,66 @@ mod idle_release {
         );
     }
 
+    /// The pointer names no idle run, so the runs that failed before one still count as the last.
+    #[test]
+    fn an_idle_run_does_not_end_the_count_of_the_failed_runs() {
+        let mut store = committed();
+        let failed = |store: &mut MemoryStore| {
+            let (generation, fence) = claim(store, "next");
+            let earlier = crate::commit::EarlierRuns::of(&pointer(store), &["a", "b"]);
+            let turns = earlier.turns(store, "conn", &["a", "b"], T);
+            let _ = commit_or_release(
+                store,
+                empty("next", generation, Some(checkpoint("cursor-a"))),
+                fence,
+            )
+            .unwrap();
+            turns.failed
+        };
+        assert_eq!(failed(&mut store), 0);
+        let (_, fence) = claim(&mut store, "fails");
+        crate::commit::finish_failed_run(
+            &mut store,
+            "conn",
+            "fails",
+            "attempt",
+            "test-owner",
+            fence,
+            now(),
+            crate::commit::TerminalStatus::Failed,
+            None,
+            T,
+        )
+        .unwrap();
+        let before = pointer(&store);
+        assert_eq!(failed(&mut store), 1);
+        // The idle run above changed nothing that says it ran, or when.
+        assert_eq!(
+            CommitPointer {
+                fencing_epoch: before.fencing_epoch,
+                ..pointer(&store)
+            },
+            before
+        );
+        assert_eq!(failed(&mut store), 1);
+        // A run that commits ends the count.
+        let (generation, fence) = claim(&mut store, "data");
+        let stream = incremental_prepared(
+            "data",
+            "staging/conn/data/attempt/part.avro",
+            Some(checkpoint("cursor-a")),
+            Some(generation),
+            1,
+        );
+        assert!(
+            commit_or_release(&mut store, stream, fence)
+                .unwrap()
+                .idle
+                .is_none()
+        );
+        assert_eq!(failed(&mut store), 0);
+    }
+
     #[test]
     fn a_cursor_that_advances_without_objects_commits() {
         let mut store = committed();

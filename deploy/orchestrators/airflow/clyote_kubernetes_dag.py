@@ -20,6 +20,10 @@
 #   Whether `ti.try_number` is 1 in the first try differs between Airflow versions (unverified):
 #   render the key for tries 1 and 2 before relying on it.
 # - `execution_timeout` bounds the task; `active_deadline_seconds` bounds the pod.
+# - A run that read a part and left the rest also exits `0`, and this DAG does not read the result that
+#   says so (`windows_remaining`). `--max-runs 4` runs again while work is left, up to 4 runs. Each has
+#   the whole `limits.deadline_seconds` of the Pipeline: keep 4 of them below `active_deadline_seconds`.
+#   What the fourth leaves waits for the next DAG run.
 # - Matches `deploy/gcp/gke-cronjob.yaml` security settings: UID/GID 65532, non-root,
 #   readOnlyRootFilesystem, dropped capabilities, RuntimeDefault seccomp, and `/tmp` emptyDir.
 
@@ -59,6 +63,8 @@ with DAG(
             "run",
             "pipeline",
             "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml",
+            "--max-runs",
+            "4",
             "--idempotency-key",
             "airflow-{{ dag.dag_id[:40] }}-{{ run_id | replace('+', 'p') }}-try-{{ ti.try_number }}",
             "--json",

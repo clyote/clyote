@@ -18,7 +18,7 @@ The release archives and images hold every feature of the last column. A default
 | [`mysql`](mysql.md) | Database | `append`, `overwrite`, `overwrite_deduped` | `append`, `append_deduped` | Yes, in the database | none | Tested against MySQL 8.4 | Stable | `mysql` |
 | [`mssql`](mssql.md) | Database | `append`, `overwrite`, `overwrite_deduped` | `append`, `append_deduped` | Yes, in the database | none | Tested against SQL Server 2022 | Stable | `mssql` |
 | [`databricks`](databricks.md) | Warehouse | `append`, `overwrite`, `overwrite_deduped` | `append`, `append_deduped` | Yes, in the warehouse | none | Stand-ins only; never run against a workspace | Experimental | `databricks` |
-| [`clickhouse`](clickhouse.md) | Database | `append`, `overwrite`, `overwrite_deduped` | `append` | `overwrite_deduped` only | none | Write modes against a ClickHouse 25.8 server; the rest against stand-ins | Experimental | `clickhouse` |
+| [`clickhouse`](clickhouse.md) | Database | `append`, `overwrite`, `overwrite_deduped` | `append` | `overwrite_deduped` only | none | Write modes and a load by cursor against ClickHouse servers; the rest against stand-ins | Experimental | `clickhouse` |
 | [`snowflake`](snowflake.md) | Warehouse | `append`, `overwrite` | `append` | No | none | Stand-ins only; never run against an account | Experimental | `snowflake` |
 | [`redshift`](redshift.md) | Warehouse | `append`, `overwrite` | `append` | No | none | Stand-ins only; never run against a cluster | Experimental | `redshift` |
 | [`sheets`](sheets.md) | Spreadsheet | `append`, `overwrite` | `append` (needs a `control` location) | No | none | Stand-ins only; not run against the live service | Experimental | `sheets` |
@@ -47,7 +47,7 @@ destination:
 - **What goes to the control place.** All that Clyote keeps for a Pipeline and its stages: the control records, and [what `enrich` keeps](#what-enrich-keeps).
 - **Reading the runs with SQL.** With `type: postgres`, and with a `postgres` destination, the database has [views of the runs](../../operations/run-tables.md).
 - **What stays with the data.** Staged and published objects. Of an `enrich` stage, only the files of a provider's batch job stay in the destination bucket, under `[<prefix>/]_clyote/control/enrich/<stage>/batch/`, because the provider reads them there.
-- **Which types take the block.** The five above, and `pubsub`, `sheets` and `kafka`, which need it for an incremental stream. `postgres`, `mysql`, `mssql`, `duckdb`, `snowflake` and `redshift` refuse it (`CLY-CONTROL-DESTINATION-UNSUPPORTED`): their rows and the commit pointer change in one transaction. `local`, `clickhouse` and `devnull` do not know the setting.
+- **Which types take the block.** The five above, and `pubsub`, `sheets` and `kafka`, which need it for an incremental stream and for a stream that starts an [asynchronous job](../clyote-manifest.md#4-asynchronous-jobs). `postgres`, `mysql`, `mssql`, `duckdb`, `snowflake` and `redshift` refuse it (`CLY-CONTROL-DESTINATION-UNSUPPORTED`): their rows and the commit pointer change in one transaction. `local`, `clickhouse` and `devnull` do not know the setting.
 - **The variable.** For `bigquery` and `databricks`, a `control` block and a `CLYOTE_CONTROL_BUCKET` that name two places are refused (`CLY-CONTROL-CONFLICT`). `staging_method: load_job` reads from the control bucket, so it needs a `gcs` bucket with no prefix.
 
 ### What `enrich` keeps

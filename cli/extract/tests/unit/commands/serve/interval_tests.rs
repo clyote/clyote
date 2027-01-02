@@ -1210,3 +1210,22 @@ fn failure_backoff_setting_defaults_caps_and_turns_off() {
         Some(FailureBackoffPolicy::new(Duration::from_secs(3_600)))
     );
 }
+
+#[test]
+fn a_run_of_the_loop_says_that_work_is_left() {
+    let left = br#"{"run_id":"run-1","status":"succeeded","windows_remaining":true}"#;
+    assert_eq!(
+        interpret_run_outcome(200, left).entry,
+        json!({
+            "run_id": "run-1", "status": "succeeded", "idle": false, "reused": false,
+            "windows_remaining": true
+        })
+    );
+    let done = br#"{"run_id":"run-2","status":"succeeded"}"#;
+    assert!(
+        interpret_run_outcome(200, done)
+            .entry
+            .get("windows_remaining")
+            .is_none()
+    );
+}

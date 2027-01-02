@@ -107,6 +107,29 @@ mod query_postgres;
 #[path = "control_elsewhere.rs"]
 mod control_elsewhere;
 
+// A DuckDB table loaded into a ClickHouse server by a chain of runs, through the binary.
+#[cfg(all(
+    unix,
+    feature = "http",
+    feature = "clickhouse",
+    feature = "duckdb",
+    feature = "files"
+))]
+#[path = "clickhouse_chain.rs"]
+mod clickhouse_chain;
+
+// A source of files and the jobs of an API, refused through the binary for a destination that keeps
+// no record of them.
+#[cfg(all(
+    unix,
+    feature = "http",
+    feature = "clickhouse",
+    feature = "files",
+    feature = "localfs"
+))]
+#[path = "source_records.rs"]
+mod source_records;
+
 const BINARY: &str = env!("CARGO_BIN_EXE_clyote");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 

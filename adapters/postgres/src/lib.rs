@@ -877,7 +877,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
         return Ok(outcome);
     }
     let mut read = TableRead::new(&context);
-    for selected in TableRead::order(&context.selected_streams) {
+    for selected in TableRead::order(&mut context) {
         check_run_control(&mut context)?;
         let query_plan = plan
             .get(selected.source_index)

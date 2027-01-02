@@ -7,6 +7,30 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+## [0.1.10] - 2027-01-02
+
+Coming from 0.1.9? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-019-to-0110) first.
+
+### Changed
+
+- A run over a database source that begins with another stream than the first of the file says which and why: the event `clyote_stream_turn`, and a line at a terminal ([observability](docs/operations/observability.md#the-stream-a-run-began-with)).
+
+### Documentation
+
+- The [ClickHouse page](docs/reference/destinations/clickhouse.md) says how a table is named and how to query it (`` `clyote_["main","orders"]` ``), and that a load by a cursor with `clyote run pipeline --max-runs`, stopped and gone on with its key, ran against servers 25.8 and 26.8.
+
+### Fixed
+
+- Runs that are started one by one, and the chains of `--max-runs`, serve every stream of a Pipeline in turn. With a PostgreSQL, MySQL, SQL Server, BigQuery or DuckDB source and two or more streams with a `cursor_field`, a run begins with the stream that the runs before it left waiting the longest. Before, each run began with the same stream, so one that always filled the run kept the next ones waiting for ever, with exit code 0. A failed run moves the start to the next stream, so a stream with a value that fits no run does not stop the others. Such a value is now reached and refused with `CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT`, where such a schedule used to end well ([upgrading](docs/operations/upgrading.md#from-019-to-0110), [sources](docs/reference/sources/README.md#cursor-columns-of-database-sources)). When every second run is stopped or fails for another reason, one stream can still go on waiting ([when a stream still waits](docs/reference/sources/README.md#when-a-stream-still-waits)).
+- A run into ClickHouse that a database source refused ends with the code of the refusal, such as `CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT` or `CLY-SOURCE-CURSOR-NULL`, as with the other destinations. Before, it ended with `source_execution_failed`, which does not say what to do.
+- With a ClickHouse destination, `allow_insecure_loopback: true` lets a run write over `http://` to a server on this machine, whatever its source is. With a database source the run failed with `http_transport_failed`. It also takes the address `http://[::1]:8123`, which it refused.
+- A ClickHouse destination takes a redirect for an error (`clickhouse_http_error`). It took the answer of a proxy that sends requests elsewhere for a statement that ran.
+- A Pipeline whose source needs records that its destination does not keep is refused by `validate pipeline`, and before a run reads anything (`CLY-SOURCE-DESTINATION-INCOMPATIBLE`). No such run loaded a row: it failed with `source_execution_failed` when there was a file to read or a job to start. It is a `files` source with a ClickHouse destination, and a stream of an API that [starts an asynchronous job](docs/reference/clyote-manifest.md#4-asynchronous-jobs), or has such a parent, with a ClickHouse or `devnull` destination, or with Kafka, Pub/Sub or Google Sheets without a `control` location. With `control`, these three load it. What else it changes is in [upgrading](docs/operations/upgrading.md#from-019-to-0110).
+- `run pipeline --plan` of an `enrich` stage with `--backfill` counts the output tables that the backfill has to write, as its run does, where it warns of the time limit. It counted every table, also one that is committed for the same rows and did not change.
+- A corrected command has a placeholder (`ADDRESS`) for more words that can hold a credential: an address written without its scheme, as `USER:VALUE@HOST` or `USER@HOST/PATH`, and a connection string that sets a password, after any option or as a name. `clyote run pipeline` with several names puts it where it says which one runs, which one failed and which did not run, also with `--json`.
+- The answer of `clyote serve` to `POST /run` and `POST /pubsub` says `windows_remaining: true` when the run read a part and left the rest, also when it is a stored result, and so does each run that `interval_seconds` starts within a request. The field was left out, so a caller took such a load for a finished one.
+- The orchestrator examples no longer take a load with work left for a finished one: those that see only an exit code pass `--max-runs 4`, and the others show `windows_remaining` ([work left after a run](docs/operations/orchestrators.md#work-left-after-a-run)).
+
 ## [0.1.9] - 2027-01-01
 
 Coming from 0.1.8? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-018-to-019) first.

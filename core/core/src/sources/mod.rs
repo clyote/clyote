@@ -23,6 +23,7 @@ pub use table_read::{
     READ_OVER_LIMIT_CODE, Step, TableAnswer, TableCursor, TableRead, TableStream,
     VALUE_OVER_LIMIT_CODE,
 };
+pub mod turns;
 pub mod warnings;
 
 /// An opaque source-type selector written in `source.type` and recorded with every run.
@@ -494,6 +495,13 @@ pub trait SourceAdapter: Send + Sync {
         false
     }
 
+    /// Whether a run of this source keeps records of its own beside the cursor, as a folder read
+    /// file by file does, so that it needs a destination with a place for them
+    /// ([`crate::destinations::DestinationContract::source_records`]). `false` by default.
+    fn needs_source_records(&self) -> bool {
+        false
+    }
+
     /// Whether a nested value of this source's records is one text, so that no path goes into
     /// it.
     fn nested_values_are_text(&self) -> bool {
@@ -665,6 +673,11 @@ pub(crate) fn committed_record_key_of(source_type: &str) -> Option<&'static str>
 #[must_use]
 pub fn reads_oldest_first(source_type: &str) -> bool {
     registered(source_type).is_some_and(|adapter| adapter.reads_oldest_first())
+}
+
+/// Whether a registered family keeps records of its own beside the cursor.
+pub(crate) fn needs_source_records(source_type: &str) -> bool {
+    registered(source_type).is_some_and(|adapter| adapter.needs_source_records())
 }
 
 pub(crate) fn specification(source_type: &str) -> Result<Value, Diagnostic> {

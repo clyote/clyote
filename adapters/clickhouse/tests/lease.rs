@@ -46,7 +46,10 @@ impl HttpPort for Server {
         let mut log = self.0.lock().unwrap();
         let mut answer = String::new();
         if sql.starts_with("INSERT INTO `db`.`clyote_lease_log`") {
-            let release = sql.contains("toUInt64(1)");
+            let generation = (0..=2)
+                .find(|end| sql.ends_with(&format!("toUInt64({end})")))
+                .unwrap();
+            let release = generation > 0;
             let ttl: u64 = param("ttl").parse().unwrap_or(0);
             let now = log.now_ms;
             log.rows.push(Row {
@@ -54,7 +57,7 @@ impl HttpPort for Server {
                 attempt: param("att"),
                 owner: param("owner"),
                 expires_at_ms: if release { 0 } else { now + ttl },
-                generation: u64::from(release),
+                generation,
             });
         } else if sql.starts_with("SELECT count() FROM (SELECT run_id") {
             let mut holders: BTreeMap<(String, String, String), (u64, u64)> = BTreeMap::new();

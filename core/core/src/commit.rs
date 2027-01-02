@@ -125,6 +125,8 @@ pub use view_counts::{
 };
 mod view_cursor;
 mod view_segments;
+mod waiting;
+pub(crate) use waiting::EarlierRuns;
 
 pub(crate) use cursor_state::http_validators_are_valid;
 pub use cursor_state::{MAX_SYNC_TOKEN_BYTES, carry_previous_cursor, sync_token_state_is_valid};

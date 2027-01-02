@@ -35,6 +35,7 @@ fn the_list_carries_the_events_the_relay_added_once_each() {
         "clyote_child_window_partial",
         "clyote_more_pages",
         "clyote_cursor_warning",
+        "clyote_stream_turn",
         "clyote_source_warning",
         "clyote_parallel_adjusted",
         "clyote_notify_not_delivered",
@@ -89,6 +90,40 @@ fn a_warning_of_a_source_is_in_the_service_log_with_its_entry() {
     assert_eq!(broken["warning"], "Table a b: left out");
     let odd = forwarded(&json!({"message": "clyote_source_warning", "warning": "a\nb"})).unwrap();
     assert!(odd.get("warning").is_none(), "{odd}");
+}
+
+#[test]
+fn the_stream_a_run_began_with_is_in_the_service_log_with_the_reason() {
+    use crate::commands::telemetry::stream_turn_event;
+    let mut turn = clyote_core::sources::turns::Turn {
+        stream: "sales/orders".to_owned(),
+        waited_runs: 2,
+        failed_runs: 0,
+    };
+    let written = stream_turn_event("run-1", "shop", &turn);
+    assert_eq!(
+        written["notice"],
+        "This run began with stream sales/orders: it waited in the last 2 runs."
+    );
+    let event = forwarded(&clyote_runtime::log::format_event(&written)).unwrap();
+    assert_eq!(event["severity"], "INFO");
+    assert_eq!(event["run_id"], "run-1");
+    assert_eq!(event["stream"], "sales/orders");
+    assert_eq!(event["reason"], "waited");
+    assert_eq!(
+        (&event["waited_runs"], &event["failed_runs"]),
+        (&json!(2), &json!(0))
+    );
+    // A failed run is what moved the start, however long the stream waited.
+    turn.failed_runs = 1;
+    let failed = stream_turn_event("run-2", "shop", &turn);
+    assert_eq!(failed["reason"], "last_run_failed");
+    assert_eq!(
+        failed["notice"],
+        "This run began with stream sales/orders: the last run failed."
+    );
+    let odd = forwarded(&json!({"message": "clyote_stream_turn", "waited_runs": "two"})).unwrap();
+    assert!(odd.get("waited_runs").is_none(), "{odd}");
 }
 
 #[test]

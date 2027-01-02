@@ -220,6 +220,49 @@ pub(crate) fn emit_read_warnings(
     }
 }
 
+/// A run that began with another stream than the file does says so once, with the reason.
+pub(crate) fn emit_stream_turn(
+    run_id: &str,
+    pipeline_id: &str,
+    turn: Option<&clyote_core::sources::turns::Turn>,
+) {
+    if let Some(turn) = turn {
+        log::emit(&stream_turn_event(run_id, pipeline_id, turn));
+    }
+}
+
+/// Which stream a run read first of those with a cursor, and why it was not the first of the file.
+pub(crate) fn stream_turn_event(
+    run_id: &str,
+    pipeline_id: &str,
+    turn: &clyote_core::sources::turns::Turn,
+) -> serde_json::Value {
+    let stream = clyote_runtime::table::clean(&turn.stream);
+    let runs = |count: usize| match count {
+        1 => "the last run".to_owned(),
+        count => format!("the last {count} runs"),
+    };
+    let (reason, why) = if turn.failed_runs > 0 {
+        (
+            "last_run_failed",
+            format!("{} failed", runs(turn.failed_runs)),
+        )
+    } else {
+        ("waited", format!("it waited in {}", runs(turn.waited_runs)))
+    };
+    serde_json::json!({
+        "severity": "INFO",
+        "message": clyote_core::product::event::STREAM_TURN,
+        "run_id": run_id,
+        "pipeline_id": pipeline_id,
+        "stream": turn.stream,
+        "reason": reason,
+        "waited_runs": turn.waited_runs,
+        "failed_runs": turn.failed_runs,
+        "notice": format!("This run began with stream {stream}: {why}."),
+    })
+}
+
 /// One warning of a source: its sentence, with any control character a name holds as a space.
 pub(crate) fn source_warning_event(
     run_id: &str,

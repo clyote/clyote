@@ -142,6 +142,8 @@ def clyote_serve_extract(
             "status": MetadataValue.text(str(payload.get("status", ""))),
             "reused": bool(payload.get("reused", False)),
             "idle": bool(payload.get("idle", False)),
+            # True: the run read a part and left the rest, and the next one goes on from there.
+            "windows_remaining": bool(payload.get("windows_remaining", False)),
             "idempotency_key": MetadataValue.text(idempotency_key),
         }
     )

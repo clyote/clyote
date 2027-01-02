@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1116 codes in 121 families.
+1117 codes in 121 families.
 
 ## adapter
 
@@ -1488,6 +1488,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SOURCE-CURSOR-TYPE-UNSUPPORTED` | The cursor column of an incremental database stream does not exist, or its type cannot be a cursor. | Name an integer, date or timestamp column of the table as cursor_field, or read the table whole. |
 | `CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT` | More rows hold one value of the cursor column than a run may read. A run stops only between two values, so it stopped before these rows and skipped none. | Raise the limit the message names (max_records goes up to 1000000), or read a view whose cursor column has fewer rows for each value. |
 | `CLY-SOURCE-DEDUPLICATION-REQUIRED` | A source that can deliver a record again needs each selected stream written with a deduplicating mode keyed only on its record column. | Set write_mode to append_deduped for the stream, with the record column as its only primary key. |
+| `CLY-SOURCE-DESTINATION-INCOMPATIBLE` | The stream needs a record of files it read or asynchronous jobs it started, and the destination keeps none, or only in a control location it does not name. | As the message says, set control in the destination, or load the stream into another one; clyote list destinations shows the types. |
 | `CLY-SOURCE-HTTP` | A source HTTP request failed; the message gives its status, failure category, retry action and attempts. | Read the status, category and attempts in the message: fix the credentials on a 401 or 403, or run again later on a 429 or a 5xx. |
 | `CLY-SOURCE-IDENTITY-INVALID` | source_identity must be 1 to 128 ASCII letters, digits, dots, hyphens, underscores, or single slashes, and never a reference to a secret. | Set source_identity to a non-secret operator label of 1 to 128 allowed characters, or omit it. |
 | `CLY-SOURCE-LOCK-INVALID` | product.lock is there but cannot be read as a lock file, so no published manifest is read or downloaded and nothing is written. | Restore product.lock from version control; without a copy, delete it and run clyote validate, which writes its lines again. |

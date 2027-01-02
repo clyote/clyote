@@ -137,7 +137,8 @@ extract:
 - It changes the scheme a listed host may use and nothing else. A private or loopback host still
   needs `network.allow_hosts`. Destinations and control stores (GCS,
   BigQuery, Pub/Sub, the Iceberg REST catalog, Secret Manager) are not affected and
-  stay HTTPS-only.
+  stay HTTPS-only. A ClickHouse server on this machine has a setting of its own,
+  [`allow_insecure_loopback`](../reference/destinations/clickhouse.md#configuration).
 
 ### The limits, printed every time
 

@@ -18,7 +18,9 @@
 # Answers of `POST /run` and what this task does (docs/operations/orchestrators.md, "Keys and
 # retries"). The body is read before the status is judged, so a `502` keeps its `code`, `run_id`
 # and `reused`:
-# - `200`: succeeded (or a stored success: `reused: true`); the JSON goes to XCom.
+# - `200`: succeeded (or a stored success: `reused: true`); the JSON goes to XCom. With
+#   `windows_remaining: true` the run read a part and left the rest: the task logs a warning, and the
+#   next DAG run goes on from there.
 # - `503` `service_busy` and `502` with `code: pipeline_active`: nothing started. Wait (the
 #   `Retry-After` header when present) and keep the SAME key.
 # - `502` with any other code: the run failed, which is final for its key; the task fails and the
@@ -31,6 +33,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from datetime import datetime, timedelta
 from typing import Any
@@ -125,6 +128,8 @@ with DAG(
                 f"Clyote run did not succeed (HTTP {response.status_code}, code={body.get('code')}, "
                 f"run_id={body.get('run_id')}, reused={body.get('reused')})"
             )
+        if body.get("windows_remaining"):
+            logging.getLogger(__name__).warning("Work is left (windows_remaining): the next run goes on from there.")
         return body
 
     trigger_clyote_serve()

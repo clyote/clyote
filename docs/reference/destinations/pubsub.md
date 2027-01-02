@@ -37,7 +37,7 @@ The `pubsub` destination (`clyote-pubsub`, Cargo feature `pubsub`) publishes eac
 | `access_token_secret` | No | A secret reference to an OAuth bearer token. Without it, Application Default Credentials are used. |
 | `batch_size` | No | The largest number of messages in one `topics:publish` request (default 100, at most 1000). |
 | `ordering_key_field` | No | A record field whose value becomes the message's ordering key. |
-| `control` | For an incremental stream | The [control location](#incremental-streams-and-the-control-location): the store that keeps the commit pointer, the cursor and the receipts. A block with `type` (`gcs`, `s3`, `azure_blob`, `local` or `postgres`), the namespace of that type (`bucket`, `container`, `path` or `database`), an optional `prefix`, and the settings that type needs to open its store (`region`, `endpoint`, `account`, `auth`, `client_id`, `allow_insecure_loopback`; for `postgres` see [the server settings](#a-control-location-in-postgresql)). |
+| `control` | For an incremental stream and an [asynchronous job](#sync-modes) | The [control location](#incremental-streams-and-the-control-location): the store that keeps the commit pointer, the cursor and the receipts. A block with `type` (`gcs`, `s3`, `azure_blob`, `local` or `postgres`), the namespace of that type (`bucket`, `container`, `path` or `database`), an optional `prefix`, and the settings that type needs to open its store (`region`, `endpoint`, `account`, `auth`, `client_id`, `allow_insecure_loopback`; for `postgres` see [the server settings](#a-control-location-in-postgresql)). |
 | `control_secret` | No | A secret reference for the control location, for a type whose store needs a credential. |
 | `write_mode` | No | Only `append`. |
 
@@ -46,6 +46,8 @@ The `pubsub` destination (`clyote-pubsub`, Cargo feature `pubsub`) publishes eac
 `full_refresh` runs as it always did: with no `control` setting, every successful run publishes every record the source returned and keeps nothing else.
 
 `incremental` is accepted when the document declares a `control` location. A topic cannot hold a committed cursor and offers no conditional write that could fence one, so the cursor is kept elsewhere (the next section). Without `control`, `clyote validate` refuses an `incremental` selection with `CLY-SYNC-DESTINATION-INCOMPATIBLE`, and the message names the `/control` setting that is missing. The write mode of an incremental selection is `append`.
+
+A stream of an API that starts an [asynchronous job](../clyote-manifest.md#4-asynchronous-jobs), or that reads such a stream as its parent, needs a `control` location in `full_refresh` too: the record of the job is kept there. Without it, `clyote validate` refuses the Pipeline with `CLY-SOURCE-DESTINATION-INCOMPATIBLE`. Set `control`, or load the stream into another destination. A [`files` source](../sources/files.md) is always incremental, so it needs `control` as well.
 
 ## Incremental streams and the control location
 

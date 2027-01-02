@@ -1,5 +1,6 @@
 //! ClickHouse HTTP interface client built on `clyote_core::execution::HttpPort`.
 
+use clyote_core::destinations::operator_address;
 use clyote_core::execution::{HttpMethod, HttpPort, HttpRequest, HttpTransportOptions, SecretPort};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -18,6 +19,19 @@ pub struct ClickHouseClient {
     database: String,
     user: String,
     password: String,
+    transport: HttpTransportOptions,
+}
+
+/// Whether `url` is plain `http://` to this machine itself. The host is compared whole, so a name
+/// that merely starts with a loopback name is not one.
+pub(crate) fn is_loopback_http(url: &Url) -> bool {
+    url.scheme() == "http" && operator_address(url.as_str(), "")
+}
+
+/// Whether the server ran the statement. Only a 2xx says so: a redirect, which is not followed,
+/// comes from something in front of the server.
+fn executed(status: u16) -> bool {
+    (200..300).contains(&status)
 }
 
 impl ClickHouseClient {
@@ -42,6 +56,7 @@ impl ClickHouseClient {
             database: database.to_owned(),
             user,
             password,
+            transport: HttpTransportOptions::default(),
         })
     }
 
@@ -57,7 +72,21 @@ impl ClickHouseClient {
             database: database.to_owned(),
             user: user.into(),
             password: password.into(),
+            transport: HttpTransportOptions::default(),
         })
+    }
+
+    /// Follows `allow_insecure_loopback` of the document: plain HTTP to the server this client was
+    /// made for, when that is this machine. Every request goes to that one host and port, a
+    /// redirect is not followed, and any other address keeps the rules of every request.
+    #[must_use]
+    pub fn allow_insecure_loopback(mut self, allow: bool) -> Self {
+        self.transport = if allow && is_loopback_http(&self.base_url) {
+            HttpTransportOptions::service()
+        } else {
+            HttpTransportOptions::default()
+        };
+        self
     }
 
     /// Execute a SQL statement with optional ClickHouse query parameters (`param_<k>`).
@@ -110,14 +139,14 @@ impl ClickHouseClient {
             headers,
             body: Some(sql.as_bytes().to_vec()),
             json_rpc_id: None,
-            transport: HttpTransportOptions::default(),
+            transport: self.transport,
         };
 
         let resp = http
             .send(&request, MAX_RESPONSE_BYTES, Duration::from_secs(30))
             .map_err(|_| "http_transport_failed")?;
         let body = String::from_utf8_lossy(&resp.body).into_owned();
-        if resp.status >= 400 {
+        if !executed(resp.status) {
             return Err("clickhouse_http_error");
         }
         Ok(QueryResponse {
@@ -175,14 +204,14 @@ impl ClickHouseClient {
             headers,
             body: Some(ndjson_body),
             json_rpc_id: None,
-            transport: HttpTransportOptions::default(),
+            transport: self.transport,
         };
 
         let resp = http
             .send(&request, MAX_RESPONSE_BYTES, Duration::from_secs(30))
             .map_err(|_| "http_transport_failed")?;
         let body = String::from_utf8_lossy(&resp.body).into_owned();
-        if resp.status >= 400 {
+        if !executed(resp.status) {
             return Err("clickhouse_http_error");
         }
         Ok(QueryResponse {

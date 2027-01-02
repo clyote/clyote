@@ -16,10 +16,11 @@
 //!   microseconds a cursor keeps, and values that differ only below that are one value here, so
 //!   the committed instant is after every delivered row and not after any other.
 //!
-//! A stream ends early only when it, or a stream read before it, moved forward. A `--max-runs`
-//! chain leaves a stream that reached its end out of its later runs, so it always comes to the
-//! streams after it, and ends. One value that no run can hold is refused with
-//! [`VALUE_OVER_LIMIT_CODE`].
+//! A stream ends early only when it, or a stream read before it, moved forward. The next run begins
+//! with the stream that waited the longest ([`TableRead::order`]), so none waits for ever while runs
+//! fail only for a value that no run can hold, which is refused with [`VALUE_OVER_LIMIT_CODE`]. A
+//! `--max-runs` chain leaves a stream that reached its end out of its later runs, so it always
+//! comes to the streams after it, and ends.
 //!
 //! The rows of an unfinished value are held in memory up to a number of rows and of bytes. What
 //! happens to a larger value depends on what the run would lose:
@@ -43,7 +44,7 @@ use super::{CursorKind, CursorValue, SelectedStreamDescriptor, SourceRunContext,
 use crate::commit::{CursorStateKind, SourceSyncMode};
 use crate::execution::{
     BudgetLimit, BudgetRefusal, DateCursor, ExecutionError, ExecutionOutcome, Limits, Mode,
-    RecordSink, RowNulls, SourceRefusal, check_cursor_nulls, parse_cursor_time,
+    RecordSink, RowNulls, SourceRefusal, StreamTurns, check_cursor_nulls, parse_cursor_time,
 };
 
 /// The rows of one value of the cursor do not fit in a run.
@@ -270,10 +271,35 @@ impl TableRead {
 
     /// The streams in the order to read them: first the tables read whole, which need their room
     /// in this run, then the ones that can go on in the next.
+    ///
+    /// Of these, the one that waited the longest in the runs before comes first
+    /// ([`LeaseSupervisor::stream_turns`](crate::execution::LeaseSupervisor::stream_turns)), and
+    /// the order of the file decides the rest. The first one read moves, reaches its end or fails
+    /// the run. A failed run moves the start by one stream, so that one with a value that fits no
+    /// run does not stop the others. The later runs of a chain keep the order of its first
+    /// ([`Chain`](super::turns::Chain)). Only the order of the reading changes, never the plan of
+    /// the run, so a run started again with its key may take another one.
     #[must_use]
-    pub fn order(streams: &[SelectedStreamDescriptor]) -> Vec<SelectedStreamDescriptor> {
-        let mut ordered = streams.to_vec();
-        ordered.sort_by_key(|stream| stream.source_mode == SourceSyncMode::Incremental);
+    pub fn order(context: &mut SourceRunContext<'_>) -> Vec<SelectedStreamDescriptor> {
+        let (mut by_cursor, mut ordered): (Vec<_>, Vec<_>) = context
+            .selected_streams
+            .iter()
+            .cloned()
+            .partition(|stream| stream.source_mode == SourceSyncMode::Incremental);
+        let in_turn = matches!(context.mode, Mode::Extract) && by_cursor.len() > 1;
+        if let Some(kept) = super::turns::kept().filter(|_| in_turn) {
+            by_cursor
+                .sort_by_key(|stream| kept.iter().position(|kept| *kept == stream.source_index));
+        } else if in_turn && let Some(lease) = context.lease_supervisor.as_deref_mut() {
+            let keys: Vec<&str> = by_cursor
+                .iter()
+                .map(|stream| stream.stream_key.as_str())
+                .collect();
+            let turns = lease.stream_turns(&keys, context.clock.now());
+            take_turns(&mut by_cursor, &turns);
+            super::turns::note_order(by_cursor.iter().map(|stream| stream.source_index).collect());
+        }
+        ordered.append(&mut by_cursor);
         ordered
     }
 
@@ -1208,6 +1234,34 @@ impl Reading {
             self.highest = Some(value.clone());
         }
         Ok(value)
+    }
+}
+
+/// Put `streams`, which are in the order of the file, in the order of their turns, and note it when
+/// that changes which one is first.
+fn take_turns(streams: &mut [SelectedStreamDescriptor], turns: &StreamTurns) {
+    let first = streams[0].source_index;
+    let waited = |index: usize| turns.waited.get(index).copied().unwrap_or(0);
+    let mut ranked: Vec<(usize, SelectedStreamDescriptor)> = streams
+        .iter()
+        .cloned()
+        .enumerate()
+        .map(|(index, stream)| (waited(index), stream))
+        .collect();
+    // A stable sort: streams that waited as long keep the order of the file.
+    ranked.sort_by_key(|(waited, _)| std::cmp::Reverse(*waited));
+    let start = turns.failed % ranked.len();
+    ranked.rotate_left(start);
+    let (waited_runs, begins_with) = &ranked[0];
+    if begins_with.source_index != first {
+        super::turns::note(super::turns::Turn {
+            stream: crate::commit::stream_label(&begins_with.stream_key),
+            waited_runs: *waited_runs,
+            failed_runs: turns.failed,
+        });
+    }
+    for (place, (_, stream)) in streams.iter_mut().zip(ranked) {
+        *place = stream;
     }
 }
 

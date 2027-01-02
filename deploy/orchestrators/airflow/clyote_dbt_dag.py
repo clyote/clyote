@@ -9,6 +9,10 @@
 #
 # The key is one for each try, as in clyote_steps_dag.py. It reaches the shell as a variable, not as text
 # of the command. `.extract` after the file loads and runs no stage of the Pipeline.
+#
+# A run that read a part and left the rest also exits 0, and dbt would then build on a part. `--max-runs 4`
+# runs again while work is left, up to 4 runs, each with its own deadline. To stop before dbt when work is
+# still left after them, read `windows_remaining` in the JSON result.
 
 from __future__ import annotations
 
@@ -39,7 +43,7 @@ with DAG(
         task_id="extract",
         bash_command=(
             "clyote run pipeline pipelines/orders/pipeline.yaml.extract "
-            '--idempotency-key "$CLYOTE_KEY" --json'
+            '--max-runs 4 --idempotency-key "$CLYOTE_KEY" --json'
         ),
         cwd=PROJECT_DIR,
         env={"CLYOTE_KEY": KEY},

@@ -57,7 +57,7 @@ The client sends to a partition it names, so the destination chooses the partiti
 | `batch_max_records` | No | The most messages in one request to a partition (default 500, at most 10000). |
 | `batch_max_bytes` | No | The most bytes in one request to a partition (at most 67108864). It is never less than `max_message_bytes`, and defaults to `max_message_bytes` or 1000000, whichever is larger. |
 | `request_timeout_seconds` | No | How long one call to the brokers may take before the batch counts as not acknowledged (default 30, at most 300). |
-| `control` | For an incremental stream | The [control location](#incremental-streams-and-the-control-location): the store that keeps the commit pointer, the cursor and the receipts. A block with `type` (`gcs`, `s3`, `azure_blob`, `local` or `postgres`), the namespace of that type (`bucket`, `container`, `path` or `database`), an optional `prefix`, and the settings that type needs to open its store (`region`, `endpoint`, `account`, `auth`, `client_id`, `allow_insecure_loopback`; for `postgres` see [the server settings](pubsub.md#a-control-location-in-postgresql)). |
+| `control` | For an incremental stream and an [asynchronous job](#sync-modes) | The [control location](#incremental-streams-and-the-control-location): the store that keeps the commit pointer, the cursor and the receipts. A block with `type` (`gcs`, `s3`, `azure_blob`, `local` or `postgres`), the namespace of that type (`bucket`, `container`, `path` or `database`), an optional `prefix`, and the settings that type needs to open its store (`region`, `endpoint`, `account`, `auth`, `client_id`, `allow_insecure_loopback`; for `postgres` see [the server settings](pubsub.md#a-control-location-in-postgresql)). |
 | `control_secret` | No | A secret reference for the control location, for a type whose store needs a credential. |
 | `write_mode` | No | Only `append`. |
 
@@ -113,6 +113,8 @@ What `rskafka` does not do bounds what this destination can promise: it has no i
 `full_refresh` runs as it always did: with no `control` setting, every successful run sends every record the source returned and keeps nothing else.
 
 `incremental` is accepted when the document declares a `control` location. A topic cannot hold a committed cursor and offers no conditional write that could fence one, so the cursor is kept elsewhere (the next section). Without `control`, `clyote validate` refuses an `incremental` selection with `CLY-SYNC-DESTINATION-INCOMPATIBLE`, and the message names the `/control` setting that is missing. The write mode of an incremental selection is `append`.
+
+A stream of an API that starts an [asynchronous job](../clyote-manifest.md#4-asynchronous-jobs), or that reads such a stream as its parent, needs a `control` location in `full_refresh` too: the record of the job is kept there. Without it, `clyote validate` refuses the Pipeline with `CLY-SOURCE-DESTINATION-INCOMPATIBLE`. Set `control`, or load the stream into another destination. A [`files` source](../sources/files.md) is always incremental, so it needs `control` as well.
 
 ## Incremental streams and the control location
 

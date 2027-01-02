@@ -930,8 +930,7 @@ fn shown_value(option: &str, value: &str) -> String {
         "--enrich-api-key-secret" if !config_location::is_reference(value) => {
             "REFERENCE".to_owned()
         }
-        _ if config_location::names_a_credential(value) => "ADDRESS".to_owned(),
-        _ => value.to_owned(),
+        _ => config_location::shown_word(value).to_owned(),
     }
 }
 

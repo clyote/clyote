@@ -130,7 +130,139 @@ fn tls_required_by_default_and_loopback_http_only_when_explicit() {
     assert!(validate_clickhouse_url("http://ch.example.com:8123", false).is_err());
     assert!(validate_clickhouse_url("http://ch.example.com:8123", true).is_err());
     assert!(validate_clickhouse_url("http://127.0.0.1:8123", false).is_err());
-    assert!(validate_clickhouse_url("http://127.0.0.1:8123", true).is_ok());
+    for host in ["127.0.0.1", "[::1]", "localhost"] {
+        let url = format!("http://{host}:8123");
+        assert!(validate_clickhouse_url(&url, true).is_ok(), "{url}");
+        assert!(validate_clickhouse_url(&url, false).is_err(), "{url}");
+    }
+    // A name that only looks like this machine, and its other addresses, are not it.
+    for host in [
+        "localhost.example.com",
+        "127.0.0.1.example.com",
+        "localhost.",
+        "127.0.0.2",
+        "0.0.0.0",
+        "[::ffff:127.0.0.1]",
+    ] {
+        let url = format!("http://{host}:8123");
+        assert!(validate_clickhouse_url(&url, true).is_err(), "{url}");
+    }
+}
+
+/// The client of a run in a release build: strict, and no host of the source may use plain HTTP.
+fn release_client() -> HttpsClient {
+    HttpsClient::with_settings(ClientSettings::new(EgressPolicy::strict(
+        Vec::<String>::new(),
+    )))
+    .unwrap()
+}
+
+/// A server on this machine that answers each request with `status` and, when given, `location`.
+/// It counts the requests it got.
+fn local_server(
+    status: u16,
+    location: Option<String>,
+) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", server.server_addr().to_ip().unwrap());
+    let seen = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = seen.clone();
+    std::thread::spawn(move || {
+        for request in server.incoming_requests() {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let mut response = tiny_http::Response::from_string("1\n").with_status_code(status);
+            if let Some(location) = &location {
+                response.add_header(
+                    tiny_http::Header::from_bytes(b"Location", location.as_bytes()).unwrap(),
+                );
+            }
+            let _ = request.respond(response);
+        }
+    });
+    (url, seen)
+}
+
+#[test]
+fn allow_insecure_loopback_reaches_the_server_of_the_document_and_nothing_else() {
+    let mut http = release_client();
+    let (url, seen) = local_server(200, None);
+    let client = |url: &str, allow: bool| {
+        ClickHouseClient::with_credentials(url, "default", "default", "")
+            .unwrap()
+            .allow_insecure_loopback(allow)
+    };
+    let select = |http: &mut HttpsClient, client: &ClickHouseClient| {
+        client.execute_sql(http, "SELECT 1", &BTreeMap::new(), None)
+    };
+    let insert = |http: &mut HttpsClient, client: &ClickHouseClient| {
+        client.insert_json_each_row(http, "`t`", b"{}\n".to_vec(), None)
+    };
+
+    // Without the setting nothing is sent; with it both kinds of request arrive.
+    assert!(select(&mut http, &client(&url, false)).is_err());
+    assert!(insert(&mut http, &client(&url, false)).is_err());
+    assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(
+        select(&mut http, &client(&url, true)).unwrap().body.trim(),
+        "1"
+    );
+    assert!(insert(&mut http, &client(&url, true)).is_ok());
+    assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 2);
+
+    // The same client keeps its rules for a request that is not the destination's, such as one of
+    // the source, to the same place.
+    let of_the_source = HttpRequest {
+        url: url.clone(),
+        method: clyote_core::execution::HttpMethod::Get,
+        headers: BTreeMap::new(),
+        body: None,
+        json_rpc_id: None,
+        transport: Default::default(),
+    };
+    assert!(
+        http.send(&of_the_source, 1024, Duration::from_secs(5))
+            .is_err()
+    );
+    assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 2);
+
+    // The setting opens no other address, whoever makes the client.
+    let port = url.rsplit(':').next().unwrap();
+    for host in ["localhost.example.com", "127.0.0.2", "10.0.0.5"] {
+        let other = client(&format!("http://{host}:{port}"), true);
+        assert_eq!(
+            select(&mut http, &other),
+            Err("http_transport_failed"),
+            "{host}"
+        );
+    }
+}
+
+#[test]
+fn an_answer_that_is_not_a_success_is_an_error_and_a_redirect_is_not_followed() {
+    let mut http = release_client();
+    let (elsewhere, reached) = local_server(200, None);
+    for status in [302, 307, 308, 500] {
+        let (url, seen) = local_server(status, Some(elsewhere.clone()));
+        let client = ClickHouseClient::with_credentials(&url, "default", "default", "")
+            .unwrap()
+            .allow_insecure_loopback(true);
+        assert_eq!(
+            client.execute_sql(&mut http, "SELECT 1", &BTreeMap::new(), None),
+            Err("clickhouse_http_error"),
+            "{status}"
+        );
+        assert_eq!(
+            client.insert_json_each_row(&mut http, "`t`", b"{}\n".to_vec(), None),
+            Err("clickhouse_http_error"),
+            "{status}"
+        );
+        assert_eq!(
+            seen.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "{status}"
+        );
+    }
+    assert_eq!(reached.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 
 #[test]
@@ -165,7 +297,8 @@ fn client_executes_sql_against_loopback_http_server() {
 #[ignore = "needs a disposable ClickHouse server in CLYOTE_TEST_CLICKHOUSE_URL"]
 fn integration_write_modes_and_recovery_against_clickhouse() {
     use clyote_clickhouse::control::{
-        ClickHouseControlStore, PublicationMarker, STATUS_PUBLISHING,
+        ClickHouseControlStore, EarlierRuns, Lease, PublicationMarker, STATUS_PUBLISHED,
+        STATUS_PUBLISHING, STATUS_SUCCEEDED, StreamEnd, TerminalRecord,
     };
     use clyote_clickhouse::publish::{Publisher, StreamRows};
     use clyote_clickhouse::sink::{create_staging_table_sql, staging_table_name};
@@ -377,6 +510,104 @@ fn integration_write_modes_and_recovery_against_clickhouse() {
         Err("append_layout_mismatch")
     );
     assert_eq!(sql(&mut http, &ids(&app)).trim(), "[1,2]");
+
+    // What the runs before left comes with the record of the run, in one statement. `waits` was
+    // not reached in two runs, `ended` reached its end, and then two attempts failed, of which one
+    // released its claim, and one was refused.
+    let claim = |run_id: &str| Lease {
+        pipeline_id: "turns".to_owned(),
+        run_id: run_id.to_owned(),
+        attempt_id: format!("{run_id}-attempt"),
+        owner: "owner".to_owned(),
+        ttl_ms: 60_000,
+    };
+    for run_id in ["t1", "t2"] {
+        control
+            .claim_lease(&client, &mut http, &claim(run_id))
+            .unwrap();
+        for (stream_key, end) in [("waits", StreamEnd::Left), ("ended", StreamEnd::Ended)] {
+            let marker = PublicationMarker {
+                stream_key: stream_key.to_owned(),
+                attempt_id: format!("{run_id}-attempt"),
+                staging_table: String::new(),
+                target_table: String::new(),
+                rows: 0,
+                cursor: None,
+                end: Some(end),
+            };
+            control
+                .record_marker(
+                    &client,
+                    &mut http,
+                    "turns",
+                    run_id,
+                    STATUS_PUBLISHED,
+                    &marker,
+                )
+                .unwrap();
+        }
+        let left = TerminalRecord {
+            windows_remaining: true,
+            ended_streams: vec!["ended".to_owned()],
+        };
+        control
+            .record_terminal(
+                &client,
+                &mut http,
+                "turns",
+                run_id,
+                STATUS_SUCCEEDED,
+                &serde_json::to_string(&left).unwrap(),
+            )
+            .unwrap();
+    }
+    for run_id in ["t3", "t4", "t5"] {
+        control
+            .claim_lease(&client, &mut http, &claim(run_id))
+            .unwrap();
+    }
+    control
+        .release_lease(&client, &mut http, &claim("t3"))
+        .unwrap();
+    assert_eq!(
+        control.acquire_lease(&client, &mut http, &claim("t6")),
+        Err("lease_held")
+    );
+    // The key of a run that succeeded came again twice: one attempt was refused, and one gave the
+    // stored result.
+    let again = |attempt_id: &str| Lease {
+        attempt_id: attempt_id.to_owned(),
+        ..claim("t2")
+    };
+    assert_eq!(
+        control.acquire_lease(&client, &mut http, &again("refused")),
+        Err("lease_held")
+    );
+    control
+        .claim_lease(&client, &mut http, &again("stored"))
+        .unwrap();
+    control
+        .withdraw_lease(&client, &mut http, &again("stored"))
+        .unwrap();
+    let (recorded, earlier) = control
+        .recorded_runs(&client, &mut http, &claim("t5"))
+        .unwrap();
+    assert_eq!(recorded, None);
+    let turns = earlier.turns(&["ended", "waits"]);
+    assert_eq!((turns.waited, turns.failed), (vec![0, 2], 2));
+    let (recorded, _) = control
+        .recorded_runs(&client, &mut http, &claim("t2"))
+        .unwrap();
+    assert!(recorded.is_some_and(|recorded| recorded.windows_remaining));
+    // A run that left no work ends the count.
+    let done = serde_json::to_string(&TerminalRecord::default()).unwrap();
+    control
+        .record_terminal(&client, &mut http, "turns", "t5", STATUS_SUCCEEDED, &done)
+        .unwrap();
+    let (_, earlier) = control
+        .recorded_runs(&client, &mut http, &claim("t7"))
+        .unwrap();
+    assert_eq!(earlier, EarlierRuns::default());
 
     for table in [
         over,

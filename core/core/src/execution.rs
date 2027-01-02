@@ -146,6 +146,7 @@ pub(crate) use secret_refs::SecretRefs;
 mod request_concurrency;
 mod source_adapter;
 mod source_job;
+mod source_records;
 pub use request_concurrency::{ConcurrencyHold, RequestConcurrency};
 mod stream_outputs;
 mod streaming_read;
@@ -208,7 +209,7 @@ pub use ports::{
     HttpResponse, HttpStreamResponse, HttpTransportOptions, LeaseSupervisor,
     MAX_SOURCE_JOB_RECORD_BYTES, NeverCancelled, ObjectPort, RecordSink, RepairHold,
     RepairWindowCommit, RepairWindowCommitted, SecretBackend, SecretPort, SecretValue,
-    SecretWritePort, SinkCompletion, SystemClock, write_immutable_part,
+    SecretWritePort, SinkCompletion, StreamTurns, SystemClock, write_immutable_part,
 };
 pub use preparation::prepare_record_metadata;
 pub use profile::{InstanceLimits, MIB, ResourceProfile};

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -105,3 +106,54 @@ def test_the_run_id_formula_matches_the_vectors_the_orchestrators_page_quotes() 
     assert clyote_result.run_id("example-pipeline", "airflow-demo-1", 2) == "f5b18211-17b4-5723-9dcf-28cfb9784dee"
     assert clyote_result.run_id("example-pipeline", "airflow-demo-1-r1") == "100085a9-a921-55dd-9cf2-5f3783f69fb1"
     assert clyote_result.run_id("derived-pokemon", "key-1") == "8f9f59d8-0921-58b7-8560-83a9ab8e7ead"
+
+
+def examples_that_run_a_pipeline() -> list[Path]:
+    """The example files that start `clyote run pipeline` or call `POST /run`, without those that share
+    the command of another example or repair a range."""
+    shared = {"clyote_steps_assets.py", "clyote_steps_flow.py"}
+    folders = ["airflow", "argo", "dagster", "github-actions", "google-workflows", "kestra", "prefect"]
+    return sorted(
+        path
+        for folder in folders
+        for path in (ROOT / folder).iterdir()
+        if path.suffix in (".py", ".yaml", ".yml") and path.name not in shared and "repair" not in path.name
+    )
+
+
+# Where a command that runs a pipeline begins: a list of arguments, a line of a shell, or a call of the
+# helper of an example that runs one step. The name of the command in a sentence is none.
+COMMAND = re.compile(
+    r'"run",?\s+(?:- )?"pipeline"|\brun pipeline(?= ?\\?\n| [\w./]+/)|(?<!def )\bclyote_step\('
+)
+
+
+def without_comments(text: str) -> str:
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
+def wrong_commands(code: str) -> list[str]:
+    """The commands of an example that take a part for the whole: they neither run again nor show that
+    work is left. An `enrich` step calls a model, so one that runs again is wrong too."""
+    starts = [match.start() for match in COMMAND.finditer(code)]
+    commands = [code[start:end] for start, end in zip(starts, [*starts[1:], len(code)])]
+    # A helper takes its options from the calls, and these are looked at.
+    commands = [command for command in commands if "*options" not in command] or commands
+    shown = "windows_remaining" in code and len(commands) <= 1
+    if not commands:
+        return [] if shown else [code]
+    return [
+        command
+        for command in commands
+        if (("--max-runs" in command) if "--with-enrich" in command else not ("--max-runs" in command or shown))
+    ]
+
+
+@pytest.mark.parametrize("path", examples_that_run_a_pipeline(), ids=lambda path: path.stem)
+def test_no_command_of_an_example_takes_a_part_for_the_whole(path: Path) -> None:
+    """A run that read a part and left the rest exits 0. An example runs again or shows it."""
+    code = without_comments(path.read_text())
+    assert wrong_commands(code) == []
+    # Each command is looked at by itself: the option of one does not stand for that of another.
+    for match in re.finditer("--max-runs", code):
+        assert wrong_commands(code[: match.start()] + code[match.end() :]), "a command without it is not seen"
