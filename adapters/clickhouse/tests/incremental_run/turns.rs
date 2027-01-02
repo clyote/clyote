@@ -348,7 +348,16 @@ fn a_stream_that_is_always_refused_does_not_stop_the_others() {
             database.tables[2].push((run, run));
         });
         let before = loads.arrived();
-        if loads.run().is_err() {
+        if let Err(failure) = loads.run() {
+            assert!(
+                matches!(
+                    failure,
+                    RunFailure::Execution("CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT")
+                ),
+                "{failure:?}"
+            );
+            let line = clyote_core::sources::failure::take_refused_source().unwrap();
+            assert!(line.contains("max_records"), "{line}");
             assert!(loads.order().starts_with('a'), "{}", loads.order());
         }
         for (table, _) in loads.arrived().difference(&before) {

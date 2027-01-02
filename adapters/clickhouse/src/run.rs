@@ -368,16 +368,19 @@ impl ClickHouseRuntime {
                 .plan
                 .execute_selected_checked(loaded.plan.source_type(), context)
                 .map_err(|error| {
-                    RunFailure::Execution(
-                        if matches!(
-                            error,
-                            clyote_core::execution::ExecutionError::QualityCheckFailed
-                        ) {
+                    RunFailure::Execution(match error.primary_error() {
+                        ExecutionError::QualityCheckFailed => {
                             clyote_core::quality::CODE_CHECK_FAILED
-                        } else {
-                            "source_execution_failed"
-                        },
-                    )
+                        }
+                        // A source that refused its table, column or limits says what to do.
+                        ExecutionError::SourceRefused(refusal) => {
+                            clyote_core::sources::failure::note_failure(
+                                "source", "extract", &error,
+                            );
+                            refusal.code
+                        }
+                        _ => "source_execution_failed",
+                    })
                 })?;
             partition_states_evicted = outcome.report.partition_states_evicted;
             // The cursor each stream proposes, with the generation of this run. It is written
