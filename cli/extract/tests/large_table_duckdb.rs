@@ -563,3 +563,238 @@ fn a_chain_killed_in_the_run_after_a_stream_ended_goes_on_with_its_key() {
 fn a_chain_killed_a_run_later_goes_on_with_its_key() {
     assert_goes_on_when_killed_after(2);
 }
+
+const THREE: [&str; 3] = ["big", "mid", "small"];
+
+/// The Pipeline `orders` of three streams in the order of [`THREE`], each empty, with runs of 100
+/// rows.
+fn three_streams() -> Project {
+    let project = Project::new("SELECT 1 AS id, 1 AS seq, NULL AS note WHERE false");
+    let (head, stream) = MANIFEST.split_once("  - name: orders").unwrap();
+    let streams = THREE.map(|name| format!("  - name: {name}{stream}"));
+    std::fs::write(
+        project.0.join("manifests/shop/manifest.yaml"),
+        format!("{head}{}", streams.concat()),
+    )
+    .unwrap();
+    for name in THREE {
+        project.source(&format!("CREATE TABLE {name} AS FROM orders"));
+    }
+    // The lease of a killed run lasts as long as its deadline.
+    let limits = "    max_records: 100\n    deadline_seconds: 20\n";
+    project.pipeline("incremental", "append", limits);
+    let path = project.0.join("pipelines/orders.yaml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let one = "    - name: orders\n      sync_mode: incremental\n";
+    let all = THREE.map(|name| one.replace("orders", name));
+    std::fs::write(&path, text.replace(one, &all.concat())).unwrap();
+    project
+}
+
+impl Project {
+    /// `rows` more rows in the table `stream`, each of a value of its own.
+    fn grow(&self, stream: &str, rows: usize) {
+        self.source(&format!(
+            "INSERT INTO {stream} SELECT last + range, last + range, NULL
+             FROM range(1, {rows} + 1), (SELECT coalesce(max(id), 0) AS last FROM {stream})"
+        ));
+    }
+
+    /// The `id` of each row that arrived, in the table of the database or in the files of the
+    /// directory, each once.
+    #[track_caller]
+    fn arrived(&self, stream: &str) -> Vec<i64> {
+        let mut ids = self.written_in(stream);
+        let mut folders = vec![self.0.join("written/data")];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path.parent().unwrap().ends_with(format!("main.{stream}"))
+                    && path.extension().is_some_and(|kind| kind == "jsonl")
+                {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    ids.extend(text.lines().map(|line| {
+                        serde_json::from_str::<Value>(line).unwrap()["id"]
+                            .as_i64()
+                            .unwrap()
+                    }));
+                }
+            }
+        }
+        ids.sort_unstable();
+        // The cursor takes the rows in order, so nothing is lost when none is missing below the
+        // last and nothing is repeated when there are no more than that.
+        if let Some(last) = ids.last() {
+            assert_each_once(&ids, *last);
+        }
+        ids
+    }
+
+    fn arrived_in_all(&self) -> [usize; 3] {
+        THREE.map(|stream| self.arrived(stream).len())
+    }
+}
+
+/// The event that says with which stream the run began, when that was not the first of the file.
+fn began_with(output: &Output) -> Option<(String, String)> {
+    let text = String::from_utf8_lossy(&output.stderr);
+    let mut events = text
+        .lines()
+        .filter(|line| line.contains("\"clyote_stream_turn\""))
+        .map(|line| serde_json::from_str::<Value>(line).unwrap());
+    let event = events.next()?;
+    assert!(events.next().is_none(), "said once: {text}");
+    let field = |name: &str| event[name].as_str().unwrap().to_owned();
+    Some((field("stream"), field("reason")))
+}
+
+/// Single runs, one after another with a new key each, while `big` always has more than a run
+/// may read.
+fn serves_every_stream_in_turn(project: &Project) {
+    project.grow("mid", 150);
+    project.grow("small", 10);
+    let mut orders = Vec::new();
+    for run in 1..=6 {
+        project.grow("big", 300);
+        let output = project.run(&format!("run-{run}"), &[]);
+        assert_eq!(ended(&output, 0)["windows_remaining"], true);
+        let began = began_with(&output);
+        orders.push(began.map_or("main/big".to_owned(), |(stream, reason)| {
+            assert_eq!(reason, "waited");
+            stream
+        }));
+        project.arrived_in_all();
+    }
+    // A stream without new rows is at its end, so it waits for nothing.
+    assert_eq!(
+        orders,
+        [
+            "main/big",
+            "main/mid",
+            "main/small",
+            "main/mid",
+            "main/big",
+            "main/big"
+        ]
+    );
+    assert_eq!(project.arrived_in_all()[1..], [150, 10]);
+}
+
+#[test]
+fn single_runs_into_a_database_serve_every_stream_in_turn() {
+    serves_every_stream_in_turn(&three_streams());
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn single_runs_into_a_directory_serve_every_stream_in_turn() {
+    let project = three_streams();
+    project.write_to_a_directory();
+    serves_every_stream_in_turn(&project);
+}
+
+/// A value of `mid` fits no run, `big` always fills one, and `small` has one new row in each.
+#[test]
+fn a_stream_that_is_always_refused_does_not_stop_the_others() {
+    let project = three_streams();
+    project.source("INSERT INTO mid SELECT range, 1, NULL FROM range(1, 102)");
+    let mut last = [0; 3];
+    for run in 1..=12 {
+        project.grow("big", 300);
+        project.grow("small", 1);
+        let before = project.arrived_in_all();
+        let output = project.run(&format!("run-{run}"), &[]);
+        if output.status.code() != Some(0) {
+            let refused = ended(&output, 3);
+            assert_eq!(refused["code"], "CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT");
+            assert_eq!(began_with(&output).unwrap().0, "main/mid");
+        }
+        let after = project.arrived_in_all();
+        for stream in [0, 2] {
+            if after[stream] > before[stream] {
+                last[stream] = run;
+            }
+            // Two runs, of which one is refused, for each of the two others.
+            assert!(run - last[stream] <= 4, "{last:?} at {run}");
+        }
+    }
+    assert_eq!(project.arrived_in_all()[1], 0);
+}
+
+/// A chain keeps the order of its first run: what it can load is loaded before the value that no
+/// run can hold ends it.
+#[test]
+fn a_chain_loads_the_other_streams_before_it_is_refused() {
+    let project = three_streams();
+    project.source("INSERT INTO big SELECT range, 1, NULL FROM range(1, 102)");
+    project.grow("mid", 250);
+    project.grow("small", 250);
+    // The file names the refused stream first, so the first chain reads nothing.
+    ended(&project.run("one", &["--max-runs", "20"]), 3);
+    assert_eq!(project.arrived_in_all(), [0; 3]);
+    let second = project.run("two", &["--max-runs", "20"]);
+    ended(&second, 3);
+    assert_eq!(
+        began_with(&second),
+        Some(("main/mid".to_owned(), "last_run_failed".to_owned()))
+    );
+    assert_eq!(project.arrived_in_all(), [0, 250, 250]);
+}
+
+/// A run that began with `mid` is killed while it reads, and its key comes again: it reads in
+/// another order, and nothing of the first attempt is kept or missed.
+fn goes_on_in_another_order(project: &Project) {
+    for stream in THREE {
+        project.grow(stream, 250);
+    }
+    ended(&project.run("one", &[]), 0);
+    assert_eq!(project.arrived_in_all(), [100, 0, 0]);
+    // Slow enough that the kill falls into the read.
+    project.source(
+        "ALTER TABLE mid RENAME TO stored;
+         CREATE VIEW mid AS SELECT id, seq, note FROM stored
+         WHERE (SELECT count(*) FROM range(2000000000) AS t(r) WHERE hash(r) % 7 = 3) > 0;",
+    );
+    let mut child = project
+        .command("two", &[])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("start clyote");
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(child.try_wait().unwrap().is_none(), "the run still reads");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    project.source("DROP VIEW mid; ALTER TABLE stored RENAME TO mid");
+    let started = Instant::now();
+    let output = loop {
+        let output = project.run("two", &[]);
+        if output.status.code() != Some(75) || started.elapsed() > Duration::from_secs(120) {
+            break output;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    };
+    ended(&output, 0);
+    assert_eq!(
+        began_with(&output),
+        Some(("main/small".to_owned(), "last_run_failed".to_owned()))
+    );
+    assert_eq!(project.arrived_in_all(), [100, 0, 100]);
+    ended(&project.run("rest", &["--max-runs", "20"]), 0);
+    assert_eq!(project.arrived_in_all(), [250; 3]);
+}
+
+#[test]
+fn a_killed_run_starts_again_in_another_order_into_a_database() {
+    goes_on_in_another_order(&three_streams());
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn a_killed_run_starts_again_in_another_order_into_a_directory() {
+    let project = three_streams();
+    project.write_to_a_directory();
+    goes_on_in_another_order(&project);
+}

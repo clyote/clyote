@@ -152,6 +152,8 @@ mod show_refuses;
 mod sigterm_exit;
 #[path = "source_pull.rs"]
 mod source_pull;
+#[path = "stream_turns_bigquery.rs"]
+mod stream_turns_bigquery;
 #[path = "test_layout.rs"]
 mod test_layout;
 #[path = "toolchain_agreement.rs"]
