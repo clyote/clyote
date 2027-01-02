@@ -419,6 +419,34 @@ fn a_line_said_again_has_a_placeholder_where_a_credential_can_be() {
             "create source x --from https://me:k/e?y@example.test/openapi.yaml",
             "create source x --from ADDRESS",
         ),
+        // A `://` further on is not the one of a scheme.
+        (
+            "create source x --from me:key@example.test/app?next=http://p.test",
+            "create source x --from ADDRESS",
+        ),
+        (
+            "create source x --from me:key@x://p.test/a",
+            "create source x --from ADDRESS",
+        ),
+        // One letter and a `:` is a user here, and no drive.
+        (
+            "create source x --from a:/key@example.test/x",
+            "create source x --from ADDRESS",
+        ),
+        (
+            "create source x --from me%253Akey%2540example.test",
+            "create source x --from ADDRESS",
+        ),
+        (
+            "create source x --from Host=db;User=me;PW=key",
+            "create source x --from ADDRESS",
+        ),
+        // Only a version of a published source is one.
+        (
+            "show source official:key@example.test",
+            "show source ADDRESS",
+        ),
+        ("show source official:github@0.1.0/x", "show source ADDRESS"),
     ] {
         assert_eq!(
             full_form("clyote", &words(&format!("clyote {typed}"))),
@@ -431,7 +459,11 @@ fn a_line_said_again_has_a_placeholder_where_a_credential_can_be() {
         "clyote create source x --from localhost:8080/openapi.yaml",
         "clyote create source x --from ./specs/a@b/shop.yaml",
         r"clyote create source x --from C:\specs\a@b",
+        "clyote create source x --from C:/specs/shop.yaml",
+        "clyote create source x --from https://example.test/a?next=http://p.test",
         "clyote create source shop@1.2",
+        "clyote show source official:github@0.1.0",
+        "clyote create source x --from=official:github@0.1.0",
         "clyote run source x --source-secret token=env:TOKEN",
         "clyote run pipeline orders --config-location=.",
         "clyote run pipeline orders --config-location gs://bucket/shop",

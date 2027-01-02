@@ -226,16 +226,24 @@ pub fn can_be_a_folder(path: &Path) -> bool {
 /// Whether `word` of a command line can hold a credential: an address with a user part, with its
 /// scheme or without one, or a parameter that signs it or carries a password. Like
 /// [`Location::can_be_repeated`] it asks for the place of a credential and not for its form, so an
-/// address with a port and an `@` in its path is not repeated either.
+/// address with a port and an `@` in its path is not repeated either. A version of a published
+/// source has both characters and is no address.
 pub(crate) fn names_a_credential(word: &str) -> bool {
+    use clyote_core::official::{SourceName, source_name};
+    if matches!(source_name(word), SourceName::Official(_)) {
+        return false;
+    }
     if sets_a_password(word) {
         return true;
     }
-    let text = word
-        .to_ascii_lowercase()
-        .replace("%40", "@")
-        .replace("%3a", ":");
-    let (rest, scheme) = match text.split_once("://") {
+    let mut text = word.to_ascii_lowercase();
+    // An escape can be escaped again.
+    while text.contains("%25") {
+        text = text.replace("%25", "%");
+    }
+    let text = text.replace("%40", "@").replace("%3a", ":");
+    // A `://` further on, in a password or a parameter, is not the one of a scheme.
+    let (rest, scheme) = match text.split_once("://").filter(|(name, _)| is_scheme(name)) {
         Some((_, rest)) => (rest, true),
         None => (without_drive(&text), false),
     };
@@ -256,6 +264,14 @@ pub(crate) fn names_a_credential(word: &str) -> bool {
         || (authority.contains('@') && (scheme || authority.len() < rest.len()))
 }
 
+/// Whether `text` is what an address has before its `://`.
+fn is_scheme(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"+-.".contains(&byte))
+}
+
 /// Whether `word` has a `NAME=VALUE` whose name is one of a password, as a connection string has,
 /// and whose value is no reference.
 fn sets_a_password(word: &str) -> bool {
@@ -267,16 +283,26 @@ fn sets_a_password(word: &str) -> bool {
             .unwrap_or_default();
         let value = word[at + 1..].trim_start();
         let lower = name.to_ascii_lowercase();
-        (carries_a_password(name) || lower.contains("accountkey") || lower.contains("sharedaccess"))
+        (carries_a_password(name)
+            || lower == "pw"
+            || lower.contains("accountkey")
+            || lower.contains("sharedaccess"))
             && !value.is_empty()
             && !is_reference(value)
     })
 }
 
-/// `text` without the drive of a path of Windows.
+/// `text` without the drive of a path of Windows: a letter and `:\`, or `:/` where no `@` follows,
+/// as it does after a user of one letter.
 fn without_drive(text: &str) -> &str {
     match text.split_once(':') {
-        Some((drive, rest)) if drive.len() == 1 && rest.starts_with(['/', '\\']) => rest,
+        Some((drive, rest))
+            if drive.len() == 1
+                && drive.bytes().all(|byte| byte.is_ascii_alphabetic())
+                && (rest.starts_with('\\') || rest.starts_with('/') && !rest.contains('@')) =>
+        {
+            rest
+        }
         _ => text,
     }
 }
