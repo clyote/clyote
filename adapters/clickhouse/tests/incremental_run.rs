@@ -86,7 +86,11 @@ struct Server {
     now_ms: u64,
     staged: Vec<Value>,
     target: Vec<Value>,
+    /// The name of the table each row of `target` is in.
+    placed: Vec<String>,
     faults: Vec<Fault>,
+    /// A fault after so many statements that match it.
+    later: Option<(usize, Fault)>,
     /// Every statement received (the query, not the body), in order.
     statements: Vec<String>,
     /// The columns of the target table as the `CREATE TABLE` that made it declared them. The
@@ -146,7 +150,10 @@ impl Server {
     fn apply(&mut self, statement: &str, body: &str, params: &BTreeMap<String, String>) -> String {
         let param = |name: &str| params.get(name).cloned().unwrap_or_default();
         self.statements.push(statement.to_owned());
-        if statement.starts_with("CREATE TABLE IF NOT EXISTS `db`.`clyote_[") {
+        if statement.starts_with("SELECT run_id, status, payload") {
+            let runs = param("runs").parse().unwrap();
+            self.recorded_runs(&param("run"), &param("att"), runs)
+        } else if statement.starts_with("CREATE TABLE IF NOT EXISTS `db`.`clyote_[") {
             // `IF NOT EXISTS`: a table that exists keeps the layout it has.
             if self.layout.is_none() {
                 self.layout = Some(declared_layout(statement));
@@ -211,6 +218,8 @@ impl Server {
         } else if statement.contains(") SELECT `") && statement.contains("FROM `db`.`clyote_stg_") {
             // The visibility statement of an append: the staged rows join the target.
             self.target.append(&mut self.staged.clone());
+            let table = statement.split('`').nth(3).unwrap();
+            self.placed.resize(self.target.len(), table.to_owned());
             String::new()
         } else if statement.starts_with("SELECT count() FROM `db`.`clyote_stg_") {
             format!("{}\n", self.staged.len())
@@ -218,7 +227,9 @@ impl Server {
             let landed = self
                 .target
                 .iter()
-                .filter(|row| row_run(row).as_deref() == Some(param("run").as_str()))
+                .zip(&self.placed)
+                .filter(|(_, table)| statement.contains(&format!("`{table}`")))
+                .filter(|(row, _)| row_run(row).as_deref() == Some(param("run").as_str()))
                 .count();
             format!("{landed}\n")
         } else if statement.contains("JSONHas(payload, 'cursor')") {
@@ -258,6 +269,50 @@ impl Server {
         } else {
             String::new()
         }
+    }
+
+    /// The record of `run`, what the last `runs` other runs that succeeded recorded, and how many
+    /// attempts claimed the pipeline since the newest of them. A later row is a later time.
+    fn recorded_runs(&self, run: &str, attempt: &str, runs: usize) -> String {
+        let succeeded = |run: &str| {
+            let of_run = |row: &&ControlRow| row.run_id == run && row.status == "succeeded";
+            self.control.iter().rfind(of_run).is_some()
+        };
+        let mut last: Vec<&str> = Vec::new();
+        for row in self.control.iter().rev() {
+            if row.status == "succeeded" && row.run_id != run && !last.contains(&&*row.run_id) {
+                last.push(&row.run_id);
+            }
+        }
+        last.truncate(runs);
+        let claims = self.claims.iter().filter(|claim| !claim.released);
+        let failed = claims
+            .rev()
+            .take_while(|claim| !succeeded(&claim.run))
+            .filter(|claim| (claim.run.as_str(), claim.attempt.as_str()) != (run, attempt))
+            .map(|claim| (&claim.run, &claim.attempt))
+            .collect::<std::collections::BTreeSet<_>>()
+            .len();
+        let rows = self.control.iter().enumerate().filter(|(_, row)| {
+            (row.run_id == run && row.status == "succeeded")
+                || (last.contains(&&*row.run_id) && row.status != "publishing")
+        });
+        rows.map(|(at, row)| {
+            json!({
+                "run_id": row.run_id,
+                "status": row.status,
+                "payload": row.payload,
+                "recorded": format!("{at:09}"),
+            })
+        })
+        .chain([json!({
+            "run_id": "",
+            "status": "failed_attempts",
+            "payload": failed.to_string(),
+            "recorded": "",
+        })])
+        .map(|row| format!("{row}\n"))
+        .collect()
     }
 
     /// The payload of the `published` marker with the highest generation among the other runs.
@@ -308,7 +363,16 @@ fn answer(state: &Arc<Mutex<Server>>, request: &HttpRequest) -> (u16, Vec<u8>) {
         .faults
         .iter()
         .position(|fault| seen.contains(fault.needle));
-    let fault = fault.map(|index| server.faults.remove(index));
+    let mut fault = fault.map(|index| server.faults.remove(index));
+    if let Some((skipped, later)) = server
+        .later
+        .take_if(|(_, later)| seen.contains(later.needle))
+    {
+        match skipped.checked_sub(1) {
+            Some(skipped) => server.later = Some((skipped, later)),
+            None => fault = Some(later),
+        }
+    }
     match fault {
         Some(Fault {
             status,
@@ -370,6 +434,9 @@ fn go(
     );
     Run { result, http }
 }
+
+#[path = "incremental_run/turns.rs"]
+mod turns;
 
 const FIRST: i64 = 1_780_000_000;
 const LATER: i64 = 1_780_100_000;

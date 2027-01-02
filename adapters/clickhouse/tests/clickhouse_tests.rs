@@ -165,7 +165,8 @@ fn client_executes_sql_against_loopback_http_server() {
 #[ignore = "needs a disposable ClickHouse server in CLYOTE_TEST_CLICKHOUSE_URL"]
 fn integration_write_modes_and_recovery_against_clickhouse() {
     use clyote_clickhouse::control::{
-        ClickHouseControlStore, PublicationMarker, STATUS_PUBLISHING,
+        ClickHouseControlStore, EarlierRuns, Lease, PublicationMarker, STATUS_PUBLISHED,
+        STATUS_PUBLISHING, STATUS_SUCCEEDED, StreamEnd, TerminalRecord,
     };
     use clyote_clickhouse::publish::{Publisher, StreamRows};
     use clyote_clickhouse::sink::{create_staging_table_sql, staging_table_name};
@@ -377,6 +378,72 @@ fn integration_write_modes_and_recovery_against_clickhouse() {
         Err("append_layout_mismatch")
     );
     assert_eq!(sql(&mut http, &ids(&app)).trim(), "[1,2]");
+
+    // What the runs before left comes with the record of the run, in one statement. `waits` was
+    // not reached in two runs, `ended` reached its end, and then two attempts failed.
+    let claim = |run_id: &str| Lease {
+        pipeline_id: "turns".to_owned(),
+        run_id: run_id.to_owned(),
+        attempt_id: format!("{run_id}-attempt"),
+        owner: "owner".to_owned(),
+        ttl_ms: 60_000,
+    };
+    for run_id in ["t1", "t2"] {
+        control
+            .claim_lease(&client, &mut http, &claim(run_id))
+            .unwrap();
+        for (stream_key, end) in [("waits", StreamEnd::Left), ("ended", StreamEnd::Ended)] {
+            let marker = PublicationMarker {
+                stream_key: stream_key.to_owned(),
+                attempt_id: format!("{run_id}-attempt"),
+                staging_table: String::new(),
+                target_table: String::new(),
+                rows: 0,
+                cursor: None,
+                end: Some(end),
+            };
+            control
+                .record_marker(
+                    &client,
+                    &mut http,
+                    "turns",
+                    run_id,
+                    STATUS_PUBLISHED,
+                    &marker,
+                )
+                .unwrap();
+        }
+        let left = TerminalRecord {
+            windows_remaining: true,
+            ended_streams: vec!["ended".to_owned()],
+        };
+        control
+            .record_terminal(
+                &client,
+                &mut http,
+                "turns",
+                run_id,
+                STATUS_SUCCEEDED,
+                &serde_json::to_string(&left).unwrap(),
+            )
+            .unwrap();
+    }
+    for run_id in ["t3", "t4", "t5"] {
+        control
+            .claim_lease(&client, &mut http, &claim(run_id))
+            .unwrap();
+    }
+    let (recorded, earlier) = control
+        .recorded_runs(&client, &mut http, &claim("t5"), 2)
+        .unwrap();
+    assert_eq!(recorded, None);
+    let turns = earlier.turns(&["ended", "waits"]);
+    assert_eq!((turns.waited, turns.failed), (vec![0, 2], 2));
+    let (recorded, earlier) = control
+        .recorded_runs(&client, &mut http, &claim("t2"), 2)
+        .unwrap();
+    assert!(recorded.is_some_and(|recorded| recorded.windows_remaining));
+    assert_ne!(earlier, EarlierRuns::default());
 
     for table in [
         over,

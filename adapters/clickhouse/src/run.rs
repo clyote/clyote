@@ -3,8 +3,8 @@
 use crate::client::ClickHouseClient;
 use crate::config::destination_config;
 use crate::control::{
-    ClickHouseControlStore, CursorRecord, Lease, PriorPublication, STATUS_SUCCEEDED, StreamEnd,
-    TerminalRecord, prior_publication,
+    ClickHouseControlStore, CursorRecord, EarlierRuns, Lease, PriorPublication, STATUS_SUCCEEDED,
+    StreamEnd, TerminalRecord, prior_publication,
 };
 use crate::publish::{PublishedStream, Publisher, StreamRows};
 use crate::sink::{contract_columns, encode_clickhouse_row};
@@ -99,13 +99,25 @@ impl RecordSink for ClickHouseBufferSink {
 }
 
 /// Hands the source the occurrence counts of the records at the committed cursor, so a record the
-/// previous run published at the cursor instant is not published again. It holds no lease: the
-/// lease of this destination is the claim in the control table, which the run renews itself.
-struct CommittedBoundary(BTreeMap<usize, BTreeMap<String, u32>>);
+/// previous run published at the cursor instant is not published again, and what the runs before
+/// left for the order of its tables. It holds no lease: the lease of this destination is the claim
+/// in the control table, which the run renews itself.
+struct CommittedBoundary {
+    boundaries: BTreeMap<usize, BTreeMap<String, u32>>,
+    earlier_runs: EarlierRuns,
+}
 
 impl LeaseSupervisor for CommittedBoundary {
     fn take_cursor_boundary(&mut self, index: usize) -> BTreeMap<String, u32> {
-        self.0.remove(&index).unwrap_or_default()
+        self.boundaries.remove(&index).unwrap_or_default()
+    }
+
+    fn stream_turns(
+        &mut self,
+        streams: &[&str],
+        _: chrono::DateTime<chrono::Utc>,
+    ) -> clyote_core::execution::StreamTurns {
+        self.earlier_runs.turns(streams)
     }
 
     fn before_effect(&mut self, _: chrono::DateTime<chrono::Utc>) -> Result<(), ExecutionError> {
@@ -216,8 +228,19 @@ impl ClickHouseRuntime {
         let mut terminal = TerminalRecord::default();
         let mut partition_states_evicted = 0;
         let outcome = (|| -> Result<Vec<PublishedStream>, RunFailure> {
-            let recorded = control
-                .terminal_record(&client, http, &loaded.pipeline_id, run_id)
+            // A source that reads tables asks which of its streams with a cursor waited.
+            let by_cursor = selected
+                .iter()
+                .filter(|stream| stream.source_mode == SourceSyncMode::Incremental)
+                .count();
+            let (recorded, earlier_runs) =
+                if by_cursor > 1 && loaded.plan.source_adapter_plan().is_some() {
+                    control.recorded_runs(&client, http, &lease, by_cursor)
+                } else {
+                    control
+                        .terminal_record(&client, http, &loaded.pipeline_id, run_id)
+                        .map(|recorded| (recorded, EarlierRuns::default()))
+                }
                 .map_err(RunFailure::Execution)?;
             if let Some(recorded) = recorded {
                 // A run that already recorded its success published every stream: nothing is
@@ -302,7 +325,10 @@ impl ClickHouseRuntime {
                 committed_cursor_states.insert(stream.source_index, checkpoint.value);
                 boundaries.insert(stream.source_index, checkpoint.boundary_records);
             }
-            let mut supervisor = CommittedBoundary(boundaries);
+            let mut supervisor = CommittedBoundary {
+                boundaries,
+                earlier_runs,
+            };
             let mut buffer = ClickHouseBufferSink {
                 load: RunLoad::new(
                     &loaded.pipeline_id,

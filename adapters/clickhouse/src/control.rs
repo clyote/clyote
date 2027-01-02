@@ -4,10 +4,10 @@
 use crate::client::ClickHouseClient;
 use crate::types::quote_identifier;
 use clyote_core::commit::CursorCheckpoint;
-use clyote_core::execution::HttpPort;
+use clyote_core::execution::{HttpPort, StreamTurns};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// One holder of the run lease of a pipeline. The lease is a claim in the insert-only log
 /// `<table_prefix>_lease_log`; see [`ClickHouseControlStore::acquire_lease`] for what it does and
@@ -37,6 +37,8 @@ impl Lease {
 pub const STATUS_PUBLISHING: &str = "publishing";
 /// The control status of a stream whose visibility statement the server confirmed.
 pub const STATUS_PUBLISHED: &str = "published";
+/// What the row that counts the failed attempts holds as its status; no control row has it.
+const STATUS_FAILED_ATTEMPTS: &str = "failed_attempts";
 /// The control status of a run whose every stream was published.
 pub const STATUS_SUCCEEDED: &str = "succeeded";
 
@@ -79,6 +81,93 @@ pub struct TerminalRecord {
     /// See [`clyote_core::commit::RunManifest::ended_streams`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ended_streams: Vec<String>,
+}
+
+/// What the runs before this one left, for the order in which a source reads its tables.
+///
+/// The runs are in the order of the clocks that recorded them, so clocks that differ can change
+/// which stream begins a run, and nothing else.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EarlierRuns {
+    /// The ones that succeeded, the newest first: for each that left work, the streams that were
+    /// where they are now and had not reached their end, and `None` for one that left none.
+    waiting: Vec<Option<BTreeSet<String>>>,
+    /// How many attempts took the lease after the newest of them and did not succeed.
+    failed: usize,
+}
+
+impl EarlierRuns {
+    /// From the rows of [`ClickHouseControlStore::recorded_runs`]. A row that does not read
+    /// counts for nothing.
+    fn of(rows: &[serde_json::Value], run_id: &str) -> Self {
+        #[derive(Default)]
+        struct Run<'a> {
+            recorded: &'a str,
+            left: bool,
+            waiting: BTreeSet<String>,
+            settled: BTreeSet<String>,
+        }
+        let mut runs: BTreeMap<&str, Run<'_>> = BTreeMap::new();
+        let mut failed = 0;
+        for row in rows {
+            let text = |key: &str| row.get(key).and_then(serde_json::Value::as_str);
+            let (Some(run), Some(payload)) = (text("run_id"), text("payload")) else {
+                continue;
+            };
+            match text("status") {
+                Some(STATUS_FAILED_ATTEMPTS) => failed = payload.parse().unwrap_or(0),
+                Some(_) if run == run_id => {}
+                Some(STATUS_SUCCEEDED) => {
+                    let of_run = runs.entry(run).or_default();
+                    of_run.recorded = of_run.recorded.max(text("recorded").unwrap_or_default());
+                    of_run.left |= serde_json::from_str::<TerminalRecord>(payload)
+                        .is_ok_and(|record| record.windows_remaining);
+                }
+                Some(STATUS_PUBLISHED) => {
+                    let Ok(marker) = serde_json::from_str::<PublicationMarker>(payload) else {
+                        continue;
+                    };
+                    let of_run = runs.entry(run).or_default();
+                    // A marker with a cursor is one of a stream that moved.
+                    if marker.cursor.is_some() || marker.end == Some(StreamEnd::Ended) {
+                        of_run.settled.insert(marker.stream_key);
+                    } else {
+                        of_run.waiting.insert(marker.stream_key);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut runs: Vec<Run<'_>> = runs.into_values().collect();
+        runs.sort_by(|a, b| b.recorded.cmp(a.recorded));
+        Self {
+            waiting: runs
+                .into_iter()
+                .map(|run| {
+                    run.left
+                        .then(|| run.waiting.difference(&run.settled).cloned().collect())
+                })
+                .collect(),
+            failed,
+        }
+    }
+
+    /// See [`clyote_core::execution::LeaseSupervisor::stream_turns`].
+    pub fn turns(&self, streams: &[&str]) -> StreamTurns {
+        let waited = streams
+            .iter()
+            .map(|stream| {
+                self.waiting
+                    .iter()
+                    .take_while(|run| run.as_ref().is_some_and(|run| run.contains(*stream)))
+                    .count()
+            })
+            .collect();
+        StreamTurns {
+            waited,
+            failed: self.failed,
+        }
+    }
 }
 
 /// What a publication marker records about one stream of one attempt. It is written to the
@@ -368,6 +457,53 @@ impl ClickHouseControlStore {
             .and_then(|payload| serde_json::from_str(payload).ok())
             .map(Some)
             .ok_or("control_state_invalid")
+    }
+
+    /// [`Self::terminal_record`] of a run, and in the same statement what the last `runs` runs
+    /// that succeeded left. A server that refuses the statement is asked for the record alone: the
+    /// order of the streams is never why a run fails.
+    ///
+    /// # Errors
+    /// As [`Self::terminal_record`].
+    pub fn recorded_runs(
+        &self,
+        client: &ClickHouseClient,
+        http: &mut (impl HttpPort + ?Sized),
+        lease: &Lease,
+        runs: usize,
+    ) -> Result<(Option<TerminalRecord>, EarlierRuns), &'static str> {
+        let mut params = lease.params();
+        params.remove("owner");
+        params.insert("runs".to_owned(), runs.to_string());
+        let control = self.control_table();
+        let log = self.lease_table();
+        let succeeded = format!(
+            "SELECT run_id FROM {control} WHERE pipeline_id = {{conn:String}} AND status = '{STATUS_SUCCEEDED}'"
+        );
+        // The attempts are compared on the clock of the server only, which dates every claim.
+        let sql = format!(
+            "SELECT run_id, status, payload, toString(recorded_at) AS recorded FROM {control} WHERE pipeline_id = {{conn:String}} AND ((run_id = {{run:String}} AND status = '{STATUS_SUCCEEDED}') OR (status IN ('{STATUS_PUBLISHED}', '{STATUS_SUCCEEDED}') AND run_id IN ({succeeded} AND run_id != {{run:String}} GROUP BY run_id ORDER BY max(recorded_at) DESC LIMIT {{runs:UInt64}}))) UNION ALL SELECT '' AS run_id, '{STATUS_FAILED_ATTEMPTS}' AS status, toString(uniqExact(run_id, attempt_id)) AS payload, '' AS recorded FROM {log} AS claims WHERE pipeline_id = {{conn:String}} AND generation = 0 AND NOT (claims.run_id = {{run:String}} AND attempt_id = {{att:String}}) AND claims.run_id NOT IN ({succeeded}) AND acquired_at_ms > (SELECT max(acquired_at_ms) FROM {log} WHERE pipeline_id = {{conn:String}} AND generation = 0 AND run_id IN ({succeeded})) FORMAT JSONEachRow"
+        );
+        let Ok(rows) = client.query_json_rows(http, &sql, &params) else {
+            let record = self.terminal_record(client, http, &lease.pipeline_id, &lease.run_id)?;
+            return Ok((record, EarlierRuns::default()));
+        };
+        let text = |row: &serde_json::Value, key: &str| {
+            row.get(key)
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        };
+        let record = rows
+            .iter()
+            .filter(|row| text(row, "run_id").as_deref() == Some(&lease.run_id))
+            .min_by_key(|row| text(row, "recorded"))
+            .map(|row| {
+                text(row, "payload")
+                    .and_then(|payload| serde_json::from_str(&payload).ok())
+                    .ok_or("control_state_invalid")
+            })
+            .transpose()?;
+        Ok((record, EarlierRuns::of(&rows, &lease.run_id)))
     }
 
     /// The generation a run gives a stream: one more than the number of other runs of the
