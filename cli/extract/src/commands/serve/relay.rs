@@ -9,7 +9,7 @@ use crate::commands::telemetry::SOURCE_WARNING_EVENT;
 
 /// The structured events a `run` child writes that the service forwards to its own log. Every other
 /// event of the child is dropped, so a child's free text never reaches the service log.
-pub(super) const FORWARDED_EVENTS: [&str; 51] = [
+pub(super) const FORWARDED_EVENTS: [&str; 52] = [
     "clyote_run_lifecycle",
     clyote_core::product::event::RUN_TERMINAL,
     clyote_core::product::event::RUN_START_FAILED,
@@ -46,6 +46,7 @@ pub(super) const FORWARDED_EVENTS: [&str; 51] = [
     "clyote_response_ignored",
     clyote_core::product::event::MORE_PAGES,
     clyote_core::product::event::CURSOR_WARNING,
+    clyote_core::product::event::STREAM_TURN,
     SOURCE_WARNING_EVENT,
     clyote_core::product::event::PARALLEL_ADJUSTED,
     clyote_core::product::event::SECRET_EXPIRING,
@@ -267,6 +268,8 @@ pub(super) fn forwarded_event(line: &str) -> Option<serde_json::Value> {
                     | "max_attempts"
                     | "worker_errors"
                     | "windows_left"
+                    | "waited_runs"
+                    | "failed_runs"
                     | "partitions_committed"
                     | "partitions_remaining"
                     | "field"
@@ -457,6 +460,8 @@ fn project_relay_fields(fields: &mut serde_json::Map<String, serde_json::Value>)
         "max_attempts",
         "worker_errors",
         "windows_left",
+        "waited_runs",
+        "failed_runs",
         "partitions_committed",
         "partitions_remaining",
         "record_ordinal",

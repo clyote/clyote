@@ -255,7 +255,7 @@ yet: its routes answer through the same code, but the project's own telemetry is
 `clyote_raw_folder_refused`, `clyote_flat_parts_publication_pending`,
 `clyote_store_etag_unreadable`, `clyote_partition_states_evicted`,
 `clyote_partition_state_budget_exceeded`, `clyote_cursor_beyond_ceiling`, `clyote_response_ignored`,
-`clyote_more_pages`, `clyote_cursor_warning`, `clyote_source_warning`, `clyote_parallel_adjusted`,
+`clyote_more_pages`, `clyote_cursor_warning`, `clyote_stream_turn`, `clyote_source_warning`, `clyote_parallel_adjusted`,
 `clyote_secret_expiring`, `clyote_table_folder`,
 `clyote_file_retry`,
 `clyote_secret_rotation_failed`, `clyote_telemetry_exporter_failed`,
@@ -278,6 +278,7 @@ its closed shape or the field is dropped (the event stays):
 | `limit` | a closed token (as above) or an unsigned whole number: the budget events name the limit, the enrich stop counts it |
 | `remedy`, `operator_action`, `warning` | printable ASCII, up to 512 bytes |
 | `dedup_buffer_limit_bytes`, `deleted`, `failed`, `attempt`, `max_attempts`, `worker_errors`, `unresolved`, `oldest`, `state_bytes`, `limit_bytes`, `failures`, `items_lost`, `dropped`, `suppressed` | an unsigned whole number |
+| `waited_runs`, `failed_runs` | an unsigned whole number; on `clyote_stream_turn` |
 | `spill_configured` | a flag |
 | `object` | printable ASCII, 1 to 256 bytes (an object path, never a URL) |
 | `pointer` | a JSON pointer: starts with `/`, printable ASCII with no space, 1 to 256 bytes; only on `clyote_enrich_stopped` |
@@ -942,6 +943,23 @@ line and writes no event.
 | Event | Severity | Fields |
 | --- | --- | --- |
 | `clyote_source_warning` | WARNING | `run_id`, `pipeline_id`, `warning` |
+
+### The stream a run began with
+
+A run over a database reads the streams with a `cursor_field` in turn: it begins with the one that
+waited the longest in the runs before ([several streams in one
+Pipeline](../reference/sources/README.md#cursor-columns-of-database-sources)). When that is not the
+first of the file, the run says it once, when its read has ended, also in a run that fails. A person
+who follows the run at a terminal reads the `notice`.
+
+| Event | Severity | Fields |
+| --- | --- | --- |
+| `clyote_stream_turn` | INFO | `run_id`, `pipeline_id`, `stream`, `reason`, `waited_runs`, `failed_runs`, `notice` |
+
+`reason` is `waited` (the stream had waited in the last `waited_runs` committed runs) or
+`last_run_failed` (the last `failed_runs` runs committed nothing, and each of them moved the start
+by one stream). The count of a stream alone in the lead can be lower than its runs. `notice` is the
+sentence, such as `This run began with stream orders: it waited in the last 2 runs.`
 
 ### Commit failure classes
 

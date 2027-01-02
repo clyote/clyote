@@ -694,6 +694,7 @@ pub(super) fn extract(
     // that of a disk that is not mounted, and a new file holds no state of an earlier run.
     let new_database = database_file(&loaded).filter(|path| !std::path::Path::new(path).exists());
     let mut runs = 0;
+    let turns = clyote_core::sources::turns::Chain::begin();
     // What a person is told at the end: the rows of each stream over the chain, and how long the
     // command took.
     let started = std::time::Instant::now();
@@ -786,6 +787,7 @@ pub(super) fn extract(
         let _ = clyote_core::run_progress::take_since();
         let _ = clyote_core::more_pages::take();
         let _ = clyote_core::sources::warnings::take();
+        let _ = clyote_core::sources::turns::take();
         let _ = clyote_core::cursor_notes::take();
         let _ = clyote_core::dedup::take_by_object();
         let result = (|| {
@@ -833,6 +835,11 @@ pub(super) fn extract(
             &run_id,
             &loaded.pipeline_id,
             &clyote_core::commit::identity_change::take_changed(),
+        );
+        super::telemetry::emit_stream_turn(
+            &run_id,
+            &loaded.pipeline_id,
+            clyote_core::sources::turns::take().as_ref(),
         );
         // Streams whose read ended although their response said there is more.
         let more_pages = clyote_core::more_pages::take();
@@ -1091,6 +1098,7 @@ pub(super) fn extract(
                         );
                     }
                     chain::goes_on(&mut loaded.plan, &manifest);
+                    turns.keep();
                     continue;
                 }
                 if args.json && runs > 1 {

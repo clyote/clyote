@@ -220,13 +220,13 @@ const PROCESS_SCOPED_EVENTS: [(&str, &str); 45] = [
 
 /// Calls of the emitter in non-test CLI and runtime source. A new call site must be reviewed:
 /// its event is run-scoped or listed in `PROCESS_SCOPED_EVENTS`, and this count changes with it.
-/// Nine of them name their event with a constant of `product::event`, which the scan of literals
-/// below does not see: `MORE_PAGES`, `CURSOR_WARNING`, `RUN_DEDUP_REFUSED` and
-/// `RUN_MERGED_BY_FILE` are run-scoped, as
+/// Some of them name their event with a constant of `product::event`, which the scan of literals
+/// below does not see: `MORE_PAGES`, `CURSOR_WARNING`, `STREAM_TURN`, `RUN_DEDUP_REFUSED`
+/// and `RUN_MERGED_BY_FILE` are run-scoped, as
 /// `every_run_scoped_event_carries_run_id` asserts, and `PARALLEL_ADJUSTED`,
 /// `NOTIFY_NOT_DELIVERED`, `SECRET_EXPIRING`, `DOTENV_USED`, `SOURCE_DOWNLOADED` and
 /// `TELEMETRY_SETTINGS_SECRET_UNAVAILABLE` are process-scoped.
-const EMIT_SITES: usize = 72;
+const EMIT_SITES: usize = 73;
 
 #[test]
 fn resolve_level_prefers_the_flag_then_the_variable_then_info() {
