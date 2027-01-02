@@ -573,6 +573,22 @@ fn integration_write_modes_and_recovery_against_clickhouse() {
         control.acquire_lease(&client, &mut http, &claim("t6")),
         Err("lease_held")
     );
+    // The key of a run that succeeded came again twice: one attempt was refused, and one gave the
+    // stored result.
+    let again = |attempt_id: &str| Lease {
+        attempt_id: attempt_id.to_owned(),
+        ..claim("t2")
+    };
+    assert_eq!(
+        control.acquire_lease(&client, &mut http, &again("refused")),
+        Err("lease_held")
+    );
+    control
+        .claim_lease(&client, &mut http, &again("stored"))
+        .unwrap();
+    control
+        .withdraw_lease(&client, &mut http, &again("stored"))
+        .unwrap();
     let (recorded, earlier) = control
         .recorded_runs(&client, &mut http, &claim("t5"))
         .unwrap();

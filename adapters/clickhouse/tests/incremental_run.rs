@@ -69,7 +69,7 @@ struct Claim {
     owner: String,
     expires_at_ms: u64,
     released: bool,
-    /// The release of a claim that was refused.
+    /// The release of a claim whose attempt was no run.
     withdrawn: bool,
 }
 
@@ -295,8 +295,16 @@ impl Server {
             }
         }
         last.truncate(runs);
-        let since = self.claims.iter().rev();
-        let since = since.take_while(|claim| claim.released || !succeeded(&claim.run));
+        // An attempt whose claim was withdrawn read nothing, also one of a run that succeeded.
+        let withdrawn = |claim: &Claim| {
+            let same = |end: &&Claim| end.run == claim.run && end.attempt == claim.attempt;
+            self.claims.iter().filter(same).any(|end| end.withdrawn)
+        };
+        let since = self
+            .claims
+            .iter()
+            .rev()
+            .take_while(|claim| claim.released || !succeeded(&claim.run) || withdrawn(claim));
         // The claims of each attempt, less the ones that were refused.
         let mut attempts: BTreeMap<(&str, &str), i32> = BTreeMap::new();
         for claim in since.filter(|claim| !succeeded(&claim.run)) {

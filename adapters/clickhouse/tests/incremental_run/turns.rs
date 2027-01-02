@@ -440,6 +440,28 @@ fn a_run_started_again_with_its_key_in_another_order_loses_and_repeats_nothing()
     }
 }
 
+/// The key of a run that succeeded, started again after another run failed, gives the stored result
+/// and reads nothing, so the failed run still counts.
+#[test]
+fn a_stored_result_keeps_the_count_of_the_failed_runs() {
+    let mut loads = Loads::new("stored-result", [100, 100, 100]);
+    succeeded(loads.run());
+    assert_eq!(loads.order(), "abc");
+    with_database(loads.name, |database| {
+        database.tables[1] = (1..=11).map(|id| (1, id)).collect();
+    });
+    assert!(loads.run().is_err());
+    assert_eq!(loads.order(), "bca");
+    for again in ["again", "once-more"] {
+        succeeded(loads.attempt("run-1", again));
+    }
+    let read = with_database(loads.name, |database| database.read.len());
+    assert_eq!(read, 2, "a stored result reads nothing");
+    // And its claim is over: the next run starts at once.
+    succeeded(loads.attempt_at_once("run-5", "attempt-5"));
+    assert_eq!(loads.order(), "cab");
+}
+
 /// An attempt that found the claim of another is no run: it read nothing, so it moves no start.
 #[test]
 fn attempts_refused_with_lease_held_are_no_failed_runs() {
