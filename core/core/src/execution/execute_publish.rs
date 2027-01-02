@@ -383,6 +383,7 @@ impl ExecutionPlan {
             contexts,
             deferred_metadata: _,
             protection_updates,
+            earlier_runs,
         } = self.prepare_selected_streams(
             store,
             pipeline_id,
@@ -464,6 +465,7 @@ impl ExecutionPlan {
                 Vec::new()
             },
             protection_owed: false,
+            earlier_runs,
         };
         control
             .record_secret_versions(&BTreeMap::new(), clock.now())

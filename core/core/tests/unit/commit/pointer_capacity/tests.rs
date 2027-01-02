@@ -73,23 +73,26 @@ fn a_pointer_that_has_room_passes() {
     let mut store = stored(&pointer_with_states(200, 100));
     let streams: Vec<String> = (0..200).map(|index| format!("stream-{index}")).collect();
     let streams: Vec<&str> = streams.iter().map(String::as_str).collect();
-    assert_eq!(
-        preflight_pointer_capacity(&mut store, "conn", &streams, Duration::from_secs(1)),
-        Ok(())
+    assert!(
+        preflight_pointer_capacity(&mut store, "conn", &streams, Duration::from_secs(1))
+            .unwrap()
+            .is_some()
     );
 }
 
 #[test]
 fn a_pointer_without_a_stored_object_or_without_streams_passes() {
     let mut empty = MemoryStore::default();
-    assert_eq!(
-        preflight_pointer_capacity(&mut empty, "conn", &["a"], Duration::from_secs(1)),
-        Ok(())
+    assert!(
+        preflight_pointer_capacity(&mut empty, "conn", &["a"], Duration::from_secs(1))
+            .unwrap()
+            .is_none()
     );
     let mut full = stored(&pointer_with_states(17, 60_000));
-    assert_eq!(
-        preflight_pointer_capacity(&mut full, "conn", &[], Duration::from_secs(1)),
-        Ok(())
+    assert!(
+        preflight_pointer_capacity(&mut full, "conn", &[], Duration::from_secs(1))
+            .unwrap()
+            .is_none()
     );
 }
 

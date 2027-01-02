@@ -859,7 +859,7 @@ fn execute(mut context: SourceRunContext<'_>) -> Result<ExecutionOutcome, Execut
 
     let mut read =
         TableRead::by_answers(&context, usize::try_from(max_results).unwrap_or(usize::MAX));
-    for selected in TableRead::order(&context.selected_streams) {
+    for selected in TableRead::order(&mut context) {
         let service = Service {
             api_root: &api_root,
             token: &token,

@@ -1,6 +1,6 @@
 //! Lease supervision for a selected destination run: fenced control-store
 //! access that renews the run lease when due and bounds every effect by it.
-use super::{ExecutionError, LeaseSupervisor, Result};
+use super::{ExecutionError, LeaseSupervisor, Result, StreamTurns};
 use chrono::{DateTime, Utc};
 use std::{collections::BTreeMap, time::Duration};
 
@@ -43,6 +43,8 @@ pub struct DestinationRunControl<'a, S> {
     pub(super) protection_at_first_commit: Vec<(String, crate::schema_drift::StreamDefinition)>,
     /// A commit that held rows landed: the records above are due.
     pub(super) protection_owed: bool,
+    /// The runs before this one, for the order in which a source reads its tables.
+    pub(super) earlier_runs: crate::commit::EarlierRuns,
 }
 
 impl<S: crate::commit::CommitControlPort> crate::commit::CommitControlPort
@@ -222,6 +224,7 @@ impl<S: crate::commit::CommitControlPort> DestinationRunControl<'_, S> {
             deferred_metadata: BTreeMap::new(),
             protection_at_first_commit: Vec::new(),
             protection_owed: false,
+            earlier_runs: Default::default(),
         })
     }
 
@@ -342,6 +345,15 @@ impl<S: crate::commit::CommitControlPort> LeaseSupervisor for DestinationRunCont
 
     fn take_http_validators(&mut self, index: usize) -> Option<crate::commit::HttpValidators> {
         self.http_validators.remove(&index)
+    }
+
+    fn stream_turns(&mut self, streams: &[&str], now: DateTime<Utc>) -> StreamTurns {
+        // Within the time one call to the store may take, for all the records together.
+        let Ok(budget) = self.bound_timeout(now, self.policy.renewal_timeout) else {
+            return StreamTurns::default();
+        };
+        self.earlier_runs
+            .turns(self.store, self.pipeline_id, streams, budget)
     }
 
     fn source_job_run_id(&self) -> Option<&str> {

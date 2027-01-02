@@ -1,5 +1,5 @@
 //! The run's lease supervisor, shared by the workers of a parallel pool behind one lock.
-use super::super::{LeaseSupervisor, Result};
+use super::super::{LeaseSupervisor, Result, StreamTurns};
 use chrono::{DateTime, Utc};
 use std::{collections::BTreeMap, sync::Mutex, time::Duration};
 
@@ -21,6 +21,13 @@ impl LeaseSupervisor for SharedLease<'_, '_> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take_http_validators(index)
+    }
+
+    fn stream_turns(&mut self, streams: &[&str], now: DateTime<Utc>) -> StreamTurns {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .stream_turns(streams, now)
     }
 
     fn record_context(

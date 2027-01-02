@@ -295,6 +295,7 @@ impl ExecutionPlan {
             contexts,
             deferred_metadata,
             protection_updates,
+            earlier_runs,
         } = self.prepare_selected_streams(
             store,
             pipeline_id,
@@ -386,6 +387,7 @@ impl ExecutionPlan {
                     Vec::new()
                 },
                 protection_owed: false,
+                earlier_runs,
             };
             supervisor
                 .record_secret_versions(&BTreeMap::new(), clock.now())
@@ -642,6 +644,7 @@ impl ExecutionPlan {
                 deferred_metadata: BTreeMap::new(),
                 protection_at_first_commit: Vec::new(),
                 protection_owed: false,
+                earlier_runs: Default::default(),
             };
             let spills = sink.spills_deduplication();
             let dedup_bytes = dedup_read_cap(
@@ -886,6 +889,7 @@ impl ExecutionPlan {
                 deferred_metadata: BTreeMap::new(),
                 protection_at_first_commit: Vec::new(),
                 protection_owed: false,
+                earlier_runs: Default::default(),
             };
             let finished = {
                 let mut progress = RunDeduplicationProgress {
@@ -1337,6 +1341,7 @@ impl ExecutionPlan {
                 deferred_metadata: BTreeMap::new(),
                 protection_at_first_commit: Vec::new(),
                 protection_owed: false,
+                earlier_runs: Default::default(),
             };
             let buffer_peak = (outcome.report.destination_buffer_peak_bytes > 0)
                 .then_some(outcome.report.destination_buffer_peak_bytes as u64);

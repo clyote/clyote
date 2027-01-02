@@ -139,7 +139,10 @@ impl ExecutionPlan {
         timeout: Duration,
         protection: &crate::protect::Protection,
         protection_updates: &mut Vec<(String, crate::schema_drift::StreamDefinition)>,
-    ) -> std::result::Result<Vec<StreamCommitPreflight>, crate::commit::CommitError> {
+    ) -> std::result::Result<
+        (Vec<StreamCommitPreflight>, crate::commit::EarlierRuns),
+        crate::commit::CommitError,
+    > {
         if self.selected.is_empty() || self.selected.len() != self.selected_modes.len() {
             return Err(crate::commit::CommitError::InvalidPreparedOutput);
         }
@@ -157,7 +160,10 @@ impl ExecutionPlan {
             })
             .map(|(_, key)| key.as_str())
             .collect();
-        crate::commit::preflight_pointer_capacity(store, pipeline_id, &incremental, timeout)?;
+        let earlier_runs =
+            crate::commit::preflight_pointer_capacity(store, pipeline_id, &incremental, timeout)?
+                .map(|pointer| crate::commit::EarlierRuns::of(&pointer, &incremental))
+                .unwrap_or_default();
         let mut recorded = std::collections::BTreeSet::new();
         let mut result = Vec::with_capacity(self.selected.len());
         for (position, index) in self.selected.iter().copied().enumerate() {
@@ -395,6 +401,6 @@ impl ExecutionPlan {
                 }
             }
         }
-        Ok(result)
+        Ok((result, earlier_runs))
     }
 }

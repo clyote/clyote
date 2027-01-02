@@ -48,10 +48,18 @@ struct Lease {
     boundaries: BTreeMap<usize, BTreeMap<String, u32>>,
     /// How many times the run asked whether it may go on.
     looks: usize,
+    turns: StreamTurns,
+    /// The streams the source asked the order of.
+    asked: Vec<Vec<String>>,
 }
 impl crate::execution::LeaseSupervisor for Lease {
     fn take_cursor_boundary(&mut self, index: usize) -> BTreeMap<String, u32> {
         self.boundaries.remove(&index).unwrap_or_default()
+    }
+    fn stream_turns(&mut self, streams: &[&str], _: DateTime<Utc>) -> StreamTurns {
+        self.asked
+            .push(streams.iter().map(|stream| (*stream).to_owned()).collect());
+        self.turns.clone()
     }
     fn before_effect(&mut self, _: DateTime<Utc>) -> Result<()> {
         self.looks += 1;
@@ -172,6 +180,8 @@ struct Committed {
     ids: Vec<(usize, i64)>,
     /// The streams that the next runs of the chain leave out.
     left_out: BTreeSet<usize>,
+    /// What the next run learns of the runs before it.
+    turns: StreamTurns,
 }
 
 struct Ran {
@@ -219,6 +229,20 @@ impl Options {
     }
 }
 
+fn descriptor(source_index: usize, by_cursor: bool) -> SelectedStreamDescriptor {
+    SelectedStreamDescriptor {
+        source_index,
+        stream_key: crate::commit::stream_key(None, &format!("stream_{source_index}")),
+        source_mode: if by_cursor {
+            SourceSyncMode::Incremental
+        } else {
+            SourceSyncMode::FullRefresh
+        },
+        primary_key_paths: Vec::new(),
+        cursor_field: None,
+    }
+}
+
 /// One run over `tables`, as an adapter reads them. `between` may change the tables before the
 /// rows of a statement come again: a server runs it again, and a service keeps what it gave.
 fn run_with(
@@ -240,7 +264,8 @@ fn run_with(
     let pins = BTreeMap::new();
     let mut lease = Lease {
         boundaries: committed.boundaries.clone(),
-        looks: 0,
+        turns: committed.turns.clone(),
+        ..Lease::default()
     };
     let mut clock = Ticking {
         at: &now,
@@ -251,7 +276,10 @@ fn run_with(
     let mut context = SourceRunContext {
         config: &config,
         secret_references: &references,
-        selected_streams: Vec::new(),
+        selected_streams: (0..tables.len())
+            .filter(|index| !committed.left_out.contains(index))
+            .map(|index| descriptor(index, tables[index].column.is_some()))
+            .collect(),
         adapter_plan: None,
         committed_cursor_states: BTreeMap::new(),
         limits: &options.limits,
@@ -277,8 +305,12 @@ fn run_with(
         }
     }
     let mut requests = 0;
+    let order: Vec<usize> = TableRead::order(&mut context)
+        .iter()
+        .map(|stream| stream.source_index)
+        .collect();
     let mut all = || -> Result<()> {
-        for index in (0..tables.len()).filter(|index| !committed.left_out.contains(index)) {
+        for index in order.iter().copied() {
             let state = committed.states.get(&index);
             read.open(
                 &mut context,
@@ -789,23 +821,238 @@ fn streams_share_the_limit_and_each_reaches_its_end() {
     assert_each_row_once(&tables, &committed);
 }
 
+/// The order of a read of streams that say whether they are read by their cursor, and what the
+/// source asked its run.
+fn order_of(by_cursor: &[bool], mode: Mode, turns: StreamTurns) -> (Vec<usize>, Vec<Vec<String>>) {
+    let mut lease = Lease {
+        turns,
+        ..Lease::default()
+    };
+    let now = Cell::new(Duration::ZERO);
+    let mut pages = Pages::default();
+    let mut context = SourceRunContext {
+        config: &serde_json::Map::new(),
+        secret_references: &BTreeMap::new(),
+        selected_streams: by_cursor
+            .iter()
+            .enumerate()
+            .map(|(index, by_cursor)| descriptor(index, *by_cursor))
+            .collect(),
+        adapter_plan: None,
+        committed_cursor_states: BTreeMap::new(),
+        limits: &Limits::default(),
+        mode,
+        allow_incremental: true,
+        pins: &BTreeMap::new(),
+        http: &mut NoHttp,
+        secrets: &mut NoSecrets,
+        clock: &mut Ticking {
+            at: &now,
+            step: Duration::ZERO,
+        },
+        sink: crate::protect::SourceSink::new(&mut pages, &crate::protect::UNPROTECTED),
+        lease_supervisor: Some(&mut lease),
+        cancellation: None,
+    };
+    let order = TableRead::order(&mut context)
+        .iter()
+        .map(|stream| stream.source_index)
+        .collect();
+    drop(context);
+    (order, lease.asked)
+}
+
+fn turns(waited: &[usize], failed: usize) -> StreamTurns {
+    StreamTurns {
+        waited: waited.to_vec(),
+        failed,
+    }
+}
+
 #[test]
 fn the_tables_read_whole_come_before_the_ones_that_can_go_on() {
-    let stream = |source_index, source_mode| SelectedStreamDescriptor {
-        source_index,
-        stream_key: format!("stream_{source_index}"),
-        source_mode,
-        primary_key_paths: Vec::new(),
-        cursor_field: None,
+    let streams = [true, false, true, false];
+    let ordered = |turns| order_of(&streams, Mode::Extract, turns).0;
+    assert_eq!(ordered(StreamTurns::default()), [1, 3, 0, 2]);
+    // Whatever waited: a table read whole needs its room in this run.
+    assert_eq!(ordered(turns(&[0, 2], 0)), [1, 3, 2, 0]);
+    assert_eq!(ordered(turns(&[0, 0], 1)), [1, 3, 2, 0]);
+}
+
+#[test]
+fn the_stream_that_waited_the_longest_is_read_first() {
+    use crate::sources::turns::{Turn, take};
+    let ordered = |turns| order_of(&[true; 4], Mode::Extract, turns).0;
+    let _ = take();
+    assert_eq!(ordered(turns(&[0, 0, 0, 0], 0)), [0, 1, 2, 3]);
+    assert_eq!(ordered(turns(&[2, 1, 2, 0], 0)), [0, 2, 1, 3]);
+    assert_eq!(take(), None, "the stream of the file begins the run");
+    // Equal waits keep the order of the file.
+    assert_eq!(ordered(turns(&[0, 1, 3, 1], 0)), [2, 1, 3, 0]);
+    let turn = |stream: &str, waited_runs, failed_runs| {
+        Some(Turn {
+            stream: stream.to_owned(),
+            waited_runs,
+            failed_runs,
+        })
     };
-    let ordered = TableRead::order(&[
-        stream(0, SourceSyncMode::Incremental),
-        stream(1, SourceSyncMode::FullRefresh),
-        stream(2, SourceSyncMode::Incremental),
-        stream(3, SourceSyncMode::FullRefresh),
-    ]);
-    let indexes: Vec<usize> = ordered.iter().map(|stream| stream.source_index).collect();
-    assert_eq!(indexes, [1, 3, 0, 2]);
+    assert_eq!(take(), turn("stream_2", 3, 0));
+    assert_eq!(take(), None, "said once");
+    // Each failed run moves the start by one, round and round.
+    assert_eq!(ordered(turns(&[0, 1, 3, 1], 1)), [1, 3, 0, 2]);
+    assert_eq!(take(), turn("stream_1", 1, 1));
+    assert_eq!(ordered(turns(&[0, 1, 3, 1], 5)), [1, 3, 0, 2]);
+    assert_eq!(ordered(turns(&[0, 0, 0, 0], 4)), [0, 1, 2, 3]);
+}
+
+#[test]
+fn a_source_asks_for_the_turns_only_when_they_can_change_its_order() {
+    let asked = |streams: &[bool], mode| order_of(streams, mode, turns(&[0, 9], 0)).1;
+    assert!(asked(&[true], Mode::Extract).is_empty());
+    assert!(asked(&[false, true, false], Mode::Extract).is_empty());
+    assert!(asked(&[false, false], Mode::Extract).is_empty());
+    assert!(asked(&[true, true], Mode::Sample { pages: 3 }).is_empty());
+    assert_eq!(
+        asked(&[true, false, true], Mode::Extract),
+        [[
+            "[null,\"stream_0\"]".to_owned(),
+            "[null,\"stream_2\"]".to_owned()
+        ]]
+    );
+}
+
+#[test]
+fn the_later_runs_of_a_chain_keep_the_order_of_its_first_read() {
+    use crate::sources::turns::{Chain, take};
+    let ordered = |turns| order_of(&[true; 3], Mode::Extract, turns);
+    let chain = Chain::begin();
+    // A stored result read nothing: the next run takes its own order.
+    chain.keep();
+    assert_eq!(ordered(turns(&[0, 1, 0], 0)).0, [1, 0, 2]);
+    assert!(take().is_some());
+    chain.keep();
+    let (order, asked) = ordered(turns(&[0, 0, 5], 0));
+    assert_eq!(order, [1, 0, 2]);
+    assert!(asked.is_empty() && take().is_none(), "asked and said once");
+    drop(chain);
+    assert_eq!(ordered(turns(&[0, 0, 5], 0)).0, [2, 0, 1]);
+}
+
+/// Single runs, one after another, over streams that each have new rows in every run. The runs
+/// are kept as their records keep them, and the next one learns what those say.
+struct Turns {
+    tables: Vec<Table>,
+    committed: Committed,
+    /// For each committed run that left work, the streams that waited; the newest last.
+    waiting: Vec<BTreeSet<usize>>,
+    failed: usize,
+}
+
+impl Turns {
+    fn run(&mut self, options: &Options) -> Option<BTreeSet<usize>> {
+        let streams = self.tables.len();
+        self.committed.turns = turns(
+            &(0..streams)
+                .map(|stream| {
+                    let last = self.waiting.iter().rev().take(streams);
+                    last.take_while(|waiting| waiting.contains(&stream)).count()
+                })
+                .collect::<Vec<_>>(),
+            self.failed,
+        );
+        let ran = run(&self.tables, &self.committed, options);
+        if ran.result.is_err() {
+            assert_eq!(refusal(&ran).code, VALUE_OVER_LIMIT_CODE);
+            self.failed += 1;
+            return None;
+        }
+        self.failed = 0;
+        let before = self.committed.states.clone();
+        let left = self.committed.commit(&ran);
+        let moved: BTreeSet<usize> = (0..streams)
+            .filter(|stream| self.committed.states.get(stream) != before.get(stream))
+            .collect();
+        self.waiting.push(
+            (0..streams)
+                .filter(|stream| left && !moved.contains(stream) && !ran.ended.contains(stream))
+                .collect(),
+        );
+        Some(moved)
+    }
+}
+
+/// How many runs pass at most before a stream that can load moves again, with `streams` streams,
+/// of which `refused` have a value that fits no run, and `fills` fill a run by themselves.
+fn longest_wait(streams: usize, refused: &[usize], fills: &[usize]) -> usize {
+    let options = Options::new(limits(10));
+    let mut all = Turns {
+        tables: vec![table(Column::Integer, &[]); streams],
+        committed: Committed::default(),
+        waiting: Vec::new(),
+        failed: 0,
+    };
+    let mut last = vec![0; streams];
+    let mut longest = 0;
+    let mut id = 0;
+    for run in 1..=60 {
+        for (index, table) in all.tables.iter_mut().enumerate() {
+            let rows = match index {
+                _ if refused.contains(&index) => 11,
+                _ if fills.contains(&index) => 12,
+                _ => 2,
+            };
+            for row in 0..rows {
+                id += 1;
+                // The rows that fit no run share one value.
+                let at = if refused.contains(&index) {
+                    1
+                } else {
+                    run * 100 + row
+                };
+                table.rows.push((at, id));
+            }
+        }
+        let run = run as usize;
+        for stream in all.run(&options).into_iter().flatten() {
+            longest = longest.max(run - last[stream]);
+            last[stream] = run;
+        }
+        let waits = (0..streams).filter(|stream| !refused.contains(stream));
+        longest = waits
+            .map(|stream| run - last[stream])
+            .fold(longest, usize::max);
+    }
+    longest
+}
+
+#[test]
+fn each_stream_that_can_load_does_so_within_a_bounded_number_of_runs() {
+    for streams in 2..=6 {
+        let every: Vec<usize> = (0..streams).collect();
+        for fills in 0..streams {
+            // Nobody is refused: a turn for each.
+            assert!(longest_wait(streams, &[], &[fills]) <= streams);
+            for refused in every.iter().copied().filter(|refused| *refused != fills) {
+                // One is refused wherever the file names it. Each commit takes at most one failed
+                // run before it, and the other streams share the commits.
+                let bound = 2 * (streams - 1);
+                let one = longest_wait(streams, &[refused], &[fills]);
+                assert!(one <= bound, "{streams} {fills} {refused}: {one}");
+                let all = longest_wait(streams, &[refused], &every);
+                assert!(all <= bound, "{streams} all {refused}: {all}");
+            }
+        }
+        assert!(longest_wait(streams, &[], &every) <= streams);
+        // With `k` refused it is (k + 1) runs for each of the others.
+        for refused in 1..streams {
+            let first: Vec<usize> = (0..refused).collect();
+            let longest = longest_wait(streams, &first, &every);
+            assert!(
+                longest <= (refused + 1) * (streams - refused),
+                "{streams} {refused}"
+            );
+        }
+    }
 }
 
 #[test]

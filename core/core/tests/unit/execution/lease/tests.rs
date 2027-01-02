@@ -68,6 +68,7 @@ fn an_effect_just_before_the_renewal_point_runs_past_it_instead_of_renewing_too_
         deferred_metadata: Default::default(),
         protection_at_first_commit: Vec::new(),
         protection_owed: false,
+        earlier_runs: Default::default(),
     };
     let near = started + chrono::Duration::seconds(29);
     // `renew_run` refuses a renewal before 30 s, so the commit's effect gets its full time
@@ -136,6 +137,7 @@ fn an_effect_asked_a_moment_after_the_renewal_point_is_bounded_not_refused() {
         deferred_metadata: Default::default(),
         protection_at_first_commit: Vec::new(),
         protection_owed: false,
+        earlier_runs: Default::default(),
     };
     let at = |millis| started + chrono::Duration::milliseconds(millis);
     // Before the renewal point (30 s) the effect may not run past it.
@@ -204,6 +206,7 @@ fn an_effect_bounded_for_its_own_time_crosses_the_renewal_point_instead_of_getti
         deferred_metadata: Default::default(),
         protection_at_first_commit: Vec::new(),
         protection_owed: false,
+        earlier_runs: Default::default(),
     };
     let at = |millis| started + chrono::Duration::milliseconds(millis);
     let read = Duration::from_secs(60);
@@ -267,6 +270,7 @@ fn the_effect_window_ends_a_third_of_the_ttl_before_the_lease_deadline() {
         deferred_metadata: Default::default(),
         protection_at_first_commit: Vec::new(),
         protection_owed: false,
+        earlier_runs: Default::default(),
     };
     let at = |millis| started + chrono::Duration::milliseconds(millis);
     // A fresh 90 s lease leaves 60 s: the last 30 s are the run's own, for its renewal and commit.
@@ -320,6 +324,7 @@ fn the_lease_reports_and_adopts_the_pointer_generation_a_destination_checkpoint_
         deferred_metadata: Default::default(),
         protection_at_first_commit: Vec::new(),
         protection_owed: false,
+        earlier_runs: Default::default(),
     };
     // A sink that commits its own checkpoints (DuckDB) refuses one without the generation.
     assert_eq!(LeaseSupervisor::pointer_generation(&run), Some(7));
@@ -419,6 +424,7 @@ fn explicit_ownership_check_reads_before_renewal_and_rejects_each_stale_identity
             deferred_metadata: Default::default(),
             protection_at_first_commit: Vec::new(),
             protection_owed: false,
+            earlier_runs: Default::default(),
         }
         .verify_ownership(at, timeout);
         (result, store.timeout)
@@ -602,6 +608,7 @@ fn destination_pins_survive_source_updates_and_fencing_refuses_stale_writes() {
         deferred_metadata: Default::default(),
         protection_at_first_commit: Vec::new(),
         protection_owed: false,
+        earlier_runs: Default::default(),
     };
     run.record_secret_versions(&BTreeMap::new(), now).unwrap();
     run.record_secret_versions(&BTreeMap::from([("source".into(), source1.into())]), now)
@@ -741,6 +748,7 @@ fn a_renewal_ends_by_the_lease_it_renews() {
         deferred_metadata: Default::default(),
         protection_at_first_commit: Vec::new(),
         protection_owed: false,
+        earlier_runs: Default::default(),
     };
     let outcome =
         <DestinationRunControl<'_, Slow> as LeaseSupervisor>::before_effect(&mut run, now);
@@ -812,6 +820,7 @@ fn a_spent_lease_window_is_zero_while_the_holder_is_alive_and_an_error_only_when
             deferred_metadata: Default::default(),
             protection_at_first_commit: Vec::new(),
             protection_owed: false,
+            earlier_runs: Default::default(),
         };
         let clock = At(started + chrono::Duration::seconds(seconds));
         let mut progress = RunDeduplicationProgress {
@@ -867,6 +876,7 @@ fn the_validators_of_a_stream_are_handed_to_its_read_once() {
         deferred_metadata: Default::default(),
         protection_at_first_commit: Vec::new(),
         protection_owed: false,
+        earlier_runs: Default::default(),
     };
     assert_eq!(supervisor.take_http_validators(0), None);
     assert_eq!(supervisor.take_http_validators(1), Some(validators));
@@ -927,6 +937,7 @@ fn a_refused_secret_pin_notes_its_cause() {
         deferred_metadata: Default::default(),
         protection_at_first_commit: Vec::new(),
         protection_owed: false,
+        earlier_runs: Default::default(),
     };
     let _ = crate::sources::failure::take_failure();
     let pins = BTreeMap::from([("env:PASSWORD".to_owned(), "env:PASSWORD@1".to_owned())]);

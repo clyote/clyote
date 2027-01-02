@@ -1161,6 +1161,17 @@ pub struct RepairHold {
     pub merges_view: bool,
 }
 
+/// What the runs before this one say of the order in which to read its streams.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StreamTurns {
+    /// For each stream, in how many of the last committed runs, counted back from the newest, it
+    /// waited: the run left work, did not read the stream to its end, and the stream is where it
+    /// was. The count of a stream alone in the lead may stop early. Empty when nothing is known.
+    pub waited: Vec<usize>,
+    /// How many runs ended without a commit since the newest committed one.
+    pub failed: usize,
+}
+
 pub trait LeaseSupervisor: Send {
     /// Transfer saved occurrence counts for one selected append stream.
     fn take_cursor_boundary(&mut self, _: usize) -> BTreeMap<String, u32> {
@@ -1172,6 +1183,14 @@ pub trait LeaseSupervisor: Send {
     /// makes a stream send a conditional request.
     fn take_http_validators(&mut self, _: usize) -> Option<crate::commit::HttpValidators> {
         None
+    }
+
+    /// What the runs before this one say of the order of `streams` (stream keys), which a source
+    /// that reads tables asks once, for [`TableRead::order`](crate::sources::TableRead::order).
+    /// The default knows of no run, and a supervisor that cannot tell answers the same: this
+    /// never fails a run.
+    fn stream_turns(&mut self, _streams: &[&str], _now: DateTime<Utc>) -> StreamTurns {
+        StreamTurns::default()
     }
 
     fn record_context(
