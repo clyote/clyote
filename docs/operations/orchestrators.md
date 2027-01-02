@@ -132,6 +132,8 @@ A run that reached a limit of the Pipeline, or the soft stop of its deadline, co
 
 Each example does one of the two: the Dagster, Prefect, GitHub Actions and `clyote serve pipeline` examples show `windows_remaining`, and the others pass `--max-runs 4`. An `enrich` step has neither a second run nor a retry, because it calls a model.
 
+With an API source, every run of the chain reads the `full_refresh` streams of the Pipeline again from the start. With `append`, each of those runs adds all of their rows once more. When an API Pipeline has such a stream beside an incremental one, use `overwrite` for it, give it a Pipeline of its own, or leave `--max-runs` out. With a database source, the chain reads a `full_refresh` stream to its end once and leaves it out of the runs after that.
+
 ## Run id and keys
 
 A caller that wants to ask `clyote show run` about its own key needs the run id. It is derived, not assigned:

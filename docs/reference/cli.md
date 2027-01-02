@@ -1092,6 +1092,9 @@ that share of the deadline or when it has used its records, pages or bytes, so `
 table larger than one run may read ([database cursor columns](sources/README.md#cursor-columns-of-database-sources)).
 See [delivery guarantees](delivery-guarantees.md#exit-codes-and-windows_remaining).
 
+Over an API, every run of a chain reads the `full_refresh` streams of the Pipeline again from the start, and
+with `append` adds all of their rows once more ([Work left after a run](../operations/orchestrators.md#work-left-after-a-run)).
+
 With `--max-runs` above 1 and `--json`, one object is printed for the whole chain: the result of the
 last run, with `runs` (how many ran) and `run_ids` (the id of each, in order). Over a database, a stream
 that one run read to its end is left out of the runs after it, so the last result counts and lists
