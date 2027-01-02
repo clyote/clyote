@@ -7,6 +7,15 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+### Changed
+
+- A run over a database source that begins with another stream than the first of the file says which and why: the event `clyote_stream_turn`, and a line at a terminal ([observability](docs/operations/observability.md#the-stream-a-run-began-with)).
+
+### Fixed
+
+- Runs that are started one by one serve every stream of a Pipeline in turn. With a PostgreSQL, MySQL, SQL Server, BigQuery or DuckDB source and two or more streams with a `cursor_field`, a run begins with the stream that the runs before it left waiting the longest. Before, each run began with the same stream, so one that always filled the run kept the next ones waiting for ever, with exit code 0. A failed run moves the start to the next stream, so a stream with a value that fits no run does not stop the others. Such a value is now reached and refused with `CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT`, where such a schedule used to end well ([upgrading](docs/operations/upgrading.md#from-019-to-0110), [sources](docs/reference/sources/README.md#cursor-columns-of-database-sources)).
+- A run into ClickHouse that a database source refused ends with the code of the refusal, such as `CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT` or `CLY-SOURCE-CURSOR-NULL`, as with the other destinations. Before, it ended with `source_execution_failed`, which does not say what to do.
+
 ## [0.1.9] - 2027-01-01
 
 Coming from 0.1.8? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-018-to-019) first.
