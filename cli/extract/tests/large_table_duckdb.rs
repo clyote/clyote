@@ -367,9 +367,9 @@ fn a_refused_run_into_a_directory_is_told_so_again_for_its_key() {
     assert_stored_refusal(&project, "load");
 }
 
-/// Start a chain under `key`, and kill it `wait` after its part number `parts` ended.
+/// Start a chain under `key`, and kill it as soon as its part number `parts` ended.
 #[track_caller]
-fn kill_after(project: &Project, key: &str, parts: usize, wait: Duration) {
+fn kill_after(project: &Project, key: &str, parts: usize) {
     let mut child = project
         .command(key, &["--max-runs", "60"])
         .stdout(std::process::Stdio::null())
@@ -387,7 +387,6 @@ fn kill_after(project: &Project, key: &str, parts: usize, wait: Duration) {
         .count();
     // The log is read until the process is stopped: a run that cannot write to it ends by itself.
     let rest = std::thread::spawn(move || log.for_each(drop));
-    std::thread::sleep(wait);
     let ended = child.try_wait().expect("the state of the run");
     child.kill().expect("kill the run");
     child.wait().expect("the end of the run");
@@ -397,6 +396,93 @@ fn kill_after(project: &Project, key: &str, parts: usize, wait: Duration) {
         ended.is_none(),
         "the run ended before it was killed: {ended:?}"
     );
+}
+
+/// A table of the source whose readers wait at a named pipe until the test opens the other end, so
+/// a run can be stopped in the middle of its read on a machine of any speed.
+#[cfg(unix)]
+struct Gate<'a> {
+    project: &'a Project,
+    table: &'static str,
+    pipe: PathBuf,
+}
+
+#[cfg(unix)]
+impl<'a> Gate<'a> {
+    fn before(project: &'a Project, table: &'static str) -> Self {
+        let pipe = project.0.join("gate");
+        let made = Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.expect("run mkfifo").success());
+        project.source(&format!(
+            "ALTER TABLE {table} RENAME TO stored;
+             CREATE VIEW {table} AS SELECT id, seq, note FROM stored
+             WHERE (SELECT max(length(content)) FROM read_text('{}')) >= 0;",
+            pipe.display()
+        ));
+        let path = project.0.join("pipelines/orders.yaml");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let database = "source.duckdb\n";
+        assert!(text.contains(database));
+        let outside = format!("{database}      external_files: true\n");
+        std::fs::write(&path, text.replace(database, &outside)).unwrap();
+        Self {
+            project,
+            table,
+            pipe,
+        }
+    }
+
+    /// Wait until `child` reads the table. It goes on when what this returns is dropped.
+    #[track_caller]
+    fn reached_by(&self, child: &mut std::process::Child) -> std::fs::File {
+        let (opened, reached) = std::sync::mpsc::channel();
+        let pipe = self.pipe.clone();
+        // The pipe opens when a reader has opened it too.
+        std::thread::spawn(move || {
+            let _ = opened.send(std::fs::OpenOptions::new().write(true).open(pipe));
+        });
+        match reached.recv_timeout(Duration::from_secs(60)) {
+            Ok(end) => end.expect("open the pipe"),
+            Err(_) => {
+                let ended = child.try_wait();
+                let _ = child.kill();
+                panic!("the run did not read the table in 60 seconds: {ended:?}");
+            }
+        }
+    }
+
+    /// Start a run or a chain, and kill it in its first read of the table after `parts` of its
+    /// runs ended.
+    #[track_caller]
+    fn kill_after(&self, key: &str, arguments: &[&str], parts: usize) {
+        let log = self.project.0.join("killed.log");
+        let mut child = self
+            .project
+            .command(key, arguments)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::fs::File::create(&log).unwrap())
+            .spawn()
+            .expect("start clyote");
+        loop {
+            let waits = self.reached_by(&mut child);
+            // What the process logged before it came to the pipe is in the file.
+            let logged = std::fs::read_to_string(&log).unwrap();
+            if logged.matches("\"clyote_run_terminal\"").count() == parts {
+                child.kill().expect("kill the run");
+                child.wait().expect("the end of the run");
+                drop(waits);
+                return;
+            }
+        }
+    }
+
+    /// Put the table back.
+    fn open(self) {
+        let table = self.table;
+        self.project.source(&format!(
+            "DROP VIEW {table}; ALTER TABLE stored RENAME TO {table}"
+        ));
+    }
 }
 
 /// Run `key` until it succeeds, once the lease of a killed run is free.
@@ -416,7 +502,7 @@ fn run_once_free(project: &Project, key: &str) -> Output {
 fn a_run_killed_between_two_parts_loses_and_repeats_nothing() {
     let project = Project::new(FIVE_THOUSAND);
     project.pipeline("incremental", "append", "    max_records: 100\n");
-    kill_after(&project, "killed", 3, Duration::ZERO);
+    kill_after(&project, "killed", 3);
     let written = project.written();
     assert!((300..5000).contains(&written.len()), "{}", written.len());
     assert_each_once(&written, written.len() as i64);
@@ -536,29 +622,28 @@ fn a_chain_started_again_with_its_key_leaves_out_what_its_stored_runs_ended() {
 
 /// The first run ends two streams, so the unfinished run that the kill leaves reads fewer than the
 /// Pipeline names. The chain goes on with its key only when it reads what that run did.
+#[cfg(unix)]
 #[track_caller]
 fn assert_goes_on_when_killed_after(parts: usize) {
     // The lease of the killed run lasts as long as its deadline.
     let limits = format!("{A_THOUSAND}    deadline_seconds: 20\n");
     let project = beside_two_small_tables(&limits);
-    // Slow enough that the kill falls into the run after the part.
-    project.source(
-        "ALTER TABLE orders RENAME TO stored;
-         CREATE VIEW orders AS SELECT id, seq, note FROM stored
-         WHERE (SELECT count(*) FROM range(200000000) AS t(r) WHERE hash(r) % 7 = 3) > 0;",
-    );
-    kill_after(&project, "load", parts, Duration::from_millis(400));
+    let gate = Gate::before(&project, "orders");
+    gate.kill_after("load", &["--max-runs", "60"], parts);
+    gate.open();
     assert_eq!(project.written().len(), parts * 1000 - 307);
     let result = ended(&run_once_free(&project, "load"), 0);
     assert_eq!(result["runs"], 6, "{result}");
     assert_three_tables_once(&project);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_chain_killed_in_the_run_after_a_stream_ended_goes_on_with_its_key() {
     assert_goes_on_when_killed_after(1);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_chain_killed_a_run_later_goes_on_with_its_key() {
     assert_goes_on_when_killed_after(2);
@@ -785,29 +870,16 @@ fn a_chain_loads_the_other_streams_before_it_is_refused() {
 
 /// A run that began with `mid` is killed while it reads, and its key comes again: it reads in
 /// another order, and nothing of the first attempt is kept or missed.
+#[cfg(unix)]
 fn goes_on_in_another_order(project: &Project) {
     for stream in THREE {
         project.grow(stream, 250);
     }
     ended(&project.run("one", &[]), 0);
     assert_eq!(project.arrived_in_all(), [100, 0, 0]);
-    // Slow enough that the kill falls into the read.
-    project.source(
-        "ALTER TABLE mid RENAME TO stored;
-         CREATE VIEW mid AS SELECT id, seq, note FROM stored
-         WHERE (SELECT count(*) FROM range(2000000000) AS t(r) WHERE hash(r) % 7 = 3) > 0;",
-    );
-    let mut child = project
-        .command("two", &[])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .expect("start clyote");
-    std::thread::sleep(Duration::from_millis(1500));
-    assert!(child.try_wait().unwrap().is_none(), "the run still reads");
-    child.kill().unwrap();
-    child.wait().unwrap();
-    project.source("DROP VIEW mid; ALTER TABLE stored RENAME TO mid");
+    let gate = Gate::before(project, "mid");
+    gate.kill_after("two", &[], 0);
+    gate.open();
     let started = Instant::now();
     let output = loop {
         let output = project.run("two", &[]);
@@ -826,12 +898,13 @@ fn goes_on_in_another_order(project: &Project) {
     assert_eq!(project.arrived_in_all(), [250; 3]);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_killed_run_starts_again_in_another_order_into_a_database() {
     goes_on_in_another_order(&three_streams());
 }
 
-#[cfg(feature = "localfs")]
+#[cfg(all(unix, feature = "localfs"))]
 #[test]
 fn a_killed_run_starts_again_in_another_order_into_a_directory() {
     let project = three_streams();
