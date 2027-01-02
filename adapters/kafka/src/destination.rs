@@ -153,6 +153,10 @@ fn capabilities() -> OperationCapabilities {
 struct KafkaDestinationContract;
 
 impl DestinationContract for KafkaDestinationContract {
+    fn source_records(&self, destination: &Value) -> destinations::SourceRecords {
+        destinations::SourceRecords::in_control_location(destination)
+    }
+
     fn records_protection(&self) -> bool {
         false
     }

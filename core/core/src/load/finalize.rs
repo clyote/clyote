@@ -153,7 +153,7 @@ pub(super) fn finalize_validated_configuration(
     let refused = super::source_records::job_refusals(
         &plan.streams_with_job_records(),
         pipeline,
-        &destination_type,
+        (&destination_type, destination),
     );
     if !refused.is_empty() {
         return Err(ValidationFailure(refused));

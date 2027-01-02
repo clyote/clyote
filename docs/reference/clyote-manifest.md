@@ -211,8 +211,15 @@ credentials, for download and target resolution. Credentialed result downloads f
 [async download origin guard](../operations/async-source-jobs.md).
 
 The destination keeps a record of each job, so that a later attempt finds it again. A destination
-without a place for it, which today is [`clickhouse`](destinations/clickhouse.md#limits), refuses a stream
-with a `job`, and a stream that reads one as its parent (`CLY-SOURCE-DESTINATION-INCOMPATIBLE`).
+without a place for it refuses a stream with a `job`, and a stream that reads one as its parent
+(`CLY-SOURCE-DESTINATION-INCOMPATIBLE`): [`clickhouse`](destinations/clickhouse.md#limits) and
+[`devnull`](destinations/devnull.md) always, and [`kafka`](destinations/kafka.md#sync-modes),
+[`pubsub`](destinations/pubsub.md#sync-modes) and [`sheets`](destinations/sheets.md#sync-modes) without a
+`control` location.
+
+A stream that reads a stream with a `job` as its parent runs only when the Pipeline selects the parent
+too. Without it, `clyote validate pipeline` accepts the Pipeline and the run fails with `execution_failed`
+before any request. So a parent with a `job` belongs in `streams`, not in `parent_streams`.
 
 ```yaml
 api_version: clyote/v1
@@ -971,7 +978,8 @@ streams:
 
 A parent stream is normally a stream of the manifest. When a stream names a parent that no
 pipeline selects, declare it under the top-level `parent_streams`, a list that takes the keys of
-a stream. The loader writes each parent into the streams that read it.
+a stream. The loader writes each parent into the streams that read it. A parent with a `job` is the
+exception: [it has to be selected](#4-asynchronous-jobs), so declare it in `streams`.
 
 The native schema also accepts `decoder: default` to use the implicit JSON decoder,
 `pagination.expression` for a cursor expression, and `incremental.read_formats` for

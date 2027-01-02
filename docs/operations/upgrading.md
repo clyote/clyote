@@ -9,7 +9,10 @@ Your Pipelines, documents, stored state and tables keep working, and no Pipeline
 What you can meet:
 
 - **A ClickHouse address that redirects is an error.** When something in front of the server answers a request with a redirect, the run now fails with `clickhouse_http_error`. 0.1.9 took that answer for a statement that ran. Put the address the redirect names in `url`.
-- **Two kinds of source are refused for a ClickHouse destination.** A `files` source, and a stream of an API that starts an asynchronous job or has such a stream as its parent, never loaded into ClickHouse: the run failed with `source_execution_failed` and wrote nothing. `clyote validate pipeline` now refuses the Pipeline with `CLY-SOURCE-DESTINATION-INCOMPATIBLE`, and so do a run, `--plan`, `--sample` and `check`. A run of a `files` source that found no file ended with exit code 0 before, and is refused too. Load these streams into [another destination](../reference/destinations/README.md).
+- **A source that needs records its destination does not keep is refused.** These Pipelines never loaded anything: the run failed with `source_execution_failed`. `clyote validate pipeline` now refuses them with `CLY-SOURCE-DESTINATION-INCOMPATIBLE`, and so do a run, `--plan`, `--sample` and `check`:
+  - A `files` source with a ClickHouse destination. A run that found no file ended with exit code 0 before, and a sample of the files worked; both are refused too. Load the files into [another destination](../reference/destinations/README.md).
+  - A stream of an API that starts an [asynchronous job](../reference/clyote-manifest.md#4-asynchronous-jobs), or has such a stream as its parent, with a ClickHouse or `devnull` destination. Load it into another destination.
+  - The same stream with a Kafka, Pub/Sub or Google Sheets destination that has no `control` location. Set [`control`](../reference/destinations/pubsub.md#incremental-streams-and-the-control-location) in the destination.
 - **A copy of an orchestrator example keeps what it does.** One made before 0.1.10 shows a run with work left (`windows_remaining: true`) as finished. [Work left after a run](orchestrators.md#work-left-after-a-run) says what to add to it.
 
 ## From 0.1.8 to 0.1.9

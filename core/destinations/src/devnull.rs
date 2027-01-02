@@ -154,6 +154,11 @@ fn capabilities() -> OperationCapabilities {
 struct DevNullContract;
 
 impl DestinationContract for DevNullContract {
+    /// Nothing is kept of a run.
+    fn source_records(&self, _destination: &Value) -> destinations::SourceRecords {
+        destinations::SourceRecords::NotKept
+    }
+
     fn storage_requirements(&self) -> destinations::StorageRequirements {
         destinations::StorageRequirements {
             data: destinations::DataStorage::AdapterManaged,
