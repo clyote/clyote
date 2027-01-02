@@ -10,9 +10,14 @@ The runtime has no provider idempotency contract with which to prove that a
 creation retry is safe.
 
 The record of a job is kept with the control records of the destination. A
-destination without a place for it, which today is
-[`clickhouse`](../reference/destinations/clickhouse.md#limits), refuses the
-Pipeline with `CLY-SOURCE-DESTINATION-INCOMPATIBLE` before any request.
+destination without a place for it refuses the Pipeline with
+`CLY-SOURCE-DESTINATION-INCOMPATIBLE` before any request:
+[`clickhouse`](../reference/destinations/clickhouse.md#limits) and
+[`devnull`](../reference/destinations/devnull.md) always, and
+[`kafka`](../reference/destinations/kafka.md#sync-modes),
+[`pubsub`](../reference/destinations/pubsub.md#sync-modes) and
+[`sheets`](../reference/destinations/sheets.md#sync-modes) when the document has
+no `control` location. There, set `control`.
 
 Reconcile an ambiguous creation with the provider before choosing a new logical
 run or another recovery action. A missing response is not evidence that no

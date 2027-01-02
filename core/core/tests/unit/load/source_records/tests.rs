@@ -1,15 +1,16 @@
 //! A whole Pipeline, loaded to a destination with no place for the records of a source.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::{Arc, Once};
 
 use serde_json::{Value, json};
 
 use crate::Diagnostic;
-use crate::commit::SourceSyncMode;
+use crate::commit::{self, SourceSyncMode};
 use crate::destinations::{
     self, DestinationContract, DestinationRegistration, LoadedDestination,
-    ObjectDestinationContract,
+    ObjectDestinationContract, SourceRecords,
 };
 use crate::execution::{ExecutionError, ExecutionOutcome};
 use crate::sources::{
@@ -19,16 +20,24 @@ use crate::sources::{
 
 const WITH_RECORDS: &str = "source-records-kept";
 const WITHOUT_RECORDS: &str = "source-records-not-kept";
+const WITH_CONTROL: &str = "source-records-in-control";
 const KEEPS: &str = "source-records-family";
 const KEEPS_NONE: &str = "source-records-free-family";
 const CODE: &str = "CLY-SOURCE-DESTINATION-INCOMPATIBLE";
 
-/// An object destination in everything but the records of a source.
-struct NoRecords;
+/// An object destination in everything but the records of a source, which it keeps nowhere, or only
+/// in a control location.
+struct NoRecords {
+    in_control: bool,
+}
 
 impl DestinationContract for NoRecords {
-    fn keeps_source_records(&self) -> bool {
-        false
+    fn source_records(&self, destination: &Value) -> SourceRecords {
+        if self.in_control {
+            SourceRecords::in_control_location(destination)
+        } else {
+            SourceRecords::NotKept
+        }
     }
 
     fn storage_requirements(&self) -> destinations::StorageRequirements {
@@ -135,12 +144,13 @@ impl SourceAdapter for Family {
 fn register() {
     static REGISTER: Once = Once::new();
     REGISTER.call_once(|| {
-        let contracts: [(&'static str, Arc<dyn DestinationContract>); 2] = [
+        let contracts: [(&'static str, Arc<dyn DestinationContract>); 3] = [
             (
                 WITH_RECORDS,
                 Arc::new(ObjectDestinationContract::new(WITH_RECORDS)),
             ),
-            (WITHOUT_RECORDS, Arc::new(NoRecords)),
+            (WITHOUT_RECORDS, Arc::new(NoRecords { in_control: false })),
+            (WITH_CONTROL, Arc::new(NoRecords { in_control: true })),
         ];
         for (destination_type, contract) in contracts {
             destinations::register(DestinationRegistration {
@@ -301,4 +311,31 @@ fn an_api_is_refused_at_the_streams_that_start_a_job_and_their_children() {
     );
     assert_eq!(api("kept", WITH_RECORDS, &all), []);
     assert_eq!(api("pages", WITHOUT_RECORDS, &["pages"]), []);
+}
+
+/// A destination that keeps such records only in a control location: the document decides, and the
+/// message names the setting.
+#[test]
+fn a_control_location_is_a_place_for_the_records_and_its_absence_is_named() {
+    register();
+    let job = commit::stream_key(None, "jobs");
+    let with_jobs = BTreeSet::from([job.as_str()]);
+    let pipeline = json!({"streams": [{"name": "pages"}, {"name": "jobs"}]});
+    let without = json!({"type": WITH_CONTROL});
+    let with =
+        json!({"type": WITH_CONTROL, "control": {"type": "gcs", "bucket": "example-bucket"}});
+    for refused in [
+        super::job_refusals(&with_jobs, &pipeline, (WITH_CONTROL, &without)),
+        super::family_refusals(KEEPS, &pipeline, (WITH_CONTROL, &without)),
+    ] {
+        let last = refused.last().expect("a refusal");
+        assert_eq!((last.code, last.path.as_str()), (CODE, "/streams/1"));
+        assert!(last.message.contains("Set control"), "{}", last.message);
+    }
+    assert!(super::job_refusals(&with_jobs, &pipeline, (WITH_CONTROL, &with)).is_empty());
+    assert!(super::family_refusals(KEEPS, &pipeline, (WITH_CONTROL, &with)).is_empty());
+    // A destination with no place at all does not name a setting it refuses.
+    let refused = super::job_refusals(&with_jobs, &pipeline, (WITHOUT_RECORDS, &with));
+    assert_eq!(refused.len(), 1);
+    assert!(!refused[0].message.contains("control"));
 }

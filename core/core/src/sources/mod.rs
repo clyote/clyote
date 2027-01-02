@@ -497,7 +497,7 @@ pub trait SourceAdapter: Send + Sync {
 
     /// Whether a run of this source keeps records of its own beside the cursor, as a folder read
     /// file by file does, so that it needs a destination with a place for them
-    /// ([`crate::destinations::DestinationContract::keeps_source_records`]). `false` by default.
+    /// ([`crate::destinations::DestinationContract::source_records`]). `false` by default.
     fn needs_source_records(&self) -> bool {
         false
     }

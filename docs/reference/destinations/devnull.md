@@ -1,6 +1,6 @@
 # devnull destination
 
-Reads the source and discards every record. Use it to test a manifest or to measure a source. Full refresh only. `clyote run pipeline --json` reports the total under `devnull_outputs`, a list of one row with `records`.
+Reads the source and discards every record. Use it to test a manifest or to measure a source. Full refresh only. It keeps nothing of a run, so it takes no [`files` source](../sources/files.md) and no stream of an API that starts an [asynchronous job](../clyote-manifest.md#4-asynchronous-jobs) or reads one as its parent (`CLY-SOURCE-DESTINATION-INCOMPATIBLE`): load those into a [`local`](local.md) destination. `clyote run pipeline --json` reports the total under `devnull_outputs`, a list of one row with `records`.
 
 ## At a glance
 

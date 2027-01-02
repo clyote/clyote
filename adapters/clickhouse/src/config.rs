@@ -267,8 +267,8 @@ impl DestinationContract for ClickHouseContract {
     }
 
     /// The control table has no compare-and-swap, which these records need.
-    fn keeps_source_records(&self) -> bool {
-        false
+    fn source_records(&self, _destination: &Value) -> destinations::SourceRecords {
+        destinations::SourceRecords::NotKept
     }
 
     fn storage_requirements(&self) -> destinations::StorageRequirements {

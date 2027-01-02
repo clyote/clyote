@@ -118,7 +118,8 @@ mod control_elsewhere;
 #[path = "clickhouse_chain.rs"]
 mod clickhouse_chain;
 
-// A source of files and the jobs of an API, refused for ClickHouse through the binary.
+// A source of files and the jobs of an API, refused through the binary for a destination that keeps
+// no record of them.
 #[cfg(all(
     unix,
     feature = "http",

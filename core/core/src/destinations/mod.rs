@@ -131,6 +131,31 @@ pub trait LoadedDestination: Any + Send + Sync {
     fn as_any(&self) -> &dyn Any;
 }
 
+/// Whether a run keeps the records a source makes of its own (see
+/// [`DestinationContract::source_records`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceRecords {
+    /// In the control records of the run.
+    Kept,
+    /// Only in a control location, and the document declares none.
+    NeedControl,
+    /// Nowhere, whatever the document says.
+    NotKept,
+}
+
+impl SourceRecords {
+    /// For a destination that keeps nothing of a run but in the control location its document
+    /// declares.
+    #[must_use]
+    pub fn in_control_location(destination: &Value) -> Self {
+        if control_block(destination).is_some() {
+            Self::Kept
+        } else {
+            Self::NeedControl
+        }
+    }
+}
+
 /// Offline configuration contract of a registered destination.
 pub trait DestinationContract: Send + Sync {
     /// Provider-owned representation of an object reference in a run record.
@@ -148,12 +173,13 @@ pub trait DestinationContract: Send + Sync {
         true
     }
 
-    /// Whether a run gives its source a place for records of its own, which a later attempt and a
-    /// later run read: the files it read, the jobs it started. A source that needs them
+    /// Whether a run to the destination this document describes gives its source a place for
+    /// records of its own, which a later attempt and a later run read: the files it read, the jobs
+    /// it started. A source that needs them
     /// ([`crate::sources::SourceAdapter::needs_source_records`], or a stream read by a job) is
-    /// refused by the destination that says `false`.
-    fn keeps_source_records(&self) -> bool {
-        true
+    /// refused unless they are kept.
+    fn source_records(&self, _destination: &Value) -> SourceRecords {
+        SourceRecords::Kept
     }
 
     /// Validate the persisted data-storage identity (`destination_bucket` keeps
@@ -700,9 +726,11 @@ pub fn records_protection(destination_type: &str) -> bool {
     registered(destination_type).is_none_or(|entry| entry.contract.records_protection())
 }
 
-/// Whether a run to a destination of this type keeps the records a source makes of its own.
-pub(crate) fn keeps_source_records(destination_type: &str) -> bool {
-    registered(destination_type).is_none_or(|entry| entry.contract.keeps_source_records())
+/// Where a run to this destination keeps the records a source makes of its own.
+pub(crate) fn source_records(destination_type: &str, destination: &Value) -> SourceRecords {
+    registered(destination_type).map_or(SourceRecords::Kept, |entry| {
+        entry.contract.source_records(destination)
+    })
 }
 
 /// Whether a destination of this type keeps its data as objects, and not as tables.

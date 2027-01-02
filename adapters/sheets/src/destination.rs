@@ -269,6 +269,10 @@ fn capabilities() -> OperationCapabilities {
 struct SheetsDestinationContract;
 
 impl DestinationContract for SheetsDestinationContract {
+    fn source_records(&self, destination: &Value) -> destinations::SourceRecords {
+        destinations::SourceRecords::in_control_location(destination)
+    }
+
     fn records_protection(&self) -> bool {
         false
     }

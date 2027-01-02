@@ -509,7 +509,7 @@ pub(super) fn load_registered_source(
     errors.extend(super::source_records::family_refusals(
         &source_type,
         &pipeline,
-        &destination_type,
+        (&destination_type, &destination),
     ));
     if errors.is_empty() {
         let modes = selections
