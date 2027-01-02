@@ -7,6 +7,10 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 ## [Unreleased]
 
+## [0.1.10] - 2027-01-02
+
+Coming from 0.1.9? Read [what you can meet](https://github.com/clyote/clyote/blob/main/docs/operations/upgrading.md#from-019-to-0110) first.
+
 ### Changed
 
 - A run over a database source that begins with another stream than the first of the file says which and why: the event `clyote_stream_turn`, and a line at a terminal ([observability](docs/operations/observability.md#the-stream-a-run-began-with)).
