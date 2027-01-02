@@ -902,7 +902,10 @@ fn the_stream_that_waited_the_longest_is_read_first() {
     assert_eq!(ordered(turns(&[0, 1, 3, 1], 1)), [1, 3, 0, 2]);
     assert_eq!(take(), turn("stream_1", 1, 1));
     assert_eq!(ordered(turns(&[0, 1, 3, 1], 5)), [1, 3, 0, 2]);
+    assert!(take().is_some());
+    // Back at the first stream of the file, there is nothing to say.
     assert_eq!(ordered(turns(&[0, 0, 0, 0], 4)), [0, 1, 2, 3]);
+    assert_eq!(take(), None);
 }
 
 #[test]
