@@ -958,7 +958,10 @@ who follows the run at a terminal reads the `notice`.
 
 `reason` is `waited` (the stream had waited in the last `waited_runs` committed runs) or
 `last_run_failed` (the last `failed_runs` runs committed nothing, and each of them moved the start
-by one stream). The count of a stream alone in the lead can be lower than its runs. `notice` is the
+by one stream). The count of a stream alone in the lead can be lower than its runs. With a
+destination in object storage, a run that finds nothing new stores nothing ([the idle
+run](../architecture/idle-run-note.md)), so it does not end the count of failed runs: after a
+failure, each idle run says `last_run_failed` again, until a run commits. `notice` is the
 sentence, such as `This run began with stream orders: it waited in the last 2 runs.`
 
 ### Commit failure classes

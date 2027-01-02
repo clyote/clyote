@@ -219,8 +219,11 @@ read the same control table.
 When two or more streams are read from a database by a cursor, a run also reads the receipt of the
 last run, to [begin with the stream that waited the longest](../sources/README.md#cursor-columns-of-database-sources).
 It is a `SELECT` of one row of the control table, sent before the source is read: one statement in
-each run, and at most one for each such stream while streams wait. It runs on the warehouse that the
-statements just before it already use.
+each command, and more while streams wait. With *n* such streams that always have more rows than a
+command may read, and `--max-runs` *M*, they are (*n* − 2) × *M* + 1, such as 5 for three streams and
+`--max-runs 4`. With two or more streams that no run can load they are as many as the pointer still
+names runs. They stop after 30 seconds in all, and run on the warehouse that the statements just
+before them already use.
 
 ### When the answer to the publication is lost
 
