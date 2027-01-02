@@ -18,6 +18,7 @@ What you can meet:
   - A `files` source with a ClickHouse destination. Load the files into [another destination](../reference/destinations/README.md).
   - A stream of an API that starts an [asynchronous job](../reference/clyote-manifest.md#4-asynchronous-jobs), or has such a stream as its parent, with a ClickHouse or `devnull` destination. Load it into another destination.
   - The same stream with a Kafka, Pub/Sub or Google Sheets destination that has no `control` location. Set [`control`](../reference/destinations/pubsub.md#incremental-streams-and-the-control-location) in the destination.
+- **The answer of the service says that work is left.** `POST /run` and `POST /pubsub` of `clyote serve` now answer with `windows_remaining: true` after a run that read a part and left the rest. 0.1.9 left the field out. The next request goes on from there.
 - **A copy of an orchestrator example keeps what it does.** One made before 0.1.10 shows a run with work left (`windows_remaining: true`) as finished. [Work left after a run](orchestrators.md#work-left-after-a-run) says what to add to it.
 
 ## From 0.1.8 to 0.1.9

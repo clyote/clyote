@@ -600,6 +600,15 @@ fn service_success_projection_keeps_where_each_other_destination_wrote() {
 }
 
 #[test]
+fn service_success_projection_says_that_work_is_left() {
+    let raw = br#"{"run_id":"run-1","status":"succeeded","windows_remaining":true}"#;
+    let (status, body) = project_service_output(true, raw, b"");
+    let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(value["windows_remaining"], true, "{value}");
+}
+
+#[test]
 fn service_success_projection_removes_unrecognized_fields() {
     let raw = br#"{"run_id":"run-1","status":"succeeded","internal":"private","outputs":[{"stream":"users","uri":"gs://bucket/users","bytes":12,"diagnostics":"private"}]}"#;
     let (status, body) = project_service_output(true, raw, b"");

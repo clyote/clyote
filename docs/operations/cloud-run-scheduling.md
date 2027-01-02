@@ -196,7 +196,8 @@ operation retains its own timeout. A fixed 300-second margin is not sufficient
 for every run with many objects. A multi-day backfill runs as
 repeated Job executions with `commit_granularity: window`, each continuing
 from the last checkpoint and succeeding; while the backfill is not done, each
-run's run record (and `clyote run pipeline --json`) says `windows_remaining: true`.
+run's run record, `clyote run pipeline --json` and the answer of `POST /run` say
+`windows_remaining: true`.
 `job_max_runs` (default 1) passes `--max-runs` to the Job, so one execution chains
 runs until the backfill is done or the chain ends; keep `job_timeout_seconds`
 above `job_max_runs` times the run deadline. `/run` stays synchronous: once a Service responds,
@@ -338,8 +339,8 @@ first run uses `scheduler:<ScheduleTime>` and start `k + 1` (`k >= 1`) uses
 start time (or a run returns `pipeline_active`), that start is skipped rather than queued; a
 slot-overlap skip logs `clyote_serve_interval_skipped` at `INFO`. Once the request finishes (and
 every started run releases its slot), `clyote serve pipeline` answers `200` when every started run succeeded
-(idle counts as success) or `502` when any started run failed, listing all started runs (`runs`)
-and `skipped`. On `502`, Cloud Scheduler marks the delivery failed and retries the same
+(idle counts as success) or `502` when any started run failed, listing all started runs (`runs`,
+each with `windows_remaining: true` when it read a part and left the rest) and `skipped`. On `502`, Cloud Scheduler marks the delivery failed and retries the same
 `ScheduleTime`: already-finished runs return `reused: true`, while idle runs run again because they
 stored no durable outcome.
 

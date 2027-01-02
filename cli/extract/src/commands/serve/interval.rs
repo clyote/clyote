@@ -302,15 +302,19 @@ fn interpret_run_outcome(status: u16, body: &[u8]) -> InterpretedRun {
         .get("reused")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let mut entry = json!({
+        "run_id": run_id,
+        "status": run_status,
+        "idle": idle,
+        "reused": reused,
+    });
+    if value["windows_remaining"] == true {
+        entry["windows_remaining"] = json!(true);
+    }
     InterpretedRun {
         skipped: false,
         failed,
-        entry: json!({
-            "run_id": run_id,
-            "status": run_status,
-            "idle": idle,
-            "reused": reused,
-        }),
+        entry,
     }
 }
 

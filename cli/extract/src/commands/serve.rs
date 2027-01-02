@@ -1123,6 +1123,7 @@ pub(crate) fn project_service_output(
                         | "status"
                         | "reused"
                         | "idle"
+                        | "windows_remaining"
                         | "published"
                         | "manifest"
                         | "error_code"
