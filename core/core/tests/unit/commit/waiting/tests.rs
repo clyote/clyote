@@ -233,55 +233,65 @@ fn nothing_is_read_when_no_stream_can_have_waited() {
 }
 
 #[test]
-fn the_walk_back_reads_at_most_one_record_for_each_stream() {
+fn the_walk_back_stops_at_the_record_that_leaves_one_stream_in_the_lead() {
     let mut pipeline = Pipeline::new();
-    for _ in 0..10 {
+    for stream in ["b", "b", "b", "a", "b"] {
+        pipeline.commit(left(&[stream]));
+    }
+    let (turns, reads) = pipeline.turns_of(&STREAMS);
+    assert_eq!((turns.waited, reads), (vec![1, 0, 2], 2));
+    // The runs of a chain all begin with one stream, so a walk back passes a whole chain.
+    let mut pipeline = Pipeline::new();
+    for stream in ["a"; 10].into_iter().chain(["b"; 10]) {
+        pipeline.commit(left(&[stream]));
+    }
+    let (turns, reads) = pipeline.turns_of(&STREAMS);
+    assert_eq!((turns.waited, reads), (vec![10, 0, 11], 11));
+    // Two streams that no run moved are not told apart, as far back as the pointer goes.
+    let mut pipeline = Pipeline::new();
+    for _ in 0..30 {
         pipeline.commit(left(&["a"]));
     }
     let (turns, reads) = pipeline.turns_of(&STREAMS);
-    assert_eq!((turns.waited, reads), (vec![0, 3, 3], 3));
-    // And it stops at the record that leaves one stream in the lead.
-    let mut pipeline = Pipeline::new();
-    for stream in ["b", "b", "b", "a"] {
-        pipeline.commit(left(&[stream]));
-    }
-    pipeline.commit(left(&["b"]));
-    let (turns, reads) = pipeline.turns_of(&STREAMS);
-    assert_eq!((turns.waited, reads), (vec![1, 0, 2], 2));
+    assert_eq!((turns.waited, reads), (vec![0, 30, 30], 30));
 }
 
-/// What the pointer shows by itself spares reads and never changes the order.
+/// What the pointer shows by itself and the early stop spare reads and never change the order,
+/// whatever streams began the last commands and however many runs each of them made.
 #[test]
 fn the_order_is_the_one_of_the_whole_count() {
-    for case in 0..3_usize.pow(5) {
-        for writes in [false, true] {
-            let mut pipeline = Pipeline::new();
-            let mut whole = vec![0_usize; STREAMS.len()];
-            let mut runs = case;
-            for _ in 0..5 {
-                let moved = runs % STREAMS.len();
-                runs /= STREAMS.len();
-                pipeline.commit(Did {
-                    writes,
-                    ..left(&[STREAMS[moved]])
-                });
-                for (stream, waited) in whole.iter_mut().enumerate() {
-                    *waited = if stream == moved { 0 } else { *waited + 1 };
+    const COMMANDS: u32 = 4;
+    let order = |waited: &[usize]| {
+        let mut order: Vec<usize> = (0..STREAMS.len()).collect();
+        order.sort_by_key(|stream| std::cmp::Reverse(waited[*stream]));
+        order
+    };
+    for max_runs in [1, 2, 3, 4, 10] {
+        for case in 0..STREAMS.len().pow(COMMANDS) {
+            for writes in [false, true] {
+                let mut pipeline = Pipeline::new();
+                let mut whole = vec![0_usize; STREAMS.len()];
+                let mut rest = case;
+                for _ in 0..COMMANDS {
+                    let moved = rest % STREAMS.len();
+                    rest /= STREAMS.len();
+                    for _ in 0..max_runs {
+                        pipeline.commit(Did {
+                            writes,
+                            ..left(&[STREAMS[moved]])
+                        });
+                        for (stream, waited) in whole.iter_mut().enumerate() {
+                            *waited = if stream == moved { 0 } else { *waited + 1 };
+                        }
+                    }
                 }
+                let (turns, _) = pipeline.turns_of(&STREAMS);
+                assert_eq!(
+                    order(&turns.waited),
+                    order(&whole),
+                    "{max_runs} {case} {whole:?} {turns:?}"
+                );
             }
-            let order = |waited: &[usize]| {
-                let mut order: Vec<usize> = (0..STREAMS.len()).collect();
-                // No more records are read than there are streams.
-                order.sort_by_key(|stream| std::cmp::Reverse(waited[*stream].min(STREAMS.len())));
-                order
-            };
-            let (turns, reads) = pipeline.turns_of(&STREAMS);
-            assert_eq!(
-                order(&turns.waited),
-                order(&whole),
-                "{case} {whole:?} {turns:?}"
-            );
-            assert!(reads <= STREAMS.len());
         }
     }
 }

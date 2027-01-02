@@ -938,119 +938,211 @@ fn the_later_runs_of_a_chain_keep_the_order_of_its_first_read() {
     assert_eq!(ordered(turns(&[0, 0, 5], 0)).0, [2, 0, 1]);
 }
 
-/// Single runs, one after another, over streams that each have new rows in every run. The runs
-/// are kept as their records keep them, and the next one learns what those say.
+/// Commands, one after another, over streams that each have new rows before every command. The
+/// runs are kept as their records keep them, and the next command learns what those say.
 struct Turns {
     tables: Vec<Table>,
     committed: Committed,
-    /// For each committed run that left work, the streams that waited; the newest last.
+    /// For each committed run, the streams that waited in it; the newest last.
     waiting: Vec<BTreeSet<usize>>,
     failed: usize,
 }
 
 impl Turns {
-    fn run(&mut self, options: &Options) -> Option<BTreeSet<usize>> {
+    /// One command with `--max-runs` `most`, and the streams it moved. One that is `stopped`
+    /// fails in its first run, whatever stream that run begins with.
+    fn command(&mut self, options: &Options, most: usize, stopped: bool) -> BTreeSet<usize> {
         let streams = self.tables.len();
-        self.committed.turns = turns(
-            &(0..streams)
-                .map(|stream| {
-                    let last = self.waiting.iter().rev().take(streams);
-                    last.take_while(|waiting| waiting.contains(&stream)).count()
-                })
-                .collect::<Vec<_>>(),
-            self.failed,
-        );
-        let ran = run(&self.tables, &self.committed, options);
-        if ran.result.is_err() {
-            assert_eq!(refusal(&ran).code, VALUE_OVER_LIMIT_CODE);
+        let waited = |stream| {
+            let last = self.waiting.iter().rev();
+            last.take_while(|waiting| waiting.contains(&stream)).count()
+        };
+        self.committed.turns = turns(&(0..streams).map(waited).collect::<Vec<_>>(), self.failed);
+        self.committed.left_out.clear();
+        let mut all = BTreeSet::new();
+        if stopped {
             self.failed += 1;
-            return None;
+            return all;
         }
-        self.failed = 0;
-        let before = self.committed.states.clone();
-        let left = self.committed.commit(&ran);
-        let moved: BTreeSet<usize> = (0..streams)
-            .filter(|stream| self.committed.states.get(stream) != before.get(stream))
-            .collect();
-        self.waiting.push(
-            (0..streams)
-                .filter(|stream| left && !moved.contains(stream) && !ran.ended.contains(stream))
-                .collect(),
-        );
-        Some(moved)
+        let chain = crate::sources::turns::Chain::begin();
+        for _ in 0..most {
+            let ran = run(&self.tables, &self.committed, options);
+            if ran.result.is_err() {
+                assert_eq!(refusal(&ran).code, VALUE_OVER_LIMIT_CODE);
+                self.failed += 1;
+                break;
+            }
+            self.failed = 0;
+            let before = self.committed.states.clone();
+            let left = self.committed.commit(&ran);
+            let moved: BTreeSet<usize> = (0..streams)
+                .filter(|stream| self.committed.states.get(stream) != before.get(stream))
+                .collect();
+            let reached = |stream: &usize| {
+                moved.contains(stream)
+                    || ran.ended.contains(stream)
+                    || self.committed.left_out.contains(stream)
+            };
+            self.waiting.push(
+                (0..streams)
+                    .filter(|stream| left && !reached(stream))
+                    .collect(),
+            );
+            all.extend(moved);
+            if !left {
+                break;
+            }
+            self.committed.left_out.extend(ran.ended);
+            chain.keep();
+        }
+        all
     }
 }
 
-/// How many runs pass at most before a stream that can load moves again, with `streams` streams,
-/// of which `refused` have a value that fits no run, and `fills` fill a run by themselves.
-fn longest_wait(streams: usize, refused: &[usize], fills: &[usize]) -> usize {
-    let options = Options::new(limits(10));
+/// The streams of a simulation, and what happens to its commands.
+#[derive(Clone, Copy)]
+struct Load<'a> {
+    streams: usize,
+    /// The ones with a value that fits no run.
+    refused: &'a [usize],
+    /// The ones with `rows` new rows before each command. The others have two.
+    fills: &'a [usize],
+    rows: usize,
+    max_runs: usize,
+    /// Whether the command of this number is stopped in its first run.
+    stopped: fn(usize) -> bool,
+}
+
+/// The most rows of a run in a simulation, and its commands.
+const ROWS: usize = 10;
+const COMMANDS: usize = 30;
+
+/// How many commands pass at most before a stream that can load moves again.
+fn longest_wait(load: Load<'_>) -> usize {
+    let options = Options::new(limits(ROWS));
     let mut all = Turns {
-        tables: vec![table(Column::Integer, &[]); streams],
+        tables: vec![table(Column::Integer, &[]); load.streams],
         committed: Committed::default(),
         waiting: Vec::new(),
         failed: 0,
     };
-    let mut last = vec![0; streams];
+    let mut last = vec![0; load.streams];
     let mut longest = 0;
     let mut id = 0;
-    for run in 1..=60 {
+    for command in 1..=COMMANDS {
         for (index, table) in all.tables.iter_mut().enumerate() {
+            let refused = load.refused.contains(&index);
             let rows = match index {
-                _ if refused.contains(&index) => 11,
-                _ if fills.contains(&index) => 12,
+                _ if refused => ROWS + 1,
+                _ if load.fills.contains(&index) => load.rows,
                 _ => 2,
             };
-            for row in 0..rows {
+            // The rows a run committed are not read again.
+            let read = all.committed.states.get(&index).and_then(Value::as_i64);
+            table.rows.retain(|(at, _)| Some(*at) > read);
+            for _ in 0..rows {
                 id += 1;
                 // The rows that fit no run share one value.
-                let at = if refused.contains(&index) {
-                    1
-                } else {
-                    run * 100 + row
-                };
-                table.rows.push((at, id));
+                table.rows.push((if refused { 1 } else { id }, id));
             }
         }
-        let run = run as usize;
-        for stream in all.run(&options).into_iter().flatten() {
-            longest = longest.max(run - last[stream]);
-            last[stream] = run;
+        let stopped = (load.stopped)(command);
+        for stream in all.command(&options, load.max_runs, stopped) {
+            longest = longest.max(command - last[stream]);
+            last[stream] = command;
         }
-        let waits = (0..streams).filter(|stream| !refused.contains(stream));
+        let waits = (0..load.streams).filter(|stream| !load.refused.contains(stream));
         longest = waits
-            .map(|stream| run - last[stream])
+            .map(|stream| command - last[stream])
             .fold(longest, usize::max);
     }
     longest
 }
 
 #[test]
-fn each_stream_that_can_load_does_so_within_a_bounded_number_of_runs() {
-    for streams in 2..=6 {
-        let every: Vec<usize> = (0..streams).collect();
-        for fills in 0..streams {
-            // Nobody is refused: a turn for each.
-            assert!(longest_wait(streams, &[], &[fills]) <= streams);
-            for refused in every.iter().copied().filter(|refused| *refused != fills) {
+fn each_stream_that_can_load_does_so_within_a_bounded_number_of_commands() {
+    for (max_runs, most) in [(1, 5), (2, 5), (3, 4), (4, 4), (10, 3)] {
+        for streams in 2..=most {
+            let every: Vec<usize> = (0..streams).collect();
+            let mut fills: Vec<Vec<usize>> = vec![every.clone()];
+            for one in 0..streams {
+                fills.push(vec![one]);
+                fills.push(
+                    every
+                        .iter()
+                        .copied()
+                        .filter(|other| *other != one)
+                        .collect(),
+                );
+            }
+            for fills in &fills {
+                let wait = |refused: &[usize]| {
+                    longest_wait(Load {
+                        streams,
+                        refused,
+                        fills,
+                        // More than a whole command may read.
+                        rows: ROWS * max_runs + 2,
+                        max_runs,
+                        stopped: |_| false,
+                    })
+                };
+                let case = format!("{max_runs} {streams} {fills:?}");
+                // Nobody is refused: a turn for each.
+                let none = wait(&[]);
+                assert!(none <= streams, "{case}: {none}");
                 // One is refused wherever the file names it. Each commit takes at most one failed
-                // run before it, and the other streams share the commits.
-                let bound = 2 * (streams - 1);
-                let one = longest_wait(streams, &[refused], &[fills]);
-                assert!(one <= bound, "{streams} {fills} {refused}: {one}");
-                let all = longest_wait(streams, &[refused], &every);
-                assert!(all <= bound, "{streams} all {refused}: {all}");
+                // command before it, and the other streams share the commits.
+                for refused in 0..streams {
+                    let one = wait(&[refused]);
+                    assert!(one <= 2 * (streams - 1), "{case} {refused}: {one}");
+                }
+                // With `k` refused it is (k + 1) commands for each of the others.
+                for refused in 2..streams {
+                    let most = wait(&every[..refused]);
+                    let bound = (refused + 1) * (streams - refused);
+                    assert!(most <= bound, "{case} first {refused}: {most}");
+                }
             }
         }
-        assert!(longest_wait(streams, &[], &every) <= streams);
-        // With `k` refused it is (k + 1) runs for each of the others.
-        for refused in 1..streams {
-            let first: Vec<usize> = (0..refused).collect();
-            let longest = longest_wait(streams, &first, &every);
-            assert!(
-                longest <= (refused + 1) * (streams - refused),
-                "{streams} {refused}"
-            );
+    }
+}
+
+/// Runs that fail whatever they begin with, such as ones that are stopped, can fall together with
+/// the turns of one stream for ever. These two schedules do not let that happen.
+#[test]
+fn a_stream_waits_for_a_bounded_time_among_commands_that_are_stopped() {
+    for streams in 2..=4 {
+        let every: Vec<usize> = (0..streams).collect();
+        let load = Load {
+            streams,
+            refused: &[],
+            fills: &every,
+            rows: ROWS * 2 + 2,
+            max_runs: 2,
+            stopped: |_| false,
+        };
+        // Two in a row end well: the second begins with the stream that waited the longest.
+        for stopped in [
+            (|command| command % 3 == 0) as fn(usize) -> bool,
+            |command| command % 4 < 2,
+            |command| command % 5 < 3,
+        ] {
+            let wait = longest_wait(Load { stopped, ..load });
+            assert!(wait <= 5 * streams, "{streams}: {wait}");
+        }
+        // Or a command makes enough runs to read each stream to its end.
+        for stopped in [
+            (|command| command % 2 == 0) as fn(usize) -> bool,
+            |command| command % 2 == 1,
+        ] {
+            let wait = longest_wait(Load {
+                rows: ROWS + 2,
+                max_runs: 12,
+                stopped,
+                ..load
+            });
+            assert_eq!(wait, 2, "{streams}");
         }
     }
 }

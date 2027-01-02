@@ -695,6 +695,46 @@ fn single_runs_into_a_directory_serve_every_stream_in_turn() {
     serves_every_stream_in_turn(&project);
 }
 
+/// Commands with `--max-runs 4`, one after another, while `big` and `mid` always have more rows than
+/// a whole chain may read: `small`, the last of the file, has its turn.
+fn chains_serve_every_stream_in_turn(project: &Project) {
+    project.grow("small", 50);
+    let mut began = Vec::new();
+    for command in 1..=6 {
+        project.grow("big", 500);
+        project.grow("mid", 500);
+        let output = project.run(&format!("command-{command}"), &["--max-runs", "4"]);
+        assert_eq!(ended(&output, 0)["windows_remaining"], true);
+        began.push(began_with(&output).map_or("main/big".to_owned(), |(stream, _)| stream));
+    }
+    assert_eq!(
+        began,
+        [
+            "main/big",
+            "main/mid",
+            "main/small",
+            "main/mid",
+            "main/big",
+            "main/mid"
+        ]
+    );
+    let [big, mid, small] = project.arrived_in_all();
+    assert_eq!((big + mid, small), (6 * 400 - 50, 50));
+}
+
+#[test]
+fn chains_into_a_database_serve_every_stream_in_turn() {
+    chains_serve_every_stream_in_turn(&three_streams());
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn chains_into_a_directory_serve_every_stream_in_turn() {
+    let project = three_streams();
+    project.write_to_a_directory();
+    chains_serve_every_stream_in_turn(&project);
+}
+
 /// A value of `mid` fits no run, `big` always fills one, and `small` has one new row in each.
 #[test]
 fn a_stream_that_is_always_refused_does_not_stop_the_others() {

@@ -17,10 +17,10 @@
 //!   the committed instant is after every delivered row and not after any other.
 //!
 //! A stream ends early only when it, or a stream read before it, moved forward. The next run begins
-//! with the stream that waited the longest ([`TableRead::order`]), so none waits for ever. A
+//! with the stream that waited the longest ([`TableRead::order`]), so none waits for ever while runs
+//! fail only for a value that no run can hold, which is refused with [`VALUE_OVER_LIMIT_CODE`]. A
 //! `--max-runs` chain leaves a stream that reached its end out of its later runs, so it always
-//! comes to the streams after it, and ends. One value that no run can hold is refused with
-//! [`VALUE_OVER_LIMIT_CODE`].
+//! comes to the streams after it, and ends.
 //!
 //! The rows of an unfinished value are held in memory up to a number of rows and of bytes. What
 //! happens to a larger value depends on what the run would lose:

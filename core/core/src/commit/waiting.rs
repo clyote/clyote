@@ -31,7 +31,7 @@ const FAILED_PREFIX: &str = "outcomes/";
 /// What the pointer a run claimed says of the runs before it. Nothing is read for it.
 #[derive(Default)]
 pub(crate) struct EarlierRuns {
-    /// The committed ones, the newest first, and never more than the run has cursor streams.
+    /// The committed ones, the newest first, as far back as the pointer holds them.
     runs: Vec<EarlierRun>,
     /// How many runs ended without a commit since the newest of them.
     failed: usize,
@@ -73,9 +73,6 @@ impl EarlierRuns {
                 let Some(record) = entry.prepared_record.clone() else {
                     break;
                 };
-                if runs.len() == streams.len() {
-                    break;
-                }
                 runs.push(EarlierRun {
                     run_id: entry.run_id.clone(),
                     record,
@@ -103,6 +100,11 @@ impl EarlierRuns {
 
     /// What the order of `streams` depends on. It reads one record for each committed run, until
     /// at most one stream is left to tell apart, and takes no longer than `budget`.
+    ///
+    /// The runs of one `--max-runs` chain begin with the same stream, so the first and the second
+    /// in turn can be as many runs apart as the chains of all the other streams have. No count of
+    /// records below that is enough: two chains alone would show two streams in turn, and a third
+    /// that never was.
     pub(crate) fn turns(
         &self,
         store: &mut impl CommitControlPort,
