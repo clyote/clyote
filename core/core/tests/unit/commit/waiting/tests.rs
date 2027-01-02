@@ -247,13 +247,29 @@ fn the_walk_back_stops_at_the_record_that_leaves_one_stream_in_the_lead() {
     }
     let (turns, reads) = pipeline.turns_of(&STREAMS);
     assert_eq!((turns.waited, reads), (vec![10, 0, 11], 11));
-    // Two streams that no run moved are not told apart, as far back as the pointer goes.
+}
+
+#[test]
+fn the_walk_back_reads_no_more_than_64_records() {
+    // Two streams that never move are not told apart, however far back it goes.
     let mut pipeline = Pipeline::new();
-    for _ in 0..30 {
+    for _ in 0..100 {
         pipeline.commit(left(&["a"]));
     }
     let (turns, reads) = pipeline.turns_of(&STREAMS);
-    assert_eq!((turns.waited, reads), (vec![0, 30, 30], 30));
+    assert_eq!((turns.waited, reads), (vec![0, 64, 64], 64));
+    // Three streams are told apart after chains of 63 runs, which takes all of them, and no longer
+    // after chains of 64.
+    for (max_runs, waited) in [(63, [63, 0, 64]), (64, [64, 0, 64])] {
+        let mut pipeline = Pipeline::new();
+        for stream in ["a", "b"] {
+            for _ in 0..max_runs {
+                pipeline.commit(left(&[stream]));
+            }
+        }
+        let (turns, reads) = pipeline.turns_of(&STREAMS);
+        assert_eq!((turns.waited, reads), (waited.to_vec(), 64));
+    }
 }
 
 /// What the pointer shows by itself and the early stop spare reads and never change the order,

@@ -28,6 +28,13 @@ use crate::execution::StreamTurns;
 /// Where the path of the record of a run that failed, was cancelled or was ended by recovery begins.
 const FAILED_PREFIX: &str = "outcomes/";
 
+/// How many records the walk back reads at most. Streams that no run can load wait in every run, so
+/// no record tells two of them apart, and each command would read all the history. A destination
+/// with a database bills each read as a statement. The pointer is sure to hold only 256 entries, one
+/// for each stream of a run, so the bound shortens the sure chains of three streams alone, from 84
+/// runs to 63.
+const RECORDS_READ: usize = 64;
+
 /// What the pointer a run claimed says of the runs before it. Nothing is read for it.
 #[derive(Default)]
 pub(crate) struct EarlierRuns {
@@ -102,9 +109,10 @@ impl EarlierRuns {
     /// at most one stream is left to tell apart, and takes no longer than `budget`.
     ///
     /// The runs of one `--max-runs` chain begin with the same stream, so the first and the second
-    /// in turn can be as many runs apart as the chains of all the other streams have. No count of
-    /// records below that is enough: two chains alone would show two streams in turn, and a third
-    /// that never was.
+    /// in turn can be as many runs apart as the chains of all the other streams have: with `n`
+    /// streams and chains of `m` runs it takes `(n - 2) * m + 1` records to tell them apart. Fewer
+    /// show two streams in turn and not the third that never was, so the order is sure while that
+    /// is within [`RECORDS_READ`] and the history of the pointer.
     pub(crate) fn turns(
         &self,
         store: &mut impl CommitControlPort,
@@ -115,7 +123,7 @@ impl EarlierRuns {
         let mut waited = vec![0; streams.len()];
         let time = HistoryReadContext::new(budget, None);
         let mut waiting: Vec<usize> = (0..streams.len()).collect();
-        for (depth, run) in self.runs.iter().enumerate() {
+        for (depth, run) in self.runs.iter().take(RECORDS_READ).enumerate() {
             // One stream waited in more runs than any other: it is the first, whatever its count.
             if depth > 0 && waiting.len() == 1 {
                 break;
