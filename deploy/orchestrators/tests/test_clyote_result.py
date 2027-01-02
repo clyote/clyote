@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -120,8 +121,39 @@ def examples_that_run_a_pipeline() -> list[Path]:
     )
 
 
+# Where a command that runs a pipeline begins: a list of arguments, a line of a shell, or a call of the
+# helper of an example that runs one step. The name of the command in a sentence is none.
+COMMAND = re.compile(
+    r'"run",?\s+(?:- )?"pipeline"|\brun pipeline(?= ?\\?\n| [\w./]+/)|(?<!def )\bclyote_step\('
+)
+
+
+def without_comments(text: str) -> str:
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
+def wrong_commands(code: str) -> list[str]:
+    """The commands of an example that take a part for the whole: they neither run again nor show that
+    work is left. An `enrich` step calls a model, so one that runs again is wrong too."""
+    starts = [match.start() for match in COMMAND.finditer(code)]
+    commands = [code[start:end] for start, end in zip(starts, [*starts[1:], len(code)])]
+    # A helper takes its options from the calls, and these are looked at.
+    commands = [command for command in commands if "*options" not in command] or commands
+    shown = "windows_remaining" in code and len(commands) <= 1
+    if not commands:
+        return [] if shown else [code]
+    return [
+        command
+        for command in commands
+        if (("--max-runs" in command) if "--with-enrich" in command else not ("--max-runs" in command or shown))
+    ]
+
+
 @pytest.mark.parametrize("path", examples_that_run_a_pipeline(), ids=lambda path: path.stem)
-def test_an_example_does_not_take_a_part_for_the_whole(path: Path) -> None:
+def test_no_command_of_an_example_takes_a_part_for_the_whole(path: Path) -> None:
     """A run that read a part and left the rest exits 0. An example runs again or shows it."""
-    code = "\n".join(line for line in path.read_text().splitlines() if not line.lstrip().startswith("#"))
-    assert "--max-runs" in code or "windows_remaining" in code
+    code = without_comments(path.read_text())
+    assert wrong_commands(code) == []
+    # Each command is looked at by itself: the option of one does not stand for that of another.
+    for match in re.finditer("--max-runs", code):
+        assert wrong_commands(code[: match.start()] + code[match.end() :]), "a command without it is not seen"
