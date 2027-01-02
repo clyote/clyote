@@ -219,7 +219,7 @@ without a place for it refuses a stream with a `job`, and a stream that reads on
 
 A stream that reads a stream with a `job` as its parent runs only when the Pipeline selects the parent
 too. Without it, `clyote validate pipeline` accepts the Pipeline and the run fails with `execution_failed`
-before any request. So a parent with a `job` belongs in `streams`, not in `parent_streams`.
+when it comes to that stream, before it starts the job. So a parent with a `job` belongs in `streams`, not in `parent_streams`.
 
 ```yaml
 api_version: clyote/v1

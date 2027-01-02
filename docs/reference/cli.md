@@ -1098,8 +1098,12 @@ that one run read to its end is left out of the runs after it, so the last resul
 only the streams that its run still read. The run record names such streams in `ended_streams`, so the
 same command with the same `--idempotency-key` goes on with a chain that was interrupted. The runs it
 made count, so a chain that used all of its `--max-runs` needs a larger number to go on with that key.
-Keep the number, or give a higher one, with the key until the command ends well: with a smaller one the
-command can end with exit code 0 at the runs already made, and leave the interrupted run as it is.
+After an interruption, such as a process that was killed, keep the number, or give a higher one, with the
+key until the command ends well: with a smaller one the command can end with exit code 0 at the runs
+already made, and leave the interrupted run as it is. A run whose failure or cancellation is recorded is
+not interrupted: its key gives the stored result again (`reused: true`, exit code 3 or 4), whatever the
+number. Remove the cause and use a new key. A ClickHouse destination records only the runs that ended
+well, so there the same key runs a failed run again.
 Over a Databricks destination each run reads every stream. A chain that fails
 prints the error object of the failing run with the same `run_ids`, so the runs before it are named.
 
