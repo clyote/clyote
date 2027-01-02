@@ -210,6 +210,10 @@ delete inherit manifest HTTP defaults. Specify the full request, including any n
 credentials, for download and target resolution. Credentialed result downloads follow the
 [async download origin guard](../operations/async-source-jobs.md).
 
+The destination keeps a record of each job, so that a later attempt finds it again. A destination
+without a place for it, which today is [`clickhouse`](destinations/clickhouse.md#limits), refuses a stream
+with a `job`, and a stream that reads one as its parent (`CLY-SOURCE-DESTINATION-INCOMPATIBLE`).
+
 ```yaml
 api_version: clyote/v1
 kind: manifest

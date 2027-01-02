@@ -118,6 +118,17 @@ mod control_elsewhere;
 #[path = "clickhouse_chain.rs"]
 mod clickhouse_chain;
 
+// A source of files and the jobs of an API, refused for ClickHouse through the binary.
+#[cfg(all(
+    unix,
+    feature = "http",
+    feature = "clickhouse",
+    feature = "files",
+    feature = "localfs"
+))]
+#[path = "source_records.rs"]
+mod source_records;
+
 const BINARY: &str = env!("CARGO_BIN_EXE_clyote");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 

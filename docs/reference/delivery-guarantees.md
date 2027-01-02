@@ -183,6 +183,8 @@ Reading the cells:
 - `sheets`, `pubsub` and `kafka` run incremental streams only with a `control` location; without one they run full
   refresh only (`CLY-SYNC-DESTINATION-INCOMPATIBLE` at `/control`). ClickHouse takes an incremental stream with
   `append` only.
+- ClickHouse takes no stream of a `files` source and no stream that starts an asynchronous job, in any cell
+  (`CLY-SOURCE-DESTINATION-INCOMPATIBLE` at the stream, [limits](destinations/clickhouse.md#limits)).
 - A refused cell is refused by the type's own check of the document, with the type's own code, at `/write_mode`. Six of
   the seven types with a refused cell answer with the code of their own configuration error
   ([W1](#divergences-from-the-single-contract)); `devnull` answers with the pair code, once for each selected stream.

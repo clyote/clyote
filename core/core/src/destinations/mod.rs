@@ -148,6 +148,14 @@ pub trait DestinationContract: Send + Sync {
         true
     }
 
+    /// Whether a run gives its source a place for records of its own, which a later attempt and a
+    /// later run read: the files it read, the jobs it started. A source that needs them
+    /// ([`crate::sources::SourceAdapter::needs_source_records`], or a stream read by a job) is
+    /// refused by the destination that says `false`.
+    fn keeps_source_records(&self) -> bool {
+        true
+    }
+
     /// Validate the persisted data-storage identity (`destination_bucket` keeps
     /// its historical field name). Adapter-managed data has no object namespace.
     fn valid_data_storage(&self, namespace: &str) -> bool {
@@ -690,6 +698,11 @@ pub fn storage_requirements(destination_type: &str) -> Option<StorageRequirement
 /// Whether a later run to a destination of this type sees that a stream's `protect` changed.
 pub fn records_protection(destination_type: &str) -> bool {
     registered(destination_type).is_none_or(|entry| entry.contract.records_protection())
+}
+
+/// Whether a run to a destination of this type keeps the records a source makes of its own.
+pub(crate) fn keeps_source_records(destination_type: &str) -> bool {
+    registered(destination_type).is_none_or(|entry| entry.contract.keeps_source_records())
 }
 
 /// Whether a destination of this type keeps its data as objects, and not as tables.

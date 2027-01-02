@@ -354,6 +354,10 @@ every output table has committed. A run that fails or is cancelled commits no to
 token still names the versions it named, which the records still hold, so the run consumed nothing, and
 the next run reads the same objects again. The next run that writes drops the stale version.
 
+A destination without a place for these records cannot load a `files` source: today that is
+[`clickhouse`](../destinations/clickhouse.md#limits), and the Pipeline is refused with
+`CLY-SOURCE-DESTINATION-INCOMPATIBLE` before anything is read.
+
 Only objects still listed are kept in the set: an object that left the prefix leaves the set, and a name
 written again has a new generation anyway. The set never holds more identities than the prefix holds
 objects.

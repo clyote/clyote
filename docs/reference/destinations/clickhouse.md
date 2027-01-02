@@ -9,6 +9,7 @@
 | Cargo feature | `clickhouse` (in the `clyote` executable by default) |
 | Full refresh write modes | `append`, `overwrite`, `overwrite_deduped` |
 | Incremental write modes | `append` |
+| Sources | All but a [`files` source](../sources/files.md) and a stream of an API that starts an [asynchronous job](../clyote-manifest.md#4-asynchronous-jobs). See [Limits](#limits). |
 | Deduplication | Only for `overwrite_deduped`: a `ReplacingMergeTree` table ordered by the primary key. Until background merges complete, a reader can see two rows for a key. `append_deduped` is not accepted. |
 | Formats | none |
 | How a commit becomes visible | Per-table swap. Each overwritten table is replaced by one `EXCHANGE TABLES`; nothing is atomic across the streams of a run. Publication markers are rows of `<table_prefix>_control`. |
@@ -159,6 +160,17 @@ The adapter has no retry loop of its own: a failed statement fails the run, and 
 The rows of a run are held in memory until they are staged, and each stream is sent to its staging
 table in one insert request.
 
+The control table keeps no record that a source makes of its own. So a Pipeline to this destination is
+refused with `CLY-SOURCE-DESTINATION-INCOMPATIBLE`, in `clyote validate pipeline` too and before a
+request to the source or the server, for:
+
+- each stream of a [`files` source](../sources/files.md), which records the files it has read;
+- each stream of an API that starts an [asynchronous job](../clyote-manifest.md#4-asynchronous-jobs),
+  which records the job, and each stream that reads such a stream as its parent.
+
+This holds for `full_refresh` and for `incremental`. Load these streams into another destination. The
+other streams of the same API are loaded as usual.
+
 ## What was run
 
 Against ClickHouse 25.8 in a container, with a table of one `Int64` and one `String` column
@@ -215,8 +227,7 @@ server:
   read on the same server. A writer that stalls past the end of its claim is not stopped.
 - **A cursor of a time, and a chain from another source.** The chain above has an integer cursor and
   a DuckDB source. The other cursors and sources are proven against a stand-in that answers from the
-  markers. A `files` source does not work with this destination yet: it keeps no record of the files
-  that were read, and the run fails with `source_execution_failed` and writes nothing.
+  markers.
 - **`query_id` of the append.** A statement sent with a `query_id` is listed under that id in
   `system.processes` while it runs, and the server refuses a second statement of the same id from the
   same user meanwhile. A retry relies on both. A user setting that replaces a running query of the same
