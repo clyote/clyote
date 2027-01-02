@@ -69,6 +69,8 @@ struct Claim {
     owner: String,
     expires_at_ms: u64,
     released: bool,
+    /// The release of a claim that was refused.
+    withdrawn: bool,
 }
 
 /// A statement that fails: the server answers `status`, and it applied the statement first when
@@ -150,8 +152,9 @@ impl Server {
     fn apply(&mut self, statement: &str, body: &str, params: &BTreeMap<String, String>) -> String {
         let param = |name: &str| params.get(name).cloned().unwrap_or_default();
         self.statements.push(statement.to_owned());
-        if statement.starts_with("SELECT run_id, status, payload") {
-            let runs = param("runs").parse().unwrap();
+        if statement.starts_with("SELECT run_id, status, if(") {
+            let (_, runs) = statement.split_once(" LIMIT ").unwrap();
+            let runs = runs.split(')').next().unwrap().parse().unwrap();
             self.recorded_runs(&param("run"), &param("att"), runs)
         } else if statement.starts_with("CREATE TABLE IF NOT EXISTS `db`.`clyote_[") {
             // `IF NOT EXISTS`: a table that exists keeps the layout it has.
@@ -166,7 +169,8 @@ impl Server {
                 .map(|(name, ty)| format!("{}\n", json!({"name": name, "type": ty})))
                 .collect()
         } else if statement.starts_with("INSERT INTO `db`.`clyote_lease_log`") {
-            let released = statement.contains("toUInt64(1)");
+            let withdrawn = statement.contains("toUInt64(2)");
+            let released = withdrawn || statement.contains("toUInt64(1)");
             let ttl: u64 = param("ttl").parse().unwrap_or(0);
             self.claims.push(Claim {
                 run: param("run"),
@@ -174,6 +178,7 @@ impl Server {
                 owner: param("owner"),
                 expires_at_ms: if released { 0 } else { self.now_ms + ttl },
                 released,
+                withdrawn,
             });
             String::new()
         } else if statement.starts_with("SELECT count() FROM (SELECT run_id") {
@@ -271,44 +276,57 @@ impl Server {
         }
     }
 
-    /// The record of `run`, what the last `runs` other runs that succeeded recorded, and how many
-    /// attempts claimed the pipeline since the newest of them. A later row is a later time.
+    /// The record of `run`, what at most `runs` other runs recorded that succeeded after the last
+    /// one that left no work, and how many attempts took the pipeline since the newest that
+    /// succeeded. A later row is a later time.
     fn recorded_runs(&self, run: &str, attempt: &str, runs: usize) -> String {
         let succeeded = |run: &str| {
-            let of_run = |row: &&ControlRow| row.run_id == run && row.status == "succeeded";
-            self.control.iter().rfind(of_run).is_some()
+            let of_run = |row: &ControlRow| row.run_id == run && row.status == "succeeded";
+            self.control.iter().any(of_run)
         };
         let mut last: Vec<&str> = Vec::new();
         for row in self.control.iter().rev() {
             if row.status == "succeeded" && row.run_id != run && !last.contains(&&*row.run_id) {
+                let record: Value = serde_json::from_str(&row.payload).unwrap_or_default();
+                if record["windows_remaining"] != true {
+                    break;
+                }
                 last.push(&row.run_id);
             }
         }
         last.truncate(runs);
-        let claims = self.claims.iter().filter(|claim| !claim.released);
-        let failed = claims
-            .rev()
-            .take_while(|claim| !succeeded(&claim.run))
-            .filter(|claim| (claim.run.as_str(), claim.attempt.as_str()) != (run, attempt))
-            .map(|claim| (&claim.run, &claim.attempt))
-            .collect::<std::collections::BTreeSet<_>>()
-            .len();
+        let since = self.claims.iter().rev();
+        let since = since.take_while(|claim| claim.released || !succeeded(&claim.run));
+        // The claims of each attempt, less the ones that were refused.
+        let mut attempts: BTreeMap<(&str, &str), i32> = BTreeMap::new();
+        for claim in since.filter(|claim| !succeeded(&claim.run)) {
+            *attempts.entry((&claim.run, &claim.attempt)).or_default() +=
+                i32::from(!claim.released) - i32::from(claim.withdrawn);
+        }
+        attempts.remove(&(run, attempt));
+        let failed = attempts.values().filter(|claims| **claims > 0).count();
         let rows = self.control.iter().enumerate().filter(|(_, row)| {
             (row.run_id == run && row.status == "succeeded")
                 || (last.contains(&&*row.run_id) && row.status != "publishing")
         });
         rows.map(|(at, row)| {
+            let payload: Value = serde_json::from_str(&row.payload).unwrap_or_default();
+            let published = row.status == "published";
             json!({
                 "run_id": row.run_id,
                 "status": row.status,
-                "payload": row.payload,
+                "record": if published { "" } else { &row.payload },
+                "stream": payload["stream_key"].as_str().unwrap_or_default(),
+                "settled": u8::from(payload.get("cursor").is_some() || payload["end"] == "ended"),
                 "recorded": format!("{at:09}"),
             })
         })
         .chain([json!({
             "run_id": "",
             "status": "failed_attempts",
-            "payload": failed.to_string(),
+            "record": failed.to_string(),
+            "stream": "",
+            "settled": 0,
             "recorded": "",
         })])
         .map(|row| format!("{row}\n"))

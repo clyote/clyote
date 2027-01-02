@@ -205,6 +205,10 @@ impl Loads {
     fn attempt(&mut self, run_id: &str, attempt_id: &str) -> RunResult {
         // A claim that was not released has run out.
         self.server.lock().unwrap().now_ms += 3_600_000;
+        self.attempt_at_once(run_id, attempt_id)
+    }
+
+    fn attempt_at_once(&mut self, run_id: &str, attempt_id: &str) -> RunResult {
         self.runs += 1;
         let mut http = SourceHttp::new(Vec::new(), answering(&self.server));
         let _ = clyote_core::sources::turns::take();
@@ -289,6 +293,26 @@ fn a_run_begins_with_the_stream_that_waited_the_longest() {
     assert_eq!(loads.order(), "abc");
 }
 
+/// The runs of a chain all begin with the same stream, so the last runs can name only the two that
+/// always fill them, and `c` waited in all.
+#[test]
+fn chains_serve_every_stream_in_turn() {
+    let mut loads = Loads::new("chains", [1000, 1000, 5]);
+    let mut orders = Vec::new();
+    for _ in 0..5 {
+        let chain = clyote_core::sources::turns::Chain::begin();
+        for _ in 0..4 {
+            assert!(succeeded(loads.run()).windows_remaining);
+            orders.push(loads.order());
+            chain.keep();
+        }
+    }
+    let first: Vec<&str> = orders.iter().step_by(4).map(String::as_str).collect();
+    assert_eq!(first, ["abc", "bca", "cab", "bac", "abc"]);
+    let of_c = |(table, _): &(String, i64)| table.contains("\"c\"");
+    assert_eq!(loads.arrived().iter().filter(|row| of_c(row)).count(), 5);
+}
+
 #[test]
 fn the_turn_costs_no_statement_more() {
     let mut loads = Loads::new("statements", [25, 5, 5]);
@@ -320,7 +344,7 @@ fn the_turn_costs_no_statement_more() {
 fn a_server_that_refuses_the_question_still_gets_its_rows() {
     let mut loads = Loads::new("refused-question", [25, 5, 5]);
     succeeded(loads.run());
-    loads.fail_once("SELECT run_id, status, payload");
+    loads.fail_once("SELECT run_id, status, if(");
     succeeded(loads.run());
     assert_eq!(loads.order(), "abc", "the order of the file");
     // And so does one whose records do not read.
@@ -414,4 +438,42 @@ fn a_run_started_again_with_its_key_in_another_order_loses_and_repeats_nothing()
             assert_eq!(loads.arrived().len(), 45, "{needle} {skipped}");
         }
     }
+}
+
+/// An attempt that found the claim of another is no run: it read nothing, so it moves no start.
+#[test]
+fn attempts_refused_with_lease_held_are_no_failed_runs() {
+    let mut loads = Loads::new("refused-attempts", [100, 100, 100]);
+    succeeded(loads.run());
+    assert_eq!(loads.order(), "abc");
+    // A killed run leaves its claim. Here the source is refused, and the release is lost.
+    with_database(loads.name, |database| {
+        database.tables[1] = (1..=11).map(|id| (1, id)).collect();
+    });
+    assert!(loads.run().is_err());
+    assert_eq!(loads.order(), "bca");
+    let mut server = loads.server.lock().unwrap();
+    let release = server.claims.pop().unwrap();
+    assert!(release.released && !release.withdrawn);
+    drop(server);
+    for again in 0..4 {
+        let held = loads.attempt_at_once("run-2", &format!("again-{again}"));
+        assert!(
+            matches!(held, Err(RunFailure::Execution("lease_held"))),
+            "{held:?}"
+        );
+    }
+    // One failed run, so the start moves by one.
+    succeeded(loads.attempt("run-2", "later"));
+    assert_eq!(loads.order(), "cab");
+    // And a run that failed and released its claim still counts.
+    with_database(loads.name, |database| {
+        database.tables[1] = (1..=100).map(|id| (id, id)).collect();
+    });
+    let _ = clyote_core::sources::turns::take();
+    loads.fail_once(") SELECT `");
+    assert!(loads.run().is_err());
+    assert_eq!(loads.order(), "bac");
+    succeeded(loads.run());
+    assert_eq!(loads.order(), "acb");
 }

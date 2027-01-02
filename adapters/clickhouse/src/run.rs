@@ -236,7 +236,7 @@ impl ClickHouseRuntime {
                 .count();
             let (recorded, earlier_runs) =
                 if by_cursor > 1 && loaded.plan.source_adapter_plan().is_some() {
-                    control.recorded_runs(&client, http, &lease, by_cursor)
+                    control.recorded_runs(&client, http, &lease)
                 } else {
                     control
                         .terminal_record(&client, http, &loaded.pipeline_id, run_id)

@@ -512,7 +512,8 @@ fn integration_write_modes_and_recovery_against_clickhouse() {
     assert_eq!(sql(&mut http, &ids(&app)).trim(), "[1,2]");
 
     // What the runs before left comes with the record of the run, in one statement. `waits` was
-    // not reached in two runs, `ended` reached its end, and then two attempts failed.
+    // not reached in two runs, `ended` reached its end, and then two attempts failed, of which one
+    // released its claim, and one was refused.
     let claim = |run_id: &str| Lease {
         pipeline_id: "turns".to_owned(),
         run_id: run_id.to_owned(),
@@ -565,17 +566,32 @@ fn integration_write_modes_and_recovery_against_clickhouse() {
             .claim_lease(&client, &mut http, &claim(run_id))
             .unwrap();
     }
+    control
+        .release_lease(&client, &mut http, &claim("t3"))
+        .unwrap();
+    assert_eq!(
+        control.acquire_lease(&client, &mut http, &claim("t6")),
+        Err("lease_held")
+    );
     let (recorded, earlier) = control
-        .recorded_runs(&client, &mut http, &claim("t5"), 2)
+        .recorded_runs(&client, &mut http, &claim("t5"))
         .unwrap();
     assert_eq!(recorded, None);
     let turns = earlier.turns(&["ended", "waits"]);
     assert_eq!((turns.waited, turns.failed), (vec![0, 2], 2));
-    let (recorded, earlier) = control
-        .recorded_runs(&client, &mut http, &claim("t2"), 2)
+    let (recorded, _) = control
+        .recorded_runs(&client, &mut http, &claim("t2"))
         .unwrap();
     assert!(recorded.is_some_and(|recorded| recorded.windows_remaining));
-    assert_ne!(earlier, EarlierRuns::default());
+    // A run that left no work ends the count.
+    let done = serde_json::to_string(&TerminalRecord::default()).unwrap();
+    control
+        .record_terminal(&client, &mut http, "turns", "t5", STATUS_SUCCEEDED, &done)
+        .unwrap();
+    let (_, earlier) = control
+        .recorded_runs(&client, &mut http, &claim("t7"))
+        .unwrap();
+    assert_eq!(earlier, EarlierRuns::default());
 
     for table in [
         over,

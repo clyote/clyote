@@ -42,6 +42,16 @@ const STATUS_FAILED_ATTEMPTS: &str = "failed_attempts";
 /// The control status of a run whose every stream was published.
 pub const STATUS_SUCCEEDED: &str = "succeeded";
 
+/// The `generation` of the row that ends the claim of a run.
+const RELEASED: u64 = 1;
+/// The one that ends a claim refused with `lease_held`: that attempt was no run. Every reader of
+/// the log takes a generation above 0 for the end of the claim.
+const WITHDRAWN: u64 = 2;
+
+/// How many runs back the turns of the streams are counted. It bounds the answer of the server; the
+/// count ends by itself at the last run that left no work.
+const COUNTED_RUNS: usize = 256;
+
 /// The committed cursor of one incremental stream, as a publication marker carries it.
 ///
 /// The cursor is part of the marker that records the rows it covers: it is written with the
@@ -99,7 +109,7 @@ pub struct EarlierRuns {
 impl EarlierRuns {
     /// From the rows of [`ClickHouseControlStore::recorded_runs`]. A row that does not read
     /// counts for nothing.
-    fn of(rows: &[serde_json::Value], run_id: &str) -> Self {
+    fn of(rows: &[serde_json::Value]) -> Self {
         #[derive(Default)]
         struct Run<'a> {
             recorded: &'a str,
@@ -111,28 +121,26 @@ impl EarlierRuns {
         let mut failed = 0;
         for row in rows {
             let text = |key: &str| row.get(key).and_then(serde_json::Value::as_str);
-            let (Some(run), Some(payload)) = (text("run_id"), text("payload")) else {
+            let (Some(run), Some(record)) = (text("run_id"), text("record")) else {
                 continue;
             };
             match text("status") {
-                Some(STATUS_FAILED_ATTEMPTS) => failed = payload.parse().unwrap_or(0),
-                Some(_) if run == run_id => {}
+                Some(STATUS_FAILED_ATTEMPTS) => failed = record.parse().unwrap_or(0),
                 Some(STATUS_SUCCEEDED) => {
                     let of_run = runs.entry(run).or_default();
                     of_run.recorded = of_run.recorded.max(text("recorded").unwrap_or_default());
-                    of_run.left |= serde_json::from_str::<TerminalRecord>(payload)
+                    of_run.left |= serde_json::from_str::<TerminalRecord>(record)
                         .is_ok_and(|record| record.windows_remaining);
                 }
                 Some(STATUS_PUBLISHED) => {
-                    let Ok(marker) = serde_json::from_str::<PublicationMarker>(payload) else {
+                    let Some(stream) = text("stream").map(str::to_owned) else {
                         continue;
                     };
                     let of_run = runs.entry(run).or_default();
-                    // A marker with a cursor is one of a stream that moved.
-                    if marker.cursor.is_some() || marker.end == Some(StreamEnd::Ended) {
-                        of_run.settled.insert(marker.stream_key);
+                    if row.get("settled").and_then(serde_json::Value::as_u64) == Some(0) {
+                        of_run.waiting.insert(stream);
                     } else {
-                        of_run.waiting.insert(marker.stream_key);
+                        of_run.settled.insert(stream);
                     }
                 }
                 _ => {}
@@ -332,7 +340,7 @@ impl ClickHouseControlStore {
     ) -> Result<(), &'static str> {
         self.claim_lease(client, http, lease)?;
         if self.rival_claims(client, http, lease)? > 0 {
-            self.release_lease(client, http, lease)?;
+            self.end_claim(client, http, lease, WITHDRAWN)?;
             return Err("lease_held");
         }
         Ok(())
@@ -355,7 +363,8 @@ impl ClickHouseControlStore {
         Ok(())
     }
 
-    /// Insert one claim row. `generation` is `0` for a claim and `1` for a release.
+    /// Insert one claim row. `generation` is `0` for a claim, [`RELEASED`] or [`WITHDRAWN`] for
+    /// its end.
     pub fn claim_lease(
         &self,
         client: &ClickHouseClient,
@@ -372,15 +381,25 @@ impl ClickHouseControlStore {
         Ok(())
     }
 
-    /// Withdraw the claim of a holder by inserting its release row.
+    /// End the claim of a holder by inserting its release row.
     pub fn release_lease(
         &self,
         client: &ClickHouseClient,
         http: &mut (impl HttpPort + ?Sized),
         lease: &Lease,
     ) -> Result<(), &'static str> {
+        self.end_claim(client, http, lease, RELEASED)
+    }
+
+    fn end_claim(
+        &self,
+        client: &ClickHouseClient,
+        http: &mut (impl HttpPort + ?Sized),
+        lease: &Lease,
+        generation: u64,
+    ) -> Result<(), &'static str> {
         let sql = format!(
-            "INSERT INTO {} (pipeline_id, run_id, attempt_id, owner, acquired_at_ms, expires_at_ms, generation) SELECT {{conn:String}}, {{run:String}}, {{att:String}}, {{owner:String}}, toUnixTimestamp64Milli(now64(3)), toUInt64(0), toUInt64(1)",
+            "INSERT INTO {} (pipeline_id, run_id, attempt_id, owner, acquired_at_ms, expires_at_ms, generation) SELECT {{conn:String}}, {{run:String}}, {{att:String}}, {{owner:String}}, toUnixTimestamp64Milli(now64(3)), toUInt64(0), toUInt64({generation})",
             self.lease_table()
         );
         client.execute_sql(http, &sql, &lease.params(), None)?;
@@ -459,9 +478,9 @@ impl ClickHouseControlStore {
             .ok_or("control_state_invalid")
     }
 
-    /// [`Self::terminal_record`] of a run, and in the same statement what the last `runs` runs
-    /// that succeeded left. A server that refuses the statement is asked for the record alone: the
-    /// order of the streams is never why a run fails.
+    /// [`Self::terminal_record`] of a run, and in the same statement what the runs that succeeded
+    /// before it left, back to the last one that left no work. A server that refuses the statement
+    /// is asked for the record alone: the order of the streams is never why a run fails.
     ///
     /// # Errors
     /// As [`Self::terminal_record`].
@@ -470,19 +489,27 @@ impl ClickHouseControlStore {
         client: &ClickHouseClient,
         http: &mut (impl HttpPort + ?Sized),
         lease: &Lease,
-        runs: usize,
     ) -> Result<(Option<TerminalRecord>, EarlierRuns), &'static str> {
         let mut params = lease.params();
         params.remove("owner");
-        params.insert("runs".to_owned(), runs.to_string());
         let control = self.control_table();
         let log = self.lease_table();
         let succeeded = format!(
             "SELECT run_id FROM {control} WHERE pipeline_id = {{conn:String}} AND status = '{STATUS_SUCCEEDED}'"
         );
-        // The attempts are compared on the clock of the server only, which dates every claim.
+        // The runs after the last one that read every stream to its end, the newest first.
+        let counted = format!(
+            "{succeeded} AND run_id != {{run:String}} AND recorded_at > (SELECT max(recorded_at) FROM {control} WHERE pipeline_id = {{conn:String}} AND status = '{STATUS_SUCCEEDED}' AND run_id != {{run:String}} AND NOT JSONExtractBool(payload, 'windows_remaining')) GROUP BY run_id ORDER BY max(recorded_at) DESC LIMIT {COUNTED_RUNS}"
+        );
+        // An attempt counts as failed when one claim of it was not refused.
+        let failed = format!(
+            "SELECT 1 FROM {log} WHERE pipeline_id = {{conn:String}} AND NOT (run_id = {{run:String}} AND attempt_id = {{att:String}}) AND run_id NOT IN ({succeeded}) AND acquired_at_ms > (SELECT max(acquired_at_ms) FROM {log} WHERE pipeline_id = {{conn:String}} AND generation = 0 AND run_id IN ({succeeded})) GROUP BY run_id, attempt_id HAVING countIf(generation = 0) > countIf(generation = {WITHDRAWN})"
+        );
+        // A marker holds the whole cursor, so only what the count needs of it is sent: a stream
+        // whose marker has a cursor moved, and one that ended had no more rows. The attempts are
+        // compared on the clock of the server only, which dates every claim.
         let sql = format!(
-            "SELECT run_id, status, payload, toString(recorded_at) AS recorded FROM {control} WHERE pipeline_id = {{conn:String}} AND ((run_id = {{run:String}} AND status = '{STATUS_SUCCEEDED}') OR (status IN ('{STATUS_PUBLISHED}', '{STATUS_SUCCEEDED}') AND run_id IN ({succeeded} AND run_id != {{run:String}} GROUP BY run_id ORDER BY max(recorded_at) DESC LIMIT {{runs:UInt64}}))) UNION ALL SELECT '' AS run_id, '{STATUS_FAILED_ATTEMPTS}' AS status, toString(uniqExact(run_id, attempt_id)) AS payload, '' AS recorded FROM {log} AS claims WHERE pipeline_id = {{conn:String}} AND generation = 0 AND NOT (claims.run_id = {{run:String}} AND attempt_id = {{att:String}}) AND claims.run_id NOT IN ({succeeded}) AND acquired_at_ms > (SELECT max(acquired_at_ms) FROM {log} WHERE pipeline_id = {{conn:String}} AND generation = 0 AND run_id IN ({succeeded})) FORMAT JSONEachRow"
+            "SELECT run_id, status, if(status = '{STATUS_SUCCEEDED}', payload, '') AS record, if(status = '{STATUS_PUBLISHED}', JSONExtractString(payload, 'stream_key'), '') AS stream, toUInt8(JSONHas(payload, 'cursor') OR JSONExtractString(payload, 'end') = 'ended') AS settled, toString(recorded_at) AS recorded FROM {control} WHERE pipeline_id = {{conn:String}} AND ((run_id = {{run:String}} AND status = '{STATUS_SUCCEEDED}') OR (status IN ('{STATUS_PUBLISHED}', '{STATUS_SUCCEEDED}') AND run_id IN ({counted}))) UNION ALL SELECT '', '{STATUS_FAILED_ATTEMPTS}', toString(count()), '', toUInt8(0), '' FROM ({failed}) FORMAT JSONEachRow"
         );
         let Ok(rows) = client.query_json_rows(http, &sql, &params) else {
             let record = self.terminal_record(client, http, &lease.pipeline_id, &lease.run_id)?;
@@ -498,12 +525,12 @@ impl ClickHouseControlStore {
             .filter(|row| text(row, "run_id").as_deref() == Some(&lease.run_id))
             .min_by_key(|row| text(row, "recorded"))
             .map(|row| {
-                text(row, "payload")
-                    .and_then(|payload| serde_json::from_str(&payload).ok())
+                text(row, "record")
+                    .and_then(|record| serde_json::from_str(&record).ok())
                     .ok_or("control_state_invalid")
             })
             .transpose()?;
-        Ok((record, EarlierRuns::of(&rows, &lease.run_id)))
+        Ok((record, EarlierRuns::of(&rows)))
     }
 
     /// The generation a run gives a stream: one more than the number of other runs of the
