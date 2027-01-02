@@ -949,8 +949,9 @@ line and writes no event.
 A run over a database reads the streams with a `cursor_field` in turn: it begins with the one that
 waited the longest in the runs before ([several streams in one
 Pipeline](../reference/sources/README.md#cursor-columns-of-database-sources)). When that is not the
-first of the file, the run says it once, when its read has ended, also in a run that fails. A person
-who follows the run at a terminal reads the `notice`.
+first of the file, the run says it once, when its read has ended, also in a run that fails. The
+runs of a `--max-runs` chain keep the order of the first of them that read, so only that one says
+it. A person who follows the run at a terminal reads the `notice`.
 
 | Event | Severity | Fields |
 | --- | --- | --- |
@@ -961,8 +962,11 @@ who follows the run at a terminal reads the `notice`.
 by one stream). The count of a stream alone in the lead can be lower than its runs. With a
 destination in object storage, a run that finds nothing new stores nothing ([the idle
 run](../architecture/idle-run-note.md)), so it does not end the count of failed runs: after a
-failure, each idle run says `last_run_failed` again, until a run commits. `notice` is the
-sentence, such as `This run began with stream orders: it waited in the last 2 runs.`
+failure, each idle run begins with the same stream and says `last_run_failed` again, until a run
+commits. They say nothing when the failures moved the start round to the first stream of the file,
+for example when as many runs failed as there are streams with a `cursor_field`, and all of these
+waited as long. `notice` is the sentence, such as `This run began with stream orders: it waited in
+the last 2 runs.`
 
 ### Commit failure classes
 

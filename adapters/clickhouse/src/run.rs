@@ -228,6 +228,8 @@ impl ClickHouseRuntime {
         // What the published rows leave for the next run.
         let mut terminal = TerminalRecord::default();
         let mut partition_states_evicted = 0;
+        // Whether the key of this run already had its result, so this attempt reads nothing.
+        let mut stored = false;
         let outcome = (|| -> Result<Vec<PublishedStream>, RunFailure> {
             // A source that reads tables asks which of its streams with a cursor waited.
             let by_cursor = selected
@@ -250,6 +252,7 @@ impl ClickHouseRuntime {
                     .publication_markers(&client, http, &loaded.pipeline_id, run_id)
                     .map_err(RunFailure::Execution)?;
                 terminal = recorded;
+                stored = true;
                 // Nothing was read, so there is no batch to answer or to give up.
                 *committed = Some(BTreeMap::new());
                 return selected
@@ -506,8 +509,15 @@ impl ClickHouseRuntime {
         // A transport failure leaves the outcome of the last statement unknown: the claim then
         // stays until it ends, instead of letting another run start under a statement that may
         // still be executing.
+        let mut end_claim = || {
+            if stored {
+                control.withdraw_lease(&client, http, &lease)
+            } else {
+                control.release_lease(&client, http, &lease)
+            }
+        };
         if !matches!(outcome, Err(RunFailure::Execution("http_transport_failed")))
-            && let Err(code) = control.release_lease(&client, http, &lease)
+            && let Err(code) = end_claim()
         {
             // A claim that is not released ends with its own deadline; the run is not failed for
             // it, and the warning keeps it from being silent.

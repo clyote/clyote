@@ -44,8 +44,9 @@ pub const STATUS_SUCCEEDED: &str = "succeeded";
 
 /// The `generation` of the row that ends the claim of a run.
 const RELEASED: u64 = 1;
-/// The one that ends a claim refused with `lease_held`: that attempt was no run. Every reader of
-/// the log takes a generation above 0 for the end of the claim.
+/// The one that ends the claim of an attempt that was no run: it was refused with `lease_held`, or
+/// it gave the stored result of its key. Every reader of the log takes a generation above 0 for the
+/// end of the claim.
 const WITHDRAWN: u64 = 2;
 
 /// How many runs back the turns of the streams are counted. It bounds the answer of the server; the
@@ -340,7 +341,7 @@ impl ClickHouseControlStore {
     ) -> Result<(), &'static str> {
         self.claim_lease(client, http, lease)?;
         if self.rival_claims(client, http, lease)? > 0 {
-            self.end_claim(client, http, lease, WITHDRAWN)?;
+            self.withdraw_lease(client, http, lease)?;
             return Err("lease_held");
         }
         Ok(())
@@ -389,6 +390,17 @@ impl ClickHouseControlStore {
         lease: &Lease,
     ) -> Result<(), &'static str> {
         self.end_claim(client, http, lease, RELEASED)
+    }
+
+    /// End the claim of an attempt that was no run. It frees the pipeline as
+    /// [`Self::release_lease`] does, and [`Self::recorded_runs`] leaves the attempt out.
+    pub fn withdraw_lease(
+        &self,
+        client: &ClickHouseClient,
+        http: &mut (impl HttpPort + ?Sized),
+        lease: &Lease,
+    ) -> Result<(), &'static str> {
+        self.end_claim(client, http, lease, WITHDRAWN)
     }
 
     fn end_claim(
@@ -501,9 +513,11 @@ impl ClickHouseControlStore {
         let counted = format!(
             "{succeeded} AND run_id != {{run:String}} AND recorded_at > (SELECT max(recorded_at) FROM {control} WHERE pipeline_id = {{conn:String}} AND status = '{STATUS_SUCCEEDED}' AND run_id != {{run:String}} AND NOT JSONExtractBool(payload, 'windows_remaining')) GROUP BY run_id ORDER BY max(recorded_at) DESC LIMIT {COUNTED_RUNS}"
         );
-        // An attempt counts as failed when one claim of it was not refused.
+        // An attempt counts as failed when one claim of it was not withdrawn. The count begins after
+        // the last claim of a run that succeeded, and there too a withdrawn attempt is left out: a
+        // stored result that is given again after a failed run does not hide that run.
         let failed = format!(
-            "SELECT 1 FROM {log} WHERE pipeline_id = {{conn:String}} AND NOT (run_id = {{run:String}} AND attempt_id = {{att:String}}) AND run_id NOT IN ({succeeded}) AND acquired_at_ms > (SELECT max(acquired_at_ms) FROM {log} WHERE pipeline_id = {{conn:String}} AND generation = 0 AND run_id IN ({succeeded})) GROUP BY run_id, attempt_id HAVING countIf(generation = 0) > countIf(generation = {WITHDRAWN})"
+            "SELECT 1 FROM {log} WHERE pipeline_id = {{conn:String}} AND NOT (run_id = {{run:String}} AND attempt_id = {{att:String}}) AND run_id NOT IN ({succeeded}) AND acquired_at_ms > (SELECT max(acquired_at_ms) FROM {log} WHERE pipeline_id = {{conn:String}} AND generation = 0 AND run_id IN ({succeeded}) AND (run_id, attempt_id) NOT IN (SELECT run_id, attempt_id FROM {log} WHERE pipeline_id = {{conn:String}} AND generation = {WITHDRAWN})) GROUP BY run_id, attempt_id HAVING countIf(generation = 0) > countIf(generation = {WITHDRAWN})"
         );
         // A marker holds the whole cursor, so only what the count needs of it is sent: a stream
         // whose marker has a cursor moved, and one that ended had no more rows. The attempts are
