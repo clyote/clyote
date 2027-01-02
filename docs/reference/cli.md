@@ -1098,7 +1098,8 @@ with `append` adds all of their rows once more ([Work left after a run](../opera
 With `--max-runs` above 1 and `--json`, one object is printed for the whole chain: the result of the
 last run, with `runs` (how many ran) and `run_ids` (the id of each, in order). Over a database, a stream
 that one run read to its end is left out of the runs after it, so the last result counts and lists
-only the streams that its run still read. The run record names such streams in `ended_streams`, so the
+only the streams that its run still read. (With a Databricks destination, each run of the chain reads every
+stream.) The run record names such streams in `ended_streams`, so the
 same command with the same `--idempotency-key` goes on with a chain that was interrupted. The runs it
 made count, so a chain that used all of its `--max-runs` needs a larger number to go on with that key.
 After an interruption, such as a process that was killed, keep the number, or give a higher one, with the
