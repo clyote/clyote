@@ -11,6 +11,10 @@
 #             for `full_refresh` with `append`. Exit 75 (another run holds the pipeline; nothing
 #             started) is retried the same way, with the key numbered by `{{retries}}` (see the
 #             orchestrators page, "Keys and retries").
+# Work left : a run that read a part and left the rest also exits 0; only its JSON result says so
+#             (`windows_remaining`). `--max-runs 4` runs again while work is left, up to 4 runs, each
+#             with the whole `limits.deadline_seconds` of the Pipeline: keep 4 of them below
+#             `activeDeadlineSeconds`. What the fourth leaves waits for the next tick.
 # Cancel    : deleting the pod sends SIGTERM; `terminationGracePeriodSeconds` below gives Clyote time to
 #             record `cancelled` (exit 4).
 # Logs      : one-line JSON events on the container's stderr; filter `message=clyote_run_terminal`.
@@ -45,6 +49,8 @@ spec:
             - "run"
             - "pipeline"
             - "/etc/clyote/config/pipelines/example-pipeline/pipeline.yaml"
+            - "--max-runs"
+            - "4"
             - "--idempotency-key"
             - "{{workflow.name}}-r{{retries}}"
             - "--json"

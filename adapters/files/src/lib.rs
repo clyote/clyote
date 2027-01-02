@@ -137,6 +137,11 @@ impl SourceAdapter for FilesSource {
         true
     }
 
+    /// The version of each file that was read.
+    fn needs_source_records(&self) -> bool {
+        true
+    }
+
     fn specification(&self) -> Option<Value> {
         Some(json!({
             "type": "Spec",

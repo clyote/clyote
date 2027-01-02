@@ -47,6 +47,8 @@ pub use sign_in_values::missing_sign_in_values;
 mod source_documents;
 #[path = "load/source_family.rs"]
 mod source_family;
+#[path = "load/source_records.rs"]
+mod source_records;
 mod values;
 pub use values::{ValueRole, check_config_keys_declared, check_config_schema_closed, check_values};
 mod written;

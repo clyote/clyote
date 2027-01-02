@@ -506,6 +506,11 @@ pub(super) fn load_registered_source(
             .contract
             .validate(&effective_destination, &selections),
     );
+    errors.extend(super::source_records::family_refusals(
+        &source_type,
+        &pipeline,
+        &destination_type,
+    ));
     if errors.is_empty() {
         let modes = selections
             .iter()

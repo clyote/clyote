@@ -223,19 +223,62 @@ pub fn can_be_a_folder(path: &Path) -> bool {
             .all(is_plain)
 }
 
-/// Whether `word` of a command line is an address with a user part, or with a parameter that signs
-/// it or carries a password.
+/// Whether `word` of a command line can hold a credential: an address with a user part, with its
+/// scheme or without one, or a parameter that signs it or carries a password. Like
+/// [`Location::can_be_repeated`] it asks for the place of a credential and not for its form, so an
+/// address with a port and an `@` in its path is not repeated either.
 pub(crate) fn names_a_credential(word: &str) -> bool {
-    let Some((_, rest)) = word.split_once("://") else {
-        return false;
+    if sets_a_password(word) {
+        return true;
+    }
+    let text = word
+        .to_ascii_lowercase()
+        .replace("%40", "@")
+        .replace("%3a", ":");
+    let (rest, scheme) = match text.split_once("://") {
+        Some((_, rest)) => (rest, true),
+        None => (without_drive(&text), false),
     };
-    let (address, query) = rest.split_once(['?', '#']).unwrap_or((rest, ""));
-    let authority = address.split('/').next().unwrap_or_default();
-    authority.contains('@')
-        || authority.to_ascii_lowercase().contains("%40")
-        || query
-            .split(['&', '?', '#'])
+    if rest.split(['?', '#']).skip(1).any(|query| {
+        query
+            .split('&')
             .any(|pair| signs(pair.split('=').next().unwrap_or_default()))
+    }) {
+        return true;
+    }
+    // A password can hold a `/`, a `?` or a `#` that nobody escaped, so the `@` after it is looked
+    // for in the whole text.
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let named = if scheme { authority } else { rest };
+    named
+        .find(':')
+        .is_some_and(|colon| rest[colon..].contains('@'))
+        || (authority.contains('@') && (scheme || authority.len() < rest.len()))
+}
+
+/// Whether `word` has a `NAME=VALUE` whose name is one of a password, as a connection string has,
+/// and whose value is no reference.
+fn sets_a_password(word: &str) -> bool {
+    word.match_indices('=').any(|(at, _)| {
+        let name = word[..at]
+            .trim_end()
+            .rsplit([' ', ';', ',', '&', '?', '#', '/'])
+            .next()
+            .unwrap_or_default();
+        let value = word[at + 1..].trim_start();
+        let lower = name.to_ascii_lowercase();
+        (carries_a_password(name) || lower.contains("accountkey") || lower.contains("sharedaccess"))
+            && !value.is_empty()
+            && !is_reference(value)
+    })
+}
+
+/// `text` without the drive of a path of Windows.
+fn without_drive(text: &str) -> &str {
+    match text.split_once(':') {
+        Some((drive, rest)) if drive.len() == 1 && rest.starts_with(['/', '\\']) => rest,
+        _ => text,
+    }
 }
 
 fn bucket(scheme: &'static str, rest: &str) -> Result<Location, &'static str> {

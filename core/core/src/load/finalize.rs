@@ -150,6 +150,14 @@ pub(super) fn finalize_validated_configuration(
         ignored_streams,
     } = inputs;
 
+    let refused = super::source_records::job_refusals(
+        &plan.streams_with_job_records(),
+        pipeline,
+        &destination_type,
+    );
+    if !refused.is_empty() {
+        return Err(ValidationFailure(refused));
+    }
     if let Some(loaded) = &external_destination {
         let write_modes = plan
             .selected_stream_descriptors()

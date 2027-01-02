@@ -4,11 +4,12 @@
 
 | Fact | clickhouse |
 |---|---|
-| Evidence | The write modes and a run with date columns run against ClickHouse servers; the rest against stand-ins. |
+| Evidence | The write modes, a run with date columns and a chain of `clyote run pipeline` with a cursor run against ClickHouse servers; the rest against stand-ins. |
 | Stability | Experimental |
 | Cargo feature | `clickhouse` (in the `clyote` executable by default) |
 | Full refresh write modes | `append`, `overwrite`, `overwrite_deduped` |
 | Incremental write modes | `append` |
+| Sources | All but a [`files` source](../sources/files.md) and a stream of an API that starts an [asynchronous job](../clyote-manifest.md#4-asynchronous-jobs). See [Limits](#limits). |
 | Deduplication | Only for `overwrite_deduped`: a `ReplacingMergeTree` table ordered by the primary key. Until background merges complete, a reader can see two rows for a key. `append_deduped` is not accepted. |
 | Formats | none |
 | How a commit becomes visible | Per-table swap. Each overwritten table is replaced by one `EXCHANGE TABLES`; nothing is atomic across the streams of a run. Publication markers are rows of `<table_prefix>_control`. |
@@ -17,27 +18,27 @@
 | Quality-check results stored | No. Checks run, and a result is not stored. |
 | Operations | `status`: reads the control table. `reset state`: not verified for this destination. `ops clean`: no. `repartition`: no. |
 | Required settings | `url`, `database`, `user_secret`, `password_secret` |
-| Against a live service | The three write modes, a repeated run and one interrupted publication ran against ClickHouse 25.8 in a container, in the [full sweep](../../operations/release-sweep.md). The sweep also runs one whole run of the destination, in `append`, with `date` and `date-time` columns, against 25.8 and 26.8. The cursor and `clyote run pipeline` did not run, and ClickHouse Cloud did not. See [What was run](#what-was-run). |
+| Against a live service | The three write modes, a repeated run and one interrupted publication ran against ClickHouse 25.8 in a container, in the [full sweep](../../operations/release-sweep.md). The sweep also runs one whole run of the destination, in `append`, with `date` and `date-time` columns, and one load by `clyote run pipeline --max-runs` with a cursor, stopped in the middle and gone on with its key, both against 25.8 and 26.8. ClickHouse Cloud did not run. See [What was run](#what-was-run). |
 
 
 > [!WARNING]
-> **Experimental.** The ClickHouse destination is experimental: its write modes are proven against one ClickHouse server, and the rest against stand-ins only; behaviour and settings may change in a later release.
+> **Experimental.** The ClickHouse destination is experimental: its write modes and the load of a table by its cursor are proven against ClickHouse servers, and the rest against stand-ins only; behaviour and settings may change in a later release.
 >
 > The adapter's tests check the exact statements it sends and their order against a transport fake.
-> Two more tests write to a disposable ClickHouse server and read the tables back. They run in the
+> Four more tests write to a disposable ClickHouse server and read the tables back. They run in the
 > full sweep before a release, not on every pull request.
 
 `type: clickhouse` writes extracted streams into ClickHouse over the HTTP interface using `clyote-http` (rustls).
 
 ## Configuration
 
-- `url`: ClickHouse HTTP endpoint (`https://` required by default; `http://` is permitted only for loopback hosts when `allow_insecure_loopback: true`).
+- `url`: ClickHouse HTTP endpoint (`https://` required by default; `http://` is permitted only for loopback hosts when `allow_insecure_loopback: true`), such as `https://clickhouse.example:8443`, or `http://127.0.0.1:8123` or `http://[::1]:8123` on this machine.
 - `database`: Target database name. It must use the `Atomic` database engine, because both overwrite modes publish with `EXCHANGE TABLES`.
 - `table_prefix`: Prefix for target, staging, and control tables (default: `clyote`).
 - `write_mode`: `overwrite`, `append`, or `overwrite_deduped` (default: `overwrite`). An incremental stream takes `append` only.
 - `user_secret` / `password_secret`: Secret references resolved through Clyote's secret port.
 - `use_json_type`: Map object/array fields to `JSON` (ClickHouse >= 24.8) instead of `String` (default: `false`).
-- `allow_insecure_loopback`: Allow plain HTTP only to `127.0.0.1`, `::1`, or `localhost` (default: `false`).
+- `allow_insecure_loopback`: Allow plain HTTP only to `127.0.0.1`, `::1`, or `localhost` (default: `false`). It is for the host and port of `url` alone, whatever the source is: a request of the source keeps the rules of its own [`network`](../../operations/egress.md) block, and a redirect is never followed.
 - `reject_empty_overwrite`: Accepted only as `true`, which is also the default. An overwrite of a table with rows by a stream with none is always refused.
 - `require_strict_lease`: Refused (`true` is unsupported). A fenced lease needs a conditional write, which ClickHouse does not have; the run lease described below is best effort.
 
@@ -46,6 +47,36 @@ Cluster deployments (`ON CLUSTER`, replicated tables) are out of scope for this 
 ## Columns
 
 Each stream has a table of its own with its own columns: the ones its manifest declares, or the `schema` of its item of `streams`. A Pipeline with `output.schema` writes every stream with it (except a stream with a `schema` of its own), as before. A table that exists keeps its columns.
+
+## Table names
+
+The table of a stream is named `<table_prefix>_["<namespace>","<stream>"]`: the prefix, an underscore, and the namespace and the name of the stream as a JSON list. The brackets, the quotes and the comma are part of the name. A stream without a namespace, as an API source has, shows `null` in its place.
+
+| Stream | Table, with the default `table_prefix` |
+|---|---|
+| `orders` of the schema `main` of a database source | `clyote_["main","orders"]` |
+| `orders` of an API source | `clyote_[null,"orders"]` |
+
+Write such a name between backticks in SQL, and quote the whole command for a shell:
+
+```sql
+SELECT count() FROM analytics.`clyote_["main","orders"]`;
+```
+
+To list the tables of a prefix, in the database of the destination:
+
+```sql
+SELECT name, total_rows FROM system.tables
+WHERE database = 'analytics' AND startsWith(name, 'clyote_');
+```
+
+The list also shows `clyote_control` and `clyote_lease_log`, which are Clyote's own, and for a moment a `clyote_stg_…` table of a run. The result of a run names the table of each stream, in `clickhouse_outputs`. For a name that is easier to type, make a view:
+
+```sql
+CREATE VIEW analytics.orders AS SELECT * FROM analytics.`clyote_["main","orders"]`;
+```
+
+A view of a table that `overwrite` or `overwrite_deduped` exchanges reads the new one, because it refers to it by name. Other destinations name this table `<table_prefix>_main_orders`. The ClickHouse name stays as it is, so that a table that exists goes on receiving its rows.
 
 ## Sync modes
 
@@ -114,7 +145,7 @@ Nothing else. The control rows are separate statements.
 
 ## When a run fails
 
-A run that fails prints one line beside its outcome, `Failure: clickhouse step=<step> code=<diagnostic>`, and carries the same pair, as `component`, `step` and `diagnostic`, in its terminal event. The step is one of a closed list: `invalid_url`, `secret_resolution_failed`, `http_transport_failed` (the call was lost or timed out), `clickhouse_http_error` (the server answered an error), `clickhouse_response_invalid`, `json_serialize_failed`, `destination_invalid`, `control_state_invalid`, `lease_held` (another run holds the claim), `lease_lost`, `staging_incomplete`, `append_layout_mismatch`, `append_in_flight`, `append_publication_incomplete`. No statement, table, value or server message is in it.
+A run that fails prints one line beside its outcome, `Failure: clickhouse step=<step> code=<diagnostic>`, and carries the same pair, as `component`, `step` and `diagnostic`, in its terminal event. The step is one of a closed list: `invalid_url`, `secret_resolution_failed`, `http_transport_failed` (the call was lost or timed out), `clickhouse_http_error` (the server answered an error, or a redirect), `clickhouse_response_invalid`, `json_serialize_failed`, `destination_invalid`, `control_state_invalid`, `lease_held` (another run holds the claim), `lease_lost`, `staging_incomplete`, `append_layout_mismatch`, `append_in_flight`, `append_publication_incomplete`. No statement, table, value or server message is in it.
 
 | Diagnostic | Meaning |
 | --- | --- |
@@ -128,6 +159,17 @@ The adapter has no retry loop of its own: a failed statement fails the run, and 
 
 The rows of a run are held in memory until they are staged, and each stream is sent to its staging
 table in one insert request.
+
+The control table keeps no record that a source makes of its own. So a Pipeline to this destination is
+refused with `CLY-SOURCE-DESTINATION-INCOMPATIBLE`, in `clyote validate pipeline` too and before a
+request to the source or the server, for:
+
+- each stream of a [`files` source](../sources/files.md), which records the files it has read;
+- each stream of an API that starts an [asynchronous job](../clyote-manifest.md#4-asynchronous-jobs),
+  which records the job, and each stream that reads such a stream as its parent.
+
+This holds for `full_refresh` and for `incremental`. Load these streams into another destination. The
+other streams of the same API are loaded as usual.
 
 ## What was run
 
@@ -146,6 +188,21 @@ Against 25.8 and 26.8, one whole run of the destination (the run claim, the cont
 and an `append`, not `clyote run pipeline`) with `date` and `date-time` columns, optional and required
 (`dates_far_from_today_are_kept_or_named` in the same file): instants read back as sent, and dates
 outside 1900 to 2299 are handled as [above](#dates-outside-1900-to-2299).
+
+Against 25.8 and 26.8, `clyote run pipeline` from a DuckDB table of 20,000 rows, read by its cursor with
+`max_records: 1000` and `--max-runs 60`, over plain HTTP on the same machine
+(`a_chain_that_was_killed_goes_on_with_its_key_and_loads_every_row_once` in
+`cli/clyote/tests/clickhouse_chain.rs`):
+
+- The process is killed after a few runs of the chain. Every row that is there by then is there once.
+- The same command with the same `--idempotency-key` waits out the claim of the killed run
+  (`lease_held`) and then goes on: each run reads the cursor from the markers, and the table ends with
+  every row once.
+- The same command a third time adds nothing. Beside the table of the stream, only the control table
+  and the lease log are left.
+
+One run with `record_as: json` and one with `record_as: flat` ran against 25.8
+(`record_as_json_and_flat_are_written_into_clickhouse` in the same file as the write modes).
 
 ## What was not verified
 
@@ -168,10 +225,9 @@ server:
 - **Two writers.** The lease is built from an insert-only log and a read after the insert. The
   argument that two runs cannot both proceed holds when a finished insert is visible to the next
   read on the same server. A writer that stalls past the end of its claim is not stopped.
-- **The cursor markers.** The committed cursor is read with `JSONHas(payload, 'cursor')` and
-  `JSONExtractInt(payload, 'cursor', 'generation')` on the payload of the `published` markers. The
-  statement is written against the published description of the JSON functions and has not run on a
-  server, because the test above commits no cursor. The tests drive it against a stand-in that answers it from the markers.
+- **A cursor of a time, and a chain from another source.** The chain above has an integer cursor and
+  a DuckDB source. The other cursors and sources are proven against a stand-in that answers from the
+  markers.
 - **`query_id` of the append.** A statement sent with a `query_id` is listed under that id in
   `system.processes` while it runs, and the server refuses a second statement of the same id from the
   same user meanwhile. A retry relies on both. A user setting that replaces a running query of the same

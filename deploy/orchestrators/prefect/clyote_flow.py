@@ -9,6 +9,8 @@
 # Retry     : the task retries only a retryable outcome (`failed`, `cancelled`, `panic`). A refusal
 #             (`refused`) and an unknown outcome are not retried. A new key is safe for an incremental
 #             stream with a cursor and NOT for `full_refresh` with `append`.
+# Work left : a run that read a part and left the rest also succeeds. The task logs a warning and returns
+#             `windows_remaining: true`; the next flow run goes on from there.
 # Cancel    : the flow run is cancelled by Prefect; the subprocess gets SIGTERM and 30 seconds
 #             before SIGKILL, so Clyote can record `cancelled`.
 # Schedule  : create a deployment with a cron schedule on a Docker, Kubernetes or Cloud Run work
@@ -84,6 +86,8 @@ def run_once(*options: str, step: str = "") -> dict:
             break
         time.sleep(BUSY_WAIT_SECONDS)  # nothing started: keep the key
     if outcome.kind in ("succeeded", "idle", "reused_success"):
+        if outcome.windows_remaining:
+            logger.warning("Work is left (windows_remaining): the next run goes on from there.")
         return outcome.as_dict()
     if outcome.kind == "refused":
         raise ClyoteRefused(f"refused (exit {code}, {outcome.error_code})")

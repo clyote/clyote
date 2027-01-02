@@ -110,14 +110,12 @@ impl OutputProducer for PlanProducer {
     }
 
     /// Counts what the run counts, in the same control records. Where they cannot be read, the plan
-    /// is about a run that has every table to write; so is that of a backfill, which reads none.
+    /// is about a run that has every table to write.
     fn count_pending(
         &mut self,
         pending: &mut dyn FnMut() -> Result<usize, ExecutionError>,
     ) -> Result<(), ExecutionError> {
-        if self.backfill.is_none() {
-            *self.to_write.lock().unwrap_or_else(PoisonError::into_inner) = pending().ok();
-        }
+        *self.to_write.lock().unwrap_or_else(PoisonError::into_inner) = pending().ok();
         Ok(())
     }
 
@@ -446,11 +444,12 @@ pub fn execute(args: &PlanArgs, console: &mut dyn Console) -> u8 {
         now: Box::new(chrono::Utc::now),
         memory_bytes: PLAN_MEMORY_BYTES,
     };
-    // A backfill estimate reads the input from its start, as the backfill run does.
+    // A backfill estimate reads the input from its start, as the backfill run does, and the real
+    // records of the output tables.
     let overlay = if args.backfill.is_empty() {
         Overlay::over(real)
     } else {
-        Overlay::fresh()
+        Overlay::from_start(real, &loaded.pipeline_id)
     };
     let mut clock = SystemClock::default();
     let lease = match clyote_core::commit::object_run_lease_policy(limits.elapsed.as_secs()) {

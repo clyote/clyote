@@ -384,6 +384,41 @@ fn a_line_said_again_has_a_placeholder_where_a_credential_can_be() {
             "publish config --to postgres://db/x?password_secret=key",
             "publish config --to LOCATION",
         ),
+        // The same without a scheme, after any option and as a name.
+        (
+            "create source x --from me:key@example.test/openapi.yaml",
+            "create source x --from ADDRESS",
+        ),
+        (
+            "create source x --from=me%3Akey%40example.test",
+            "create source x --from=ADDRESS",
+        ),
+        (
+            "create source x --from key@example.test/openapi.yaml",
+            "create source x --from ADDRESS",
+        ),
+        (
+            "create source x --from example.test/a?v=1&access_token=key",
+            "create source x --from ADDRESS",
+        ),
+        (
+            "create source x --from host=db;password=key",
+            "create source x --from ADDRESS",
+        ),
+        (
+            "create source x --from AccountName=shop;AccountKey=a2V5==",
+            "create source x --from ADDRESS",
+        ),
+        (
+            "create source x --dir me:key@example.test/x",
+            "create source x --dir ADDRESS",
+        ),
+        ("run pipeline me:key@db/x", "run pipeline ADDRESS"),
+        // A password with a character that should have been escaped.
+        (
+            "create source x --from https://me:k/e?y@example.test/openapi.yaml",
+            "create source x --from ADDRESS",
+        ),
     ] {
         assert_eq!(
             full_form("clyote", &words(&format!("clyote {typed}"))),
@@ -392,6 +427,11 @@ fn a_line_said_again_has_a_placeholder_where_a_credential_can_be() {
     }
     for line in [
         "clyote create source x --from https://example.test/a@b",
+        "clyote create source x --from http://localhost:8080/openapi.yaml?version=2",
+        "clyote create source x --from localhost:8080/openapi.yaml",
+        "clyote create source x --from ./specs/a@b/shop.yaml",
+        r"clyote create source x --from C:\specs\a@b",
+        "clyote create source shop@1.2",
         "clyote run source x --source-secret token=env:TOKEN",
         "clyote run pipeline orders --config-location=.",
         "clyote run pipeline orders --config-location gs://bucket/shop",
@@ -399,7 +439,8 @@ fn a_line_said_again_has_a_placeholder_where_a_credential_can_be() {
         "clyote repair pipeline orders --to 2027-01-01T00:00:00Z",
         "clyote run pipeline orders --config-location --json",
     ] {
-        assert_eq!(full_form("clyote", &words(line)), line);
+        // A word with a `?` or a `\` is quoted for a shell.
+        assert_eq!(full_form("clyote", &words(line)).replace('\'', ""), line);
     }
 }
 

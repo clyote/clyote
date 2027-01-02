@@ -74,6 +74,13 @@ def test_a_success_materializes_one_result_per_stream(fake) -> None:
     assert re.fullmatch(r"dagster-[0-9a-f-]+", key), key
 
 
+@pytest.mark.parametrize("fixture, left", [("succeeded", False), ("succeeded_windows_remaining", True)])
+def test_an_asset_says_whether_work_is_left(fake, fixture: str, left: bool) -> None:
+    binary, _ = fake(fixture)
+    (event,) = _materialize(binary, ["items"]).get_asset_materialization_events()
+    assert event.materialization.metadata["windows_remaining"].value is left
+
+
 @pytest.mark.parametrize("fixture", ["refused_key_invalid", "refused_usage", "unknown_outcome", "killed"])
 def test_a_refusal_or_unknown_outcome_fails_without_a_retry(fake, fixture: str) -> None:
     binary, _ = fake(fixture)

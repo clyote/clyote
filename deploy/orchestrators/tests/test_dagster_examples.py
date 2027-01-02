@@ -125,6 +125,19 @@ def test_the_multi_asset_materializes_one_result_per_stream(fake) -> None:
     assert records == {"items": 120, "orders": 0}
 
 
+@pytest.mark.parametrize("fixture, left", [("succeeded", False), ("succeeded_windows_remaining", True)])
+def test_the_assets_say_whether_work_is_left(fake, fixture: str, left: bool) -> None:
+    binary, _ = fake(fixture)
+    for asset, name in [
+        (clyote_asset.clyote_pipeline_extract, "clyote_pipeline_extract"),
+        (clyote_multi_asset.clyote_streams, "clyote_streams"),
+    ]:
+        result = _run_asset(asset, name, binary)
+        assert result.success
+        events = result.get_asset_materialization_events()
+        assert {event.materialization.metadata["windows_remaining"].value for event in events} == {left}
+
+
 def test_the_repair_job_runs_repair_run(fake) -> None:
     binary, log = fake("succeeded")
     result = clyote_repair_job.clyote_repair.execute_in_process(

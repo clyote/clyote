@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use clyote_core::destinations::DestinationStore;
 use clyote_enrich::{Diagnostic, OperationKind};
+use clyote_runtime::derived::overlay::is_record_of;
 
 use crate::plans::TablePlan;
 
@@ -67,19 +68,7 @@ pub(super) struct BackfillControl {
 
 impl BackfillControl {
     fn is_input_path(&self, path: &str) -> bool {
-        [
-            "pipelines/",
-            "runs/",
-            "commits/",
-            "outcomes/",
-            "maintenance/",
-        ]
-        .iter()
-        .any(|root| {
-            path.strip_prefix(root)
-                .and_then(|rest| rest.strip_prefix(self.input_pipeline.as_str()))
-                .is_some_and(|rest| rest.starts_with('/'))
-        })
+        is_record_of(&self.input_pipeline, path)
     }
 }
 

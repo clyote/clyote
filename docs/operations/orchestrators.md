@@ -54,9 +54,9 @@ with DAG(
     max_active_runs=1,
     default_args={"retries": 1, "retry_delay": timedelta(minutes=2), "execution_timeout": timedelta(hours=2)},
 ) as dag:
-    extract = clyote_step("extract")
-    transform = clyote_step("transform")
-    # `--with-enrich` calls a model, which costs money: no automatic retry.
+    extract = clyote_step("extract", "--max-runs", "4")
+    transform = clyote_step("transform", "--max-runs", "4")
+    # `--with-enrich` calls a model, which costs money: no automatic retry and no second run.
     enrich = clyote_step("enrich", "--with-enrich", retries=0)
 
     extract >> transform >> enrich
@@ -68,6 +68,7 @@ The rules for any orchestrator:
 - **Length.** A key has at most 128 characters, and a stage id at most 64. A `K` of up to 63 characters fits any stage id. When `K:<stage id>` would be longer than 128, Clyote does not refuse it: it derives `stage:<uuid>` from the key and the stage id.
 - **Retry.** A failure is final for its key, so a retry takes a new key, as in the other examples ([Keys and retries](#keys-and-retries)).
 - **Money.** An `enrich` stage calls a model. Do not retry it by itself.
+- **Work left.** A step that read a part and left the rest ends with exit code `0` too. `--max-runs` runs it again ([Work left after a run](#work-left-after-a-run)).
 - **One run at a time.** Set it in the orchestrator.
 - **Shared destinations.** Tasks on different machines share no disk. Every destination of the Pipeline must be a store that all of them reach, such as a bucket, never a local folder.
 - **The Pipeline has the step.** Naming a step the Pipeline does not have is refused (`CLY-RUN-STEP-ABSENT`).
@@ -117,10 +118,19 @@ Every orchestrator integration relies on the following contract:
 | Exit codes | `0`, `1`, `2`, `3`, `4`, `64`, `75`, `101` as in the contract table. | Exit `3` covers two situations: a failed run (new key) and `commit_outcome_unknown` (check `clyote status pipeline` before any retry); a runner that sees only an exit code cannot tell them apart. A lease held by another run, which needs a retry later with the same key, exits `75`. |
 | Machine-readable result | `--json`: one object on stdout for a success and for a stored outcome. | A Cloud Run Job or a container task returns no JSON to the orchestrator, only success or failure. |
 | Logs | One-line JSON events on stderr (`clyote_run_lifecycle`, `clyote_run_terminal`, `clyote_run_progress`, `clyote_panic`). On Cloud Logging, filter on `jsonPayload.run_id`. | None. |
-| Cancellation | SIGINT, SIGTERM and SIGHUP stop the run at the next checkpoint, record `cancelled` and exit `4`. A killed instance is recovered after lease expiry (90 s on object stores). | Where the runner kills after a short grace (Cloud Run: the contract table says 10 s), a cancel often ends as lease-expiry recovery, which is safe and slower. |
+| Cancellation | SIGINT, SIGTERM and SIGHUP stop the run at the next checkpoint, record `cancelled` and exit `4`; a streaming run signalled between two batches exits `0` with `windows_remaining: true` (see the contract table). A killed instance is recovered after lease expiry (90 s on object stores). | Where the runner kills after a short grace (Cloud Run: the contract table says 10 s), a cancel often ends as lease-expiry recovery, which is safe and slower. |
 | Backfill ranges | Catch-up: the live cursor chained with `--max-runs` while `windows_remaining`. Repair: `clyote repair pipeline --plan`, `run`, `list` and `abandon` for a named range `[from, to)` of one stream; the same command continues. | `clyote run pipeline` has no `--from` or `--to`: it reads from the committed cursor to now, so an orchestrator's logical date, data interval or partition never selects data. Repair refuses several stream shapes; it is stable on the destinations with a proof in the Gate, experimental on `snowflake` and `redshift`, and refused (`CLY-REPAIR-DESTINATION-UNSUPPORTED`) on `bigquery`, `databricks`, `clickhouse`, `kafka`, `pubsub`, `sheets` and `devnull` ([support table](../reference/repair.md#support-by-destination-and-operation)). |
 | Sensors and asset events | A GCS destination with `events` publishes CloudEvents to Pub/Sub, including `run.committed` when `commit_notifications` is on. `clyote show run <run-id>` and `GET /status?run_id=` for one run; `clyote list runs pipeline` and `GET /status` without a run id list the newest runs on every control store `status` supports. | Idle runs on GCS and S3 store no record, so the list does not show them. Pub/Sub exists for GCS only. |
 | Retries without a duplicate effect | The cursor and the data commit together; a retry reads from the committed cursor. Concurrent starts are refused by the lease. | See [Keys and retries](#keys-and-retries): a retry is harmless for an incremental stream with a cursor, and not for `full_refresh` with `append`. Delivery is at-least-once, so `lookback_window` and evicted partitions repeat rows. |
+
+## Work left after a run
+
+A run that reached a limit of the Pipeline, or the soft stop of its deadline, commits what it read and ends with exit code `0`. Its result says `windows_remaining: true`. A task that looks at the exit code alone takes such a load for a finished one. There are two ways to see it:
+
+- **Run again.** `--max-runs 4` starts another run while the last one left work, up to 4 runs in all. Use it where the tool sees only the exit code, such as a Cloud Run Job or a pod. Each run has the whole `limits.deadline_seconds` of the Pipeline, so the time limit of the task must hold all of them. When the last run of the chain still leaves work, the exit code is `0` as well, and the next scheduled run goes on from there.
+- **Read the result.** `windows_remaining` is in the JSON of `--json`, in the answer of `POST /run` and in what `lib/clyote_result.py` returns. To go on at once, run again with a new key.
+
+Each example does one of the two: the Dagster, Prefect, GitHub Actions and `clyote serve pipeline` examples show `windows_remaining`, and the others pass `--max-runs 4`. An `enrich` step has neither a second run nor a retry, because it calls a model.
 
 ## Run id and keys
 

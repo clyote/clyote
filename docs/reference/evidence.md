@@ -52,7 +52,7 @@ add its entry here in the same change.
 ## What the table does not show
 
 * Real services. Of the seventeen destination types, the tests of `postgres`, `mysql` and `mssql` run
-  against a disposable server of the engine on loopback, one test of `clickhouse` and five of `kafka` do too, and `local` and `duckdb` against files on the test
+  against a disposable server of the engine on loopback, four tests of `clickhouse` and five of `kafka` do too, and `local` and `duckdb` against files on the test
   machine. `gcs`, `s3` and `azure_blob` run against a fake or an emulator. The rest run against a double
   of their transport. The [destination index](destinations/README.md) gives the status of each type; this
   page does not replace it.

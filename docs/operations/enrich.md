@@ -191,8 +191,9 @@ calls: `validate pipeline` and `run pipeline --plan` warn of it, and a run with 
 (`ENR-FIELD-INVALID`).
 
 A run again after one that ended between two tables holds back only the time of the tables still to write, and `--plan`
-counts those tables too. `validate pipeline` reads no stored state, so its warning is about a run that has every output
-table to write, and says so. The plan of a `--backfill` is about such a run too.
+counts those tables too, also with `--backfill`: a table that is committed for these rows and did not change is not
+counted. `validate pipeline` reads no stored state, so its warning is about a run that has every output table to write,
+and says so.
 
 Online calls are made at `rate.requests_per_minute` (60) at most, a minute's calls at once and then the rest at that
 rate, so 1,351 calls take at least 21 minutes. With `budget.max_input_tokens_per_item` each call is two requests, as

@@ -11,10 +11,20 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 - A run over a database source that begins with another stream than the first of the file says which and why: the event `clyote_stream_turn`, and a line at a terminal ([observability](docs/operations/observability.md#the-stream-a-run-began-with)).
 
+### Documentation
+
+- The [ClickHouse page](docs/reference/destinations/clickhouse.md) says how a table is named and how to query it (`` `clyote_["main","orders"]` ``), and that a load by a cursor with `clyote run pipeline --max-runs`, stopped and gone on with its key, ran against servers 25.8 and 26.8.
+
 ### Fixed
 
 - Runs that are started one by one serve every stream of a Pipeline in turn. With a PostgreSQL, MySQL, SQL Server, BigQuery or DuckDB source and two or more streams with a `cursor_field`, a run begins with the stream that the runs before it left waiting the longest. Before, each run began with the same stream, so one that always filled the run kept the next ones waiting for ever, with exit code 0. A failed run moves the start to the next stream, so a stream with a value that fits no run does not stop the others. Such a value is now reached and refused with `CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT`, where such a schedule used to end well ([upgrading](docs/operations/upgrading.md#from-019-to-0110), [sources](docs/reference/sources/README.md#cursor-columns-of-database-sources)).
 - A run into ClickHouse that a database source refused ends with the code of the refusal, such as `CLY-SOURCE-CURSOR-VALUE-OVER-LIMIT` or `CLY-SOURCE-CURSOR-NULL`, as with the other destinations. Before, it ended with `source_execution_failed`, which does not say what to do.
+- With a ClickHouse destination, `allow_insecure_loopback: true` lets a run write over `http://` to a server on this machine, whatever its source is. With a database source the run failed with `http_transport_failed`. It also takes the address `http://[::1]:8123`, which it refused.
+- A ClickHouse destination takes a redirect for an error (`clickhouse_http_error`). It took the answer of a proxy that sends requests elsewhere for a statement that ran.
+- A Pipeline from a `files` source, or from a stream of an API that starts an asynchronous job, to a ClickHouse destination is refused by `validate pipeline` and before a run reads anything (`CLY-SOURCE-DESTINATION-INCOMPATIBLE`), and so is a stream with such a parent. This destination keeps no record of the files read or the jobs started, so the run failed with `source_execution_failed` and wrote nothing ([limits](docs/reference/destinations/clickhouse.md#limits)).
+- `run pipeline --plan` of an `enrich` stage with `--backfill` counts the output tables that the backfill has to write, as its run does, where it warns of the time limit. It counted every table, also one that is committed for the same rows and did not change.
+- A corrected command has a placeholder (`ADDRESS`) for an address that can hold a credential when it is written without its scheme too, after any option or as a name, and so for a connection string. `clyote run pipeline` with several names puts it where it says which one runs, which one failed and which did not run, also with `--json`.
+- The orchestrator examples no longer take a load with work left for a finished one: those that see only an exit code pass `--max-runs 4`, and the others show `windows_remaining` ([work left after a run](docs/operations/orchestrators.md#work-left-after-a-run)).
 
 ## [0.1.9] - 2027-01-01
 

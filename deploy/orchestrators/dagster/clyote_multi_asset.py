@@ -93,6 +93,8 @@ def clyote_streams(context: AssetExecutionContext, config: ClyotePipelineConfig)
                 "bytes": sizes[stream],
                 "idle": outcome.idle,
                 "reused": outcome.reused,
+                # True: the run read a part and left the rest, and the next one goes on from there.
+                "windows_remaining": outcome.windows_remaining,
                 "idempotency_key": MetadataValue.text(key),
             },
         )

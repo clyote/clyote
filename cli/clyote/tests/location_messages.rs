@@ -73,6 +73,14 @@ fn a_corrected_command_has_a_placeholder_where_a_credential_can_be() {
             "clyote create source api --from ADDRESS`",
         ),
         (
+            "source create api --from me:SECRETPW@api.example/openapi.yaml",
+            "clyote create source api --from ADDRESS`",
+        ),
+        (
+            "source create api --from api.example/openapi.yaml?token=SECRETPW",
+            "clyote create source api --from ADDRESS`",
+        ),
+        (
             "pipeline validate orders --config-location=..",
             "clyote validate pipeline orders --config-location=..`",
         ),
@@ -81,6 +89,53 @@ fn a_corrected_command_has_a_placeholder_where_a_credential_can_be() {
         assert!(said.contains(corrected), "{typed}: {said}");
         assert!(!said.contains(SECRET), "{typed}: {said}");
     }
+}
+
+/// The names of a run of several are said before and after each, also those that are no name.
+#[test]
+fn a_run_of_several_does_not_repeat_an_address_given_as_a_name() {
+    let folder = Folder::new("several");
+    std::fs::write(folder.0.join("work/orders.yaml"), "kind: pipeline\n").expect("a file");
+    for typed in [
+        "https://me:SECRETPW@db.example/",
+        "me:SECRETPW@db.example/x",
+        "db.example/x?token=SECRETPW",
+    ] {
+        let said = folder.refused(&["run", "pipeline", "./orders.yaml", typed]);
+        assert!(
+            said.contains("`./orders.yaml` did not succeed: ADDRESS."),
+            "{typed}: {said}"
+        );
+        assert!(!said.contains(SECRET), "{typed}: {said}");
+
+        let said = folder.refused(&["run", "pipeline", typed, "./orders.yaml"]);
+        assert!(
+            said.contains("Running pipeline `ADDRESS` (1 of 2)."),
+            "{typed}: {said}"
+        );
+        assert!(
+            said.contains("`ADDRESS` did not succeed: ./orders.yaml."),
+            "{typed}: {said}"
+        );
+        assert!(!said.contains(SECRET), "{typed}: {said}");
+
+        let said = folder.refused(&["run", "pipeline", "./orders.yaml", typed, "--json"]);
+        assert!(
+            said.contains(r#"{"pipeline":"ADDRESS","status":"not_run"}"#),
+            "{typed}: {said}"
+        );
+        assert!(!said.contains(SECRET), "{typed}: {said}");
+    }
+}
+
+#[test]
+fn a_name_that_no_pipeline_has_is_not_repeated_when_it_can_be_an_address() {
+    let folder = Folder::new("unknown");
+    let said = folder.refused(&["run", "pipeline", "me:SECRETPW@db.example"]);
+    assert!(said.contains("no pipeline named `ADDRESS`"), "{said}");
+    assert!(!said.contains(SECRET), "{said}");
+    let said = folder.refused(&["run", "pipeline", "odrers"]);
+    assert!(said.contains("no pipeline named `odrers`"), "{said}");
 }
 
 #[test]

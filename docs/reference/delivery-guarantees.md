@@ -183,6 +183,8 @@ Reading the cells:
 - `sheets`, `pubsub` and `kafka` run incremental streams only with a `control` location; without one they run full
   refresh only (`CLY-SYNC-DESTINATION-INCOMPATIBLE` at `/control`). ClickHouse takes an incremental stream with
   `append` only.
+- ClickHouse takes no stream of a `files` source and no stream that starts an asynchronous job, in any cell
+  (`CLY-SOURCE-DESTINATION-INCOMPATIBLE` at the stream, [limits](destinations/clickhouse.md#limits)).
 - A refused cell is refused by the type's own check of the document, with the type's own code, at `/write_mode`. Six of
   the seven types with a refused cell answer with the code of their own configuration error
   ([W1](#divergences-from-the-single-contract)); `devnull` answers with the pair code, once for each selected stream.
@@ -1017,7 +1019,7 @@ call with the registry's not-compiled diagnostic (`CLY-TYPE-NOT-COMPILED`), nami
 
 - **PostgreSQL capture does not delete on TRUNCATE.** A `TRUNCATE` of a captured table is emitted as a marker row (`_clyote_cdc_op` set to `t`). A destination in append mode appends the marker and deletes nothing, so the rows written before it stay in the committed view. Schema changes are not emitted.
 - **PostgreSQL capture waits for open writers.** The first snapshot of a `replication_method: cdc` stream can wait up to 60 seconds for the transactions that were open when it began.
-- **No live run of the new destinations.** None of Snowflake, Redshift, Google Sheets or Pub/Sub has been run against the live service in this project's tests. ClickHouse ran its write modes against one server and the Kafka-compatible destination its full refresh against one broker, both in containers. The control locations of Google Sheets, Pub/Sub and Kafka, and the cursor markers of ClickHouse, are proven against stand-ins and a local directory only; the `postgres` control location is also run with Pub/Sub against a disposable PostgreSQL server. Their behavior rests on the statements the tests assert and on the service documentation named on each destination's page.
+- **No live run of the new destinations.** None of Snowflake, Redshift, Google Sheets or Pub/Sub has been run against the live service in this project's tests. ClickHouse ran its write modes and a load by cursor against servers of two versions, and the Kafka-compatible destination its full refresh against one broker, both in containers. The control locations of Google Sheets, Pub/Sub and Kafka are proven against stand-ins and a local directory only; the `postgres` control location is also run with Pub/Sub against a disposable PostgreSQL server. Their behavior rests on the statements the tests assert and on the service documentation named on each destination's page.
 - **Slow staged-part verification can fail a commit.** Before it publishes, a
   run reads back the parts it staged. The reads of one batch of parts share one
   time limit, and the limit is not renewed while they run. On Cloud Storage, a
